@@ -126,6 +126,10 @@ Keys Depot reads but does not use:
 - the `*_chance` keys of `[sound]`: every switch and crossing passed is heard.
 - `spark_sample_gain`: the spark recording is brought up to full scale anyway.
 
+A spark is heard as long as it flashes (`duration_min_ms` to `duration_max_ms` of `[sparks]`):
+an excerpt of `iskra.wav` that long, from a different place in the recording each time, faded in
+and out. The whole recording, almost two seconds of crackle, is never played for one spark.
+
 The `[sound]` and `[sparks]` sections may be left out. The poles still work without them, but
 the wire makes no sound and does not spark.
 

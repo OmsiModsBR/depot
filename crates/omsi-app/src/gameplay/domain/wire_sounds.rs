@@ -8,4 +8,7 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct WireSounds {
     pub(crate) clips: hashbrown::HashMap<String, Option<Arc<omsi_audio::mixer::Clip>>>,
+    /// Where in its recording the next spark's excerpt starts (0..1 of the room there is):
+    /// moved on by the golden ratio each time, so no two sparks in a row sound alike.
+    pub(crate) next_excerpt: f64,
 }

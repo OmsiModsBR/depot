@@ -2,6 +2,7 @@
 //! they come from where they happen, heard up to the parameter file's `max_distance`; with
 //! the camera in the bus a switch or crossing is its `_int` recording, coming from the
 //! convention's interior source and as loud as the cab or the saloon hears it.
+//! A spark is heard only as long as it flashes: an excerpt of its recording.
 
 use std::sync::Arc;
 
@@ -37,6 +38,40 @@ fn full_scale(clip: &Arc<Clip>) -> Arc<Clip> {
     })
 }
 
+/// Seconds a spark's excerpt fades in, and at most fades out (a cut without them clicks).
+const EXCERPT_FADE_IN: f64 = 0.002;
+const EXCERPT_FADE_OUT: f64 = 0.015;
+
+/// `seconds` of `clip` from `start` (0..1 of where an excerpt that long can start), faded in
+/// and out; the whole clip when it is no longer than that.
+pub fn excerpt(clip: &Arc<Clip>, seconds: f64, start: f64) -> Arc<Clip> {
+    let ch = usize::from(clip.channels.max(1));
+    let total = clip.frames();
+    let len = ((seconds * f64::from(clip.sample_rate)).round() as usize).max(1);
+    if len >= total {
+        return clip.clone();
+    }
+    let first = ((total - len) as f64 * start.clamp(0.0, 1.0)) as usize;
+    let rate = f64::from(clip.sample_rate);
+    let fade_in = (EXCERPT_FADE_IN * rate).max(1.0);
+    let fade_out = (EXCERPT_FADE_OUT * rate).min(len as f64 / 2.0).max(1.0);
+    let mut samples = Vec::with_capacity(len * ch);
+    for f in 0..len {
+        let k = ((f as f64 + 1.0) / fade_in)
+            .min((len - f) as f64 / fade_out)
+            .min(1.0) as f32;
+        for c in 0..ch {
+            let s = clip.samples[(first + f) * ch + c];
+            samples.push((f32::from(s) * k).round() as i16);
+        }
+    }
+    Arc::new(Clip {
+        sample_rate: clip.sample_rate,
+        channels: clip.channels,
+        samples,
+    })
+}
+
 fn gain(db: f64) -> f32 {
     10f64.powf(db / 20.0) as f32
 }
@@ -60,6 +95,18 @@ impl WireSounds {
                 }
             })
             .clone()
+    }
+
+    /// The recording `s` plays: the whole of `clip`, or the excerpt its length asks for.
+    fn heard(&mut self, clip: Arc<Clip>, s: &WireSound) -> Arc<Clip> {
+        match s.length {
+            Some(len) => {
+                let start = self.next_excerpt;
+                self.next_excerpt = (self.next_excerpt + 0.618_034).fract();
+                excerpt(&clip, len, start)
+            }
+            None => clip,
+        }
     }
 
     /// Play `sounds` for the vehicle whose pole-carrying part stands at `carrier` (its world
@@ -111,6 +158,7 @@ impl WireSounds {
                 let Some(clip) = clip else {
                     continue;
                 };
+                let clip = self.heard(clip, s);
                 let source = carrier.transform_point3(params.interior_source.as_vec3());
                 let g = level * gain(room);
                 log::debug!("trolleybus: sound {name} inside (gain {g:.2})");
@@ -134,6 +182,7 @@ impl WireSounds {
             let Some(clip) = self.clip(audio, stem) else {
                 continue;
             };
+            let clip = self.heard(clip, s);
             log::debug!("trolleybus: sound {stem} outside, {distance:.1} m away (gain {level:.2})");
             audio.play(
                 clip,
