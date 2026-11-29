@@ -254,6 +254,8 @@ pub enum ToolWindow {
         /// The station when the window opened.
         station_before: Option<usize>,
     },
+    /// The weather set by hand, as the launcher's custom weather has it, until OK.
+    WeatherCustom(omsi_launcher_lib::weather::CustomWeather),
     /// Game controller, mouse, keyboard only, head tracking: each applies at once.
     Controls,
     Tour(TourForm),
@@ -284,7 +286,7 @@ impl ToolWindow {
         match self {
             ToolWindow::Reposition { .. } => "reposition",
             ToolWindow::Time(_) => "time",
-            ToolWindow::Weather { .. } => "weather",
+            ToolWindow::Weather { .. } | ToolWindow::WeatherCustom(_) => "weather",
             ToolWindow::Controls => "controls",
             ToolWindow::Tour(_) | ToolWindow::Running | ToolWindow::EndTour => "tour",
             ToolWindow::Destination(_) => "destination",

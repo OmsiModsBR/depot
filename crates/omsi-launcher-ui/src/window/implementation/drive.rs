@@ -2230,6 +2230,19 @@ pub fn weather_picker(f: &mut Frame, r: Rect) {
                 changed = true;
             }
             yy += 44.0;
+            if custom.cloud > 0 {
+                changed |= ui.slider(
+                    "custom-cloud-base",
+                    Rect::new(v.x + 4.0, yy, v.w - 12.0, 34.0),
+                    &mut custom.cloud_base_m,
+                    50.0,
+                    5000.0,
+                    50.0,
+                    "Cloud base",
+                    &|x| format!("{x:.0} m"),
+                );
+                yy += 44.0;
+            }
 
             ui.label(Rect::new(v.x + 4.0, yy, 130.0, 32.0), "Precipitation");
             let precip_labels: Vec<String> = core::weather::CUSTOM_PRECIP

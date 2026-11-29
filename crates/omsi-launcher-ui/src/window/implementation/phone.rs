@@ -1563,6 +1563,19 @@ fn time_sheet(f: &mut Frame, r: Rect) -> bool {
                 changed = true;
             }
             yy += 48.0;
+            if custom.cloud > 0 {
+                changed |= ui.slider(
+                    "ps-custom-cloud-base",
+                    Rect::new(v.x, yy, v.w - 8.0, 40.0),
+                    &mut custom.cloud_base_m,
+                    50.0,
+                    5000.0,
+                    50.0,
+                    "Cloud base",
+                    &|x| format!("{x:.0} m"),
+                );
+                yy += 50.0;
+            }
 
             ui.label(Rect::new(v.x, yy, 120.0, 38.0), "Precipitation");
             let precip_labels: Vec<String> = core::weather::CUSTOM_PRECIP

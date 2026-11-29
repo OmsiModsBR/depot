@@ -29727,6 +29727,24 @@ _version: 2
   zh: "天空中的云类型"
   zh-tw: "天上的雲朵的類型。"
 
+"Cloud base":
+  de: "Wolkenuntergrenze"
+  es: "Base de las nubes"
+  fr: "Base des nuages"
+  it: "Base delle nuvole"
+  ja: "雲底高度"
+  pt: "Teto das nuvens"
+  pt-pt: "Base das nuvens"
+  ru: "Нижняя граница облаков"
+  zh: "云底高度"
+"How high the clouds' lowest edge is above the ground.":
+  de: "Wie hoch der untere Rand der Wolken über dem Boden liegt."
+  es: "A qué altura sobre el suelo está el borde inferior de las nubes."
+  fr: "La hauteur du bord inférieur des nuages au-dessus du sol."
+  it: "A che altezza dal suolo si trova il bordo inferiore delle nuvole."
+  pt: "A que altura do chão fica a borda mais baixa das nuvens."
+  pt-pt: "A que altura do solo fica a borda mais baixa das nuvens."
+  ru: "На какой высоте над землёй находится нижний край облаков."
 "Visibility":
   be: "Бачнасць"
   ca: "Visibilitat"

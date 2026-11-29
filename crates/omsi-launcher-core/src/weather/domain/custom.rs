@@ -48,7 +48,121 @@ impl Default for CustomWeather {
         }
     }
 }
+/// The settings of a custom weather as a form lists them, in this order (the Alt bar's window
+/// steps them one at a time): see [`CustomWeather::field_label`].
+pub const CUSTOM_FIELDS: usize = 13;
+
 impl CustomWeather {
+    /// The name of setting `i` of the form (English; the interface translates it).
+    pub fn field_label(i: usize) -> &'static str {
+        [
+            "Visibility",
+            "Brightness",
+            "Wind direction",
+            "Wind speed",
+            "Temperature",
+            "Humidity",
+            "Cloud type",
+            "Cloud base",
+            "Precipitation",
+            "Precipitation intensity",
+            "Road wetness",
+            "Snow cover",
+            "Snow on road",
+        ]
+        .get(i)
+        .copied()
+        .unwrap_or("")
+    }
+
+    /// Whether setting `i` is a switch (the last two) and not a value to step.
+    pub fn field_is_switch(i: usize) -> bool {
+        i >= 11
+    }
+
+    /// The value of switch `i` (false for the others).
+    pub fn field_on(&self, i: usize) -> bool {
+        match i {
+            11 => self.snow_cover,
+            12 => self.snow_on_road,
+            _ => false,
+        }
+    }
+
+    /// Whether setting `i` means something now: there is no cloud base without clouds, nor an
+    /// intensity without rain or snow.
+    pub fn field_enabled(&self, i: usize) -> bool {
+        match i {
+            7 => self.cloud > 0,
+            9 => self.precip > 0,
+            _ => true,
+        }
+    }
+
+    /// Setting `i` as text (the launcher's sliders show the same).
+    pub fn field_value(&self, i: usize) -> String {
+        match i {
+            0 if self.visibility_m >= 1000.0 => format!("{:.1} km", self.visibility_m / 1000.0),
+            0 => format!("{:.0} m", self.visibility_m),
+            1 => format!("{:.0} %", self.brightness * 100.0),
+            2 => format!("{:.0}°", self.wind_dir),
+            3 => format!("{:.1} m/s", self.wind_speed),
+            4 => format!("{:.0} °C", self.temp_c),
+            5 => format!("{:.0} %", self.humidity),
+            6 => CUSTOM_CLOUDS[self.cloud.min(CUSTOM_CLOUDS.len() - 1)].to_string(),
+            7 => format!("{:.0} m", self.cloud_base_m),
+            8 => CUSTOM_PRECIP[self.precip.clamp(0, 2) as usize].to_string(),
+            9 => format!("{:.0} / 255", self.precip_intensity),
+            10 => format!("{:.0} %", self.road_wetness * 100.0),
+            _ => String::new(),
+        }
+    }
+
+    /// Step setting `i` down (`by` -1) or up (1); a switch flips. The steps are the
+    /// launcher's sliders': a tenth of the range or so, coarser as the value grows where it
+    /// spans orders of magnitude (visibility, cloud base).
+    pub fn field_step(&mut self, i: usize, by: i32) {
+        let by = by.signum() as f32;
+        match i {
+            0 => {
+                let v = self.visibility_m;
+                let next = if by > 0.0 { v * 1.25 } else { v / 1.25 };
+                let unit = if next < 1000.0 {
+                    10.0
+                } else if next < 10_000.0 {
+                    100.0
+                } else {
+                    500.0
+                };
+                self.visibility_m = (next / unit).round() * unit;
+            }
+            1 => self.brightness += 0.05 * by,
+            2 => self.wind_dir += 5.0 * by,
+            3 => self.wind_speed += 0.5 * by,
+            4 => self.temp_c += by,
+            5 => self.humidity += 5.0 * by,
+            6 => {
+                self.cloud = (self.cloud as i32 + by as i32)
+                    .clamp(0, CUSTOM_CLOUDS.len() as i32 - 1) as usize
+            }
+            7 => {
+                let unit = if self.cloud_base_m + by * 50.0 > 1000.0 {
+                    250.0
+                } else {
+                    50.0
+                };
+                self.cloud_base_m = ((self.cloud_base_m / unit).round() + by) * unit;
+            }
+            8 => self.precip = (self.precip + by as i32).clamp(0, 2),
+            9 => self.precip_intensity += 5.0 * by,
+            10 => self.road_wetness += 0.05 * by,
+            11 => self.snow_cover = !self.snow_cover,
+            12 => self.snow_on_road = !self.snow_on_road,
+            _ => {}
+        }
+        self.normalize();
+    }
+
     pub fn normalize(&mut self) {
         self.visibility_m = self.visibility_m.clamp(50.0, 50_000.0);
         self.brightness = self.brightness.clamp(0.0, 1.5);
