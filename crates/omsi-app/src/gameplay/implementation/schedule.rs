@@ -3944,6 +3944,10 @@ const AT_STOP: f64 = 25.0;
 /// How long before its departure the next trip of a duty may begin when the bus leaves the
 /// terminus it has served (s).
 const EARLY_START: f64 = 300.0;
+/// The next trip leaves from the terminal the current one ended at when its first stop is
+/// within this distance (m) of the current trip's last stop: the arrival and departure
+/// platforms of a terminal.
+const SAME_TERMINAL: f64 = 60.0;
 const LEFT_STOP: f64 = 35.0;
 /// A stop this near the one the bus has just left cannot have been reached by driving past
 /// the stops between (m, see `catch_up`).
@@ -5309,6 +5313,20 @@ impl PlayerDuty {
         {
             self.served_terminus = self.trip().stops.last().and_then(|stop| stop.position);
         }
+        // Served the terminus, the doors shut again, and the next trip leaves from the same
+        // terminal: the duty is on that trip now, standing at its first stop until its
+        // departure. Before, the timetable kept the trip just ended until a minute before
+        // the next one left, and the people at the terminal got on and off again meanwhile.
+        if self.served_terminus.is_some() && self.next_leaves_here() && !Self::doors_open(bus) {
+            self.set_trip(self.trip_index + 1);
+            log::info!(
+                "duty: terminus served, trip {} {} to {} waits for its departure",
+                self.trip_index + 1,
+                self.trip().name,
+                self.trip().terminus
+            );
+            self.advance(bus.position, day_time);
+        }
         // (the next trip starts on leaving the terminus only when it is due within a few
         // minutes: a bus moved to its layover or across to the departure stand well before
         // then waits for it, instead of being hours early on a trip begun at once)
@@ -5338,6 +5356,18 @@ impl PlayerDuty {
         }
         self.feed_host(bus, day_time);
         served
+    }
+
+    /// The duty has a next trip and it starts at the terminal where the current one ended:
+    /// its first stop within [`SAME_TERMINAL`] of the current trip's last stop.
+    fn next_leaves_here(&self) -> bool {
+        let end = self.trip().stops.last().and_then(|stop| stop.position);
+        let start = self
+            .trips
+            .get(self.trip_index + 1)
+            .and_then(|trip| trip.stops.first())
+            .and_then(|stop| stop.position);
+        matches!((end, start), (Some(end), Some(start)) if (start - end).length() < SAME_TERMINAL)
     }
 
     pub(crate) fn doors_open(bus: &omsi_sim::VehicleInstance) -> bool {
@@ -5478,6 +5508,15 @@ impl PlayerDuty {
         self.next_stop = k;
     }
 
+    /// Whether the trip still waits at `stop`, its first stop: not begun, not picked by the
+    /// player, and leaving more than [`EARLY_START`] from now.
+    fn waits_at_start(&self, stop: &PlannedStop, day_time: f64) -> bool {
+        self.next_stop == 0
+            && self.left_late.is_none()
+            && !self.picked
+            && stop.dep - day_time > EARLY_START
+    }
+
     /// The duty's progress with the bus at `pos` (see [`PlayerDuty::update`]).
     pub fn advance(&mut self, pos: glam::DVec3, day_time: f64) -> Option<(f64, f64)> {
         if !self.placed {
@@ -5563,6 +5602,11 @@ impl PlayerDuty {
                     if self.next_stop == last {
                         self.done = true;
                     }
+                } else if self.at_stop && d > LEFT_STOP && self.waits_at_start(stop, day_time) {
+                    // (moved off the first stop of a trip not begun yet, well before its
+                    // departure - to a layover place, say: the trip waits for the bus back)
+                    self.at_stop = false;
+                    self.arrived_late = None;
                 } else if self.at_stop && d > LEFT_STOP {
                     self.at_stop = false;
                     let late = day_time - stop.dep;

@@ -1090,6 +1090,8 @@ fn a_skipped_stop_is_not_the_one_the_bus_came_from() {
 fn serving_the_terminus_then_leaving_60m_starts_the_next_trip_early() {
     for door in ["door_0", "PAX_Exit0_Open"] {
         let mut duty = early_departure_duty();
+        // the next trip leaves from another stand, 300 m on
+        duty.trips[1].stops[0].position = Some(glam::DVec3::new(800.0, 0.0, 0.0));
         let mut bus = timetable_test_vehicle_with_door(door);
         bus.position.x = 500.0;
         bus.set_var(door, 1.0);
@@ -1107,11 +1109,10 @@ fn serving_the_terminus_then_leaving_60m_starts_the_next_trip_early() {
             "a trip due in more than five minutes waits (a bus moved to its layover)"
         );
         duty.update(&mut bus, 301.0);
-        assert_eq!((duty.trip_index, duty.next_stop), (1, 1));
-        assert_eq!(bus.host.tt_busstop_index, 1);
+        assert_eq!((duty.trip_index, duty.next_stop), (1, 0));
+        assert_eq!(bus.host.tt_busstop_index, 0);
         assert_eq!(bus.host.tt_stops[0].1, 600.0);
-        // (60 m of the 500 to the next stop gone: due there at 612)
-        assert_eq!(duty.delay(301.0), -311.0);
+        assert_eq!(duty.delay(301.0), -299.0);
         assert!(duty.take_trip_change());
         duty.update(&mut bus, 302.0);
         assert!(!duty.take_trip_change());
@@ -1346,6 +1347,56 @@ fn departures_of_the_previous_day_table() {
     assert!(!(0..DAY as i64).any(|tod| due_in_window(24.0 * H + 600.0, tod as f64, w)));
 }
 
+/// The next trip leaves from the terminal the trip ended at: once the terminus is served
+/// and the doors shut, the duty is on the next trip, standing at its first stop however
+/// early it is.
+#[test]
+fn serving_the_terminus_moves_on_to_a_trip_leaving_from_there() {
+    let mut duty = early_departure_duty();
+    let mut bus = timetable_test_vehicle();
+    bus.position.x = 500.0;
+    bus.set_var("door_0", 1.0);
+    duty.update(&mut bus, 150.0);
+    assert_eq!(duty.trip_index, 0, "the doors are still open");
+    bus.set_var("door_0", 0.0);
+    duty.update(&mut bus, 160.0);
+    assert_eq!((duty.trip_index, duty.next_stop), (1, 0));
+    assert!(duty.at_stop);
+    assert!(duty.take_trip_change());
+    assert_eq!(bus.host.tt_busstop_index, 0);
+    assert_eq!(bus.host.tt_stops[0].1, 600.0);
+    assert_eq!(duty.delay(160.0), -440.0);
+    duty.update(&mut bus, 170.0);
+    assert_eq!(duty.trip_index, 1, "advance exactly one trip");
+}
+
+/// Waiting for that trip the bus may move away from the stop (to a layover place): well
+/// before the departure that does not begin the trip, and it is driven from its first stop.
+#[test]
+fn moving_off_the_first_stop_long_before_the_departure_does_not_begin_the_trip() {
+    let mut duty = early_departure_duty();
+    let mut bus = timetable_test_vehicle();
+    bus.position.x = 500.0;
+    bus.set_var("door_0", 1.0);
+    duty.update(&mut bus, 150.0);
+    bus.set_var("door_0", 0.0);
+    duty.update(&mut bus, 160.0);
+    bus.set_speed(5.0);
+    bus.position.x = 440.0;
+    assert_eq!(duty.update(&mut bus, 170.0), None);
+    assert_eq!((duty.trip_index, duty.next_stop), (1, 0));
+    assert!(!duty.at_stop);
+    assert_eq!(duty.left_late, None);
+    // back at the stop for the departure, and off on time
+    bus.position.x = 500.0;
+    duty.update(&mut bus, 580.0);
+    assert!(duty.at_stop);
+    bus.position.x = 540.0;
+    assert_eq!(duty.update(&mut bus, 600.0), Some((-20.0, 0.0)));
+    assert_eq!((duty.trip_index, duty.next_stop), (1, 1));
+}
+
+/// With the doors open the trip just ended stays the duty's until the next one is due.
 #[test]
 fn waiting_at_the_terminus_still_uses_the_scheduled_changeover() {
     let mut duty = early_departure_duty();

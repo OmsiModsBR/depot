@@ -875,3 +875,42 @@ fn only_the_dusk_makes_a_dark_saloon_too_dark() {
         "{content} of 200 content at dusk"
     );
 }
+
+/// At a terminal the trip's last stop and the next trip's first one stand a few metres
+/// apart. A bus emptying at the one takes nobody at the other: the people waiting for the
+/// sign it already shows got on there, and the last stop sent them off again, round and
+/// round until the duty moved on.
+#[test]
+fn a_bus_emptying_at_one_stop_takes_nobody_at_the_next_one() {
+    let dt = Arc::new(DutyTrip {
+        name: "5-1".into(),
+        departure: 0.0,
+        terminus: "Arrival".into(),
+        public: true,
+        stops: vec![(9, "Start".into(), true), (10, "Arrival".into(), true)],
+    });
+    let mut humans = Humans::new(Path::new("/nonexistent"));
+    humans.stops.insert(10, test_stop("Arrival", ""));
+    let mut departure = test_stop("Departure", "");
+    departure.pos = DVec3::Y * 20.0;
+    humans.stops.insert(11, departure);
+    let mut bus = boarding_bus(1.0, 0.0);
+    bus.terminus = Some("Return".into());
+    for (done, listed) in [(false, true), (true, false)] {
+        bus.takes = Takes::Duty {
+            trip: dt.clone(),
+            next: 1,
+            done,
+        };
+        let reg = humans
+            .register_buses(std::slice::from_ref(&bus), 0.0)
+            .remove(&bus.id)
+            .unwrap();
+        assert_eq!(reg.all_exit, done);
+        assert_eq!(
+            humans.stops[&11].buses.iter().any(|b| b.0 == bus.id),
+            listed,
+            "trip done: {done}"
+        );
+    }
+}

@@ -736,6 +736,18 @@ impl Humans {
                     self.stops.get_mut(id).unwrap().buses.push((bn.id, in_box));
                 }
             }
+            // A bus emptying at one stop takes nobody at another one within reach. At a
+            // terminal the trip's last stop and the next trip's first one often stand a few
+            // metres apart: the people waiting for the sign shown got on at the one, while
+            // the other sent everyone aboard off again, round and round.
+            // (every stop it was listed at is one of `near`)
+            if reg.all_exit {
+                for id in &reg.near {
+                    if let Some(s) = self.stops.get_mut(id) {
+                        s.buses.retain(|b| b.0 != bn.id);
+                    }
+                }
+            }
             // a timetable bus boarding at a stop none of these know: its riders get off at
             // its timetable's stop (#1593)
             if reg.next.is_none() {
