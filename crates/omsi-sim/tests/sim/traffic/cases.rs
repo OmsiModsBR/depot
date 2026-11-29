@@ -212,6 +212,30 @@ fn pool_closed_exits_cannot_fall_back_to_general_traffic() {
 }
 
 #[test]
+fn pavement_rules_keep_strollers_off() {
+    let mut l = LaneBuilder::polyline(
+        vec![DVec3::ZERO, DVec3::new(0.0, 50.0, 0.0)],
+        LaneKind::Sidewalk,
+        2.0,
+    );
+    l.density = 1.0;
+    assert!(l.takes_strollers());
+    l.density = 0.0;
+    assert!(!l.takes_strollers());
+    l.density = 1.0;
+    l.no_cars = true;
+    assert!(!l.takes_strollers());
+    // a road lane never takes them, whatever its rules
+    let mut road = LaneBuilder::polyline(
+        vec![DVec3::ZERO, DVec3::new(0.0, 50.0, 0.0)],
+        LaneKind::Street,
+        3.0,
+    );
+    road.density = 1.0;
+    assert!(!road.takes_strollers());
+}
+
+#[test]
 fn slows_down_for_a_bend() {
     let net = junction();
     assert_eq!(net.lanes[0].next, vec![1]);

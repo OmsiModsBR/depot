@@ -2732,7 +2732,8 @@ impl Humans {
             .keys()
             .copied()
             .filter(|&l| {
-                (net.lanes[l].start() - center).truncate().length() < STROLL_RADIUS * 0.9
+                net.lanes[l].takes_strollers()
+                    && (net.lanes[l].start() - center).truncate().length() < STROLL_RADIUS * 0.9
                     && net.lanes[l].length() > 4.0
             })
             .collect();

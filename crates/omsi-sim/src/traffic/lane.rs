@@ -135,6 +135,13 @@ impl Lane {
         }
     }
 
+    /// Whether the people who stroll about (not the passengers walking to a stop) may be
+    /// set down here: a pavement path whose rules keep random traffic off (`no_cars`, or a
+    /// `trafficdensity` of 0) gets none, as a road path with them gets no random cars.
+    pub fn takes_strollers(&self) -> bool {
+        self.kind == LaneKind::Sidewalk && !self.no_cars && self.density > 0.0
+    }
+
     /// How much of `unsched_vehgroups.txt` group `pool`'s traffic the lane carries (see
     /// [`pool_density`]).
     pub fn pool_density(&self, defaults: &[i32], pool: usize) -> f32 {
