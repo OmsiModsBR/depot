@@ -129,6 +129,7 @@ pub(in crate::hud) fn option_now(app: &App, verb: &str, arg: &str) -> Option<f32
                 (w.precip.get(1).copied().unwrap_or(0.0) / 255.0).clamp(0.0, 1.0)
             }
         }
+        "cloud_base" => app.weather.as_ref()?.clouds.1.max(50.0),
         "wet" => app.wetness,
         "brightness" => custom_state(app).brightness,
         "humidity" => custom_state(app).humidity,
@@ -385,6 +386,10 @@ pub(in crate::hud) fn option_set(
         // the weather, made by hand (what the preset was stays as it was but for this)
         "visibility" => {
             app.edit_weather(|w| w.fog.0 = v);
+            None
+        }
+        "cloud_base" => {
+            app.edit_weather(|w| w.clouds.1 = v);
             None
         }
         "rain_amt" => {
@@ -934,6 +939,7 @@ pub(crate) fn option_do(app: &mut App, verb: &str, arg: &str, mv: Move) -> bool 
         && matches!(
             verb,
             "visibility"
+                | "cloud_base"
                 | "rain_amt"
                 | "wet"
                 | "brightness"

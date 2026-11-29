@@ -672,6 +672,22 @@ pub(in crate::hud) fn world_pages(app: &App) -> Vec<Page> {
             ),
             "cloudkind".to_string(),
         ));
+        if cloud_index(
+            &app.weather
+                .as_ref()
+                .map(|w| w.clouds.0.clone())
+                .unwrap_or_default(),
+        )
+        .is_none_or(|i| i > 0)
+        {
+            weather.extend(slider_row(
+                app,
+                "cloud_base",
+                "Cloud base",
+                "How high the clouds' lowest edge is above the ground.",
+                &|v| format!("{} m", v as i64),
+            ));
+        }
         weather.extend(slider_row(
             app,
             "visibility",
@@ -815,10 +831,11 @@ pub(in crate::hud) fn world_pages(app: &App) -> Vec<Page> {
         "How many passengers wait at the stops and ride.",
         &pct,
     ));
+    // (temperature, humidity and wind are part of the weather, as the launcher has them)
+    weather.extend(climate);
     vec![
         ("Time", time),
         ("Weather", weather),
-        ("Temperature and wind", climate),
         ("Traffic and people", people),
         ("Tools", tools),
     ]

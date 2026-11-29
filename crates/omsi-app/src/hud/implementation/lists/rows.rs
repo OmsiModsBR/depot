@@ -149,6 +149,12 @@ pub(in crate::hud) fn steps_of(verb: &str) -> Option<Vec<f32>> {
             v.dedup();
             v
         }
+        // (the clouds' base, 50 m by 50 up to 1 km, then by 250 m up to 5 km: where the shade falls
+        // and how soft it is)
+        "cloud_base" => (1..=20)
+            .map(|i| i as f32 * 50.0)
+            .chain((5..=20).map(|i| i as f32 * 250.0))
+            .collect(),
         "rain_amt" | "wet" => (0..=100).map(|v| v as f32 / 100.0).collect(),
         "brightness" => (0..=30).map(|v| v as f32 * 0.05).collect(),
         "humidity" => (0..=100).map(|v| v as f32).collect(),
