@@ -72,3 +72,57 @@ fn the_metar_list_always_offers_berlin_brandenburg() {
     assert_eq!(list[2].1, "lowg - Graz");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_form_lists_every_setting_with_a_name_and_a_value() {
+    let w = CustomWeather::default();
+    for i in 0..CUSTOM_FIELDS {
+        assert!(!CustomWeather::field_label(i).is_empty(), "setting {i}");
+        if !CustomWeather::field_is_switch(i) {
+            assert!(!w.field_value(i).is_empty(), "setting {i}");
+        }
+    }
+    assert_eq!(CustomWeather::field_label(CUSTOM_FIELDS), "");
+}
+
+#[test]
+fn stepping_the_form_moves_each_setting_and_keeps_it_in_bounds() {
+    let mut w = CustomWeather::default();
+    // the cloud base means something only with clouds
+    assert!(!w.field_enabled(7));
+    w.field_step(6, 1);
+    assert_eq!(w.cloud, 1);
+    assert!(w.field_enabled(7));
+    // 50 m by 50, then 250 m by 250 past a kilometre
+    w.field_step(7, 1);
+    assert_eq!(w.cloud_base_m, 100.0);
+    w.cloud_base_m = 1000.0;
+    w.field_step(7, 1);
+    assert_eq!(w.cloud_base_m, 1250.0);
+    w.cloud_base_m = 4900.0;
+    w.field_step(7, 1);
+    w.field_step(7, 1);
+    assert_eq!(w.cloud_base_m, 5000.0);
+    // visibility runs from 50 m to 50 km
+    for _ in 0..60 {
+        w.field_step(0, -1);
+    }
+    assert_eq!(w.visibility_m, 50.0);
+    for _ in 0..80 {
+        w.field_step(0, 1);
+    }
+    assert_eq!(w.visibility_m, 50_000.0);
+    // the wind turns round
+    w.field_step(2, -1);
+    assert_eq!(w.wind_dir, 355.0);
+    // switches flip
+    w.field_step(11, 1);
+    assert!(w.snow_cover && w.field_on(11));
+    w.field_step(11, 1);
+    assert!(!w.snow_cover);
+    // the precipitation kind stops at the ends of its list
+    for _ in 0..5 {
+        w.field_step(8, 1);
+    }
+    assert_eq!(w.precip, 2);
+}

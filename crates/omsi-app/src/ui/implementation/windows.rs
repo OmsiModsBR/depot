@@ -220,6 +220,17 @@ impl App {
                 stations: stations.iter().map(|s| s.1.clone()).collect(),
                 station: *station,
             }),
+            ToolWindow::WeatherCustom(c) => View::WeatherForm(aw::WeatherForm {
+                rows: (0..omsi_launcher_lib::weather::CUSTOM_FIELDS)
+                    .map(|i| aw::FormRow {
+                        label: omsi_launcher_lib::weather::CustomWeather::field_label(i).into(),
+                        value: c.field_value(i),
+                        on: omsi_launcher_lib::weather::CustomWeather::field_is_switch(i)
+                            .then(|| c.field_on(i)),
+                        enabled: c.field_enabled(i),
+                    })
+                    .collect(),
+            }),
             ToolWindow::Controls => View::Menu(self.controls_menu()),
             ToolWindow::Tour(f) => View::Tour(f.view()),
             ToolWindow::Running => View::Running(self.running()),
@@ -670,6 +681,12 @@ impl App {
                 Event::Row(0, i) => *selected = Some(i),
                 Event::Row(_, i) => *station = Some(i),
                 Event::Check(_) => *real = !*real,
+                // (the weather by hand, from what is in force now)
+                Event::Quick(_) => {
+                    if let Some(c) = self.current_custom_weather() {
+                        self.new_ui.tool.open(ToolWindow::WeatherCustom(c));
+                    }
+                }
                 Event::Ok => {
                     let (real, file) = (
                         *real,
@@ -685,6 +702,16 @@ impl App {
                         lists::dropdown_apply(self, &format!("metar_src {code}"));
                     }
                     self.apply_weather(real, file);
+                }
+                _ => {}
+            },
+            ToolWindow::WeatherCustom(c) => match e {
+                Event::Step(i, by) => c.field_step(i, by),
+                Event::Check(i) => c.field_step(i, 1),
+                Event::Ok => {
+                    let c = c.clone();
+                    self.new_ui.close_tool();
+                    self.set_custom_weather(c);
                 }
                 _ => {}
             },

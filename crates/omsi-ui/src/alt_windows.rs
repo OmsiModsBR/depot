@@ -94,6 +94,23 @@ pub struct Weather {
     pub station: Option<usize>,
 }
 
+/// One row of the weather's form: a value to step, or a switch.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FormRow {
+    pub label: String,
+    /// What a stepper shows.
+    pub value: String,
+    /// A switch (ticked when on) in place of a stepper.
+    pub on: Option<bool>,
+    pub enabled: bool,
+}
+
+/// The weather set by hand: the launcher's custom weather, row by row.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WeatherForm {
+    pub rows: Vec<FormRow>,
+}
+
 /// One entry of a [`Menu`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Entry {
@@ -226,6 +243,7 @@ pub enum View {
     Pick(Pick),
     Time(Time),
     Weather(Weather),
+    WeatherForm(WeatherForm),
     Menu(Menu),
     Tour(Tour),
     Confirm(Confirm),
@@ -254,6 +272,7 @@ impl View {
             View::Pick(_) => (540.0, 560.0),
             View::Time(_) => (620.0, 340.0),
             View::Weather(_) => (900.0, 580.0),
+            View::WeatherForm(_) => (900.0, 600.0),
             View::Menu(m) => (
                 460.0,
                 TITLE_H + 1.0 + 16.0 + m.entries.len() as f32 * CHECK_H + FOOT_H,
@@ -280,6 +299,7 @@ impl View {
             View::Pick(v) => pick(ui, r, v, key),
             View::Time(v) => time(ui, r, v),
             View::Weather(v) => weather(ui, r, v, key),
+            View::WeatherForm(v) => weather_form(ui, r, v),
             View::Menu(v) => menu(ui, r, v),
             View::Tour(v) => tour(ui, r, v, key),
             View::Confirm(v) => confirm(ui, r, v),
@@ -511,7 +531,71 @@ fn weather(ui: &mut Ui, r: Rect, v: &Weather, key: u32) -> Option<Event> {
     } else {
         "Cancel leaves the weather as it is"
     };
-    let ok = ok_cancel(ui, "tool", r, "OK", true, hint);
+    // (the weather by hand: the same settings as the launcher's custom weather)
+    let ok = match foot(
+        ui,
+        "tool",
+        r,
+        &[("OK", true), ("Custom weather", !v.real), ("Cancel", true)],
+        hint,
+    ) {
+        Some(0) => Some(Event::Ok),
+        Some(1) => Some(Event::Quick(0)),
+        Some(_) => Some(Event::Cancel),
+        None => None,
+    };
+    ok.or(event)
+}
+
+/// The weather's settings in two columns: a label and a stepper (or a switch) each.
+fn weather_form(ui: &mut Ui, r: Rect, v: &WeatherForm) -> Option<Event> {
+    let (body, closed) = frame(ui, r, "Custom weather", "");
+    if closed {
+        return Some(Event::Cancel);
+    }
+    let mut event = None;
+    let per_col = v.rows.len().div_ceil(2).max(1);
+    let col_w = ((body.w - 48.0) * 0.5).floor();
+    let label_w = (col_w * 0.5).floor();
+    for (i, row) in v.rows.iter().enumerate() {
+        let (col, line) = (i / per_col, i % per_col);
+        let x = body.x + 16.0 + col as f32 * (col_w + 16.0);
+        let y = body.y + 16.0 + line as f32 * (ingame::STEPPER_H + 12.0);
+        let label_colour = if row.enabled { FG } else { FG.alpha(0.4) };
+        ingame::text(
+            ui,
+            &row.label,
+            x,
+            y + ingame::STEPPER_H * 0.5,
+            15.0,
+            Weight::Medium,
+            label_colour,
+        );
+        let field = Rect::new(x + label_w, y, col_w - label_w, ingame::STEPPER_H);
+        let id = format!("tool:weatherform:{i}");
+        match row.on {
+            Some(on) => {
+                let hit = Rect::new(field.x, y, CHECK_H, ingame::STEPPER_H);
+                if row.enabled && check_row(ui, &id, hit, "", on, None) {
+                    event = Some(Event::Check(i));
+                }
+            }
+            None => {
+                let by = stepper(ui, &id, field, &row.value, row.enabled);
+                if by != 0 {
+                    event = Some(Event::Step(i, by));
+                }
+            }
+        }
+    }
+    let ok = ok_cancel(
+        ui,
+        "tool",
+        r,
+        "OK",
+        true,
+        "Cancel leaves the weather as it is",
+    );
     ok.or(event)
 }
 
@@ -1270,11 +1354,38 @@ mod tests {
     }
 
     #[test]
+    fn the_custom_weather_form_steps_its_values_and_flips_its_switches() {
+        let rows = (0..13)
+            .map(|i| FormRow {
+                label: format!("Row {i}"),
+                value: "1".into(),
+                on: (i >= 11).then_some(false),
+                enabled: i != 7,
+            })
+            .collect();
+        let view = View::WeatherForm(WeatherForm { rows });
+        let mut ui = Ui::new();
+        run(&mut ui, &view, None);
+        let up = ui.drawn[&(id_of("tool:weatherform:3") ^ 2)].center();
+        assert_eq!(run(&mut ui, &view, Some(up)), Some(Event::Step(3, 1)));
+        let down = ui.drawn[&(id_of("tool:weatherform:0") ^ 1)].center();
+        assert_eq!(run(&mut ui, &view, Some(down)), Some(Event::Step(0, -1)));
+        let snow = at(&ui, "tool:weatherform:11");
+        assert_eq!(run(&mut ui, &view, Some(snow)), Some(Event::Check(11)));
+        // (a row that means nothing now, the cloud base with no clouds, does not answer)
+        let dim = ui.drawn[&(id_of("tool:weatherform:7") ^ 2)].center();
+        assert_eq!(run(&mut ui, &view, Some(dim)), None);
+    }
+
+    #[test]
     fn every_window_fits_a_small_picture() {
         let views = [
             View::Pick(Pick::default()),
             View::Time(Time::default()),
             View::Weather(Weather::default()),
+            View::WeatherForm(WeatherForm {
+                rows: vec![FormRow::default(); 13],
+            }),
             View::Menu(Menu {
                 entries: vec![Entry::default(); 4],
                 ..Default::default()

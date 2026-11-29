@@ -295,16 +295,26 @@ impl App {
             ));
             return;
         }
-        let Some(w) = self.weather.as_ref() else {
-            return;
-        };
+        if let Some(c) = self.current_custom_weather() {
+            self.set_custom_weather(c);
+        }
+    }
+
+    /// The weather in force as a custom weather (what the settings pages and the Alt bar's
+    /// custom weather window edit).
+    pub(crate) fn current_custom_weather(
+        &self,
+    ) -> Option<crate::weather::weather_setup::CustomWeather> {
+        let w = self.weather.as_ref()?;
         let brightness =
             crate::weather::weather_setup::custom_weather(self.args.weather.as_deref())
                 .map(|c| c.brightness)
                 .unwrap_or(1.0);
-        let c =
-            crate::weather::weather_setup::CustomWeather::from_weather(w, brightness, self.wetness);
-        self.set_custom_weather(c);
+        Some(crate::weather::weather_setup::CustomWeather::from_weather(
+            w,
+            brightness,
+            self.wetness,
+        ))
     }
 
     /// The METAR sync: with it on, the report is downloaded in the background (at once, then
