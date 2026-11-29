@@ -7,8 +7,8 @@ use super::state::Renderer;
 use crate::gpu::{
     basic_pipelines, debug, dedicated_vram_mb, fallback_load, fallback_store, fault_is,
     gpu_error_text, note_adapter, vulkan_vram_mb, ArrayPath, FaultHook, ARRAY_PATH,
-    BASIC_PIPELINES, DEPTH_FORMAT, ENHANCED_SAMPLED_TEXTURES, ENHANCED_TEXTURES_FIT, GL_BACKEND,
-    MASK_FORMAT, MSAA,
+    BASIC_PIPELINES, CLOUD_SHADE_FITS, CLOUD_SHADE_SAMPLED_TEXTURES, DEPTH_FORMAT,
+    ENHANCED_SAMPLED_TEXTURES, ENHANCED_TEXTURES_FIT, GL_BACKEND, MASK_FORMAT, MSAA,
 };
 use anyhow::{anyhow, Context, Result};
 
@@ -124,14 +124,15 @@ impl Renderer {
             );
             limits = adapter.limits();
         }
-        // the enhanced scene shader reads one texture more than the WebGPU default of sixteen
-        // in a stage (the panes' transmission map): asked for where the adapter has it
+        // the enhanced scene shader reads two textures more than the WebGPU default of sixteen
+        // in a stage (the panes' transmission map and the clouds' shade map): asked for where
+        // the adapter has them
         limits.max_sampled_textures_per_shader_stage =
             limits.max_sampled_textures_per_shader_stage.max(
                 adapter
                     .limits()
                     .max_sampled_textures_per_shader_stage
-                    .min(ENHANCED_SAMPLED_TEXTURES),
+                    .min(CLOUD_SHADE_SAMPLED_TEXTURES),
             );
         // OMSI_GPU_LIMITS=default|downlevel: the WebGPU defaults (or the downlevel ones) and
         // nothing more, whatever this machine could do - to find what a stricter driver refuses
@@ -144,6 +145,13 @@ impl Renderer {
             limits.max_sampled_textures_per_shader_stage >= ENHANCED_SAMPLED_TEXTURES,
             std::sync::atomic::Ordering::Relaxed,
         );
+        let shade_fits =
+            limits.max_sampled_textures_per_shader_stage >= CLOUD_SHADE_SAMPLED_TEXTURES;
+        CLOUD_SHADE_FITS.store(shade_fits, std::sync::atomic::Ordering::Relaxed);
+        if !shade_fits && limits.max_sampled_textures_per_shader_stage >= ENHANCED_SAMPLED_TEXTURES
+        {
+            log::info!("renderer: no texture slot left for the clouds' shade map on {}; the clouds dim the sun over the whole picture", info.name);
+        }
         // the shadow atlas is two maps wide: no wider than the card draws
         let shadow_size = shadow_size
             .min(limits.max_texture_dimension_2d / 2)
