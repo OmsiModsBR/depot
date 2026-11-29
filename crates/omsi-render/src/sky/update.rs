@@ -26,7 +26,7 @@ pub struct EnhancedUniform {
     /// rgb the moon disc's irradiance at the ground before the clouds, w how much of the
     /// starry sky shows (the city's lamps and the haze wash the faint stars out)
     pub moon_disc: [f32; 4],
-    /// rgb the sun's irradiance at the clouds' heights (`atmosphere::CLOUD_SUN_HEIGHTS`)
+    /// rgb the sun's irradiance at the clouds' heights (`atmosphere::cloud_sun_heights`)
     pub cloud_sun: [[f32; 4]; 4],
     /// rgb the moonlight on a surface facing the moon (after the clouds), w 1 while the
     /// shadow maps are the moon's (`Lighting::casts_moon_shadows`)

@@ -3,9 +3,9 @@
 use crate::lighting::{debug_view, tone_contrast, Lighting, CABIN_E, LAMP_E, WINDOW_RADIANCE};
 use crate::renderer::Renderer;
 use crate::sky::{
-    atmosphere, cloud_sun_transmittance, enhanced_sky_input, enhanced_weather_fog,
-    sky_input_differs, EnhancedUniform, ShadeInputs, CLOUD_LAYER_BASE, CLOUD_LAYER_TOP,
-    CLOUD_SHADE_ADAPT, FOG_FALLOFF, MOON_RADIUS, PROBE_MIPS, SUN_RADIUS,
+    atmosphere, cloud_layer_of, cloud_sun_transmittance, enhanced_sky_input, enhanced_weather_fog,
+    sky_input_differs, EnhancedUniform, ShadeInputs, CLOUD_SHADE_ADAPT, FOG_FALLOFF, MOON_RADIUS,
+    PROBE_MIPS, SUN_RADIUS,
 };
 use glam::{DVec3, Vec2, Vec3};
 
@@ -131,14 +131,22 @@ impl Renderer {
         // the clouds' shade map: drawn again when what it shows has changed, and the uniform
         // says where it lies; where the device has no slot for it the scene's sun is dimmed by
         // the clouds over the camera as before (`cloud_t`)
+        let (layer_base, layer_top) = cloud_layer_of(lighting.cloud_height, ro.z);
+        // (the sky cube holds clouds drawn at the old height: a new base draws it afresh)
+        if !((self.sky.cloud_base_drawn - layer_base).abs() <= 1.0) {
+            self.sky.cloud_base_drawn = layer_base;
+            if let Some(p) = self.sky.probe.as_mut() {
+                p.cube_filled = false;
+            }
+        }
         let shade_map = crate::gpu::cloud_shade_fits() && !crate::gpu::debug().no_cloud_shade;
         let (cloud_shade, cloud_layer) = if shade_map {
             let inputs = ShadeInputs {
                 light: lighting.sun_dir.normalize_or_zero(),
                 cover: lighting.cloud_density.clamp(0.0, 1.0),
                 offset: Vec2::new(lighting.cloud_offset[0], lighting.cloud_offset[1]),
-                base: CLOUD_LAYER_BASE,
-                top: CLOUD_LAYER_TOP,
+                base: layer_base,
+                top: layer_top,
                 camera: ro + cam_rel.as_dvec3(),
                 camera_z: cam_rel.z,
             };
@@ -156,10 +164,7 @@ impl Renderer {
             }
             self.sky.cloud_shade.state.uniform(&inputs)
         } else {
-            (
-                [0.0, 0.0, 1.0, 0.0],
-                [CLOUD_LAYER_BASE, CLOUD_LAYER_TOP, 0.0, 0.0],
-            )
+            ([0.0, 0.0, 1.0, 0.0], [layer_base, layer_top, 0.0, 0.0])
         };
         let st = self.sky.sky_state.as_ref().expect("sky state");
         // the exposure follows the light over a second or two (in log space); an offscreen
@@ -242,7 +247,7 @@ impl Renderer {
         let cam_w = ro + cam_rel.as_dvec3();
         let eye_off = match self.sky.probe.as_mut() {
             Some(p) => {
-                let to_clouds = (1400.0 - cam_rel.z as f64).max(120.0);
+                let to_clouds = (layer_base as f64 - cam_rel.z as f64).max(120.0);
                 let far = match p.cube_eye {
                     Some(e) if p.cube_filled => {
                         let m = cam_w - e;

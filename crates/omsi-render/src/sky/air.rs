@@ -24,8 +24,7 @@ pub const CLOUD_SHADOW_EROSION: f32 = 0.15;
 pub const CLOUD_SHADE_ADAPT: f32 = 0.25;
 
 pub fn cloud_sun_transmittance(shape: &[u8], lighting: &Lighting, cam_rel: Vec3, ro: DVec3) -> f32 {
-    const BOTTOM: f32 = 1400.0;
-    const TOP: f32 = 2800.0;
+    let (bottom, top) = super::cloud_layer_of(lighting.cloud_height, ro.z);
     const PERIOD: f32 = 13000.0;
     const SIGMA: f32 = 0.035;
     let s = lighting.sun_dir.normalize_or_zero();
@@ -74,8 +73,8 @@ pub fn cloud_sun_transmittance(shape: &[u8], lighting: &Lighting, cam_rel: Vec3,
         ro.y.rem_euclid(CLOUD_ORIGIN_PERIOD) as f32,
     );
     let drift = glam::Vec2::new(lighting.cloud_offset[0], lighting.cloud_offset[1]) * 2500.0;
-    let t0 = (BOTTOM - cam_rel.z).max(0.0) / s.z;
-    let t1 = ((TOP - cam_rel.z).max(0.0) / s.z).min(t0 + 12_000.0);
+    let t0 = (bottom - cam_rel.z).max(0.0) / s.z;
+    let t1 = ((top - cam_rel.z).max(0.0) / s.z).min(t0 + 12_000.0);
     let steps = 24;
     let ds = (t1 - t0) / steps as f32;
     let side = glam::Vec2::new(-s.y, s.x).normalize_or_zero();
@@ -92,7 +91,7 @@ pub fn cloud_sun_transmittance(shape: &[u8], lighting: &Lighting, cam_rel: Vec3,
         for k in 0..steps {
             let t = t0 + (k as f32 + 0.5) * ds;
             let p = cam_rel + s * t;
-            let h = (p.z - BOTTOM) / (TOP - BOTTOM);
+            let h = (p.z - bottom) / (top - bottom);
             if !(0.0..1.0).contains(&h) {
                 continue;
             }
@@ -200,6 +199,7 @@ pub fn enhanced_sky_input(lighting: &Lighting, city_glow: f32) -> (atmosphere::S
         moon_dir: lighting.moon_dir,
         moon_illum: lighting.moon_illum,
         city_glow,
+        cloud_base: super::cloud_base(lighting.cloud_height),
     };
     // (the disc in the sky: what the veil lets through of it as well)
     let veil_t = (-input.veil / s.z.max(0.03)).exp();
@@ -309,6 +309,7 @@ pub fn sky_input_differs(a: &atmosphere::SkyInput, b: &atmosphere::SkyInput) -> 
         || a.moon_dir.dot(b.moon_dir) < 0.9999
         || !near(a.moon_illum, b.moon_illum, 0.01)
         || !near(a.city_glow, b.city_glow, 0.01)
+        || !near(a.cloud_base, b.cloud_base, 1.0)
         || a.tint
             .iter()
             .zip(&b.tint)

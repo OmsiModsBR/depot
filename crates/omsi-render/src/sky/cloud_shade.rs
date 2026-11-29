@@ -18,10 +18,32 @@ use crate::gpu::{buffer_init, fullscreen_pipeline, sampler_entry, target_2d, uni
 use crate::sky::CLOUD_ORIGIN_PERIOD;
 use glam::{DVec2, DVec3, Vec2, Vec3};
 
-/// Heights (m, over the render origin as the sky shader's `CLOUD_BOTTOM` and `CLOUD_TOP`) of
-/// the cloud layer's base and top.
+/// The cloud layer's base (m over the ground) when the weather names none, and its depth:
+/// 1400-2800 m, the cumulus layer of a fair day.
 pub const CLOUD_LAYER_BASE: f32 = 1400.0;
-pub const CLOUD_LAYER_TOP: f32 = 2800.0;
+pub const CLOUD_LAYER_DEPTH: f32 = 1400.0;
+pub const CLOUD_LAYER_TOP: f32 = CLOUD_LAYER_BASE + CLOUD_LAYER_DEPTH;
+
+/// The highest base (m) the layer is put at: above it the cumulus is no longer one.
+const MAX_BASE: f32 = 6000.0;
+
+/// The layer's base for the weather's cloud height (`Lighting::cloud_height`, the base in
+/// metres over the ground): the number itself, with no floor - a low ceiling of 270 m is
+/// drawn at 270 m - and the default where it names none (zero, negative or not a number).
+pub fn cloud_base(height: f32) -> f32 {
+    if height.is_finite() && height > 0.0 {
+        height.min(MAX_BASE)
+    } else {
+        CLOUD_LAYER_BASE
+    }
+}
+
+/// The layer's base and top in the renderer's frame (m over the render origin, whose
+/// height over the ground is `origin_z`): what the sky shaders and the map are given.
+pub fn cloud_layer_of(height: f32, origin_z: f64) -> (f32, f32) {
+    let base = cloud_base(height) - origin_z as f32;
+    (base, base + CLOUD_LAYER_DEPTH)
+}
 
 /// The map's side in texels.
 pub const CLOUD_SHADE_TEXELS: u32 = 1024;

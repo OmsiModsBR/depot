@@ -108,19 +108,19 @@ soft edge widens with height.
 
 ### Tests for User Story 3
 
-- [ ] T020 [P] [US3] [ph 2] GPU test in `crates/omsi-render/tests/cloud_shade.rs`: the same heap at base 1000 m and 3000 m; the 10-90 % edge width on flat ground at 3000 m is at least twice the width at 1000 m (SC-004, FR-007)
-- [ ] T021 [P] [US3] [ph 2] Test in `crates/omsi-render/tests/sky_clouds.rs`: the drawn clouds' base follows `Lighting::cloud_height` (300 m and 3000 m); heights 0, negative and NaN fall back to 1400 m without a panic or a log at warn level (FR-006, contract)
+- [x] T020 [P] [US3] [ph 2] GPU test in `crates/omsi-render/tests/cloud_shade.rs`: the same heap at base 1000 m and 3000 m; the 10-90 % edge width on flat ground at 3000 m is at least twice the width at 1000 m (SC-004, FR-007)
+- [x] T021 [P] [US3] [ph 2] Test in `crates/omsi-render/tests/sky_clouds.rs`: the drawn clouds' base follows `Lighting::cloud_height` (300 m and 3000 m); heights 0, negative and NaN fall back to 1400 m without a panic or a log at warn level (FR-006, contract)
 - [ ] T022 [P] [US3] [ph 2] GPU test: a receiver above a 300 m base (a tower reaching into the layer) is shaded by its depth in the layer (research R-2, spec edge case)
 
 ### Implementation for User Story 3
 
-- [ ] T023 [US3] [ph 2] Replace `CLOUD_BOTTOM`/`CLOUD_TOP` constants in `crates/omsi-render/src/shaders/sky/sky_light.wgsl` (and their users) with the uniform's base/top (`cloud_layer.xy`); top = base + 1400 m (research R-11)
-- [ ] T024 [US3] [ph 2] Fill base/top from `Lighting::cloud_height` with the fallback in `crates/omsi-render/src/renderer/sky.rs`; pass the same base/top to `cloud_sun_transmittance` in `crates/omsi-render/src/sky/air.rs`
-- [ ] T025 [US3] [ph 2] Redraw the sky cube and the map when the base changes by more than 1 m (`crates/omsi-render/src/renderer/sky.rs`, `modes/enhanced/cloud_shade.rs`)
-- [ ] T026 [US3] [ph 2] Blur radius from height: `(base - ground under camera) * (0.0047 + K_SCATTER)` with `K_SCATTER = 0.01` as one named constant in `modes/enhanced/cloud_shade.rs` (research R-4)
+- [x] T023 [US3] [ph 2] Replace `CLOUD_BOTTOM`/`CLOUD_TOP` constants in `crates/omsi-render/src/shaders/sky/sky_light.wgsl` (and their users) with the uniform's base/top (`cloud_layer.xy`); top = base + 1400 m (research R-11)
+- [x] T024 [US3] [ph 2] Fill base/top from `Lighting::cloud_height` with the fallback in `crates/omsi-render/src/renderer/sky.rs`; pass the same base/top to `cloud_sun_transmittance` in `crates/omsi-render/src/sky/air.rs`
+- [x] T025 [US3] [ph 2] Redraw the sky cube and the map when the base changes by more than 1 m (`crates/omsi-render/src/renderer/sky.rs`, `modes/enhanced/cloud_shade.rs`)
+- [x] T026 [US3] [ph 2] Blur radius from height: `(base - ground under camera) * (0.0047 + K_SCATTER)` with `K_SCATTER = 0.01` as one named constant in `modes/enhanced/cloud_shade.rs` (research R-4)
 
-- [ ] T043 [P] [US3] [ph 2] GPU test in `crates/omsi-render/tests/sky_clouds.rs`: base 300 m, camera at 600 m (above the layer) and at 500 m (inside it): clouds are drawn below/around the camera, and their shade on a 0 m ground matches their drawn positions (FR-005, quickstart Q9)
-- [ ] T044 [US3] [ph 2] In `cloud_layer` (`crates/omsi-render/src/shaders/sky/sky_light.wgsl`), drop the early return for a camera above the base: start the march at the camera inside the layer, and march down through the layer for directions below the horizon when the camera is above it (research R-11, finding U1)
+- [x] T043 [P] [US3] [ph 2] GPU test in `crates/omsi-render/tests/sky_clouds.rs`: base 300 m, camera at 600 m (above the layer) and at 500 m (inside it): clouds are drawn below/around the camera, and their shade on a 0 m ground matches their drawn positions (FR-005, quickstart Q9)
+- [x] T044 [US3] [ph 2] In `cloud_layer` (`crates/omsi-render/src/shaders/sky/sky_light.wgsl`), drop the early return for a camera above the base: start the march at the camera inside the layer, and march down through the layer for directions below the horizon when the camera is above it (research R-11, finding U1)
 
 ---
 

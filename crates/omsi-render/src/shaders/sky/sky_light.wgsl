@@ -3,7 +3,8 @@
 
 // Clouds: a ray-marched volume on the curved Earth, built the way Guerrilla's Horizon Zero
 // Dawn clouds are (and bevy-volumetric-clouds and Frostbite after them):
-// * the layer is a spherical shell 1400-2800 m over the ground of an Earth of 6371 km, so
+// * the layer is a spherical shell (the weather's cloud height up, 1400 m deep; 1400-2800 m
+//   when it names none) over the ground of an Earth of 6371 km, so
 //   the clouds sink to the horizon and thin out into the distance as real ones do;
 // * the shape map (clouds.rs: Perlin cut by Worley cells, repeating every 13 km) says where
 //   the heaps stand and how much cover each needs to appear; its blue channel and a height
@@ -20,8 +21,6 @@
 // The sky cube keeps the result in a fixed world frame (lib.rs `SKY_CUBE_SIZE`): each
 // redraw starts the steps at another random point and is blended into what is there, so
 // the grain of a few dozen steps averages out over the frames.
-const CLOUD_BOTTOM: f32 = 1400.0;
-const CLOUD_TOP: f32 = 2800.0;
 const EARTH_R: f32 = 6371000.0;
 const CLOUD_STEPS: i32 = 56;
 // Extinction per metre of the densest cloud.
@@ -33,6 +32,15 @@ const CLOUD_EDGE_SOFTNESS: f32 = 0.12;
 const CLOUD_BOTTOM_SOFTNESS: f32 = 0.2;
 const CLOUD_MAX_DIST: f32 = 60000.0;
 const CLOUD_MS_GAIN: f32 = 2.4;
+
+// The layer's base and top (m over the render origin, `enh.cloud_layer`).
+fn cloud_bottom() -> f32 {
+    return enh.cloud_layer.x;
+}
+
+fn cloud_top() -> f32 {
+    return enh.cloud_layer.y;
+}
 
 @group(1) @binding(6) var t_cloud_shape: texture_2d<f32>;
 @group(1) @binding(7) var t_cloud_detail: texture_3d<f32>;
@@ -85,7 +93,7 @@ fn cloud_shell(d: vec3<f32>, h: f32) -> f32 {
 // The sun's irradiance at height z (as `cloud_height` gives it) in the cloud layer:
 // between the base, middle and top of `enh.cloud_sun`.
 fn cloud_sun_at(z: f32) -> vec3<f32> {
-    let t = clamp((z - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM), 0.0, 1.0) * 2.0;
+    let t = clamp((z - cloud_bottom()) / (cloud_top() - cloud_bottom()), 0.0, 1.0) * 2.0;
     return select(mix(enh.cloud_sun[1].rgb, enh.cloud_sun[2].rgb, t - 1.0), mix(enh.cloud_sun[0].rgb, enh.cloud_sun[1].rgb, t), t < 1.0);
 }
 
@@ -134,17 +142,37 @@ fn cloud_sigma(p: vec3<f32>, h: f32, coverage: f32, lod: f32, detail: bool) -> f
 // The clouds towards d in front of `below` (the sky behind them): rgb the picture, a how
 // much the clouds cover.
 fn cloud_layer(d: vec3<f32>, below: vec3<f32>, pix: f32) -> vec4<f32> {
-    if (camera.clouds.x <= 0.001 || d.z <= -0.01 || camera.cam_pos.z + eye_off.z > CLOUD_BOTTOM) {
+    let cz = camera.cam_pos.z + eye_off.z;
+    let bottom = cloud_bottom();
+    let top = cloud_top();
+    // (from above the base the layer is seen from inside or from over it, and the clouds
+    // lie below the horizon too)
+    if (camera.clouds.x <= 0.001 || (d.z <= -0.01 && cz <= bottom)) {
         return vec4<f32>(below, 0.0);
     }
     let sd = normalize(camera.sun_dir.xyz);
     // a closed cover (or a sky that rain or snow falls from) is the grey deck of the table
     let closed = max(smoothstep(0.85, 1.0, camera.clouds.x), enh.weather.w);
-    let t0 = cloud_shell(d, CLOUD_BOTTOM);
-    if (t0 < 0.0 || t0 > CLOUD_MAX_DIST) {
+    // the ray's way through the layer: from the base up to the top (camera under it), from
+    // the camera to where it leaves (inside it), or from the top down to the base (over it)
+    let tb = cloud_shell(d, bottom);
+    let tt = cloud_shell(d, top);
+    var t0 = 0.0;
+    var t1 = 0.0;
+    if (cz <= bottom) {
+        t0 = tb;
+        t1 = tt;
+    } else if (cz < top) {
+        t0 = 0.0;
+        t1 = select(tt, tb, d.z < 0.0 && tb > 0.0);
+    } else {
+        t0 = tt;
+        t1 = select(t0 + 12000.0, tb, tb > 0.0);
+    }
+    if (t0 < 0.0 || t1 <= t0 || t0 > CLOUD_MAX_DIST) {
         return vec4<f32>(below, 0.0);
     }
-    let t1 = min(cloud_shell(d, CLOUD_TOP), min(t0 + 12000.0, CLOUD_MAX_DIST + 6000.0));
+    t1 = min(t1, min(t0 + 12000.0, CLOUD_MAX_DIST + 6000.0));
     let ds = (t1 - t0) / f32(CLOUD_STEPS);
     // how many texels of the shape map a pixel spans where the ray meets the clouds
     let lod = log2(max(t0 * pix * f32(textureDimensions(t_cloud_shape).x) / CLOUD_SHAPE_PERIOD, 1.0));
@@ -162,7 +190,7 @@ fn cloud_layer(d: vec3<f32>, below: vec3<f32>, pix: f32) -> vec4<f32> {
     let steps = trips(CLOUD_STEPS);
     for (var i = 0; i < steps; i = i + 1) {
         let p = vec3<f32>(cloud_ground(d, t), cloud_height(d, t));
-        let h = (p.z - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
+        let h = (p.z - cloud_bottom()) / (cloud_top() - cloud_bottom());
         let sigma = cloud_sigma(p, h, coverage, lod, true);
         if (sigma > 1e-6) {
             // the sunlight reaching p through the cloud towards the sun
@@ -172,7 +200,7 @@ fn cloud_layer(d: vec3<f32>, below: vec3<f32>, pix: f32) -> vec4<f32> {
             let light_steps = trips(6);
             for (var k = 0; k < light_steps; k = k + 1) {
                 let q = p + sd * lt;
-                let hq = (q.z - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
+                let hq = (q.z - cloud_bottom()) / (cloud_top() - cloud_bottom());
                 if (hq >= 1.0) {
                     break;
                 }
@@ -216,7 +244,7 @@ fn cloud_layer(d: vec3<f32>, below: vec3<f32>, pix: f32) -> vec4<f32> {
     let dist = select(t0, hit / max(hit_w, 1e-4), hit_w > 1e-4);
     let aerial = 1.0 - exp(-dist / 22000.0);
     let fade = 1.0 - smoothstep(40000.0, CLOUD_MAX_DIST, dist);
-    let horizon_fade = smoothstep(-0.01, 0.02, d.z);
+    let horizon_fade = select(smoothstep(-0.01, 0.02, d.z), 1.0, cz > bottom);
     let a = (1.0 - trans) * fade * horizon_fade;
     acc = mix(acc, below * (1.0 - trans), aerial) * fade * horizon_fade;
     var col = acc + (1.0 - a) * below;
