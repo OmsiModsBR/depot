@@ -156,10 +156,10 @@ switches shadows off but shades through the map.
 
 **Independent test**: quickstart Q5; moon case of `cloud_shade`.
 
-- [ ] T034 [P] [US5] [ph 4] GPU test in `crates/omsi-render/tests/cloud_shade.rs` (and `moonlight.rs` regression): moon up, sun down, `Cumulus 3`: a point under a heap gets < 10 % of the moonlight, a point in a gap > 90 %; `Overcast` < 5 % everywhere (FR-016, SC-009)
-- [ ] T035 [US5] [ph 4] Draw the map for the moon when `Lighting::casts_moon_shadows()` holds and the sun is down (`cloud_light = 1`), for the sun otherwise, in `modes/enhanced/cloud_shade.rs` (research R-8)
-- [ ] T036 [US5] [ph 4] Multiply the moon term (`enh.moon_light` and its shadow) by `cloud_shade_at(in.world)` when `cloud_light == 1` in `enhanced.wgsl`
-- [ ] T037 [US5] [ph 4] Replace `moon_disc * (1.0 - 0.9 * oc)` by plain `moon_disc` (the map removes the moonlight, a closed deck included) in `crates/omsi-render/src/sky/atmosphere.rs` (FR-017); the exposure at night reads the moon's transmittance at the camera with the same 0.25 share
+- [x] T034 [P] [US5] [ph 4] GPU test in `crates/omsi-render/tests/cloud_shade.rs` (and `moonlight.rs` regression): moon up, sun down, `Cumulus 3`: a point under a heap gets < 10 % of the moonlight, a point in a gap > 90 %; `Overcast` < 5 % everywhere (FR-016, SC-009)
+- [x] T035 [US5] [ph 4] Draw the map for the moon when `Lighting::casts_moon_shadows()` holds and the sun is down (`cloud_light = 1`), for the sun otherwise, in `modes/enhanced/cloud_shade.rs` (research R-8)
+- [x] T036 [US5] [ph 4] Multiply the moon term (`enh.moon_light` and its shadow) by `cloud_shade_at(in.world)` when `cloud_light == 1` in `enhanced.wgsl`
+- [x] T037 [US5] [ph 4] Replace `moon_disc * (1.0 - 0.9 * oc)` by plain `moon_disc` (the map removes the moonlight, a closed deck included) in `crates/omsi-render/src/sky/atmosphere.rs` (FR-017); the exposure at night reads the moon's transmittance at the camera with the same 0.25 share
 
 ---
 

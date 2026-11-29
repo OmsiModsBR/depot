@@ -154,6 +154,23 @@ fn render_with(
     overcast: f32,
     rain: f32,
 ) -> Vec<f32> {
+    render_night_or_day(renderer, scene, cover, offset, overcast, rain, false)
+}
+
+/// By night: the sun well down, a full moon high.
+fn render_night(renderer: &mut Renderer, scene: &mut Scene, cover: f32, overcast: f32) -> Vec<f32> {
+    render_night_or_day(renderer, scene, cover, [0.0, 0.0], overcast, 0.0, true)
+}
+
+fn render_night_or_day(
+    renderer: &mut Renderer,
+    scene: &mut Scene,
+    cover: f32,
+    offset: [f32; 2],
+    overcast: f32,
+    rain: f32,
+    night: bool,
+) -> Vec<f32> {
     const SIZE: u32 = 48;
     let camera = Camera {
         position: DVec3::new(0.0, 0.0, 1000.0),
@@ -169,7 +186,13 @@ fn render_with(
         shadows: false,
         fog_density: 0.0,
         sun_intensity: 1.0,
-        sun_dir: Vec3::new(0.3, 0.2, 0.9).normalize(),
+        sun_dir: if night {
+            Vec3::new(0.3, 0.2, -0.5).normalize()
+        } else {
+            Vec3::new(0.3, 0.2, 0.9).normalize()
+        },
+        moon_dir: Vec3::new(0.3, 0.2, 0.9).normalize(),
+        moon_illum: if night { 1.0 } else { 0.0 },
         cloud_density: cover,
         cloud_offset: offset,
         overcast,
@@ -366,4 +389,25 @@ fn the_basic_scene_shader_drops_the_suns_soft_shadow_and_keeps_the_clouds_shade(
     assert!(lean.contains("shadow = 1.0;"));
     assert!(lean.contains("cloud_shade_at(in.world)"));
     assert_eq!(lean.matches("sun_shadow_soft(in.world").count(), 1);
+}
+
+/// By night the clouds put the moonlight out where they stand, as they do the sun's (FR-016).
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn the_moonlight_reaches_the_field_through_the_gaps_in_the_clouds() {
+    let mut renderer = renderer();
+    let mut scene = field(&mut renderer);
+    let clear = spread(&render_night(&mut renderer, &mut scene, 0.0, 0.0));
+    let broken = spread(&render_night(&mut renderer, &mut scene, 0.75, 0.0));
+    let closed = spread(&render_night(&mut renderer, &mut scene, 1.0, 1.0));
+    eprintln!("night: clear {clear:?} broken {broken:?} closed {closed:?}");
+    assert!(clear.1 / clear.0 < 1.2, "an even field: {clear:?}");
+    assert!(
+        broken.1 / broken.0 > 1.25,
+        "lit and shaded patches: {broken:?}"
+    );
+    assert!(
+        closed.1 < broken.1,
+        "a closed deck keeps no moonlight: {closed:?}"
+    );
 }
