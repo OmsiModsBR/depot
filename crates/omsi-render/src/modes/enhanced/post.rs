@@ -18,6 +18,7 @@ pub fn encode_post(parts: PostParts<'_>) {
         msaa,
         fxaa: fxaa_opt,
         instant_exposure,
+        hold_exposure,
         exposure_log,
         overlay_pipeline_1x,
         scene,
@@ -72,7 +73,7 @@ pub fn encode_post(parts: PostParts<'_>) {
                 0.2,
                 m[2],
                 m[3],
-                if instant_exposure || dt <= 0.0 {
+                if (instant_exposure && !hold_exposure) || dt <= 0.0 {
                     1.0
                 } else {
                     0.0
@@ -124,7 +125,7 @@ pub fn encode_post(parts: PostParts<'_>) {
             // the exposure: meter the smallest level, move the adapted value towards it
             // (the window's picture only: a mirror is graded with the window's exposure,
             // as the eye that looks into it is adapted to the street)
-            if lead_view {
+            if lead_view && !hold_exposure {
                 PostPass::new("post", &adaptation.meter_view).draw(
                     encoder,
                     &post.meter,

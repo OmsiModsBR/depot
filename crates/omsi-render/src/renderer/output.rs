@@ -41,7 +41,11 @@ impl Renderer {
                 self.overlay_hook.take(),
             )
         });
+        // (a player's screenshot shows the window's picture, exposure included: taking it does
+        // not reset what the eye has adapted to)
+        self.hold_exposure = !with_interface && self.adaptation.exposure.is_some();
         let out = self.render_image_inner(scene, width, height, camera, lighting, rig);
+        self.hold_exposure = false;
         if let Some((overlays, overlay_res, hook)) = held {
             scene.overlays = overlays;
             scene.overlay_res = overlay_res;

@@ -226,6 +226,8 @@ impl Renderer {
                 .ln();
         let target = full + (shaded - full) * CLOUD_SHADE_ADAPT;
         let log_exposure = match self.adaptation.exposure {
+            // (a screenshot of the window: as adapted)
+            Some(e) if self.hold_exposure => e,
             // (the eye takes to brighter light within a second, to the dark over several:
             // the cones' light adaptation is fast, their dark adaptation slow)
             Some(e) if !self.instant_exposure && dt > 0.0 => {
