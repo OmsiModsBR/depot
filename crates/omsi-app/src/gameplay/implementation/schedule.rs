@@ -3928,13 +3928,11 @@ impl PlannedTrip {
     /// boarded only when the shown terminus was on their stop's line record, and the IBIS
     /// was given the next trip with a line meanwhile.
     pub fn is_works_trip(&self) -> bool {
-        self.line.trim().is_empty()
-            && !self
-                .stops
-                .iter()
-                .skip(1)
-                .take(self.stops.len().saturating_sub(2))
-                .any(|s| s.stops)
+        let between = self
+            .stops
+            .get(1..self.stops.len().saturating_sub(1))
+            .unwrap_or_default();
+        self.line.trim().is_empty() && !between.iter().any(|s| s.stops)
     }
 
     /// Give every stop the way the trip runs through it: in from the stop before, out to
