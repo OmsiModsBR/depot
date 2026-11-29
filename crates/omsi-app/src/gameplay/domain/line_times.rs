@@ -3,7 +3,7 @@
 //! tours (`TTData/*.ttl`) say when each trip leaves and `schedule::TripTimes` says when it is at
 //! each station, the same figures the AI buses of the game run by.
 
-use crate::gameplay::schedule::{trip_stations, TripTimes};
+use crate::gameplay::schedule::TripTimes;
 use omsi_timetable::TimetableData;
 use std::collections::HashMap;
 use std::path::Path;
@@ -211,7 +211,7 @@ impl LineTimes {
                     let key = number.to_lowercase();
                     let sheet = out.entry(key.clone()).or_default();
                     let run = *made.entry((key.clone(), ti)).or_insert_with(|| {
-                        let ids = trip_stations(trip);
+                        let ids = trip.station_ids();
                         let name = |k: usize| {
                             let id = ids[k];
                             trip.stations_legacy
@@ -246,14 +246,7 @@ impl LineTimes {
                                 k == 0 || k + 1 == ids.len() || dwell(k).is_none_or(|d| d > 0.0)
                             })
                             .collect();
-                        let times = if trip.profiles.is_empty() {
-                            vec![TripTimes::new(&ids, None, &link)]
-                        } else {
-                            trip.profiles
-                                .iter()
-                                .map(|p| TripTimes::new(&ids, Some(p), &link))
-                                .collect()
-                        };
+                        let times = TripTimes::per_profile(trip, &link);
                         sheet.runs.push(Run {
                             stops,
                             listed,
