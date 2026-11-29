@@ -5,7 +5,9 @@
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use omsi_geometry::MeshData;
 use omsi_render::testing::internals::sky::cloud_shade::{ShadeInputs, ShadeState};
-use omsi_render::testing::internals::sky::{CLOUD_LAYER_BASE, CLOUD_LAYER_TOP};
+use omsi_render::testing::internals::sky::{
+    cloud_base, cloud_layer_of, CLOUD_LAYER_BASE, CLOUD_LAYER_DEPTH, CLOUD_LAYER_TOP,
+};
 use omsi_render::{AlphaMode, Camera, Lighting, RenderOptions, Renderer, Scene, ShadingPath};
 use omsi_texture::Image;
 
@@ -249,4 +251,37 @@ fn the_scene_shader_without_the_map_slot_is_valid_and_leaves_binding_21_out() {
         .binding
         .as_ref()
         .is_some_and(|b| b.group == 0 && b.binding == 21)));
+}
+
+#[test]
+fn the_layer_stands_where_the_weather_puts_it_and_falls_back_to_the_default() {
+    // a low ceiling is drawn at its own height, with no floor, and a high one too
+    assert_eq!(cloud_base(270.0), 270.0);
+    assert_eq!(cloud_base(3000.0), 3000.0);
+    // no number, a negative one or no number at all: the fair-day layer
+    for none in [0.0, -5.0, f32::NAN, f32::INFINITY] {
+        assert_eq!(cloud_base(none), CLOUD_LAYER_BASE, "{none}");
+    }
+    // the layer is 1400 m deep, in the frame of a render origin 100 m up
+    let (base, top) = cloud_layer_of(270.0, 100.0);
+    assert_eq!((base, top), (170.0, 170.0 + CLOUD_LAYER_DEPTH));
+}
+
+#[test]
+fn the_map_is_drawn_again_when_the_layer_moves() {
+    let mut state = ShadeState::default();
+    let now = inputs();
+    state.drawn(&now, 0.6);
+    let (b, t) = cloud_layer_of(300.0, 0.0);
+    let low = ShadeInputs {
+        base: b,
+        top: t,
+        ..now
+    };
+    assert!(state.due(&low));
+    // half a metre is not worth a draw
+    let mut nudged = now;
+    nudged.base += 0.5;
+    nudged.top += 0.5;
+    assert!(!state.due(&nudged));
 }

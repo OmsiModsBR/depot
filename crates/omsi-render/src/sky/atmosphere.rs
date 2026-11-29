@@ -127,6 +127,9 @@ pub struct SkyInput {
     pub moon_illum: f32,
     /// How much a city's lamps light its own sky at night (0 open country .. 1 a city).
     pub city_glow: f32,
+    /// The cumulus layer's base over the ground (m): the clouds' light is the sun's at this
+    /// height, the middle of the layer and its top, 1400 m above.
+    pub cloud_base: f32,
 }
 
 impl Default for SkyInput {
@@ -147,6 +150,7 @@ impl Default for SkyInput {
             moon_dir: Vec3::new(0.0, -0.5, -0.866),
             moon_illum: 0.0,
             city_glow: 1.0,
+            cloud_base: 1400.0,
         }
     }
 }
@@ -617,8 +621,12 @@ impl RawSky {
     }
 }
 
-/// Heights over the ground (m) of `SkyState::sun_at` (sky_light.wgsl's cloud layer).
-pub const CLOUD_SUN_HEIGHTS: [f32; 4] = [1400.0, 2100.0, 2800.0, 7000.0];
+/// Heights over the ground (m) of `SkyState::sun_at` for a layer based at `base`
+/// (sky_light.wgsl's cloud layer, 1400 m deep): its base, middle and top, and the high thin
+/// layer's.
+pub fn cloud_sun_heights(base: f32) -> [f32; 4] {
+    [base, base + 700.0, base + 1400.0, 7000.0]
+}
 
 /// Irradiance on a horizontal surface from the upper half of a sky table.
 fn horizontal_irradiance(lut: &[Vec3]) -> Vec3 {
@@ -706,7 +714,7 @@ impl SkyState {
         let sun_at = {
             let air = Aerosol::of(input);
             let table = depth_table(air.height);
-            let mut at = CLOUD_SUN_HEIGHTS.map(|h| {
+            let mut at = cloud_sun_heights(input.cloud_base).map(|h| {
                 wb(SUN_E0 * transmittance(table.lookup(OBSERVER_H + h, s.z), &air)) * tint[0]
             });
             // (the cumulus layer lies under the veil, the high layer is the veil)

@@ -20,6 +20,8 @@ pub struct SkyResources {
     /// much of the sun the clouds let through over the camera now (smoothed).
     pub cloud_shape_cpu: Vec<u8>,
     pub cloud_sun: Option<f32>,
+    /// The layer base (render-frame metres) the sky cube was drawn for.
+    pub cloud_base_drawn: f32,
     pub sky_mesh: (wgpu::Buffer, wgpu::Buffer, u32),
     pub sky_lut: wgpu::Texture,
     pub sky_lut_view: wgpu::TextureView,
@@ -421,6 +423,7 @@ impl SkyResources {
             cloud_sampler,
             cloud_shape_cpu,
             cloud_sun: None,
+            cloud_base_drawn: f32::NAN,
             sky_mesh,
         }
     }

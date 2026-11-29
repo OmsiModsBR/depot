@@ -13,8 +13,8 @@ fn enhanced_sky(in: VsOut) -> vec4<f32> {
     // the cube is drawn from its own eye (lib.rs Probe::cube_eye): look the clouds' base up
     // from there, so the sky does not slide with a camera that moved since
     var ld = d;
-    let tb = cloud_shell(d, CLOUD_BOTTOM);
-    if (tb > 0.0 && camera.cam_pos.z < CLOUD_BOTTOM) {
+    let tb = cloud_shell(d, cloud_bottom());
+    if (tb > 0.0 && camera.cam_pos.z < cloud_bottom()) {
         ld = normalize(d * min(tb, CLOUD_MAX_DIST) - enh.eye.xyz);
     }
     let cube = textureSampleLevel(t_sky_cube, s_lin, vec3<f32>(ld.x, ld.z, ld.y), 0.0);
