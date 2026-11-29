@@ -2,6 +2,10 @@
 // table scale): rgb, and how much cloud covers the direction.
 @group(0) @binding(17) var t_sky_cube: texture_cube<f32>;
 
+// How far under the layer's base (m) the clouds are marched for each pixel instead of read
+// from the sky cube.
+const CLOUD_LIVE_MARGIN: f32 = 150.0;
+
 @fragment
 fn fs_enhanced(in: VsOut) -> @location(0) vec4<f32> {
     return enhanced_sky(in);
@@ -10,15 +14,33 @@ fn fs_enhanced(in: VsOut) -> @location(0) vec4<f32> {
 fn enhanced_sky(in: VsOut) -> vec4<f32> {
     let d = normalize(in.dir);
     let pre = enh.exposure.x;
-    // the cube is drawn from its own eye (lib.rs Probe::cube_eye): look the clouds' base up
-    // from there, so the sky does not slide with a camera that moved since
-    var ld = d;
-    let tb = cloud_shell(d, cloud_bottom());
-    if (tb > 0.0 && camera.cam_pos.z < cloud_bottom()) {
-        ld = normalize(d * min(tb, CLOUD_MAX_DIST) - enh.eye.xyz);
+    // The clouds of the cube are seen from its eye with the parallax taken out, which holds
+    // while they are far: with the camera inside the layer or within a few tens of metres
+    // of its base (a low ceiling, a hill top) the clouds are close, the correction fails
+    // and the picture smears from the zenith as the camera moves. There the clouds are
+    // marched for the pixel, the way the cube is drawn, with a fixed noise for the start.
+    let pix = max(length(dpdx(d)), length(dpdy(d)));
+    var col: vec3<f32>;
+    var cloud_cover: f32;
+    if (camera.clouds.x > 0.001 && camera.cam_pos.z > cloud_bottom() - CLOUD_LIVE_MARGIN) {
+        cloud_jitter = fract(52.9829189 * fract(dot(in.clip.xy, vec2<f32>(0.06711056, 0.00583715))));
+        let c = cloud_layer(d, sky_table(d), pix);
+        let h0 = camera.cam_pos.z - enh.fog.z;
+        let a = air_of(d, 30000.0, h0, h0 + 30000.0 * max(d.z, 0.0), 0.0);
+        col = c.rgb * a.a + a.rgb;
+        cloud_cover = c.a;
+    } else {
+        // the cube is drawn from its own eye (lib.rs Probe::cube_eye): look the clouds' base up
+        // from there, so the sky does not slide with a camera that moved since
+        var ld = d;
+        let tb = cloud_shell(d, cloud_bottom());
+        if (tb > 0.0 && camera.cam_pos.z < cloud_bottom()) {
+            ld = normalize(d * min(tb, CLOUD_MAX_DIST) - enh.eye.xyz);
+        }
+        let cube = textureSampleLevel(t_sky_cube, s_lin, vec3<f32>(ld.x, ld.z, ld.y), 0.0);
+        col = cube.rgb * enh.ground.w;
+        cloud_cover = cube.a;
     }
-    let cube = textureSampleLevel(t_sky_cube, s_lin, vec3<f32>(ld.x, ld.z, ld.y), 0.0);
-    var col = cube.rgb * enh.ground.w;
     var sun_px = vec3<f32>(0.0);
     // the sun: a limb-darkened disc as bright as its irradiance spread over its size,
     // behind whatever cloud there is
@@ -29,13 +51,13 @@ fn enhanced_sky(in: VsOut) -> vec4<f32> {
         let x = clamp(acos(clamp(cosang, -1.0, 1.0)) / r, 0.0, 1.5);
         let disc = 1.0 - smoothstep(0.85, 1.1, x);
         let limb = 1.0 - 0.6 * (1.0 - sqrt(max(1.0 - min(x, 1.0) * min(x, 1.0), 0.0)));
-        let cover = cube.a;
+        let cover = cloud_cover;
         let h0 = camera.cam_pos.z - enh.fog.z;
         let t = air_of(d, 30000.0, h0, h0 + 30000.0 * max(d.z, 0.0), 0.0).a;
         let l = enh.sun_disc.rgb / (PI * r * r) * disc * limb * (1.0 - cover) * enh.lights.w * t;
         sun_px = l;
     }
-    col = col + night_sky(d, cube.a, dpdx(d), dpdy(d));
+    col = col + night_sky(d, cloud_cover, dpdx(d), dpdy(d));
     // the dome is drawn pre-exposed; the disc only a little over white: the eye's glare round
     // it is drawn from its light (fog_lamps.wgsl `sun_glare`), and from the disc's pixels
     // as well the glow would have counted it twice
