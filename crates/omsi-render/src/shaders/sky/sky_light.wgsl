@@ -440,10 +440,12 @@ const SHADE_TEXELS: f32 = 1024.0;
 const SHADE_SIZE: f32 = 12000.0;
 const SHADE_EROSION: f32 = 0.15;
 const SHADE_STEPS: i32 = 24;
+// The light the map is drawn for: the sun, or the moon by night (xyz, towards it).
+@group(0) @binding(18) var<uniform> shade_light: vec4<f32>;
 
 @fragment
 fn fs_cloud_shade(in: FsIn) -> @location(0) vec4<f32> {
-    let s = normalize(camera.sun_dir.xyz);
+    let s = normalize(shade_light.xyz);
     if (s.z <= 0.02 || camera.clouds.x <= 0.001) {
         return vec4<f32>(1.0);
     }

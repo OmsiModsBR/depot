@@ -491,9 +491,23 @@ fn cloud_map_texel(uv: vec2<f32>) -> f32 {
 const CLOUD_MAP_SIZE: f32 = 12000.0;
 const CLOUD_MAP_PERIOD: f32 = 70000.0;
 
+// The map's light: 1 in `cloud_shade.w` for the sun, 2 for the moon (by night).
 fn cloud_shade_at(world: vec3<f32>) -> f32 {
-    let s = camera.sun_dir.xyz;
-    if (enh.cloud_shade.w < 0.5 || s.z <= 0.02) {
+    if (enh.cloud_shade.w < 0.5 || enh.cloud_shade.w > 1.5) {
+        return 1.0;
+    }
+    return cloud_shade_along(world, camera.sun_dir.xyz);
+}
+
+fn cloud_moon_shade_at(world: vec3<f32>) -> f32 {
+    if (enh.cloud_shade.w < 1.5) {
+        return 1.0;
+    }
+    return cloud_shade_along(world, enh.moon.xyz);
+}
+
+fn cloud_shade_along(world: vec3<f32>, s: vec3<f32>) -> f32 {
+    if (s.z <= 0.02) {
         return 1.0;
     }
     let base = enh.cloud_layer.x;
@@ -984,6 +998,8 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
             if (enh.moon_light.w > 0.5) {
                 ms = sun_shadow_soft(in.world, n, thin);
             }
+            // (the clouds' shade, when the map is drawn for the moon)
+            ms = ms * cloud_moon_shade_at(in.world);
             let leaf = sf.albedo / PI;
             if (thin) {
                 direct = direct + em * ms * leaf * (0.42 + 0.3 * max(nlm, 0.0));

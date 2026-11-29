@@ -141,9 +141,26 @@ impl Renderer {
             }
         }
         let shade_map = crate::gpu::cloud_shade_fits() && !crate::gpu::debug().no_cloud_shade;
-        let (cloud_shade, cloud_layer) = if shade_map {
+        // by night, with the sun down and the moon up, the map is the moon's: the clouds put
+        // its light out as they do the sun's (a lighting whose sun is the moon is what the
+        // transmittance and the map are worked out from)
+        let moon_dir = lighting.moon_dir.normalize_or_zero();
+        let moon_lighting = (lighting.hdr()
+            && lighting.sun_dir.normalize_or_zero().z <= 0.02
+            && moon_dir.z > 0.02
+            && lighting.moon_illum > 0.0)
+            .then(|| Lighting {
+                sun_dir: moon_dir,
+                ..lighting.clone()
+            });
+        let moon_map = shade_map && moon_lighting.is_some();
+        let light_lighting = moon_lighting
+            .as_ref()
+            .filter(|_| moon_map)
+            .unwrap_or(lighting);
+        let (mut cloud_shade, cloud_layer) = if shade_map {
             let inputs = ShadeInputs {
-                light: lighting.sun_dir.normalize_or_zero(),
+                light: light_lighting.sun_dir.normalize_or_zero(),
                 cover: lighting
                     .cloud_density
                     .clamp(0.0, 1.0)
@@ -160,7 +177,8 @@ impl Renderer {
                 let mut sum = 0.0;
                 for (i, j) in (-1..=1).flat_map(|i| (-1..=1).map(move |j| (i, j))) {
                     let at = cam_rel + Vec3::new(i as f32, j as f32, 0.0) * 4000.0;
-                    sum += cloud_sun_transmittance(&self.sky.cloud_shape_cpu, lighting, at, ro);
+                    sum +=
+                        cloud_sun_transmittance(&self.sky.cloud_shape_cpu, light_lighting, at, ro);
                 }
                 self.sky
                     .cloud_shade
@@ -169,6 +187,15 @@ impl Renderer {
             self.sky.cloud_shade.state.uniform(&inputs)
         } else {
             ([0.0, 0.0, 1.0, 0.0], [layer_base, layer_top, 0.0, 0.0])
+        };
+        if moon_map && cloud_shade[3] > 0.5 {
+            cloud_shade[3] = 2.0;
+        }
+        // the moonlight through the clouds over the camera: the exposure follows a quarter of
+        // it, and a device with no map dims the moon's light by it everywhere
+        let moon_t = match &moon_lighting {
+            Some(l) => cloud_sun_transmittance(&self.sky.cloud_shape_cpu, l, cam_rel, ro),
+            None => 1.0,
         };
         let st = self.sky.sky_state.as_ref().expect("sky state");
         // the exposure follows the light over a second or two (in log space); an offscreen
@@ -193,9 +220,10 @@ impl Renderer {
             None => st.e_rest,
         };
         let full = atmosphere::exposure_for(st.e_sun + e_rest).max(1e-6).ln();
-        let shaded = atmosphere::exposure_for(st.e_sun * cloud_t + e_rest)
-            .max(1e-6)
-            .ln();
+        let shaded =
+            atmosphere::exposure_for(st.e_sun * cloud_t + e_rest - st.e_moon * (1.0 - moon_t))
+                .max(1e-6)
+                .ln();
         let target = full + (shaded - full) * CLOUD_SHADE_ADAPT;
         let log_exposure = match self.adaptation.exposure {
             // (the eye takes to brighter light within a second, to the dark over several:
@@ -333,16 +361,19 @@ impl Renderer {
                 .to_array(),
             cloud_shade,
             cloud_layer,
-            moon_light: st
-                .moon_light
-                .extend(
-                    if self.options.sun_shadows && lighting.casts_moon_shadows() {
-                        1.0
-                    } else {
-                        0.0
-                    },
-                )
-                .to_array(),
+            moon_light: (if shade_map {
+                st.moon_light
+            } else {
+                st.moon_light * moon_t
+            })
+            .extend(
+                if self.options.sun_shadows && lighting.casts_moon_shadows() {
+                    1.0
+                } else {
+                    0.0
+                },
+            )
+            .to_array(),
             moon_disc: st
                 .moon_disc
                 .extend((1.0 - 0.18 * (st.input.haze - 1.0).max(0.0)).clamp(0.2, 1.0) * 0.55)

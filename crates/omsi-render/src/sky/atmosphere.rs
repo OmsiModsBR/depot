@@ -193,6 +193,9 @@ pub struct SkyState {
     /// The part of `e_rest` that stands for the lamps round the viewer when nothing better
     /// is known (the renderer measures them: `view_lamp_light`).
     pub e_artificial: f32,
+    /// The moonlight's part of `e_rest` (luminance on a horizontal surface), which a cloud's
+    /// shade can take like the sun's.
+    pub e_moon: f32,
 }
 
 /// Optical depth per unit coefficient (Rayleigh, Mie, ozone) along a ray from altitude h
@@ -834,7 +837,9 @@ impl SkyState {
         let sky_horizontal_open = horizontal_irradiance(&lut);
         // the moon itself lights the street (no shadow of its own: it comes in as part of
         // the sky's light, from its direction)
-        let moon_light = moon_disc * (1.0 - 0.9 * oc) * smoothstep(-0.02, 0.06, m.z);
+        // (the clouds' shade map takes it from where a cloud, a closed deck included, stands in
+        // its way)
+        let moon_light = moon_disc * smoothstep(-0.02, 0.06, m.z);
         let sky_horizontal = sky_horizontal_open + moon_light * m.z.max(0.0);
         // The SH of the upper half as a street sees it: the lowest part of the sky is hidden
         // behind houses and trees, which throw back what the sun and the sky give them -
@@ -940,6 +945,7 @@ impl SkyState {
         // (the rest as a surface facing up gets it from the sky and the clouds in it)
         // (a village's few lamps keep less light round the viewer than a city's streets)
         let e_artificial = ARTIFICIAL * input.city_glow.clamp(0.3, 1.0);
+        let e_moon = moon_light.dot(LUM) * m.z.max(0.0);
         let e_rest = sh_irradiance(&sh, Vec3::Z)
             .dot(LUM)
             .max(sky_horizontal.dot(LUM))
@@ -960,6 +966,7 @@ impl SkyState {
             e_rest,
             moon_light,
             e_artificial,
+            e_moon,
         }
     }
 }
