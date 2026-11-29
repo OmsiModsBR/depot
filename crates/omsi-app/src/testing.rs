@@ -317,7 +317,7 @@ pub mod radio {
     pub use crate::gameplay::implementation::radio::*;
 }
 pub mod wire_sounds {
-    pub use crate::gameplay::implementation::wire_sounds::excerpt;
+    pub use crate::gameplay::implementation::wire_sounds::{excerpt, loud_cracks};
 }
 pub mod rain {
     pub use crate::weather::rain::*;
