@@ -103,6 +103,8 @@ pub fn station_along(
 }
 
 impl TripTimes {
+    /// The times of a trip through `stations`, its legs timed by the station links alone
+    /// (see [`TripTimes::with_distances`]).
     pub fn new(
         stations: &[i64],
         profile: Option<&TripProfile>,
@@ -327,6 +329,7 @@ impl Trip {
         let f = CfgFile::read(path)?;
         Ok(Self::parse(&f))
     }
+
     /// The trip's stations: its `[station_typ2]` objects, else the objects of its `[station]`
     /// records (a type-1 trip), in order.
     pub fn station_ids(&self) -> Vec<i64> {
@@ -351,10 +354,10 @@ impl Trip {
     }
 
     /// The `[station]` records that name a station object, with that object.
-    fn legacy_records(&self) -> impl Iterator<Item = (i64, &Vec<String>)> {
+    fn legacy_records(&self) -> impl Iterator<Item = (i64, &[String])> {
         self.stations_legacy
             .iter()
-            .filter_map(|r| Some((r.first()?.trim().parse::<i64>().ok()?, r)))
+            .filter_map(|r| Some((r.first()?.trim().parse::<i64>().ok()?, r.as_slice())))
     }
 
     pub fn parse(f: &CfgFile) -> Trip {
