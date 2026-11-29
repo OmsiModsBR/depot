@@ -537,10 +537,17 @@ fn who_boards_the_players_bus() {
         ),
         None
     );
+    // (a works trip: no line, every station on the way passed)
     let works = Takes::Duty {
         trip: Arc::new(DutyTrip::of(
             &testing::schedule::PlannedTrip {
                 line: String::new(),
+                stops: planned
+                    .stops
+                    .iter()
+                    .cloned()
+                    .map(|s| testing::schedule::PlannedStop { stops: false, ..s })
+                    .collect(),
                 ..planned.clone()
             },
             Some(&names),
@@ -558,6 +565,29 @@ fn who_boards_the_players_bus() {
             &works
         ),
         None
+    );
+    // a trip whose file leaves the line out but serves its stops takes them by the duty
+    let no_line = Takes::Duty {
+        trip: Arc::new(DutyTrip::of(
+            &testing::schedule::PlannedTrip {
+                line: String::new(),
+                ..planned.clone()
+            },
+            Some(&names),
+        )),
+        next: 0,
+        done: false,
+    };
+    assert_eq!(
+        fit(
+            10,
+            &here,
+            Some("Kirche"),
+            &set(&["Endstation"]),
+            shown,
+            &no_line
+        ),
+        Some(Fit::Duty)
     );
     assert_eq!(
         fit(

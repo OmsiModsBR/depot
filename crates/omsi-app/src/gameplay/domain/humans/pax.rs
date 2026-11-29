@@ -231,7 +231,8 @@ pub struct DutyTrip {
     pub departure: f64,
     /// Its terminus as the timetable has it: what the stops' line records list.
     pub terminus: String,
-    /// It has a line: not a works trip to or from the depot (whose stations it passes).
+    /// It carries passengers: not a works trip to or from the depot (whose stations it
+    /// passes, see `PlannedTrip::is_works_trip`).
     pub public: bool,
     /// Its stops in order: the object, its timetable name (what the destinations of the
     /// people waiting are made of) and whether the bus stops there.
