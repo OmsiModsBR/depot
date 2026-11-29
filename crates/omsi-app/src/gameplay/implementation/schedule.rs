@@ -48,16 +48,6 @@ pub fn station_targets(
     named
 }
 
-pub(crate) fn trip_stations(trip: &omsi_timetable::Trip) -> Vec<i64> {
-    if !trip.stations.is_empty() {
-        return trip.stations.clone();
-    }
-    trip.stations_legacy
-        .iter()
-        .filter_map(|s| s.first().and_then(|id| id.trim().parse::<i64>().ok()))
-        .collect()
-}
-
 /// A type-1 station names its entry in the trip's .ttr, not just a nearby pole.
 /// In Recife, paired boarding/alighting boxes sit on opposite sides of the same
 /// path; a platform-side search across the whole route can move one to another visit.
@@ -67,7 +57,7 @@ pub fn trip_station_steps(
     steps: usize,
 ) -> Vec<Option<usize>> {
     if !track || !trip.stations.is_empty() {
-        return vec![None; trip_stations(trip).len()];
+        return vec![None; trip.station_ids().len()];
     }
     trip.stations_legacy
         .iter()
@@ -308,21 +298,11 @@ impl Schedule {
         let times: Vec<Vec<TripTimes>> = data
             .trips
             .iter()
-            .map(|t| {
-                let stations = trip_stations(t);
-                if t.profiles.is_empty() {
-                    vec![TripTimes::new(&stations, None, &link_length)]
-                } else {
-                    t.profiles
-                        .iter()
-                        .map(|p| TripTimes::new(&stations, Some(p), &link_length))
-                        .collect()
-                }
-            })
+            .map(|t| TripTimes::per_profile(t, &link_length))
             .collect();
         let mut visits: HashMap<i64, Vec<(usize, usize)>> = HashMap::new();
         for (ti, t) in data.trips.iter().enumerate() {
-            for (k, sid) in trip_stations(t).iter().enumerate() {
+            for (k, sid) in t.station_ids().iter().enumerate() {
                 visits.entry(*sid).or_default().push((ti, k));
             }
         }
@@ -508,7 +488,7 @@ impl Schedule {
         let served = data
             .trips
             .iter()
-            .flat_map(|t| trip_stations(t).into_iter().skip(1))
+            .flat_map(|t| t.station_ids().into_iter().skip(1))
             .collect();
         let mut s = Schedule {
             max_priority: i32::from(crate::settings::Settings::load().ai_priority_scheduled),
@@ -1276,7 +1256,7 @@ impl Schedule {
     /// The stations departure `i` serves whoever wants them or not (`[profile_otherstopping]`
     /// 1 or 4), and those it serves when it would be early (3), by object id.
     fn special_stops(&self, i: usize) -> (Vec<i64>, Vec<i64>) {
-        let stations = trip_stations(&self.data.trips[self.departures[i].trip]);
+        let stations = self.data.trips[self.departures[i].trip].station_ids();
         let kinds = &self.times_of(i).kinds;
         let of = |want: &[u8]| -> Vec<i64> {
             stations
@@ -1556,7 +1536,7 @@ impl Schedule {
         let slots = self.slots(
             world,
             traffic,
-            &self.steps_of(trip_name, &trip_stations(trip)).0,
+            &self.steps_of(trip_name, &trip.station_ids()).0,
             None,
         );
         let complete = !slots.contains(&Slot::Waiting);
@@ -1581,7 +1561,7 @@ impl Schedule {
         else {
             return Vec::new();
         };
-        let (steps, _) = self.steps_of(trip_name, &trip_stations(trip));
+        let (steps, _) = self.steps_of(trip_name, &trip.station_ids());
         let cands: Vec<Option<&Vec<usize>>> = steps
             .iter()
             .map(|st| {
@@ -1632,7 +1612,7 @@ impl Schedule {
     /// bus into the oncoming traffic. Only trips whose route is wholly loaded are judged.
     pub fn check_routes(&self, world: &World, traffic: &mut Traffic) {
         for trip in &self.data.trips {
-            let (steps, _) = self.steps_of(&trip.name, &trip_stations(trip));
+            let (steps, _) = self.steps_of(&trip.name, &trip.station_ids());
             Self::add_twins(traffic, &steps);
             let lanes: Vec<usize> = self
                 .slots(world, traffic, &steps, None)
@@ -1653,7 +1633,7 @@ impl Schedule {
             (0, 0, 0, 0, 0, 0, 0);
         let mut bad_length = 0;
         for trip in &self.data.trips {
-            let stations = trip_stations(trip);
+            let stations = trip.station_ids();
             let (steps, _) = self.steps_of(&trip.name, &stations);
             let slots = self.slots(world, traffic, &steps, None);
             if slots.contains(&Slot::Waiting) || steps.is_empty() {
@@ -1869,7 +1849,7 @@ impl Schedule {
                     continue;
                 }
                 let tt = self.times_of(i);
-                let stations = trip_stations(&self.data.trips[d.trip]);
+                let stations = self.data.trips[d.trip].station_ids();
                 for (k, sid) in stations.iter().enumerate() {
                     let due = d.time + tt.stations.get(k).map(|s| s.0).unwrap_or(0.0);
                     if !(tod - 60.0..=tod + PAX_SPAWN_AHEAD).contains(&due)
@@ -1901,7 +1881,7 @@ impl Schedule {
             self.data
                 .trips
                 .iter()
-                .map(|t| (trip_stations(t), t.terminus.trim().to_string())),
+                .map(|t| (t.station_ids(), t.terminus.trim().to_string())),
             name_of,
         )
     }
@@ -2021,7 +2001,7 @@ impl Schedule {
             }
             // only a trip with stops has a first stop to wait at: a flight (TXL.ttl, every
             // ten minutes) would take off a quarter of an hour early
-            let Some(first) = trip_stations(&self.data.trips[d.trip]).first().copied() else {
+            let Some(first) = self.data.trips[d.trip].station_ids().first().copied() else {
                 continue;
             };
             if d.time > tod + LAYOVER_SHARED {
@@ -2265,7 +2245,7 @@ impl Schedule {
 
     fn ai_timetable(&self, i: usize) -> crate::gameplay::bus_service::AiTimetable {
         let trip = &self.data.trips[self.departures[i].trip];
-        let ids = trip_stations(trip);
+        let ids = trip.station_ids();
         let names = self.trip_stop_names(self.departures[i].trip);
         let times = &self.times_of(i).stations;
         let departure = self.dep_time(i);
@@ -2305,7 +2285,7 @@ impl Schedule {
         let trip_name = trip.name.clone();
         // (the [station] records of a type-1 trip as well: Novi Sad's buses have no others,
         // and without them they drove past every stop)
-        let stations = trip_stations(trip);
+        let stations = trip.station_ids();
         // the timetable's times at the stations (see `TripTimes`)
         let departure = self.dep_time(i);
         let tt = self.times_of(i).clone();
@@ -2593,7 +2573,8 @@ impl Schedule {
             let line = self.display_line(i);
             let terminus = self.data.trips[self.departures[i].trip].terminus.clone();
             let names = self.trip_stop_names(self.departures[i].trip);
-            let last_stop = trip_stations(&self.data.trips[self.departures[i].trip])
+            let last_stop = self.data.trips[self.departures[i].trip]
+                .station_ids()
                 .last()
                 .copied();
             let (always, early) = self.special_stops(i);
@@ -2837,7 +2818,8 @@ impl Schedule {
         }
         let names = self.trip_stop_names(self.departures[i].trip);
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let last_stop = trip_stations(&self.data.trips[self.departures[i].trip])
+        let last_stop = self.data.trips[self.departures[i].trip]
+            .station_ids()
             .last()
             .copied();
         let (always, early) = self.special_stops(i);
@@ -4049,7 +4031,7 @@ impl Schedule {
             let times = &self.times[ti][usize::try_from(tt.profile)
                 .unwrap_or(0)
                 .min(self.times[ti].len() - 1)];
-            for (i, id) in trip_stations(trip).iter().enumerate() {
+            for (i, id) in trip.station_ids().iter().enumerate() {
                 if !times.stops.get(i).copied().unwrap_or(true) {
                     continue;
                 }
@@ -4301,7 +4283,8 @@ impl Schedule {
             let times = &self.times[ti][usize::try_from(tt.profile)
                 .unwrap_or(0)
                 .min(self.times[ti].len() - 1)];
-            let stops = trip_stations(trip)
+            let stops = trip
+                .station_ids()
                 .iter()
                 .enumerate()
                 .map(|(i, id)| {
@@ -4567,7 +4550,10 @@ impl Schedule {
                 let Some(&i) = self.car_departure.get(&car.id) else {
                     continue;
                 };
-                if trip_stations(&self.data.trips[self.departures[i].trip]).is_empty() {
+                if self.data.trips[self.departures[i].trip]
+                    .station_ids()
+                    .is_empty()
+                {
                     continue;
                 }
                 let next = car
@@ -4682,7 +4668,7 @@ impl Schedule {
     /// The station names of trip `ti`, for picking its route in the depot file.
     fn trip_stop_names(&self, ti: usize) -> Vec<String> {
         let trip = &self.data.trips[ti];
-        trip_stations(trip)
+        trip.station_ids()
             .iter()
             .enumerate()
             .map(|(i, id)| self.station_name(trip, i, *id))

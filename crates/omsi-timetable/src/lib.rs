@@ -77,10 +77,63 @@ pub struct TripTimes {
     pub duration: f64,
 }
 
+/// A missing station link counts this long (m) when the trip gives no distances itself.
+pub const MISSING_LINK_LENGTH: f64 = 500.0;
+
+/// The distance (m) along the trip to each of `stations`, from the first: each leg is the
+/// station link's length, else the difference of the trip's own distances (`authored`, see
+/// [`Trip::station_distances`]), else [`MISSING_LINK_LENGTH`]. Maps whose `StnLinks.cfg`
+/// is empty (only its header) time their type-1 trips by the distances in the `.ttp`; with
+/// 500 m for every leg the stops were spread evenly over the trip, and buses on time
+/// reached the close-together stops early and stood at each one.
+pub fn station_along(
+    stations: &[i64],
+    authored: Option<&[f64]>,
+    link_length: &dyn Fn(i64, i64) -> Option<f64>,
+) -> Vec<f64> {
+    let authored = authored.filter(|d| d.len() == stations.len());
+    let mut along = vec![0.0f64; stations.len()];
+    for i in 1..stations.len() {
+        let leg = link_length(stations[i - 1], stations[i])
+            .or_else(|| authored.map(|d| d[i] - d[i - 1]).filter(|l| *l > 0.0))
+            .unwrap_or(MISSING_LINK_LENGTH);
+        along[i] = along[i - 1] + leg.max(1.0);
+    }
+    along
+}
+
 impl TripTimes {
     pub fn new(
         stations: &[i64],
         profile: Option<&TripProfile>,
+        link_length: &dyn Fn(i64, i64) -> Option<f64>,
+    ) -> TripTimes {
+        Self::with_distances(stations, profile, None, link_length)
+    }
+
+    /// The times of `trip` under each of its profiles (one set, without a profile, for a
+    /// trip that has none), its legs timed by the station links and else by its own
+    /// distances.
+    pub fn per_profile(
+        trip: &Trip,
+        link_length: &dyn Fn(i64, i64) -> Option<f64>,
+    ) -> Vec<TripTimes> {
+        let stations = trip.station_ids();
+        let authored = trip.station_distances();
+        let times = |p| Self::with_distances(&stations, p, authored.as_deref(), link_length);
+        if trip.profiles.is_empty() {
+            vec![times(None)]
+        } else {
+            trip.profiles.iter().map(|p| times(Some(p))).collect()
+        }
+    }
+
+    /// As [`TripTimes::new`], with the trip's own distances to time the legs that have no
+    /// station link (see [`station_along`]).
+    pub fn with_distances(
+        stations: &[i64],
+        profile: Option<&TripProfile>,
+        authored: Option<&[f64]>,
         link_length: &dyn Fn(i64, i64) -> Option<f64>,
     ) -> TripTimes {
         let n = stations.len();
@@ -121,14 +174,7 @@ impl TripTimes {
         if n > 1 && arr[n - 1].is_none() && dep[n - 1].is_none() {
             arr[n - 1] = Some(duration);
         }
-        // the distance to every station along the links (a missing link counts 500 m)
-        let mut along = vec![0.0f64; n];
-        for i in 1..n {
-            along[i] = along[i - 1]
-                + link_length(stations[i - 1], stations[i])
-                    .unwrap_or(500.0)
-                    .max(1.0);
-        }
+        let along = station_along(stations, authored, link_length);
         let timed: Vec<usize> = (0..n)
             .filter(|&i| arr[i].is_some() || dep[i].is_some())
             .collect();
@@ -281,6 +327,36 @@ impl Trip {
         let f = CfgFile::read(path)?;
         Ok(Self::parse(&f))
     }
+    /// The trip's stations: its `[station_typ2]` objects, else the objects of its `[station]`
+    /// records (a type-1 trip), in order.
+    pub fn station_ids(&self) -> Vec<i64> {
+        if !self.stations.is_empty() {
+            return self.stations.clone();
+        }
+        self.legacy_records().map(|(id, _)| id).collect()
+    }
+
+    /// How far along the trip (m) each station of [`Trip::station_ids`] lies, as a type-1
+    /// trip's `[station]` records give it (their sixth line, counted from the start of the
+    /// trip's track). None for a `[station_typ2]` trip, or when a record has no readable
+    /// distance.
+    pub fn station_distances(&self) -> Option<Vec<f64>> {
+        if !self.stations.is_empty() {
+            return None;
+        }
+        self.legacy_records()
+            .map(|(_, r)| r.get(5).and_then(|v| v.trim().parse::<f64>().ok()))
+            .collect::<Option<Vec<f64>>>()
+            .filter(|d| !d.is_empty())
+    }
+
+    /// The `[station]` records that name a station object, with that object.
+    fn legacy_records(&self) -> impl Iterator<Item = (i64, &Vec<String>)> {
+        self.stations_legacy
+            .iter()
+            .filter_map(|r| Some((r.first()?.trim().parse::<i64>().ok()?, r)))
+    }
+
     pub fn parse(f: &CfgFile) -> Trip {
         let mut t = Trip {
             path: f.path.clone(),

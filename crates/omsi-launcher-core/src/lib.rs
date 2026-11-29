@@ -2170,31 +2170,29 @@ fn lines_on(map_dir: &Path, date: &str) -> Result<Vec<LineInfo>> {
                         ))
                     })
                     .collect();
-                let stations: Vec<i64> = if trip.stations.is_empty() {
-                    legacy.iter().map(|x| x.0).collect()
-                } else {
-                    trip.stations.clone()
-                };
+                let stations = trip.station_ids();
                 // the times the game runs the trip by: the profile's own minutes, the rest
-                // shared out by the lengths of the station links
-                let times = omsi_timetable::TripTimes::new(&stations, profile, &|a, b| {
+                // shared out by the lengths of the station links (else the trip's own
+                // distances)
+                let link = |a: i64, b: i64| {
                     data.stn_links
                         .iter()
                         .find(|k| k.from_id == a && k.to_id == b)
                         .map(|k| k.length)
-                });
+                };
+                let authored = trip.station_distances();
+                let times = omsi_timetable::TripTimes::with_distances(
+                    &stations,
+                    profile,
+                    authored.as_deref(),
+                    &link,
+                );
                 let duration = times.duration;
-                // (how far it runs: a missing link counts 500 m, as for the times)
-                let total: f64 = stations
-                    .windows(2)
-                    .map(|w| {
-                        data.stn_links
-                            .iter()
-                            .find(|k| k.from_id == w[0] && k.to_id == w[1])
-                            .map(|k| k.length.max(1.0))
-                            .unwrap_or(500.0)
-                    })
-                    .sum::<f64>()
+                // (how far it runs: measured as for the times)
+                let total = omsi_timetable::station_along(&stations, authored.as_deref(), &link)
+                    .last()
+                    .copied()
+                    .unwrap_or(0.0)
                     .max(1.0);
                 let mut stops = Vec::new();
                 for (i, id) in stations.iter().enumerate() {
