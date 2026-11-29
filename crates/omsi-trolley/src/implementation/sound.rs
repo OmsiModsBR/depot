@@ -134,6 +134,7 @@ impl PoleSim {
                 self.sounds.push(WireSound {
                     kind,
                     position: p.truncate().extend(shoe.z),
+                    length: None,
                 });
             }
             // passed by without touching: it sounds where a shoe came nearest. With no shoe
@@ -158,6 +159,7 @@ impl PoleSim {
                 self.sounds.push(WireSound {
                     kind,
                     position: p.truncate().extend(wire_z.unwrap_or(p.z)),
+                    length: None,
                 });
             }
             let release = s.cross_trigger_radius + SWITCH_RELEASE;
@@ -182,6 +184,7 @@ impl PoleSim {
                 self.sounds.push(WireSound {
                     kind: WireSoundKind::Cross,
                     position: p.truncate().extend(z),
+                    length: None,
                 });
             }
             self.near_object = near.map(|(p, _)| p);
@@ -230,7 +233,11 @@ impl PoleSim {
     fn spark(&mut self, i: usize, sp: &SparkParams, audible: bool, kind: WireSoundKind, at: DVec3) {
         self.spark_left[i] = self.between(sp.duration);
         if audible {
-            self.sounds.push(WireSound { kind, position: at });
+            self.sounds.push(WireSound {
+                kind,
+                position: at,
+                length: Some(self.spark_left[i]),
+            });
         }
     }
 

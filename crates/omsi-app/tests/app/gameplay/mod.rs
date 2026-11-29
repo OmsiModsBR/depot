@@ -11,3 +11,4 @@ mod player;
 mod schedule;
 mod schedule_paper;
 mod traffic;
+mod wire_sounds;

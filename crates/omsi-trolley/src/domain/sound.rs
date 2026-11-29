@@ -100,4 +100,7 @@ pub struct WireSound {
     pub kind: WireSoundKind,
     /// Where, in the world.
     pub position: DVec3,
+    /// How long it is heard (seconds): a spark crackles as long as it flashes, an excerpt
+    /// of its recording. None: the whole recording.
+    pub length: Option<f64>,
 }

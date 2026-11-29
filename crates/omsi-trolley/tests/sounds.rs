@@ -366,6 +366,11 @@ fn shoes_spark_now_and_then_under_power_and_more_often_in_the_rain() {
     assert!(sparks(&rain) > sparks(&dry), "rain: {}", sparks(&rain));
     assert!(dry.spark_frames > 0, "the sparks flash");
     assert_eq!(sparks(&coasting), 0, "no spark without power");
+    // each crackles as long as it flashes (28 to 70 ms), not the whole recording
+    for s in dry.sounds.iter().filter(|s| s.kind == WireSoundKind::Spark) {
+        let len = s.length.expect("a spark's length");
+        assert!((0.028..=0.070).contains(&len), "spark heard for {len} s");
+    }
     assert_eq!(coasting.spark_frames, 0);
 }
 
