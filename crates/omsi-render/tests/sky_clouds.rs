@@ -86,7 +86,8 @@ fn a_camera_over_or_inside_the_layer_sees_clouds_round_it_and_below() {
             / a.len() as f32
     };
     // base 300 m; over the layer (600 m) looking down, and inside it (500 m) looking along
-    for (z, pitch) in [(600.0, -45.0), (500.0, 0.0)] {
+    // (and just under it, where the clouds are marched for the pixel, not read from the cube)
+    for (z, pitch) in [(600.0, -45.0), (500.0, 0.0), (260.0, 60.0), (150.0, 60.0)] {
         let clear = sky_picture(&mut renderer, &mut scene, z, pitch, 300.0, 0.0);
         let cloudy = sky_picture(&mut renderer, &mut scene, z, pitch, 300.0, 0.75);
         assert!(
@@ -94,4 +95,65 @@ fn a_camera_over_or_inside_the_layer_sees_clouds_round_it_and_below() {
             "clouds are drawn from z {z}, pitch {pitch}"
         );
     }
+}
+
+/// A player's screenshot (`render_scene_to_image`) shows the window's picture and leaves
+/// what the eye has adapted to alone: taking one used to set the exposure to the light at
+/// once, so the picture on screen jumped in brightness right after (a notice was shown at
+/// that moment).
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn a_screenshot_does_not_reset_the_exposure_of_the_window() {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let mut renderer = pollster::block_on(Renderer::new_with(
+        &instance,
+        None,
+        Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+        RenderOptions {
+            msaa: 1,
+            ssao: false,
+            fxaa: false,
+            render_scale: 1.0,
+            ..Default::default()
+        },
+    ))
+    .expect("test renderer");
+    let mut scene = renderer.new_scene();
+    let sky = renderer.add_texture(&mut scene, &Image::solid([90, 140, 220, 255]), false);
+    renderer.set_sky_textures(&mut scene, [sky, sky, sky]);
+    let camera = Camera {
+        position: DVec3::new(0.0, 0.0, 10.0),
+        yaw: 0.0,
+        pitch: 10.0,
+        roll: 0.0,
+        fov_deg: 90.0,
+        near: 1.0,
+        far: 20_000.0,
+    };
+    let light = |sun_z: f32| Lighting {
+        path: ShadingPath::Hdr,
+        shadows: false,
+        fog_density: 0.0,
+        sun_dir: Vec3::new(0.3, 0.2, sun_z).normalize(),
+        ..Default::default()
+    };
+    // the window has adapted to the night; the light is now day, and the screenshot is taken
+    renderer
+        .render_to_image(&mut scene, 32, 32, &camera, &light(-0.5))
+        .unwrap();
+    let night = renderer.adaptation.exposure.expect("adapted");
+    renderer
+        .render_scene_to_image(&mut scene, 32, 32, &camera, &light(0.9))
+        .unwrap();
+    assert_eq!(
+        renderer.adaptation.exposure,
+        Some(night),
+        "the screenshot leaves the adaptation alone"
+    );
+    // a picture on its own still sets it where the light puts it
+    renderer
+        .render_to_image(&mut scene, 32, 32, &camera, &light(0.9))
+        .unwrap();
+    assert!(renderer.adaptation.exposure != Some(night));
 }

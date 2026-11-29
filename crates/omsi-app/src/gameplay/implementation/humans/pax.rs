@@ -277,7 +277,7 @@ impl DutyTrip {
             name: trip.name.clone(),
             departure: trip.departure,
             terminus: trip.terminus.trim().to_string(),
-            public: !trip.line.trim().is_empty(),
+            public: !trip.is_works_trip(),
             stops: trip
                 .stops
                 .iter()

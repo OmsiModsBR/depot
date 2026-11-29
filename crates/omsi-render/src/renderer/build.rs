@@ -231,6 +231,7 @@ impl Renderer {
             rain_reflection: None,
             last_frame: None,
             instant_exposure: false,
+            hold_exposure: false,
             // (OMSI_RENDER_CLOCK=<s>: the animations' clock starts that far on - offscreen
             // stills of moving things, the windy trees, at different moments)
             started: std::time::Instant::now()

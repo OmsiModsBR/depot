@@ -118,6 +118,8 @@ pub struct PostParts<'a> {
     pub msaa: u32,
     pub fxaa: bool,
     pub instant_exposure: bool,
+    /// The picture is a screenshot of the window's: its adaptation is not touched.
+    pub hold_exposure: bool,
     /// The exposure log, when this picture is sampled into it (the window's, the device
     /// not lost).
     pub exposure_log: Option<&'a mut ExposureLog>,

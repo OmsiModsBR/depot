@@ -3922,6 +3922,19 @@ const DIR_REACH: f64 = 20.0;
 const DIR_COS: f64 = 0.5;
 
 impl PlannedTrip {
+    /// A works trip (to or from the depot, `Betriebsfahrt`): no line of its own and no stop
+    /// served on the way, its stations all passed (`[profile_otherstopping] 2`). A trip whose
+    /// file simply leaves the line out but serves its stops carries passengers: its people
+    /// boarded only when the shown terminus was on their stop's line record, and the IBIS
+    /// was given the next trip with a line meanwhile.
+    pub fn is_works_trip(&self) -> bool {
+        let between = self
+            .stops
+            .get(1..self.stops.len().saturating_sub(1))
+            .unwrap_or_default();
+        self.line.trim().is_empty() && !between.iter().any(|s| s.stops)
+    }
+
     /// Give every stop the way the trip runs through it: in from the stop before, out to
     /// the stop after.
     pub fn set_dirs(&mut self) {
@@ -4844,12 +4857,12 @@ impl PlayerDuty {
         self.done
     }
 
-    /// Service/depot legs have no public line and use the HOF's
+    /// Service/depot legs (see [`PlannedTrip::is_works_trip`]) use the HOF's
     /// `Betriebsfahrt` destination. They remain part of the duty, but the
     /// player's IBIS should use the next public leg while the bus is waiting.
     pub fn trip_for_ibis(&self) -> (&PlannedTrip, usize) {
         let current = self.trip();
-        if !current.line.trim().is_empty() {
+        if !current.is_works_trip() {
             return (
                 current,
                 self.next_stop.min(current.stops.len().saturating_sub(1)),
@@ -4859,7 +4872,7 @@ impl PlayerDuty {
             .trips
             .iter()
             .skip(self.trip_index + 1)
-            .find(|trip| !trip.line.trim().is_empty());
+            .find(|trip| !trip.is_works_trip());
         match next {
             Some(trip) => (trip, 0),
             None => (

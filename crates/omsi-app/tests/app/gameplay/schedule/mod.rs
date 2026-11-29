@@ -2100,6 +2100,28 @@ fn ibis_skips_a_service_leg_for_the_player_display() {
 }
 
 #[test]
+fn a_trip_without_a_line_that_serves_its_stops_is_not_a_works_trip() {
+    let stops = [
+        (0.0, 100.0, 100.0),
+        (100.0, 200.0, 200.0),
+        (200.0, 300.0, 300.0),
+    ];
+    let mut trip = planned(100.0, &stops);
+    trip.line.clear();
+    assert!(!trip.is_works_trip(), "it serves its middle stop");
+    // every station on the way passed: a depot run
+    trip.stops[1].stops = false;
+    assert!(trip.is_works_trip());
+    // with a line it is a passenger trip whatever it serves
+    trip.line = "5".into();
+    assert!(!trip.is_works_trip());
+    // without a line and no stop in between: taken as a works trip, as before
+    let mut short = planned(100.0, &stops[..2]);
+    short.line.clear();
+    assert!(short.is_works_trip());
+}
+
+#[test]
 fn the_player_picks_the_trip_to_start_with() {
     let trips = vec![
         planned(4.0 * 3600.0 + 7.0 * 60.0, &[(0.0, 0.0, 0.0)]),
