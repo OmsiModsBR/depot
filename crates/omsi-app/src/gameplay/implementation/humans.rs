@@ -2732,9 +2732,10 @@ impl Humans {
             .keys()
             .copied()
             .filter(|&l| {
-                net.lanes[l].takes_strollers()
-                    && (net.lanes[l].start() - center).truncate().length() < STROLL_RADIUS * 0.9
-                    && net.lanes[l].length() > 4.0
+                let lane = &net.lanes[l];
+                lane.allows_strollers()
+                    && (lane.start() - center).truncate().length() < STROLL_RADIUS * 0.9
+                    && lane.length() > 4.0
             })
             .collect();
         let crowd = (lanes.len() as f32 / 120.0).clamp(0.6, 3.0);

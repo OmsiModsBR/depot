@@ -219,12 +219,12 @@ fn pavement_rules_keep_strollers_off() {
         2.0,
     );
     l.density = 1.0;
-    assert!(l.takes_strollers());
+    assert!(l.allows_strollers());
     l.density = 0.0;
-    assert!(!l.takes_strollers());
+    assert!(!l.allows_strollers());
     l.density = 1.0;
     l.no_cars = true;
-    assert!(!l.takes_strollers());
+    assert!(!l.allows_strollers());
     // a road lane never takes them, whatever its rules
     let mut road = LaneBuilder::polyline(
         vec![DVec3::ZERO, DVec3::new(0.0, 50.0, 0.0)],
@@ -232,7 +232,7 @@ fn pavement_rules_keep_strollers_off() {
         3.0,
     );
     road.density = 1.0;
-    assert!(!road.takes_strollers());
+    assert!(!road.allows_strollers());
 }
 
 #[test]
