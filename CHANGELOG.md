@@ -46,7 +46,7 @@ Releases are published manually after review; see [docs/VERSIONING.md](docs/VERS
 
 ### Timetable and AI traffic
 
-- **Fixed.** On maps whose `StnLinks.cfg` holds no station links (only its header, as some maps saved by the editor have it), the stops of a trip written with `[station]` records are now timed by the distances the trip file gives for each stop, instead of 500 m for every leg. The stops used to be spread evenly over the trip's duration, so buses on time reached close-together stops early and stood at each one until their departure, and the duty's times were off by several minutes on long legs. Station links still take precedence where they exist; the launcher's line list and trip lengths use the same distances. Checked by automated tests and against a real trip file's distances only; not yet tried in the game. (#PR)
+- **Fixed.** On maps whose `StnLinks.cfg` holds no station links (only its header, as some maps saved by the editor have it), the stops of a trip written with `[station]` records are now timed by the distances the trip file gives for each stop, instead of 500 m for every leg. The stops used to be spread evenly over the trip's duration, so buses on time reached close-together stops early and stood at each one until their departure, and the duty's times were off by several minutes on long legs. Station links still take precedence where they exist; the launcher's line list and trip lengths use the same distances. Checked by automated tests and against a real trip file's distances only; not yet tried in the game. (#907)
 
 ### Vehicle physics and simulation
 
