@@ -511,7 +511,10 @@ fn cloud_shade_at(world: vec3<f32>) -> f32 {
     let edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0;
     let t = cloud_map_texel(clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)));
     let lit = mix(t, enh.cloud_shade.z, smoothstep(0.9, 1.0, edge));
-    return select(pow(lit, inside), lit, inside >= 1.0);
+    let heaps = select(pow(lit, inside), lit, inside >= 1.0);
+    // (a closed deck, the weather's or the one rain draws, takes the sun from every place: all
+    // it leaves is the share the sky's own light under it gives, `CLOSED_DECK_LIGHT`)
+    return mix(heaps, min(heaps, 0.03), enh.weather.w);
 }
 
 fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bool, eye: vec3<f32>) -> vec4<f32> {

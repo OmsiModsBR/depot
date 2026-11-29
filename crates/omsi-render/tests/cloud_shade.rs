@@ -143,6 +143,17 @@ fn field(renderer: &mut Renderer) -> Scene {
 }
 
 fn render(renderer: &mut Renderer, scene: &mut Scene, cover: f32, offset: [f32; 2]) -> Vec<f32> {
+    render_with(renderer, scene, cover, offset, 0.0, 0.0)
+}
+
+fn render_with(
+    renderer: &mut Renderer,
+    scene: &mut Scene,
+    cover: f32,
+    offset: [f32; 2],
+    overcast: f32,
+    rain: f32,
+) -> Vec<f32> {
     const SIZE: u32 = 48;
     let camera = Camera {
         position: DVec3::new(0.0, 0.0, 1000.0),
@@ -161,6 +172,8 @@ fn render(renderer: &mut Renderer, scene: &mut Scene, cover: f32, offset: [f32; 
         sun_dir: Vec3::new(0.3, 0.2, 0.9).normalize(),
         cloud_density: cover,
         cloud_offset: offset,
+        overcast,
+        rain,
         ..Default::default()
     };
     let img = renderer
@@ -284,4 +297,73 @@ fn the_map_is_drawn_again_when_the_layer_moves() {
     nudged.base += 0.5;
     nudged.top += 0.5;
     assert!(!state.due(&nudged));
+}
+
+#[test]
+fn a_closed_deck_leaves_the_street_a_few_percent_of_the_sun() {
+    use omsi_render::testing::internals::sky::{
+        closed_cover, cloud_sun_transmittance, wet_cover, CLOSED_DECK_LIGHT,
+    };
+    let at = |l: &Lighting| cloud_sun_transmittance(&[], l, Vec3::ZERO, DVec3::ZERO);
+    // (an empty shape map: no heaps at all, the open sky)
+    let open = Lighting {
+        cloud_density: 0.55,
+        ..Default::default()
+    };
+    assert_eq!(at(&open), 1.0);
+    // an Overcast cover, and the rain's closed deck over any cloud type
+    let overcast = Lighting {
+        cloud_density: 1.0,
+        overcast: 1.0,
+        ..Default::default()
+    };
+    assert_eq!(closed_cover(&overcast), 1.0);
+    assert!(at(&overcast) <= CLOSED_DECK_LIGHT + 1e-6);
+    let rain = Lighting {
+        cloud_density: 0.55,
+        rain: 0.7,
+        ..Default::default()
+    };
+    assert_eq!(wet_cover(&rain), 1.0);
+    assert!(at(&rain) <= CLOSED_DECK_LIGHT + 1e-6);
+    // a veil alone, or a light rain, closes nothing
+    let veil = Lighting {
+        cloud_density: 0.0,
+        veil: 1.0,
+        ..Default::default()
+    };
+    assert_eq!(closed_cover(&veil), 0.0);
+}
+
+/// An Overcast sky and a rain over a cumulus both close the deck: every ground point is in
+/// shade, the same all over, and darker than the lit patches of a broken sky (FR-009).
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn a_closed_deck_and_the_rain_shade_every_point() {
+    let mut renderer = renderer();
+    let mut scene = field(&mut renderer);
+    let broken = spread(&render(&mut renderer, &mut scene, 0.55, [0.0, 0.0])).1;
+    let clear = spread(&render(&mut renderer, &mut scene, 0.0, [0.0, 0.0])).1;
+    for (cover, overcast, rain) in [(1.0, 1.0, 0.0), (0.55, 0.0, 0.7)] {
+        let l = render_with(&mut renderer, &mut scene, cover, [0.0, 0.0], overcast, rain);
+        let (lo, hi) = spread(&l);
+        eprintln!("closed cover {cover} rain {rain}: {lo}..{hi} (broken {broken}, clear {clear})");
+        assert!(hi / lo < 1.25, "an even grey: {lo}..{hi}");
+        assert!(
+            hi < 0.85 * broken,
+            "no sun anywhere: {hi} against the lit patches' {broken}"
+        );
+    }
+}
+
+/// The reduced scene shader of phones (`basic_pipelines`) still drops the sun's soft shadow
+/// from the lighting loop, with the clouds' shade read next to it.
+#[test]
+fn the_basic_scene_shader_drops_the_suns_soft_shadow_and_keeps_the_clouds_shade() {
+    use omsi_render::testing::internals::enhanced::scene_shader::lean_scene;
+    let text = omsi_render::testing::internals::scene_own_text(ShadingPath::Hdr);
+    let lean = lean_scene(text);
+    assert!(lean.contains("shadow = 1.0;"));
+    assert!(lean.contains("cloud_shade_at(in.world)"));
+    assert_eq!(lean.matches("sun_shadow_soft(in.world").count(), 1);
 }

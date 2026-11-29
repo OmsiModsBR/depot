@@ -400,11 +400,20 @@ fn enhanced_sun_does_not_shine_through_overcast_or_dense_fog() {
     // Bodennebel's 75 m, Schmuddelwetter's 200 m: the sun is gone
     assert!(reaching(&light(75.0, 0.0, 1.0)) < 1e-4);
     assert!(reaching(&light(200.0, 0.0, 1.0)) < 1e-3);
-    // an Overcast cloud type (the 15 % of the sun `apply_weather` keeps): gone from the
-    // street, while the clouds keep their light from above
-    let (input, clouds) = enhanced_sky_input(&light(50_000.0, 1.0, 0.15), 1.0);
-    assert_eq!(input.sun_visibility, 0.0);
-    assert!((clouds - 0.15).abs() < 1e-6);
+    // an Overcast cloud type: the sun's strength is left to the clouds' shade map, which
+    // takes it from the whole street (`closed_cover`), and the clouds keep their light from
+    // above
+    let overcast = Lighting {
+        overcast: 1.0,
+        ..light(50_000.0, 1.0, 1.0)
+    };
+    let (input, clouds) = enhanced_sky_input(&overcast, 1.0);
+    assert!((input.sun_visibility - 1.0).abs() < 1e-6);
+    assert!((clouds - 1.0).abs() < 1e-6);
+    assert_eq!(
+        omsi_render::testing::internals::sky::closed_cover(&overcast),
+        1.0
+    );
 }
 
 #[test]

@@ -12,18 +12,30 @@ pub const SUN_RADIUS: f32 = 0.0065;
 /// eye sees it).
 pub const MOON_RADIUS: f32 = 0.0062;
 
-/// How much of the sun the enhanced sky's cumulus lets through to the camera: the same
-/// cloud the sky shader draws (sky_light.wgsl `cloud_base_shape`, `cloud_sigma`: the
-/// shape map's heaps cut by the cover, rounded with height, without the billows), its
-/// extinction integrated along the sun's direction through the layer, over a few rays a
-/// few tens of metres apart (the penumbra of a cloud a kilometre and a half up).
+/// How far the billows' erosion takes off the heaps' edges, on average (see
+/// `cloud_sun_transmittance`, which leaves the billows out).
 pub const CLOUD_SHADOW_EROSION: f32 = 0.15;
 
 /// How far the exposure follows the light into a cloud's shadow (log terms): a quarter of it,
 /// as the eye makes up for the rest and the scene keeps its picture under a passing cloud.
 pub const CLOUD_SHADE_ADAPT: f32 = 0.25;
 
-pub fn cloud_sun_transmittance(shape: &[u8], lighting: &Lighting, cam_rel: Vec3, ro: DVec3) -> f32 {
+/// How much of the sky a falling rain or snow closes with a deck, whatever the cloud type
+/// says (0..1).
+pub fn wet_cover(lighting: &Lighting) -> f32 {
+    (lighting.rain * 1.5).clamp(0.0, 1.0)
+}
+
+/// How much of the sun a closed deck leaves under it (a few percent: the sky's light of the
+/// deck's own, as the dome of an overcast day), the share of the light that gets through.
+pub const CLOSED_DECK_LIGHT: f32 = 0.03;
+
+/// How closed the sky is: the weather's overcast, or the cover rain and snow draw.
+pub fn closed_cover(lighting: &Lighting) -> f32 {
+    lighting.overcast.clamp(0.0, 1.0).max(wet_cover(lighting))
+}
+
+fn heaps_transmittance(shape: &[u8], lighting: &Lighting, cam_rel: Vec3, ro: DVec3) -> f32 {
     let (bottom, top) = super::cloud_layer_of(lighting.cloud_height, ro.z);
     const PERIOD: f32 = 13000.0;
     const SIGMA: f32 = 0.035;
@@ -109,6 +121,18 @@ pub fn cloud_sun_transmittance(shape: &[u8], lighting: &Lighting, cam_rel: Vec3,
     sum / offsets.len() as f32
 }
 
+/// How much of the sun the enhanced sky's cumulus lets through to the camera: the same
+/// cloud the sky shader draws (sky_light.wgsl `cloud_base_shape`, `cloud_sigma`: the
+/// shape map's heaps cut by the cover, rounded with height, without the billows), its
+/// extinction integrated along the sun's direction through the layer, over a few rays a
+/// few tens of metres apart (the penumbra of a cloud a kilometre and a half up).
+/// A closed deck (the weather's, or the one rain draws) leaves `CLOSED_DECK_LIGHT` of it.
+pub fn cloud_sun_transmittance(shape: &[u8], lighting: &Lighting, cam_rel: Vec3, ro: DVec3) -> f32 {
+    let heaps = heaps_transmittance(shape, lighting, cam_rel, ro);
+    let closed = closed_cover(lighting);
+    heaps + (CLOSED_DECK_LIGHT.min(heaps) - heaps) * closed
+}
+
 /// How the enhanced picture's weather fog thins out with height (1/m): a 300 m scale height
 /// over the fog's base (`layer_depth` in enhanced_common.wgsl).
 pub const FOG_FALLOFF: f32 = 1.0 / 300.0;
@@ -166,16 +190,17 @@ pub fn enhanced_sky_input(lighting: &Lighting, city_glow: f32) -> (atmosphere::S
     let haze = (8000.0 / visibility).clamp(1.0, 6.0) * day.haze + 2.0 * lighting.rain;
     // rain and snow fall from a closed deck: whatever the cloud type says, the sun is
     // gone and the sky is the grey dome (a low sun scattered orange in the snowfall)
-    let wet_cover = (lighting.rain * 1.5).clamp(0.0, 1.0);
-    let sun_visibility = lighting.sun_intensity.clamp(0.0, 1.0) * (1.0 - wet_cover);
-    // The sun the street gets: none from under an overcast deck (from a cover of 0.85 on
-    // the sky shader draws the closed grey dome, `closed` in `cloud_layer`), and in a
-    // weather fog only what the fog above lets through - its disc in the sky is dimmed by
+    let wet_cover = wet_cover(lighting);
+    // (the sun is taken by the clouds' shade map, a closed deck and the rain's included, and
+    // not here: a point under a gap still gets it)
+    let sun_visibility = lighting.sun_intensity.clamp(0.0, 1.0);
+    // The sun the street gets before the clouds' shade map: (from a cover of 0.85 on the sky
+    // shader draws the closed grey dome, `closed` in `cloud_layer`, and the map takes the
+    // sun from the whole of it), and in a weather fog only what the fog above lets through - its disc in the sky is dimmed by
     // the same layer. With the whole of it, an overcast day lit the street with a sun no
     // one saw, and a dense fog glowed white all round the sun (#1106).
     let closed = atmosphere::smoothstep(0.85, 1.0, lighting.cloud_density);
-    let reaching =
-        sun_visibility * (1.0 - closed) * sun_through_fog(enhanced_weather_fog(lighting), s.z);
+    let reaching = sun_visibility * sun_through_fog(enhanced_weather_fog(lighting), s.z);
     let input = atmosphere::SkyInput {
         sun_dir: s,
         sun_visibility: reaching,

@@ -10,11 +10,11 @@ pub mod probe;
 pub mod resources;
 pub mod update;
 
-pub use air::cloud_sun_transmittance;
 pub use air::CLOUD_SHADE_ADAPT;
 pub use air::FOG_FALLOFF;
 pub use air::MOON_RADIUS;
 pub use air::SUN_RADIUS;
+pub use air::{closed_cover, cloud_sun_transmittance, wet_cover, CLOSED_DECK_LIGHT};
 pub use air::{enhanced_sky_input, sky_input_differs};
 pub use air::{enhanced_weather_fog, CLOUD_ORIGIN_PERIOD};
 pub use cloud_shade::{

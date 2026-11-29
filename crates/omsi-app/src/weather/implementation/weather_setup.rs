@@ -541,21 +541,20 @@ pub fn weather_lighting(
         .trim()
         .to_ascii_lowercase()
         .starts_with("overcast");
-    lighting.shadows = shadows && !overcast && w.fog.0 > 350.0;
+    // (Enhanced: an overcast sky is shaded through the clouds' shade map, so it keeps its
+    // shadows; only the thick weather fog takes them)
+    lighting.shadows = shadows && (lighting.hdr() || !overcast) && w.fog.0 > 350.0;
     // (a street lamp casts its shadow in any weather)
     lighting.lamp_shadows = shadows;
     // the physical model: how much of which cloud there is and what the air holds, which
     // the enhanced atmosphere turns into light (the `.owt` values above stay for the rest)
     if let Some(m) = model_sky.filter(|_| lighting.hdr()) {
-        let closed = ((m.deck - 0.85) / 0.15).clamp(0.0, 1.0);
         if CLOUDS.load(std::sync::atomic::Ordering::Relaxed) {
             lighting.cloud_density = m.cumulus.max(m.deck * 0.95);
         }
         lighting.overcast = m.deck;
-        lighting.sun_intensity = 1.0 - closed;
         lighting.veil = m.veil;
         lighting.air = Some([m.haze, m.angstrom, m.aerosol_height]);
-        lighting.shadows = shadows && closed < 0.5 && w.fog.0 > 350.0;
     }
     lighting
 }

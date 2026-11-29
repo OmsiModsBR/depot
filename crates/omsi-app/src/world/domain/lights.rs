@@ -67,21 +67,35 @@ pub fn apply_weather(
     snow: f32,
 ) {
     let o = cloud_density.clamp(0.0, 1.0);
-    let overcast = (o - 0.45).max(0.0) / 0.55; // cumulus cover keeps the sun; a closed sky loses it
+    // Enhanced draws the clouds and their shade itself (the clouds' shade map takes the sun
+    // from the places under a cloud): only a closed deck greys the sky and the light there,
+    // and no cloud type dims the sun here. The plain path has no map: its sun is dimmed by
+    // the cover, as it always was.
+    let hdr = l.hdr();
+    let overcast = if hdr {
+        let t = ((o - 0.85) / 0.15).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    } else {
+        (o - 0.45).max(0.0) / 0.55 // cumulus cover keeps the sun; a closed sky loses it
+    };
+    // how much of the cover greys the light of the sky and the ground
+    let cover_grey = if hdr { overcast } else { o };
     let grey = |c: Vec3, k: f32| -> Vec3 {
         let lum = c.dot(Vec3::new(0.3, 0.59, 0.11));
         c.lerp(Vec3::splat(lum), k)
     };
     // the sun: dimmed and whitened under cloud, gone under overcast
-    l.sun_intensity *= 1.0 - 0.85 * overcast;
-    l.sun_color = grey(l.sun_color, 0.6 * o);
+    if !hdr {
+        l.sun_intensity *= 1.0 - 0.85 * overcast;
+    }
+    l.sun_color = grey(l.sun_color, 0.6 * cover_grey);
     // the sky light is what is left, greyer and a little darker
     let sky_lum = l.sky_color.dot(Vec3::new(0.3, 0.59, 0.11));
     let cloud_sky = Vec3::splat(sky_lum * 0.82)
         .lerp(Vec3::new(0.62, 0.65, 0.70) * sky_lum.max(0.25) * 1.3, 0.5);
     l.sky_color = l.sky_color.lerp(cloud_sky, overcast * 0.9);
-    l.secondary = grey(l.secondary, o * 0.7) * (1.0 - 0.15 * overcast);
-    l.ambient = grey(l.ambient, o * 0.7) * (1.0 + 0.25 * overcast);
+    l.secondary = grey(l.secondary, cover_grey * 0.7) * (1.0 - 0.15 * overcast);
+    l.ambient = grey(l.ambient, cover_grey * 0.7) * (1.0 + 0.25 * overcast);
     l.fog_color = l.fog_color.lerp(l.sky_color, overcast);
     // rain and snow take some light and thicken the air
     // heavy rain by day is dark: the sun is gone, the sky light drops by a third and
@@ -93,7 +107,10 @@ pub fn apply_weather(
     } else {
         0.0
     };
-    l.sun_intensity *= 1.0 - 0.75 * rain;
+    // (Enhanced: the rain draws a closed deck into the clouds' shade map, which takes the sun)
+    if !hdr {
+        l.sun_intensity *= 1.0 - 0.75 * rain;
+    }
     l.ambient *= 1.0 - 0.28 * rain;
     l.secondary *= 1.0 - 0.32 * rain;
     l.sky_color *= 1.0 - 0.22 * rain;
