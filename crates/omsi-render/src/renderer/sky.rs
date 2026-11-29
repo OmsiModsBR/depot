@@ -3,9 +3,9 @@
 use crate::lighting::{debug_view, tone_contrast, Lighting, CABIN_E, LAMP_E, WINDOW_RADIANCE};
 use crate::renderer::Renderer;
 use crate::sky::{
-    atmosphere, cloud_layer_of, cloud_sun_transmittance, enhanced_sky_input, enhanced_weather_fog,
-    sky_input_differs, EnhancedUniform, ShadeInputs, CLOUD_SHADE_ADAPT, FOG_FALLOFF, MOON_RADIUS,
-    PROBE_MIPS, SUN_RADIUS,
+    atmosphere, closed_cover, cloud_layer_of, cloud_sun_transmittance, enhanced_sky_input,
+    enhanced_weather_fog, sky_input_differs, EnhancedUniform, ShadeInputs, CLOUD_SHADE_ADAPT,
+    FOG_FALLOFF, MOON_RADIUS, PROBE_MIPS, SUN_RADIUS,
 };
 use glam::{DVec3, Vec2, Vec3};
 
@@ -95,7 +95,8 @@ impl Renderer {
         // way from here, a little blurred (a cloud's shadow has a soft edge tens of metres
         // wide) and followed over a moment as the clouds drift
         let cloud_t = {
-            let now = if lighting.hdr() && lighting.cloud_density > 0.0 {
+            let closed = closed_cover(lighting);
+            let now = if lighting.hdr() && (lighting.cloud_density > 0.0 || closed > 0.0) {
                 cloud_sun_transmittance(&self.sky.cloud_shape_cpu, lighting, cam_rel, ro)
             } else {
                 1.0
@@ -143,7 +144,10 @@ impl Renderer {
         let (cloud_shade, cloud_layer) = if shade_map {
             let inputs = ShadeInputs {
                 light: lighting.sun_dir.normalize_or_zero(),
-                cover: lighting.cloud_density.clamp(0.0, 1.0),
+                cover: lighting
+                    .cloud_density
+                    .clamp(0.0, 1.0)
+                    .max(closed_cover(lighting)),
                 offset: Vec2::new(lighting.cloud_offset[0], lighting.cloud_offset[1]),
                 base: layer_base,
                 top: layer_top,

@@ -134,19 +134,19 @@ switches shadows off but shades through the map.
 
 ### Tests for User Story 2
 
-- [ ] T027 [P] [US2] [ph 3] Test in `crates/omsi-app/tests/weather_lighting.rs`: `weather_lighting(.., GraphicsMode::Enhanced)` with `Cumulus 3` leaves `sun_intensity`, `sky_color`, `ambient` as with no clouds; with `Overcast` they grey as today; with Vanilla+ every value equals today's (FR-018, FR-013, SC-010)
-- [ ] T028 [P] [US2] [ph 3] Same file: Enhanced keeps `lighting.shadows` on under `Overcast` and turns it off below 350 m visibility; Vanilla+ keeps today's rule (FR-009)
+- [x] T027 [P] [US2] [ph 3] Test in `crates/omsi-app/tests/weather_lighting.rs`: `weather_lighting(.., GraphicsMode::Enhanced)` with `Cumulus 3` leaves `sun_intensity`, `sky_color`, `ambient` as with no clouds; with `Overcast` they grey as today; with Vanilla+ every value equals today's (FR-018, FR-013, SC-010)
+- [x] T028 [P] [US2] [ph 3] Same file: Enhanced keeps `lighting.shadows` on under `Overcast` and turns it off below 350 m visibility; Vanilla+ keeps today's rule (FR-009)
 - [ ] T029 [P] [US2] [ph 3] GPU test in `crates/omsi-render/tests/cloud_shade.rs`: share of ground in shade over a wide plane grows `Cumulus 1` < `Cumulus 2` < `Cumulus 3`; `Overcast` shades every point to < 5 % of the sun; a shaded point gets the sky light of the same sky without sun, never less; a veil alone leaves the map at 100 % (FR-002, SC-002, SC-003)
 - [ ] T030 [P] [US2] [ph 3] Run `crates/omsi-render/tests/render_modes.rs` and the offscreen golden/traces: Vanilla+ pictures and offscreen traces unchanged (SC-007)
 
 ### Implementation for User Story 2
 
-- [ ] T031 [US2] [ph 3] In `apply_weather` (`crates/omsi-app/src/world/domain/lights.rs`), for `ShadingPath::Hdr` take the sky greying (`sky_color`, `ambient`, `secondary`, `fog_color`) and the cloud part of the gloom (`l.night`) from `smoothstep(0.85, 1.0, o)` (closed share) instead of `(o - 0.45) / 0.55`, and leave `sun_intensity` undimmed by clouds (the map removes the sun, FR-009); Linear path unchanged (research R-7 and its revision)
-- [ ] T032 [US2] [ph 3] In `weather_lighting` (`crates/omsi-app/src/weather/implementation/weather_setup.rs`), for Hdr drop the `!overcast` and `closed < 0.5` shadow switches, keep the visibility term; for Hdr the model sky no longer sets `sun_intensity = 1 - closed` (research R-7 revision)
-- [ ] T033 [US2] [ph 3] Check `enhanced_sky_input` (`crates/omsi-render/src/sky/air.rs`): the sky's `overcast` input is the closed share for cumulus types after T031; drop the `(1.0 - closed)` factor from `reaching` so the map alone removes the sun, also under a closed cover (FR-009); adjust the doc comments that describe the old behaviour
+- [x] T031 [US2] [ph 3] In `apply_weather` (`crates/omsi-app/src/world/domain/lights.rs`), for `ShadingPath::Hdr` take the sky greying (`sky_color`, `ambient`, `secondary`, `fog_color`) and the cloud part of the gloom (`l.night`) from `smoothstep(0.85, 1.0, o)` (closed share) instead of `(o - 0.45) / 0.55`, and leave `sun_intensity` undimmed by clouds (the map removes the sun, FR-009); Linear path unchanged (research R-7 and its revision)
+- [x] T032 [US2] [ph 3] In `weather_lighting` (`crates/omsi-app/src/weather/implementation/weather_setup.rs`), for Hdr drop the `!overcast` and `closed < 0.5` shadow switches, keep the visibility term; for Hdr the model sky no longer sets `sun_intensity = 1 - closed` (research R-7 revision)
+- [x] T033 [US2] [ph 3] Check `enhanced_sky_input` (`crates/omsi-render/src/sky/air.rs`): the sky's `overcast` input is the closed share for cumulus types after T031; drop the `(1.0 - closed)` factor from `reaching` so the map alone removes the sun, also under a closed cover (FR-009); adjust the doc comments that describe the old behaviour
 
-- [ ] T046 [P] [US2] [ph 3] Tests: in `crates/omsi-app/tests/weather_lighting.rs`, Enhanced with `Cumulus 2` and rain keeps `sun_intensity` undimmed by the rain (Vanilla+ unchanged); in `crates/omsi-render/tests/cloud_shade.rs`, `Cumulus 2` with rain 0.7 shades every ground point to < 5 % of the sun, and a veil alone dims the sun evenly once (FR-009, research R-7)
-- [ ] T047 [US2] [ph 3] Draw the map with the cover `max(cover, wet_cover)` in `crates/omsi-render/src/modes/enhanced/cloud_shade.rs`, and for Hdr drop the even rain cuts of direct sun: `sun_intensity *= 1 - 0.75 * rain` in `crates/omsi-app/src/world/domain/lights.rs` and `* (1 - wet_cover)` in `enhanced_sky_input` (`crates/omsi-render/src/sky/air.rs`) (research R-7)
+- [x] T046 [P] [US2] [ph 3] Tests: in `crates/omsi-app/tests/weather_lighting.rs`, Enhanced with `Cumulus 2` and rain keeps `sun_intensity` undimmed by the rain (Vanilla+ unchanged); in `crates/omsi-render/tests/cloud_shade.rs`, `Cumulus 2` with rain 0.7 shades every ground point to < 5 % of the sun, and a veil alone dims the sun evenly once (FR-009, research R-7)
+- [x] T047 [US2] [ph 3] Draw the map with the cover `max(cover, wet_cover)` in `crates/omsi-render/src/modes/enhanced/cloud_shade.rs`, and for Hdr drop the even rain cuts of direct sun: `sun_intensity *= 1 - 0.75 * rain` in `crates/omsi-app/src/world/domain/lights.rs` and `* (1 - wet_cover)` in `enhanced_sky_input` (`crates/omsi-render/src/sky/air.rs`) (research R-7)
 
 ---
 
@@ -167,7 +167,7 @@ switches shadows off but shades through the map.
 
 - [ ] T038 [ph 1] Measure the "after" of every phase PR (T001 bench on lavapipe; maintainer's Q6) and write both numbers in the PR body; stop and report if a phase passes +2 % (SC-005)
 - [ ] T039 [P] [ph 1] `CHANGELOG.md` entry per phase PR, in English, describing Depot's behaviour only (principle VIII)
-- [ ] T040 [P] [ph 3] Update `docs/` text that describes the Enhanced clouds' fixed height or the `Overcast` shadow switch, if any (search `docs/` for "1400", "Overcast")
+- [x] T040 [P] [ph 3] Update `docs/` text that describes the Enhanced clouds' fixed height or the `Overcast` shadow switch, if any (search `docs/` for "1400", "Overcast")
 - [ ] T041 [ph 5] Run the in-game quickstart Q1-Q9 with the maintainer, record results and measurements in `plan.md` (new "Results" section) and tick SC-001..SC-010 here and in spec.md
 - [ ] T042 [P] [ph 5] Open a separate `fix/` issue for the mirror `clouds.w` = cloud height vs SSAO flag found in research R-6 (not part of this feature)
 

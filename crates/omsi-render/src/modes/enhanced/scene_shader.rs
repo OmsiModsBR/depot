@@ -45,8 +45,8 @@ pub fn lean_scene(src: String) -> String {
         .replace("irr = irr * lamp_shadow_at(li, p, n, thin);", "")
         .replace("ms = sun_shadow_soft(in.world, n, thin);", "ms = 1.0;")
         .replace(
-            "let sm = sun_shadow_soft(in.world, n, thin);",
-            "let sm = 1.0;",
+            "shadow = sun_shadow_soft(in.world, n, thin);",
+            "shadow = 1.0;",
         );
     debug_assert_eq!(out.matches("sun_shadow_soft(in.world").count(), 1);
     debug_assert!(!out.contains("* lamp_shadow_at("));

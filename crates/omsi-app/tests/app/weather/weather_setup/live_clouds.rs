@@ -28,6 +28,50 @@ fn density(w: &Weather) -> f32 {
     .cloud_density
 }
 
+fn lighting(w: &Weather, graphics: omsi_cfg::GraphicsMode) -> omsi_render::Lighting {
+    let clock = omsi_sim::SimClock::default();
+    let daylight = omsi_sim::Daylight::compute(&clock, None);
+    weather_lighting(&daylight, w, [0.0; 2], 0.0, true, graphics)
+}
+
+/// Enhanced: only a closed deck and the rain grey the light and take the shadows; the
+/// clouds' shade map takes the sun from under a cumulus (spec 005, FR-009, FR-013, FR-018).
+fn enhanced_light_follows_the_closed_cover_only() {
+    use omsi_cfg::GraphicsMode::{Enhanced, VanillaPlus};
+    let clear = lighting(&weather("-1"), Enhanced);
+    let cumulus = lighting(&weather("Cumulus 3"), Enhanced);
+    assert!(cumulus.cloud_density > 0.0);
+    assert_eq!(cumulus.sun_intensity, clear.sun_intensity);
+    assert_eq!(cumulus.sky_color, clear.sky_color);
+    assert_eq!(cumulus.ambient, clear.ambient);
+    // an Overcast type greys the light as before, but keeps the sun's strength and the shadows
+    let overcast = lighting(&weather("Overcast 1"), Enhanced);
+    assert!(overcast.sky_color != clear.sky_color);
+    assert_eq!(overcast.sun_intensity, clear.sun_intensity);
+    assert!(overcast.shadows, "shaded through the map");
+    // below 350 m of visibility the fog takes the shadows
+    let mut fog = weather("-1");
+    fog.fog = (300.0, 1.0);
+    assert!(!lighting(&fog, Enhanced).shadows);
+    // rain does not dim the sun in Enhanced (the map is drawn closed) and does in Vanilla+
+    let mut rain = weather("Cumulus 2");
+    rain.precip = vec![1.0, 255.0, 0.0, 0.0, 0.0];
+    let dry = weather("Cumulus 2");
+    assert_eq!(
+        lighting(&rain, Enhanced).sun_intensity,
+        lighting(&dry, Enhanced).sun_intensity
+    );
+    assert!(lighting(&rain, Enhanced).rain > 0.5);
+    assert!(
+        lighting(&rain, VanillaPlus).sun_intensity < lighting(&dry, VanillaPlus).sun_intensity
+    );
+    // Vanilla+ keeps today's dimming under cloud
+    assert!(
+        lighting(&weather("Cumulus 3"), VanillaPlus).sun_intensity
+            < lighting(&weather("-1"), VanillaPlus).sun_intensity
+    );
+}
+
 /// One test, since the switches are the process's.
 #[test]
 fn the_cloud_cover_follows_the_setting_in_both_directions() {
@@ -59,4 +103,5 @@ fn the_cloud_cover_follows_the_setting_in_both_directions() {
     with_fair_weather_clouds(&mut w, true);
     assert_eq!(w.clouds.0, "-1", "no fair-weather clouds in Vanilla");
     set_clouds(true, true);
+    enhanced_light_follows_the_closed_cover_only();
 }
