@@ -157,6 +157,7 @@ impl Renderer {
             msaa: self.options.msaa,
             fxaa: self.options.fxaa,
             instant_exposure: self.instant_exposure,
+            hold_exposure: self.hold_exposure,
             exposure_log: self
                 .diagnostics
                 .exposure_log

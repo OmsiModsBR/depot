@@ -1,4 +1,5 @@
-//! The clouds' shade map: the sun's light through the cloud layer, for the whole scene.
+//! The clouds' shade map: the sun's light (the moon's by night) through the cloud layer, for the
+//! whole scene.
 //!
 //! The Enhanced scene used to scale its sun by one number, the light the clouds let through
 //! over the camera, so a cloud overhead took the sun - and every shadow - from the whole
@@ -176,6 +177,8 @@ pub struct CloudShade {
     depth_pipeline: wgpu::RenderPipeline,
     depth_bg: wgpu::BindGroup,
     depth_params: wgpu::Buffer,
+    /// The light the map is drawn for (the sun, or the moon at night), xyz.
+    depth_light: wgpu::Buffer,
     blur_pipeline: wgpu::RenderPipeline,
     /// Along x (from the depth pass's picture into `mid_view`) and along y (back).
     blur_bgs: [wgpu::BindGroup; 2],
@@ -216,8 +219,16 @@ impl CloudShade {
             entries: &[
                 uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 uniform_entry(15, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                uniform_entry(18, wgpu::ShaderStages::VERTEX_FRAGMENT),
             ],
         });
+        let depth_light = buffer_init(
+            device,
+            queue,
+            Some("cloud shade light"),
+            bytemuck::cast_slice(&[0.0f32, 0.0, 1.0, 0.0]),
+            wgpu::BufferUsages::UNIFORM,
+        );
         let depth_params = buffer_init(
             device,
             queue,
@@ -236,6 +247,10 @@ impl CloudShade {
                 wgpu::BindGroupEntry {
                     binding: 15,
                     resource: depth_params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 18,
+                    resource: depth_light.as_entire_binding(),
                 },
             ],
         });
@@ -331,6 +346,7 @@ impl CloudShade {
             depth_pipeline,
             depth_bg,
             depth_params,
+            depth_light,
             blur_pipeline,
             blur_bgs,
             blur_params,
@@ -348,6 +364,11 @@ impl CloudShade {
             &self.depth_params,
             0,
             bytemuck::cast_slice(&[centre.x as f32, centre.y as f32, inputs.base, inputs.top]),
+        );
+        queue.write_buffer(
+            &self.depth_light,
+            0,
+            bytemuck::cast_slice(&[inputs.light.x, inputs.light.y, inputs.light.z, 0.0]),
         );
         let sigma = inputs.blur_sigma();
         let taps = (sigma * 3.0).ceil().min(24.0);

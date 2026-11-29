@@ -55,6 +55,9 @@ pub struct Renderer {
     pub last_frame: Option<std::time::Instant>,
     /// The next frame stands alone (an offscreen picture): the exposure is there at once.
     pub instant_exposure: bool,
+    /// The next frame is a picture of what the window shows (a player's screenshot): the
+    /// eye's adaptation is kept as it is, not moved nor set to the light at once.
+    pub hold_exposure: bool,
     pub started: std::time::Instant,
     /// Windy trees: how far the wind has carried its gusts (m, modulo 1000) and when.
     pub tree_gust_drift: std::cell::Cell<(glam::DVec2, f64)>,
