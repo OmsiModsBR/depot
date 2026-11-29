@@ -680,8 +680,6 @@ impl Humans {
                 ..Default::default()
             };
             let mut request_distance = 500.0;
-            // the stops this frame lists the bus at, to take it off them again if it empties
-            let mut listed_at: Vec<i64> = Vec::new();
             for id in &ids {
                 let s = &self.stops[id];
                 let d = bn.pos - s.pos;
@@ -736,15 +734,15 @@ impl Humans {
                     let in_box =
                         lateral.abs() < 2.0 && along.abs() < (s.length as f64 - 5.0).max(0.0);
                     self.stops.get_mut(id).unwrap().buses.push((bn.id, in_box));
-                    listed_at.push(*id);
                 }
             }
             // A bus emptying at one stop takes nobody at another one within reach. At a
             // terminal the trip's last stop and the next trip's first one often stand a few
             // metres apart: the people waiting for the sign shown got on at the one, while
             // the other sent everyone aboard off again, round and round.
+            // (every stop it was listed at is one of `near`)
             if reg.all_exit {
-                for id in &listed_at {
+                for id in &reg.near {
                     if let Some(s) = self.stops.get_mut(id) {
                         s.buses.retain(|b| b.0 != bn.id);
                     }

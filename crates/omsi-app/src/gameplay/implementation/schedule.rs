@@ -5317,7 +5317,7 @@ impl PlayerDuty {
         // terminal: the duty is on that trip now, standing at its first stop until its
         // departure. Before, the timetable kept the trip just ended until a minute before
         // the next one left, and the people at the terminal got on and off again meanwhile.
-        if self.served_terminus.is_some() && !Self::doors_open(bus) && self.next_leaves_here() {
+        if self.served_terminus.is_some() && self.next_leaves_here() && !Self::doors_open(bus) {
             self.set_trip(self.trip_index + 1);
             log::info!(
                 "duty: terminus served, trip {} {} to {} waits for its departure",
