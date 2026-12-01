@@ -229,6 +229,32 @@ fn the_sun_reaches_the_field_through_the_gaps_in_the_clouds() {
     assert!(hi > 0.8 * spread(&clear).1, "the gaps keep the sun: {hi}");
 }
 
+/// The few heaps of `Cumulus 1` (cover 0.35) and the scattered ones of `Cumulus 2` (0.55) shade
+/// the ground under them as the sky shows them, and more cover shades more of it.
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn few_clouds_shade_the_ground_too_and_more_clouds_more_of_it() {
+    let mut renderer = renderer();
+    let mut scene = field(&mut renderer);
+    let shaded = |l: &[f32]| {
+        let hi = spread(l).1;
+        l.iter().filter(|v| **v < 0.7 * hi).count() as f32 / l.len() as f32
+    };
+    let few = render(&mut renderer, &mut scene, 0.35, [0.0, 0.0]);
+    let (lo, hi) = spread(&few);
+    eprintln!("Cumulus 1: {lo}..{hi}, {} shaded", shaded(&few));
+    assert!(lo < 0.7 * hi, "a few clouds shade nothing: {lo}..{hi}");
+    let scattered = shaded(&render(&mut renderer, &mut scene, 0.55, [0.0, 0.0]));
+    let broken = shaded(&render(&mut renderer, &mut scene, 0.75, [0.0, 0.0]));
+    eprintln!("shaded: scattered {scattered}, broken {broken}");
+    assert!(
+        scattered > shaded(&few) + 0.05,
+        "{scattered} against {}",
+        shaded(&few)
+    );
+    assert!(broken > scattered + 0.2, "{broken} against {scattered}");
+}
+
 #[test]
 #[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
 fn the_shade_moves_with_the_clouds_and_stays_put_without_them() {

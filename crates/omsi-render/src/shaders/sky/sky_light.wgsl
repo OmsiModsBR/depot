@@ -432,13 +432,14 @@ fn fs_sky_cube(in: FsIn) -> @location(0) vec4<f32> {
 // --- the clouds' shade map (sky/cloud_shade.rs): for each texel of a square laid on the base
 // of the cloud layer, how much of the sun's light gets through the layer along the way to the
 // sun. The same heaps the sky draws (`cloud_sigma`, their cover cut by the weather's own
-// picture, less the billows' erosion that the map leaves out, no detail volume), 24 steps
-// through the layer. `probe.p` is, for this pass: xy the square's centre in the clouds'
+// picture, with their billows), 24 steps through the layer. (The billows only take away;
+// left out and made up for by a cover cut by 0.15 everywhere, every heap thinner than that
+// cut lost its shadow: Cumulus 1 shaded nothing, Cumulus 2 a twentieth of the ground, while
+// the sky showed them.) `probe.p` is, for this pass: xy the square's centre in the clouds'
 // frame (world coordinates modulo CLOUD_ORIGIN_PERIOD, as `cloud_ground` gives them), z and
 // w the heights of the layer's base and top.
 const SHADE_TEXELS: f32 = 1024.0;
 const SHADE_SIZE: f32 = 12000.0;
-const SHADE_EROSION: f32 = 0.15;
 const SHADE_STEPS: i32 = 24;
 // The light the map is drawn for: the sun, or the moon by night (xyz, towards it).
 @group(0) @binding(18) var<uniform> shade_light: vec4<f32>;
@@ -458,8 +459,7 @@ fn fs_cloud_shade(in: FsIn) -> @location(0) vec4<f32> {
     for (var k = 0; k < steps; k = k + 1) {
         let t = (f32(k) + 0.5) * ds;
         let p = vec3<f32>(xy + s.xy * t, base + s.z * t);
-        let coverage = clamp(cloud_coverage(p.xy) - SHADE_EROSION, 0.0, 1.0);
-        od = od + cloud_sigma(p, s.z * t / thick, coverage, 0.0, false) * ds;
+        od = od + cloud_sigma(p, s.z * t / thick, cloud_coverage(p.xy), 0.0, true) * ds;
     }
     return vec4<f32>(exp(-od), 0.0, 0.0, 1.0);
 }
