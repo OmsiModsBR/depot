@@ -58,6 +58,8 @@ track tests of motorcoaches with and without electronic stability control (DOT H
 - Q: With Project Depot Physics on, does a loose AI vehicle (a rigid body after a crash) use the new
   tyre model? → A: yes: every rigid body run by the Depot engine, player or loose AI, uses the same
   tyre model; AI on its route keeps its own rules (FR-018).
+- Q: At what speed does the tyre model take over from today's rule? → A: a blend: today's rule
+  alone below 1 m/s, the tyre model alone above 3 m/s, both mixed in between by speed (FR-008).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -166,13 +168,13 @@ parked buses tremble and creep.
   tyres do not.
 - Steerable axles (`D-5` to `D-7`): a tyre that does not point at the centre of the turn has a slip
   angle, so its scrub follows from the model; `D-7`'s separate scrub rule is no longer needed above
-  the handover speed.
+  the handover band.
 - Surfaces of low grip (ice, snow, wet): the peak and sliding forces follow the surface table of
   `C-5` per wheel, so a bus on ice understeers or spins at much lower speeds.
 - Driving backwards: slip angles and slips keep their meaning with the speed's sign.
 - Very large or very small steps of time (a frame drop): the force lag stays stable at any step the
   physics already accepts.
-- The speed crossing the handover speed while turning: the force passes from the low-speed rule to
+- The speed crossing the handover band while turning: the force passes from the low-speed rule to
   the tyre model without a jump the player feels.
 - AI vehicles on their route: unaffected (they follow `DA-*` and the Classic AI rules). A loose AI
   vehicle run as a rigid body by the Depot engine uses the tyre model (FR-018).
@@ -183,7 +185,7 @@ parked buses tremble and creep.
 
 - **FR-001**: Only Project Depot Physics uses the tyre model; under OMSI Classic every force and
   every physics trace MUST stay identical to today's.
-- **FR-002**: Above a handover speed, the force each tyre passes on along and across the road MUST
+- **FR-002**: Above the handover band, the force each tyre passes on along and across the road MUST
   follow from its longitudinal slip, its slip angle, its load and the road's grip, by the Dugoff
   model with combined slip: one force budget per tyre shared between the two directions.
 - **FR-003**: The tyre's peak force MUST equal the road's grip times its load, with the grip taken
@@ -198,8 +200,9 @@ parked buses tremble and creep.
   asks.
 - **FR-007**: A wheel in the air MUST stop passing force without changing how the other tyres pass
   theirs.
-- **FR-008**: Below the handover speed, the vehicle MUST keep today's behaviour (holding, standing
-  tyres, parking), and crossing the handover speed MUST NOT cause a jolt.
+- **FR-008**: Below 1 m/s the vehicle MUST keep today's behaviour (holding, standing tyres,
+  parking); above 3 m/s only the tyre model acts; between 1 and 3 m/s the two MUST be blended by
+  speed so that crossing the band causes no jolt (the handover band).
 - **FR-009**: The wheel's spin MUST respond to drive, brake and the tyre's longitudinal force, so
   that a braked wheel can slow below the road speed and lock, and the scripts read that spin as
   today (`Wheel_RotationSpeed_*`).
@@ -210,16 +213,16 @@ parked buses tremble and creep.
   much of them the road takes changes.
 - **FR-012**: The roll the bend causes MUST come from the tyre forces acting at the ground, replacing
   the imposed roll of the holding state.
-- **FR-013**: For steerable axles, the tyre model MUST replace `D-7`'s scrub above the handover speed;
+- **FR-013**: For steerable axles, the tyre model MUST replace `D-7`'s scrub above the handover band;
   `D-5` and `D-6` (which way the axles point) stay.
 - **FR-014**: The model's equations, defaults and sources MUST be documented as a new `D-*` rule in
-  `docs/physics/depot-model.md`, with the rules it replaces (`D-3`, `D-7` above the handover speed,
+  `docs/physics/depot-model.md`, with the rules it replaces (`D-3`, `D-7` above the handover band,
   the holding part of `C-7`) marked.
 - **FR-015**: Unit tests MUST check the tyre force against the closed-form Dugoff values; physics
   traces of Project Depot Physics change with the `physics-delta` label and a stated predicted delta.
 - **FR-016**: Invalid inputs (zero or negative load, non-finite speeds, a step of zero) MUST NOT
   produce non-finite forces or stop the game.
-- **FR-017**: Above the handover speed the turning radius in a steady bend MUST follow from the tyre
+- **FR-017**: Above the handover band the turning radius in a steady bend MUST follow from the tyre
   forces, with the understeer they give; it MUST NOT be held to today's radius by any correction.
 - **FR-018**: Every rigid body run by the Depot engine (the player's vehicle and a loose AI vehicle
   after a crash) MUST use the same tyre model, through one code path; AI vehicles on their route
@@ -231,7 +234,7 @@ parked buses tremble and creep.
   wheel touches the ground.
 - **Tyre parameters**: per wheel: cornering stiffness, longitudinal stiffness, peak grip (from the
   surface), the sliding-speed fall-off, relaxation length; derived from the load and defaults.
-- **Handover speed**: the speed under which the low-speed rule of today applies.
+- **Handover band**: 1 to 3 m/s, where today's low-speed rule hands over to the tyre model.
 
 ## Success Criteria *(mandatory)*
 
@@ -245,7 +248,7 @@ parked buses tremble and creep.
 - **SC-003**: In the ramp steer of User Story 3, the first wheel lift happens between 50 and 70 km/h
   entry speed on the test coach.
 - **SC-004**: Full lock at 5 km/h and parking scenarios differ from today's by less than 2 % in radius
-  and 1 cm in position. In steady bends above the handover speed, the radius grows with lateral
+  and 1 cm in position. In steady bends above the handover band, the radius grows with lateral
   acceleration (understeer), monotonically, and matches the closed-form steady-state value of the
   same tyre model within 5 %.
 - **SC-005**: Every OMSI Classic physics trace stays bit-identical.
@@ -267,7 +270,7 @@ parked buses tremble and creep.
   load per radian for single tyres and 7 for twin tyres, from published measurements of large tyres
   (Babulal, Stallmann and Els, University of Pretoria: 16.00R20 tyre, 4743 to 6101 N/degree at 23 to
   53 kN, sliding grip 0.72 against static 0.8, relaxation length 1.22 to 1.57 m); relaxation length
-  1.2 m; handover speed about 3 m/s.
+  1.2 m.
 - **Validation targets**: NHTSA DOT HS 811 633 (2013): three motorcoaches without stability control
   lifted a wheel in a ramp steer at 35 to 39 mph (56 to 63 km/h); the manoeuvres are ramp steer and
   sine with dwell (0.3 to 0.6 Hz).
