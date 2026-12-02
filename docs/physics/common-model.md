@@ -150,6 +150,12 @@ Driving and braking pitch the body about a lever longer than the centre of gravi
 tyres' forces act at the hubs, so the body is also turned by `Σ F_i · r_1` (`r_1` the radius of the
 first axle's wheels), unless every tyre stands and the brakes hold.
 
+A train that stands on its brakes is put to rest: once every section moves at less than 0.03 m/s
+across the ground, the brakes bear more than 2 % of its weight and the drive pushes with no more than
+the brakes bear (`ΣF_drive,i ≤ ΣBrakeforce`), its speed across the ground and its yaw rate are set
+to zero after each substep (the suspension keeps settling). A drive the brakes hold, such as an
+automatic gearbox in reverse at a stop, leaves the train at rest as well.
+
 **Status**: **to validate**: a pull-away with a known `M_Wheel`, a brake stop, and a coast on a flat
 road without the brakes, compared in OMSI 2 and in the game (candidate V3 for the air drag, `C-8`).
 
