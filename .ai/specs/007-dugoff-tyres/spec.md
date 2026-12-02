@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Draft
+**Status**: Clarifying (`/speckit-clarify` session 2026-12-02)
 
 **Input**: User description (maintainer, 2026-12-02): "Implement the Dugoff tyre model in the Depot
 physics." Background from the maintainer's in-game test: a highway coach driven with Project Depot
@@ -45,6 +45,20 @@ Basis: the comparison of tyre models (brush/Fiala, Dugoff, TMeasy, Magic Formula
 data behind the defaults are summarised in Assumptions; the validation targets come from NHTSA's
 track tests of motorcoaches with and without electronic stability control (DOT HS 811 633, 2013).
 
+## Clarifications
+
+### Session 2026-12-02
+
+- Q: In ordinary bends, should the bus gain realistic understeer or keep today's turning radius? →
+  A: realistic understeer: in ordinary bends the tyres' slip angles open the radius as on a real bus;
+  today's radius is kept only at walking pace and standing (FR-017, SC-004).
+- Q: Do per-axle tyre parameters in the `.bus` file belong in this feature? → A: no: every tyre
+  uses defaults derived from its load (FR-010); an optional per-axle key is a later feature, if mod
+  authors ask for it.
+- Q: With Project Depot Physics on, does a loose AI vehicle (a rigid body after a crash) use the new
+  tyre model? → A: yes: every rigid body run by the Depot engine, player or loose AI, uses the same
+  tyre model; AI on its route keeps its own rules (FR-018).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A quick swerve makes the rear of the bus swing out (Priority: P1)
@@ -71,7 +85,8 @@ rear axle. Run the same manoeuvre at a steering amplitude a quarter as large.
 2. **Given** the same coach, **When** the swerve has a quarter of that amplitude, **Then** the path
    stays within the limits of a steady bend (no tyre reaches its peak force).
 3. **Given** a steady bend under 0.3 g, **When** the bus keeps its steering and speed, **Then** its
-   turning radius stays within 2 % of today's.
+   turning radius opens with speed by the understeer the tyres' slip angles give (larger than
+   today's), with no oscillation of the yaw rate.
 
 ---
 
@@ -159,7 +174,8 @@ parked buses tremble and creep.
   physics already accepts.
 - The speed crossing the handover speed while turning: the force passes from the low-speed rule to
   the tyre model without a jump the player feels.
-- AI vehicles: unaffected (they follow `DA-*` and the Classic AI rules).
+- AI vehicles on their route: unaffected (they follow `DA-*` and the Classic AI rules). A loose AI
+  vehicle run as a rigid body by the Depot engine uses the tyre model (FR-018).
 
 ## Requirements *(mandatory)*
 
@@ -203,6 +219,11 @@ parked buses tremble and creep.
   traces of Project Depot Physics change with the `physics-delta` label and a stated predicted delta.
 - **FR-016**: Invalid inputs (zero or negative load, non-finite speeds, a step of zero) MUST NOT
   produce non-finite forces or stop the game.
+- **FR-017**: Above the handover speed the turning radius in a steady bend MUST follow from the tyre
+  forces, with the understeer they give; it MUST NOT be held to today's radius by any correction.
+- **FR-018**: Every rigid body run by the Depot engine (the player's vehicle and a loose AI vehicle
+  after a crash) MUST use the same tyre model, through one code path; AI vehicles on their route
+  keep their own rules.
 
 ### Key Entities
 
@@ -223,8 +244,10 @@ parked buses tremble and creep.
   test ABS keeps at least 70 %.
 - **SC-003**: In the ramp steer of User Story 3, the first wheel lift happens between 50 and 70 km/h
   entry speed on the test coach.
-- **SC-004**: Steady bends under 0.3 g, full lock at 5 km/h and parking scenarios differ from today's
-  by less than 2 % in radius and 1 cm in position.
+- **SC-004**: Full lock at 5 km/h and parking scenarios differ from today's by less than 2 % in radius
+  and 1 cm in position. In steady bends above the handover speed, the radius grows with lateral
+  acceleration (understeer), monotonically, and matches the closed-form steady-state value of the
+  same tyre model within 5 %.
 - **SC-005**: Every OMSI Classic physics trace stays bit-identical.
 - **SC-006**: Frame time with the tyre model, against today's Project Depot Physics on the same
   machine and scenario, rises by no more than 2 % (measured before and after, Principle VII).
@@ -250,7 +273,7 @@ parked buses tremble and creep.
   sine with dwell (0.3 to 0.6 Hz).
 - **Inputs**: the speed limit of mouse steering (`mouse_steering`, inherited from OMSI) is not part
   of this feature; tests use direct steering input, and SC-007 uses a steering wheel.
-- **Out of scope**: AI vehicles (unchanged), rail vehicles, camber and self-aligning torque effects
+- **Out of scope**: AI vehicles on their route (unchanged), rail vehicles, camber and self-aligning torque effects
   on the steering wheel's force feedback, tyre temperature and wear, per-axle tyre parameters in the
   `.bus` file (a later feature if mod authors need to tune them).
 - **OMSI 2 fidelity**: this is a Depot override; no claim of OMSI 2 behaviour is made (Principle II).
