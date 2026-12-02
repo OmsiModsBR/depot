@@ -36,5 +36,5 @@
   behaviour this feature changes, not code structure.
 - Defaults (stiffness factors, relaxation length, handover speed) are informed guesses from the
   cited measurements; `/speckit-plan` research confirms or replaces them.
-- Open for `/speckit-clarify`: whether per-axle tyre parameters in the `.bus` file belong in this
-  feature (now out of scope), and the exact handover speed.
+- `/speckit-clarify` 2026-12-02 settled five questions (understeer, no `.bus` key, loose AI,
+  handover band 1 to 3 m/s, ESP variables out of scope); all items still pass.

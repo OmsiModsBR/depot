@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Clarifying (`/speckit-clarify` session 2026-12-02)
+**Status**: Clarified (`/speckit-clarify` session 2026-12-02)
 
 **Input**: User description (maintainer, 2026-12-02): "Implement the Dugoff tyre model in the Depot
 physics." Background from the maintainer's in-game test: a highway coach driven with Project Depot
@@ -60,6 +60,9 @@ track tests of motorcoaches with and without electronic stability control (DOT H
   tyre model; AI on its route keeps its own rules (FR-018).
 - Q: At what speed does the tyre model take over from today's rule? → A: a blend: today's rule
   alone below 1 m/s, the tyre model alone above 3 m/s, both mixed in between by speed (FR-008).
+- Q: Does exposing the yaw rate and the tyres' slip to scripts (so mods can build an ESP) belong in
+  this feature? → A: no: this feature changes only the tyres; script variables for an ESP are a
+  separate spec (Assumptions, Out of scope).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -278,7 +281,8 @@ parked buses tremble and creep.
   of this feature; tests use direct steering input, and SC-007 uses a steering wheel.
 - **Out of scope**: AI vehicles on their route (unchanged), rail vehicles, camber and self-aligning torque effects
   on the steering wheel's force feedback, tyre temperature and wear, per-axle tyre parameters in the
-  `.bus` file (a later feature if mod authors need to tune them).
+  `.bus` file (a later feature if mod authors need to tune them), new script variables for an ESP
+  written in scripts (body yaw rate, per-tyre slip; a separate spec).
 - **OMSI 2 fidelity**: this is a Depot override; no claim of OMSI 2 behaviour is made (Principle II).
   The rules it replaces stay in OMSI Classic.
 - **Content**: buses whose `[schwerpunkt]` or springs are unrealistic will lean, slide or tip as
