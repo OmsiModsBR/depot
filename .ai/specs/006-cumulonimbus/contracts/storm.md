@@ -21,7 +21,8 @@ pub struct StormCellLight {
     /// Clouds' frame, metres, before the drift (as the layer's patterns).
     pub centre: [f32; 2],
     pub base_radius: f32,
-    /// Metres above the layer's base.
+    /// Height of the top, metres above the map's height zero (8000-12000; absolute, not
+    /// above the base).
     pub top: f32,
     pub anvil_radius: f32,
     /// Downwind lean of the anvil (unit xy).

@@ -15,7 +15,7 @@ gives `Cumulonimbus` with the group's base and its cover rank (FEW 1, SCT 2, BKN
 | --- | --- | --- |
 | `centre` | m, clouds' frame (before the drift) | jittered grid, 120 km square |
 | `base_radius` | m | 3000-6000 |
-| `top` | m above the base | 7000-11000 (tropopause 11 km default, never above it) |
+| `top` | m above the map's height zero (absolute, not above the base) | 8000-12000, 11000 by default (the tropopause), never below base + 3000; the cell's height is `top - base` |
 | `anvil_radius` | m | 1.5-3 x `base_radius` |
 | `born` | s of game time | the strength ramp starts here |
 | `life` | s | 1800-3600 |

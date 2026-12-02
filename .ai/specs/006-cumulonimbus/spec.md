@@ -74,7 +74,7 @@ across the sky.
 **Why this priority**: the picture is the feature; it is what the maintainer's photograph shows.
 
 **Independent Test**: render the sky with one cell 25 km away at 16:00 with the sun to the side:
-the cell's top stands above 30 degrees of elevation from 25 km; its base is darker than any part
+the cell's top stands above 20 degrees of elevation from 25 km (SC-001); its base is darker than any part
 of a `Cumulus 3` heap under the same sun; its sunlit side is brighter than its shaded side.
 
 **Acceptance Scenarios**:
@@ -217,7 +217,7 @@ strongest at the shaft's centre, zero beyond its edge, and changes smoothly acro
 - **FR-003**: The physical weather model MUST turn its shower term into storm cells, which form
   and dissolve with it.
 - **FR-004**: Enhanced MUST draw each cell as a volume from the weather's cloud base up to its top
-  (8 to 12 km), wider at the base than in the middle, with an anvil at the top spread downwind.
+  (8 to 12 km above the map's height zero, whatever the base), wider at the base than in the middle, with an anvil at the top spread downwind.
 - **FR-005**: The light inside a cell MUST darken with the cloud above the point: the base of a
   cell is darker than the base of a fair-weather heap under the same sky.
 - **FR-006**: The fair-weather heaps of the layer MUST still be drawn around the cells.
@@ -287,6 +287,7 @@ strongest at the shaft's centre, zero beyond its edge, and changes smoothly acro
   `Cumulus 3`, measured on lavapipe and on the maintainer's GPU (constitution, principle VII: a
   new feature, so the measurements before and after go in the plan); with the storm setting off
   it is the same as `Overcast 1`.
+- **SC-006**: The maintainer judges the look in the game against reference photographs.
 - **SC-007**: A flash lights the cell and the ground in the same frame, and the picture's
   exposure is the same a second after the flash as before it (GPU test).
 - **SC-008**: Thunder starts within 0.1 s of distance / 343 m/s after its flash, and a far
@@ -294,7 +295,6 @@ strongest at the shaft's centre, zero beyond its edge, and changes smoothly acro
 - **SC-009**: The precipitation at a point is the full strength at a cell's core, zero beyond
   its rain shaft, and never changes by more than 5 % of full strength per 50 m across the edge
   (unit test).
-- **SC-006**: The maintainer judges the look in the game against reference photographs.
 
 ## Assumptions
 

@@ -87,7 +87,7 @@ crates/omsi-app/src/weather/
 ├── implementation/weather_setup.rs     # CloudKind instead of strings; storm into Lighting
 ├── implementation/ambience.rs          # rain sound from precip_at; thunder voices
 └── implementation/weather_time.rs      # per-frame storm update
-crates/omsi-app/src/settings/           # storm_clouds (launcher, Esc menu)
+crates/omsi-app/src/settings.rs         # storm_clouds (launcher, Esc menu)
 crates/omsi-render/src/lighting/model.rs        # Lighting::storm: Option<StormLight>
 crates/omsi-render/src/sky/                     # uniform packing, sky-cover SH scaling
 crates/omsi-render/src/shaders/sky/sky_light.wgsl   # cell march, shafts, shade map chord
@@ -95,6 +95,7 @@ crates/omsi-render/src/modes/enhanced/shaders/      # flash glow, bolt, scene bu
 crates/omsi-render/src/shaders/ (classic)           # scene burst in Vanilla+
 crates/omsi-render-vanilla/                         # scene burst in DX9 (one constant)
 crates/omsi-render/tests/storm.rs, storm_bench.rs
+crates/omsi-render/src/shaders/ (reduced path)   # no cells, still valid (T023)
 ```
 
 ## Delivery phases (one PR each, in order)
