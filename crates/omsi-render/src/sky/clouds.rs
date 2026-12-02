@@ -11,6 +11,15 @@
 //! Both repeat seamlessly (every lattice is taken modulo its frequency), and both come with
 //! a mip chain (a box filter) so that far clouds do not shimmer.
 
+/// How far the clouds drift with the wind before their offset (`Lighting::cloud_offset`, in
+/// units of 2500 m) wraps round, in metres: a whole number of periods of every pattern that
+/// moves with it - the cloud field (14 km), the shape map (13 km) and the billows (420 m,
+/// drifting 1.3 times as fast). Wrapped any sooner (it was after 2500 m), every pattern
+/// jumped to another place at once, which a strong wind showed as the clouds resetting
+/// every minute or two. (The high thin layer's noise does not repeat; it jumps once in
+/// 2730 km of drift, a day of a gale.)
+pub const DRIFT_PERIOD: f64 = 2_730_000.0;
+
 /// Edge of the shape map in texels.
 pub const SHAPE_SIZE: u32 = 256;
 /// Edge of the detail volume in texels.

@@ -78,9 +78,32 @@ fn the_clouds_drift_smoothly_while_the_wind_blends() {
         let (x, _, _) = bl.step(1.0 / 2.0);
         let before = d;
         openomsi_game::testing::weather_setup::cloud_drift_step(&mut d, &x, 1.0 / 2.0);
+        let wrap = omsi_render::clouds::DRIFT_PERIOD / 2500.0;
         for i in 0..2 {
             let step = (d[i] - before[i]).abs();
-            assert!(step.min(1.0 - step) < 0.01, "jump {step}");
+            assert!(step.min(wrap - step) < 0.01, "jump {step}");
         }
+    }
+}
+
+#[test]
+fn a_gale_moves_the_clouds_on_without_a_jump() {
+    // a 40 m/s wind for an hour, a frame at a time: the drift (units of 2500 m) only ever
+    // grows by the frame's way, it never wraps back (it wrapped every 2500 m, a minute of
+    // this wind, and the whole sky jumped with it)
+    let mut gale = w("gale", 0.4, 0.0, 50000.0, 20.0, false);
+    gale.wind = (90.0, 40.0);
+    let mut d = [0.0f64; 2];
+    let frame = 1.0 / 60.0;
+    let way = 40.0 * frame / 2500.0;
+    for _ in 0..(3600 * 60) {
+        let before = d;
+        openomsi_game::testing::weather_setup::cloud_drift_step(&mut d, &gale, frame);
+        assert!(
+            (d[0] - before[0] - way).abs() < 1e-9,
+            "{} -> {}",
+            before[0],
+            d[0]
+        );
     }
 }

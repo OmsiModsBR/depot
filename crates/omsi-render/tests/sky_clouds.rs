@@ -157,3 +157,34 @@ fn a_screenshot_does_not_reset_the_exposure_of_the_window() {
         .unwrap();
     assert!(renderer.adaptation.exposure != Some(night));
 }
+
+/// A constant `name` of the shader source `wgsl` (`const NAME: f32 = value;`).
+fn wgsl_const(wgsl: &str, name: &str) -> f64 {
+    let head = format!("const {name}: f32 = ");
+    let at = wgsl.find(&head).expect(name) + head.len();
+    wgsl[at..wgsl[at..].find(';').unwrap() + at]
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn the_drift_wraps_round_where_every_moving_cloud_pattern_repeats() {
+    let wgsl = include_str!("../src/shaders/sky/sky_light.wgsl");
+    let shape = wgsl_const(wgsl, "CLOUD_SHAPE_PERIOD");
+    let detail = wgsl_const(wgsl, "CLOUD_DETAIL_PERIOD");
+    assert!(
+        wgsl.contains("camera.clouds.yz * 2500.0 * 1.3"),
+        "the billows' drift changed"
+    );
+    let field = omsi_render::testing::internals::CLOUD_FIELD_TILE as f64;
+    let whole = |x: f64| (x - x.round()).abs() < 1e-6;
+    let p = omsi_render::clouds::DRIFT_PERIOD;
+    for (what, n) in [
+        ("cloud field", p / field),
+        ("shape map", p / shape),
+        ("billows", p * 1.3 / detail),
+        ("offset units", p / 2500.0),
+    ] {
+        assert!(whole(n), "{what}: {n} periods in the drift's wrap");
+    }
+}
