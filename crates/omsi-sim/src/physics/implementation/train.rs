@@ -606,6 +606,23 @@ fn slice(
     };
     let braked: f32 = brakes.iter().map(|b| b.iter().sum::<f32>()).sum();
     let mass: f32 = bodies.iter().map(|b| b.mass).sum();
+    // what the drive pushes the train with along the road (N): each driven wheel's share of
+    // `drive_torque` over its radius, as the tyres take it (`C-4`)
+    let per_radius: f32 = bodies
+        .iter()
+        .map(|b| {
+            b.wheels
+                .iter()
+                .filter(|w| w.driven)
+                .map(|w| 1.0 / w.radius)
+                .sum::<f32>()
+                + b.coupled
+                    .iter()
+                    .map(|d| d.driven_wheels as f32 / d.radius.max(0.1))
+                    .sum::<f32>()
+        })
+        .sum();
+    let drive_force = (drive_torque / driven * per_radius).abs();
     for _ in 0..substeps {
         // The steering sets the curvature the bus turns on (`steer` 1 = the full lock of
         // `[inv_min_turnradius]`); a body behind turns as its joint bends it.
@@ -676,15 +693,18 @@ fn slice(
             bodies[i].integrate(&subs[i], h, &mut accel[i]);
             bodies[i].end_substep(h);
         }
-        // Asleep: with the brakes holding and no drive, the last few millimetres per
-        // second of horizontal drift are noise from the tyre model, not motion. Take them
-        // away so the bus stands truly still (the vertical velocity stays: the suspension
-        // may still be settling). (The whole train or none of it: a section stopped on its
-        // own was pulled along by the other through the joint.)
+        // Asleep: with the brakes holding, and holding the drive too, the last few
+        // millimetres per second of horizontal drift are noise from the tyre model, not
+        // motion. Take them away so the bus stands truly still (the vertical velocity stays:
+        // the suspension may still be settling). (The whole train or none of it: a section
+        // stopped on its own was pulled along by the other through the joint.) A drive the
+        // brakes bear keeps the bus asleep: an automatic gearbox in reverse pushes against
+        // the brakes at a stop, and awake the sections of an articulated bus rocked against
+        // each other at the joint for as long as the gear stayed in.
         if bodies
             .iter()
             .all(|b| Vec3::new(b.velocity.x, b.velocity.y, 0.0).length() < 0.03)
-            && drive_torque.abs() < 1.0
+            && drive_force <= braked
             && braked > 0.02 * mass * 9.81
         {
             for b in bodies.iter_mut() {

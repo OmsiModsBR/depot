@@ -1,0 +1,107 @@
+//! An articulated bus stopped on its brakes with a gear in: an automatic gearbox in reverse
+//! keeps pushing the driven axle against the brakes at a stop (it shifts to neutral by itself
+//! only in a forward gear). The bus must stand still, its sections at rest on their springs;
+//! once the drive beats the brakes it must roll.
+//!
+//! Observed in game (a pusher in Project Depot Physics, reverse engaged, brake held): the
+//! middle axle and the joint bobbed up and down until the brake was released or the gear
+//! taken out. The case is made from the model alone (a synthetic bus), no reference material.
+
+mod support;
+
+use glam::{DVec3, Vec3};
+use omsi_sim::physics::{
+    place_train, step_train, support_rest_loads, BodyInputs, Engine, Joint, RigidBody,
+};
+use omsi_vehicle::Vehicle;
+use support::ground::flat;
+use support::vehicles::gn92;
+
+/// The pusher (rear section driven) settled on its brakes, then `secs` seconds of `torque`
+/// (N m at the driven wheels) against `brake` (N on every wheel): the spread (max - min) of
+/// the middle axle's compression (mm) over the last half, the largest horizontal speed of a
+/// section there (m/s), and how far the front section went (m).
+fn stand_in_gear(engine: Engine, brake: f32, torque: f32, secs: f32) -> (f32, f32, f32) {
+    let (front, rear) = gn92(false);
+    let rear = Vehicle {
+        coupling_pitch_offset: Some(0.8),
+        ..rear
+    };
+    let mut bodies = vec![
+        RigidBody::for_engine(&front, &[], engine),
+        RigidBody::for_engine(&rear, &[], engine),
+    ];
+    let back = Vec3::from(front.coupling_back.as_ref().unwrap().pos);
+    let at = Vec3::from(rear.coupling_front.as_ref().unwrap().pos);
+    let joints = vec![Joint::new(0, 1, &rear, back, at)];
+    support_rest_loads(&mut bodies, &joints, &[&front, &rear]);
+    place_train(&mut bodies, &joints, DVec3::ZERO, &[0.0, 0.0]);
+    let frame = |bodies: &mut Vec<RigidBody>, brake: f32, torque: f32| {
+        let brakes = [
+            vec![brake; bodies[0].wheels().len()],
+            vec![brake; bodies[1].wheels().len()],
+        ];
+        let inputs = [
+            BodyInputs {
+                brake: &brakes[0],
+                steer: Some(0.0),
+                air: true,
+            },
+            BodyInputs {
+                brake: &brakes[1],
+                steer: None,
+                air: false,
+            },
+        ];
+        step_train(bodies, &joints, 1.0 / 60.0, torque, &inputs, &flat);
+    };
+    for _ in 0..600 {
+        frame(&mut bodies, 5000.0, 0.0);
+    }
+    let start = bodies[0].position();
+    let frames = (secs * 60.0) as usize;
+    let (mut axle, mut speed) = (Vec::new(), 0.0f32);
+    for k in 0..frames {
+        frame(&mut bodies, brake, torque);
+        if k >= frames / 2 {
+            // the front section's rear axle: the middle one of the bus
+            axle.push(bodies[0].wheels()[2].compression() * 1000.0);
+            for b in &bodies {
+                speed = speed.max(Vec3::new(b.velocity().x, b.velocity().y, 0.0).length());
+            }
+        }
+    }
+    let spread = |v: &[f32]| {
+        v.iter().copied().fold(f32::MIN, f32::max) - v.iter().copied().fold(f32::MAX, f32::min)
+    };
+    let went = (bodies[0].position() - start).length() as f32;
+    (spread(&axle), speed, went)
+}
+
+/// A gear in against the brakes: the bus stands truly still, as it does with no drive. It used
+/// to fail: only a bus with no drive at all was put to rest, so a drive the brakes held left
+/// the tyres' last millimetres per second in, and on an articulated bus whose sections rock on
+/// their springs standing (a heavy pusher with a light pitch inertia) the middle axle and the
+/// joint bobbed some 20-30 mm for as long as the gear stayed in.
+#[test]
+fn a_braked_articulated_bus_in_gear_stands_still() {
+    for engine in [Engine::Classic, Engine::Depot] {
+        for torque in [-2000.0, -5000.0, 2000.0] {
+            let (axle, speed, went) = stand_in_gear(engine, 5000.0, torque, 10.0);
+            assert!(
+                axle < 0.5 && speed == 0.0 && went < 0.01,
+                "{engine:?}, {torque} N m: middle axle {axle} mm, speed {speed} m/s, went {went} m"
+            );
+        }
+    }
+}
+
+/// A drive the brakes cannot bear still moves the bus: 15 kN of reverse against 6 kN of
+/// brakes rolls it back.
+#[test]
+fn a_drive_beating_the_brakes_still_moves_the_bus() {
+    for engine in [Engine::Classic, Engine::Depot] {
+        let (_, _, went) = stand_in_gear(engine, 1000.0, -7000.0, 4.0);
+        assert!(went > 1.0, "{engine:?}: went {went} m");
+    }
+}
