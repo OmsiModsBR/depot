@@ -208,7 +208,9 @@ fn sun_glare(dir: vec3<f32>) -> vec3<f32> {
     let rings = vec3<f32>(2.35, 2.15, 1.9);
     let dr = (vec3<f32>(theta) - rings) / 0.12;
     let halo = 0.25 * (5.0 / (theta * theta)) * exp(-dr * dr);
-    return e * f + e * halo;
+    // (the function is given to 100 degrees and still a veil there: faded out over the last
+    // thirty, so that its end draws no line across the picture)
+    return e * (f + halo) * (1.0 - smoothstep(70.0, 100.0, theta));
 }
 
 // at full size, added onto the picture: the four nearest half-size rays, each as far as

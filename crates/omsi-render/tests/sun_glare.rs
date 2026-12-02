@@ -296,3 +296,106 @@ fn cost_of_the_sun_glare() {
         );
     }
 }
+
+/// In Enhanced, the eye's glare over black ground looking across the sun's direction (the
+/// sun 30 degrees up in the north, the camera 80 degrees aside of it, so that the ground
+/// on the right of the picture lies more than 100 degrees from the sun): the brightness
+/// of a row low in the picture, left to right.
+fn black_ground_across_the_sun() -> Vec<f32> {
+    use glam::{Mat4, Vec2};
+    use omsi_geometry::MeshData;
+    use omsi_render::{AlphaMode, Camera, RenderOptions, Renderer};
+    use omsi_texture::Image;
+    const W: u32 = 128;
+    const H: u32 = 48;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let mut renderer = pollster::block_on(Renderer::new_with(
+        &instance,
+        None,
+        Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+        RenderOptions {
+            msaa: 1,
+            ssao: false,
+            shadow_size: 1024,
+            fxaa: false,
+            render_scale: 1.0,
+            ..Default::default()
+        },
+    ))
+    .expect("test renderer");
+    let mut scene = renderer.new_scene();
+    let sky = renderer.add_texture(&mut scene, &Image::solid([90, 140, 220, 255]), false);
+    renderer.set_sky_textures(&mut scene, [sky, sky, sky]);
+    let half = 10_000.0;
+    let mesh = renderer.add_mesh(
+        &mut scene,
+        &MeshData {
+            positions: vec![
+                Vec3::new(-half, -half, 0.0),
+                Vec3::new(half, -half, 0.0),
+                Vec3::new(half, half, 0.0),
+                Vec3::new(-half, half, 0.0),
+            ],
+            normals: vec![Vec3::Z; 4],
+            uvs: vec![Vec2::ZERO; 4],
+            ranges: vec![(0, 6, 0)],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            one_sided: false,
+        },
+    );
+    let black = renderer.add_material(
+        &mut scene,
+        None,
+        AlphaMode::Opaque,
+        [0.0, 0.0, 0.0, 1.0],
+        false,
+    );
+    renderer.add_surface_instance(&mut scene, mesh, DVec3::ZERO, Mat4::IDENTITY, vec![black]);
+    let camera = Camera {
+        position: DVec3::new(0.0, 0.0, 2.0),
+        yaw: 80.0,
+        pitch: -8.0,
+        roll: 0.0,
+        fov_deg: 90.0,
+        near: 0.3,
+        far: 20_000.0,
+    };
+    let lighting = Lighting {
+        shadows: false,
+        path: ShadingPath::Hdr,
+        ..day(30.0)
+    };
+    let rgba = renderer
+        .render_to_image(&mut scene, W, H, &camera, &lighting)
+        .unwrap();
+    // (four rows averaged: the dither)
+    (0..W)
+        .map(|x| {
+            (H * 3 / 4..H * 3 / 4 + 4)
+                .map(|y| {
+                    let i = ((y * W + x) * 4) as usize;
+                    (rgba[i] as f32 + rgba[i + 1] as f32 + rgba[i + 2] as f32) / 3.0
+                })
+                .sum::<f32>()
+                / 4.0
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs a graphics adapter"]
+fn in_enhanced_the_glare_fades_out_without_an_edge() {
+    let row = black_ground_across_the_sun();
+    // (a step: the slope from one pixel to the next changing at once; the glare's cut at
+    // 100 degrees made one of 16 levels in a slope of 2)
+    let slope: Vec<f32> = row.windows(2).map(|p| p[1] - p[0]).collect();
+    let kink = slope
+        .windows(2)
+        .map(|p| (p[1] - p[0]).abs())
+        .fold(0.0f32, f32::max);
+    let r: Vec<i32> = row.iter().step_by(4).map(|v| *v as i32).collect();
+    println!("glare over black ground, left to right: {r:?}, largest kink {kink:.2}");
+    // brighter towards the sun (on the left), fading out to the right
+    assert!(row[0] > row[row.len() - 1] + 3.0, "{r:?}");
+    assert!(kink < 2.0, "a step of {kink:.2} in {r:?}");
+}
