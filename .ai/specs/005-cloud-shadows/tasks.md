@@ -168,7 +168,7 @@ switches shadows off but shades through the map.
 - [ ] T038 [ph 1] Measure the "after" of every phase PR (T001 bench on lavapipe; maintainer's Q6) and write both numbers in the PR body; stop and report if a phase passes +2 % (SC-005)
 - [ ] T039 [P] [ph 1] `CHANGELOG.md` entry per phase PR, in English, describing Depot's behaviour only (principle VIII)
 - [x] T040 [P] [ph 3] Update `docs/` text that describes the Enhanced clouds' fixed height or the `Overcast` shadow switch, if any (search `docs/` for "1400", "Overcast")
-- [ ] T041 [ph 5] Run the in-game quickstart Q1-Q9 with the maintainer, record results and measurements in `plan.md` (new "Results" section) and tick SC-001..SC-010 here and in spec.md
+- [ ] T041 [ph 5] Run the in-game quickstart Q1-Q9 with the maintainer, record results and measurements in `plan.md` (new "Results" section) and tick SC-001..SC-010 here and in spec.md — in progress: Q1, Q2, Q3, Q4 and Q6 done (maintainer, 2026-12-01); Q5, Q7, Q8, Q9 open
 - [ ] T042 [P] [ph 5] Open a separate `fix/` issue for the mirror `clouds.w` = cloud height vs SSAO flag found in research R-6 (not part of this feature)
 
 - [ ] T045 [P] [ph 1] GPU test in `crates/omsi-render/tests/cloud_shade.rs`: 300 frames with a steady wind and a weather blend `Cumulus 1` -> `Cumulus 3` in the middle; no ground point's sun share changes by more than 0.1 between two consecutive frames (SC-008)

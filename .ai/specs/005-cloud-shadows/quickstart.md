@@ -28,16 +28,21 @@ Expected:
 2. **Q1 (US1, SC-001)**: Desafio, MAN A23, 13:00, weather `Cumulus 3` (or the METAR `BKN009`).
    Take 10 views over 5 minutes, half with the camera under a cloud. Every view with sunlit ground
    shows object shadows there.
+   **Done** (maintainer, 2026-12-01).
 3. **Q2 (US2, SC-002)**: same place and time with `Cumulus 1`, `Cumulus 2`, `Overcast`. The share of
    ground in shade grows with the number; `Overcast` shades everything.
+   **Done** (maintainer, 2026-12-01, after #912).
 4. **Q3 (US3, SC-004)**: a custom weather with `Cumulus 2` at 500 m and at 3000 m. The shadow edges
    are visibly wider at 3000 m; the clouds sit lower/higher in the sky to match.
+   **Done** (maintainer, 2026-12-01).
 5. **Q4 (US4, SC-006)**: drive from sun into a cloud's shade and stop. After a few seconds the
    foreground is clearly darker than before (about 1.7 stops) and sunlit areas ahead stay brighter.
+   **Done** (maintainer, 2026-12-01).
 6. **Q5 (US5, SC-009)**: a night with a bright moon high up, `Cumulus 3`, a road without lamps. Moon
    shadows show in moonlit patches and not in cloud shade; `Overcast` removes them.
 7. **Q6 (SC-005)**: with the in-game fps counter, 60 s on the same route before and after the PR;
    average frame time grows by at most 2 %.
+   **Done** (maintainer, 2026-12-01).
 8. **Q7 (FR-013)**: Vanilla+ and Vanilla (DX9) look as before in the same weather.
 9. **Q8 (SC-008)**: 5 minutes with a steady wind, then switch the weather from `Cumulus 1` to
    `Cumulus 3` in the menu: the shade patches drift smoothly and blend into the new cover, with no
