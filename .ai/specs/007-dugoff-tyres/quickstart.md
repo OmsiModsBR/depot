@@ -1,0 +1,31 @@
+# Quickstart: validating the Dugoff tyre model
+
+## Automated (every phase)
+
+```sh
+cargo test -p omsi-sim --test physics_model_depot     # D-8 closed forms, T7-1..T7-11
+cargo test -p omsi-sim --test physics_traces          # traces still deterministic
+scripts/physics-trace-diff.sh origin/main             # Classic traces must be identical (SC-005)
+cargo test --workspace && cargo build --release
+```
+
+Expected: every Classic trace identical; Depot traces differ only in the scenarios listed in the pull
+request's predicted delta (label `physics-delta`).
+
+## Performance (SC-006)
+
+Same machine, same map and bus, before and after: a 2-minute drive, then the same after pushing
+10 AI vehicles loose, `log_level=debug`, compare the `physics` step timing lines. Pass: frame time +2 % at most.
+
+## In game (SC-007, maintainer)
+
+Bus: a two-axle highway coach with `[depot_physics]`, a steering wheel (the mouse limits the lock at
+speed by design), `red_steer_spd` off.
+
+1. **Q1** Double lane change at 50 to 60 km/h on a wide dry road: the rear swings out on the return.
+2. **Q2** Brake fully in a 50 km/h bend on a bus whose scripts have no ABS: the bus slides wide.
+3. **Q3** Same on a bus with script ABS (for example a `bremse_*.osc` that compares
+   `Wheel_RotationSpeed_*` with `Velocity_Ground`): the bus keeps the bend.
+4. **Q4** Park on a steep slope, wait a minute: no creeping, no trembling.
+5. **Q5** Ordinary driving: bends feel slightly more understeering than before, with no jolt when
+   moving off or stopping.
