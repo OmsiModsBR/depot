@@ -1,0 +1,52 @@
+# Contract: weather -> renderer (storm)
+
+The renderer knows nothing of METARs, weather files or the setting's name; the weather side hands
+it a finished `StormLight` each frame (constitution V: domain value passed as data).
+
+```rust
+pub struct StormLight {
+    /// Up to 8 cells within 60 km, nearest first.
+    pub cells: [StormCellLight; 8],
+    pub count: u8,
+    /// Whether Enhanced draws the cells' volume (the storm setting, FR-021).
+    pub drawn: bool,
+    /// Share of the upper hemisphere the cells' bases cover from the camera (0..1, R-4).
+    pub sky_cover: f32,
+    /// The flash of this frame, if any.
+    pub flash: Option<FlashLight>,
+}
+
+#[derive(Clone, Copy)]
+pub struct StormCellLight {
+    /// Clouds' frame, metres, before the drift (as the layer's patterns).
+    pub centre: [f32; 2],
+    pub base_radius: f32,
+    /// Metres above the layer's base.
+    pub top: f32,
+    pub anvil_radius: f32,
+    /// Downwind lean of the anvil (unit xy).
+    pub lean: [f32; 2],
+    pub strength: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct FlashLight {
+    /// From the camera towards the flash (unit, world).
+    pub dir: [f32; 3],
+    /// Irradiance at the camera, scene units (1 = 10 000 lux).
+    pub irradiance: f32,
+    /// World point of the flash, render-origin relative.
+    pub point: [f32; 3],
+    pub to_ground: bool,
+}
+```
+
+Rules:
+
+- `Lighting::storm == None`: no change from today in any mode.
+- Vanilla+ and DX9 read only `flash` (the burst on the scene) and treat the sky as `Overcast 1`,
+  which the weather side already set (FR-011).
+- Enhanced with `drawn == false`: as Vanilla+ for the sky (FR-021).
+- The flash is added after the exposure is metered (R-7).
+- Precipitation is not part of this contract: the weather side passes the rain at the camera
+  through today's `Lighting` rain fields and the particle/glass/sound inputs (FR-018).

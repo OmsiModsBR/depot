@@ -55,7 +55,9 @@ principle II).
   (FR-020).
 - Q: How much frame time may the storm cost with cells in view? → A (maintainer): at most 5 % more
   than `Cumulus 3`, and a setting that turns the storm off even when a METAR reports one (FR-021,
-  SC-005).
+  SC-005). Refined in planning (maintainer, 2026-12-02): the setting turns off the parts that cost
+  the most; the planning estimate puts all of the cost in the drawn cells, so it turns those off and
+  keeps the local rain, the flashes on the scene and the thunder.
 
 
 ## User Scenarios & Testing *(mandatory)*
@@ -194,8 +196,8 @@ strongest at the shaft's centre, zero beyond its edge, and changes smoothly acro
 - A device without the texture slot for the shade map: the storm still darkens the scene as a
   whole when a cell is over the camera (spec 005 fallback).
 - Clouds off in the settings: no cells, no lightning and no thunder.
-- Storm setting off with a METAR reporting `CB` or `TS`: the sky is `Overcast 1` and its rain falls
-  everywhere (FR-021).
+- Storm setting off with a METAR reporting `CB` or `TS`: Enhanced shows the `Overcast 1` sky; the
+  rain still falls only under the (undrawn) cells, and the flashes and thunder go on (FR-021).
 - A flash at night: much brighter relative to the scene than by day; the exposure must not jump
   after it (the flash is too short to adapt to).
 - A weather file with rain and the `Cumulonimbus` type: the rain falls under the cells only; its
@@ -254,10 +256,12 @@ strongest at the shaft's centre, zero beyond its edge, and changes smoothly acro
 - **FR-020**: The roads' wetness and the puddles MUST keep today's single value for the scene, soaked
   and dried by the precipitation at the camera's position (FR-018) at today's rates; there is no
   wetness that differs from place to place.
-- **FR-021**: A setting (on by default) MUST turn the storm off in every place that offers the
-  graphics settings; off, the `Cumulonimbus` type, whether chosen or taken from a METAR or the
-  weather model, behaves as `Overcast 1`: no cells, no lightning or thunder, and the weather's
-  precipitation over the whole map.
+- **FR-021**: A setting (on by default) MUST turn the storm's drawn volumes off in Enhanced, in every
+  place that offers the graphics settings, whether the storm was chosen or taken from a METAR or
+  the weather model: off, Enhanced shows what Vanilla+ and DX9 show (FR-011), the `Overcast 1`
+  sky with no cells, anvils, rain shafts, bolts or in-cloud light, while the rain under the cells
+  (FR-017..FR-020), the flashes on the scene (FR-014) and the thunder (FR-015) stay, being nearly
+  free (plan, research R-6).
 
 ### Key Entities
 
