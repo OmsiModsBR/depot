@@ -218,6 +218,8 @@ scenarios!(
     t15_spring_factor_varies,
     t16_wheels_of_two_sizes,
     t17_cog_ahead_parks_pulls_away_and_brakes,
+    t18_coach_double_lane_change,
+    t19_coach_speed_sweep_through_the_band,
     b1_vehicle_with_script_variables,
     b2_articulated_vehicle,
     b3_vehicle_crash,
@@ -457,6 +459,46 @@ mod scenarios {
 
     pub fn t07_full_lock_at_60() -> String {
         steering_step(60.0, 1.0, 240)
+    }
+
+    /// The coach of spec 007 (V6) in a double lane change at 60 km/h, 0.5 Hz, the steering
+    /// asking 0.8 g: in Depot the tyres' slip angles carry it (`D-8`).
+    pub fn t18_coach_double_lane_change() -> String {
+        let mut t = Trace::default();
+        let def = &super::support::vehicles::v6_coach()[0];
+        let mut rb = placed(def);
+        let v = 60.0 / 3.6;
+        let amplitude = 0.8 * 9.81 / (v * v * def.inv_min_turn_radius);
+        run(&mut t, &mut rb, 120, 1.0 / 60.0, &flat, |_| (0.0, 0.0, 0.0));
+        launch(&mut rb, v);
+        let mut frame = 0;
+        run(&mut t, &mut rb, 360, 1.0 / 60.0, &flat, |rb| {
+            let time = frame as f32 / 60.0;
+            frame += 1;
+            let steer = if time < 2.0 {
+                amplitude * (std::f32::consts::PI * time).sin()
+            } else {
+                0.0
+            };
+            (hold(rb, v), 0.0, steer)
+        });
+        t.text
+    }
+
+    /// V6 at a quarter of the lock, its speed swept from 0.5 to 4 m/s: through the band where
+    /// the tyre forces of `D-8` take over from `C-7` and `D-3`.
+    pub fn t19_coach_speed_sweep_through_the_band() -> String {
+        let mut t = Trace::default();
+        let mut rb = placed(&super::support::vehicles::v6_coach()[0]);
+        run(&mut t, &mut rb, 120, 1.0 / 60.0, &flat, |_| (0.0, 0.0, 0.0));
+        launch(&mut rb, 0.5);
+        let mut frame = 0;
+        run(&mut t, &mut rb, 1200, 1.0 / 60.0, &flat, |rb| {
+            let v = 0.5 + 3.5 * (frame as f32 / 1200.0);
+            frame += 1;
+            (hold(rb, v), 0.0, 0.25)
+        });
+        t.text
     }
 
     pub fn t08a_humps() -> String {

@@ -374,56 +374,18 @@ fn least_swing_that_lets_go(engine: Engine, v: f32, yaw_spread: f32) -> f32 {
         .unwrap_or(f32::INFINITY)
 }
 
-/// `D-3`: under Depot, a bus that turns harder (a larger yaw inertia) lets go at a smaller
-/// swing of the steering: its tyres must also start and stop it turning. Under Classic the
-/// inertia changes nothing while the tyres hold.
+/// `C-7`: under Classic a bus that turns harder (a larger yaw inertia) lets go at the same
+/// swing of the steering: while the tyres hold, the inertia changes nothing. (Under Project
+/// Depot Physics the quick swing at this speed is `D-8`'s, checked in `physics_model_depot`.)
 #[test]
-fn a_heavier_turning_bus_lets_go_sooner_in_a_quick_swing_under_depot_only() {
+fn the_yaw_inertia_does_not_change_when_the_tyres_let_go_under_classic() {
     let v = 14.0;
     let (light, heavy) = (0.0, 600_000.0);
-    let depot = (
-        least_swing_that_lets_go(Engine::Depot, v, light),
-        least_swing_that_lets_go(Engine::Depot, v, heavy),
-    );
-    assert!(
-        depot.1 < depot.0,
-        "depot: light {} heavy {}",
-        depot.0,
-        depot.1
-    );
     let classic = (
         least_swing_that_lets_go(Engine::Classic, v, light),
         least_swing_that_lets_go(Engine::Classic, v, heavy),
     );
     assert_eq!(classic.0, classic.1, "classic");
-}
-
-/// `D-3`: a steady bend lets go at the same speed under both engines: with the weight shared
-/// about `[cog]`, each axle is asked the same share of its grip as all tyres together.
-#[test]
-fn a_steady_bend_lets_go_at_the_same_steering_under_both_engines() {
-    let steady = |engine: Engine| {
-        (1..=50)
-            .map(|i| i as f32 * 0.02)
-            .find(|&s| {
-                let mut rb = rolling(engine, 12.0, 0.0);
-                let brakes = vec![0.0; rb.wheels().len()];
-                // eased in over three seconds, then held
-                (0..360).any(|i| {
-                    let k = (i as f32 / 180.0).min(1.0);
-                    let torque =
-                        0.47 * ((12.0 - rb.forward_speed()) * rb.mass() + rb.rolling_resistance());
-                    rb.step(1.0 / 60.0, torque, &brakes, s * k, &flat);
-                    !rb.holding()
-                })
-            })
-            .unwrap_or(f32::INFINITY)
-    };
-    let (classic, depot) = (steady(Engine::Classic), steady(Engine::Depot));
-    assert!(
-        (classic - depot).abs() <= 0.02 + 1e-6,
-        "classic {classic} depot {depot}"
-    );
 }
 
 /// `D-3`: a steering key that sets a full lock in one frame at walking pace does not make the

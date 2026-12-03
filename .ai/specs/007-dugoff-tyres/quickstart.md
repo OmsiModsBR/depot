@@ -28,7 +28,9 @@ pushing 10 AI vehicles loose: compare the frame rate and 1 % low. Pass: frame ti
 Bus: a two-axle highway coach with `[depot_physics]`, a steering wheel (the mouse limits the lock at
 speed by design), `red_steer_spd` off.
 
-1. **Q1** Double lane change at 50 to 60 km/h on a wide dry road: the rear swings out on the return.
+1. **Q1** Double lane change at 50 to 60 km/h on a wide dry road: the yaw lags the steering and,
+   past the grip, the bus runs wide (a high coach lifts an inner wheel first). With phase 3, braking
+   or the retarder in the swerve swings the rear out.
 2. **Q2** Brake fully in a 50 km/h bend on a bus whose scripts have no ABS: the bus slides wide.
 3. **Q3** Same on a bus with script ABS (for example a `bremse_*.osc` that compares
    `Wheel_RotationSpeed_*` with `Velocity_Ground`): the bus keeps the bend.

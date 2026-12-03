@@ -2,7 +2,7 @@
 //! standing tyres (`RigidBody::prepare`); across it OMSI's holding or sliding, solved as an
 //! impulse on each tyre (`RigidBody::lateral_start`, `lateral_pass`, `lateral_end`).
 
-use super::engine::AcrossLoad;
+use super::engine::{AcrossLoad, SlipTyre};
 use super::ground::{track_walls, tyre_line};
 use super::wheel::{sign, TyreFrame};
 use crate::physics::domain::params::{
@@ -72,6 +72,15 @@ pub struct Lateral {
     /// Holding, a section with steerable axles is held at its turning line (`D-5`): no speed
     /// across there, whatever its scrubbing tyres take (`D-7`).
     pub(super) line: Option<LineHold>,
+    /// How much of the tyre forces from slip act (`D-8`; 0 under OMSI Classic and at walking
+    /// pace, 1 over the handover band, where the hold above is not solved at all), the tyres
+    /// they act on (indices into the substep's contacts) with each one's force across (N), and
+    /// their sum as a force (world) and a torque (body frame), already weighted.
+    pub(super) slip_weight: f32,
+    pub(super) slip_tyres: Vec<usize>,
+    pub(super) slip_across: Vec<f32>,
+    pub(super) slip_force: Vec3,
+    pub(super) slip_torque: Vec3,
 }
 
 /// The hold across at a section's turning line (see [`Lateral::line`]): where it acts
@@ -366,10 +375,31 @@ impl RigidBody {
             (s.rot, s.body_fwd, s.towed, s.force, s.torque, &s.contacts);
         let (m, mt) = (self.mass, self.mass + towed);
         let lin = |p: Vec3| lin(p, body_fwd, m, mt);
+        // the tyres' forces from their slip, over the handover band (`D-8`): they act at the
+        // ground with their whole lever, and the body moves by them before the hold below
+        let v_fwd = self.velocity.dot(body_fwd);
+        let weight = self.rules.slip_weight(v_fwd);
+        let sliding = self.slip_forces(s, h, weight, l);
+        let (force, torque) = (force + l.slip_force, torque + l.slip_torque);
         let along = force.dot(body_fwd);
         let v = self.velocity + ((force - body_fwd * along) / m + body_fwd * (along / mt)) * h;
         let w =
             self.omega + (torque - self.omega.cross(self.inertia * self.omega)) / self.inertia * h;
+        let slipping = self.wheels.iter().any(|w| w.slipping && w.on_ground);
+        if weight >= 1.0 {
+            // (over the band only `D-8` acts: no hold across to solve, and the body counts as
+            // holding while no tyre slides and no wheel slips)
+            self.holding = !sliding && !slipping;
+            l.lat.clear();
+            l.arms.clear();
+            l.at.clear();
+            l.reach.clear();
+            l.j.clear();
+            l.line = None;
+            (l.v, l.w, l.gripped, l.slipping, l.m, l.mt) = (v, w, false, slipping, m, mt);
+            (l.joint_p, l.joint_l, l.jointed) = (Vec3::ZERO, Vec3::ZERO, false);
+            return;
+        }
         let lat = &mut l.lat;
         lat.clear();
         lat.extend((0..contacts.len()).filter(|&k| contacts[k].lateral && contacts[k].grip > 0.0));
@@ -420,9 +450,7 @@ impl RigidBody {
         // no wheel spinning or locked (the bend the body turns on this slice: the steering's
         // for the front section, its joint's for a section behind)
         let grip_all: f32 = lat.iter().map(|&k| contacts[k].mu * contacts[k].grip).sum();
-        let v_fwd = self.velocity.dot(body_fwd);
         let kappa = self.kappa.abs();
-        let slipping = self.wheels.iter().any(|w| w.slipping && w.on_ground);
         // (and a wheel in the air: OMSI 2 drops the holding state there)
         let airborne = self.wheels.iter().any(|w| !w.on_ground);
         // (and the body knocked sideways: holding, its point on the `[rot_pnt_long]` line
@@ -504,6 +532,53 @@ impl RigidBody {
         (l.joint_p, l.joint_l, l.jointed) = (Vec3::ZERO, Vec3::ZERO, false);
     }
 
+    /// The tyres' forces across from their slip (`D-8`), `weight` of them, into `l` (see
+    /// [`Lateral::slip_weight`]); whether any tyre slides. Under the band (and in
+    /// OMSI Classic) none, and every tyre starts its slip angle again once the band is reached.
+    fn slip_forces(&mut self, s: &Substep, h: f32, weight: f32, l: &mut Lateral) -> bool {
+        let (rot, contacts) = (s.rot, &s.contacts);
+        l.slip_weight = weight;
+        l.slip_tyres.clear();
+        (l.slip_force, l.slip_torque) = (Vec3::ZERO, Vec3::ZERO);
+        if weight <= 0.0 {
+            l.slip_across.clear();
+            self.rules.tyres_restart(0..self.wheels.len());
+            return false;
+        }
+        // (a wheel off the ground passes nothing and starts again when it lands)
+        let wheels = &self.wheels;
+        self.rules
+            .tyres_restart((0..wheels.len()).filter(|&i| !wheels[i].on_ground));
+        l.slip_tyres.extend((0..contacts.len()).filter(|&k| {
+            let c = &contacts[k];
+            c.lateral && c.grip > 0.0 && c.wheel.is_some()
+        }));
+        let (velocity, omega) = (self.velocity, rot.mul_vec3(self.omega));
+        let sliding = self.rules.forces_across(
+            l.slip_tyres.iter().filter_map(|&k| {
+                let c = &contacts[k];
+                let at = velocity + omega.cross(c.r);
+                Some(SlipTyre {
+                    wheel: c.wheel?,
+                    load: c.grip,
+                    mu: c.mu,
+                    v_x: at.dot(c.fwd),
+                    v_y: at.dot(c.right),
+                })
+            }),
+            h,
+            &mut l.slip_across,
+        );
+        let inv = rot.inverse();
+        for (&k, &f) in l.slip_tyres.iter().zip(&l.slip_across) {
+            let c = &contacts[k];
+            let f_world = c.right * (weight * f);
+            l.slip_force += f_world;
+            l.slip_torque += inv.mul_vec3(c.r).cross(inv.mul_vec3(f_world));
+        }
+        sliding
+    }
+
     /// One pass of the tyres' hold across, as OMSI 2 has it (see `lateral_start`).
     pub(super) fn lateral_pass(&self, s: &Substep, l: &mut Lateral, h: f32) {
         let (rot, body_fwd, contacts) = (s.rot, s.body_fwd, &s.contacts);
@@ -560,14 +635,18 @@ impl RigidBody {
         } = l;
         let (v, w, gripped, slipping, m) = (*v, *w, *gripped, *slipping, *m);
         let (force, torque) = (&mut s.force, &mut s.torque);
+        // (in the handover band the hold and `D-8` share the tyres, `D-8`)
+        let held = 1.0 - l.slip_weight;
         for (q, &k) in lat.iter().enumerate() {
-            *force += contacts[k].right * (j[q] / h);
-            *torque += arms[q].0 * (j[q] / h);
+            *force += contacts[k].right * (held * j[q] / h);
+            *torque += arms[q].0 * (held * j[q] / h);
         }
         if let Some(lh) = &l.line {
-            *force += lh.right * (lh.j / h);
-            *torque += lh.arm * (lh.j / h);
+            *force += lh.right * (held * lh.j / h);
+            *torque += lh.arm * (held * lh.j / h);
         }
+        *force += l.slip_force;
+        *torque += l.slip_torque;
         let slow_across =
             |r: Vec3, right: Vec3| (v + rot.mul_vec3(w).cross(r)).dot(right).abs() < REHOLD_SPEED;
         // (behind a joint, where every tyre may scrub, the section's turning line stands for
@@ -577,6 +656,7 @@ impl RigidBody {
             slow_across(on_line, rot.mul_vec3(Vec3::X))
         };
         if !self.holding
+            && l.slip_weight < 1.0
             && !slipping
             && line_slow
             && lat.iter().zip(at.iter()).all(|(&k, &r)| {
@@ -592,7 +672,7 @@ impl RigidBody {
         // the bend's pull rolls the body out of it ([schwerpunkt] x mass x
         // the centripetal acceleration)
         if self.holding && gripped && !lat.is_empty() {
-            torque.y += m * self.cog.z * v_fwd * self.omega.z;
+            torque.y += held * m * self.cog.z * v_fwd * self.omega.z;
         }
         if l.jointed {
             s.force += l.joint_p / h;

@@ -128,7 +128,7 @@ impl EngineState {
     ) -> bool {
         match self {
             EngineState::Classic { .. } => classic::grip::holds_across(load.grip_all, load.across),
-            EngineState::Depot { yaw } => {
+            EngineState::Depot { yaw, .. } => {
                 yaw.accel = depot::grip::yaw_accel(
                     yaw.accel,
                     load.yaw_rate,
@@ -143,6 +143,82 @@ impl EngineState {
     }
 }
 
+/// A tyre on the ground as the forces of `D-8` read it: its wheel (the index into the body's
+/// wheels) and what it stands on and how it moves (`depot::tyre::TyreInput`, whose tyre count
+/// and steering this fills in).
+pub(in crate::physics) struct SlipTyre {
+    pub wheel: usize,
+    pub load: f32,
+    pub mu: f32,
+    pub v_x: f32,
+    pub v_y: f32,
+}
+
+impl EngineState {
+    /// How much of the tyre forces from slip act on a body going `forward_speed` m/s: none
+    /// under OMSI Classic (`C-7`), the handover weight of `D-8` under Project Depot Physics.
+    pub(in crate::physics) fn slip_weight(&self, forward_speed: f32) -> f32 {
+        match self {
+            EngineState::Classic { .. } => 0.0,
+            EngineState::Depot { .. } => depot::tyre::handover_weight(forward_speed),
+        }
+    }
+
+    /// The force across each of `tyres` (N, to the tyre's right; in their order, into `out`)
+    /// after a substep of `h` s, its slip angle lagged over its relaxation length, and whether
+    /// any tyre slides (`D-8`). The wheel rolls with the road (no longitudinal slip).
+    /// OMSI Classic has no such forces (`C-7`).
+    pub(in crate::physics) fn forces_across(
+        &mut self,
+        tyres: impl Iterator<Item = SlipTyre>,
+        h: f32,
+        out: &mut Vec<f32>,
+    ) -> bool {
+        out.clear();
+        let EngineState::Depot { tyres: state, .. } = self else {
+            return false;
+        };
+        let mut sliding = false;
+        for t in tyres {
+            let Some(s) = state.get_mut(t.wheel) else {
+                out.push(0.0);
+                continue;
+            };
+            let alpha_kin = depot::tyre::kinematic_slip_angle(t.v_x, t.v_y);
+            s.slip_angle = if s.fresh {
+                alpha_kin
+            } else {
+                depot::tyre::relax(s.slip_angle, alpha_kin, t.v_x, h)
+            };
+            s.fresh = false;
+            let input = depot::tyre::TyreInput {
+                load: t.load,
+                mu: t.mu,
+                tyres: s.tyres,
+                steered: s.steered,
+                v_x: t.v_x,
+                kappa: 0.0,
+            };
+            let f = depot::tyre::tyre_force(&input, s.slip_angle);
+            sliding |= f.sliding;
+            out.push(f.y);
+        }
+        sliding
+    }
+
+    /// Marks the tyres of `wheels` (those off the ground, or a body under the handover band)
+    /// to start their slip angle again from the kinematic one (`D-8`).
+    pub(in crate::physics) fn tyres_restart(&mut self, wheels: impl Iterator<Item = usize>) {
+        if let EngineState::Depot { tyres, .. } = self {
+            for i in wheels {
+                if let Some(t) = tyres.get_mut(i) {
+                    t.fresh = true;
+                }
+            }
+        }
+    }
+}
+
 impl Joint {
     /// The curvature (1/m, positive to the right) the joint, bent by `alpha`, makes the
     /// follower turn on about its `[rot_pnt_long]` line: the way the lead carries the joint as
@@ -152,11 +228,11 @@ impl Joint {
     pub(in crate::physics) fn follower_kappa(&self, alpha: f32, bodies: &[RigidBody]) -> f32 {
         let (l, f) = (&bodies[self.lead], &bodies[self.follow]);
         let follow_arm = self.anchor_follow.y - f.rot_pnt_long;
-        match (f.rules, l.rules) {
+        match (&f.rules, &l.rules) {
             (EngineState::Classic { .. }, EngineState::Classic { file_rot_pnt_long }) => {
                 classic::joint::follower_kappa(
                     alpha,
-                    self.anchor_lead.y - file_rot_pnt_long,
+                    self.anchor_lead.y - *file_rot_pnt_long,
                     l.kappa,
                     follow_arm,
                 )

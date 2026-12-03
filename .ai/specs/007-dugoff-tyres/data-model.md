@@ -13,7 +13,7 @@ Phase 1 of [plan.md](plan.md). Names are indicative; the implementation may rena
 | `LONGITUDINAL_PER_LOAD` (`c_s`) | 12 | *physics* (textbook ratio) | R-4 |
 | `SLIDING_SHARE` (`ρ`) | 0.9 | *physics* (0.72 / 0.80 measured) | R-2 |
 | `SLIDING_SPEED` (`v_c`) | 3 m/s | *tuned* | R-2 |
-| `PEAK_SCALE` (`k_μ`) | ~1.08, fixed by a unit test | *tuned* to `C-5` | R-2 |
+| `PEAK_SCALE` (`k_μ`) | `1 / SLIDING_SHARE` ≈ 1.11: a sliding tyre passes `μ · F_z` | *tuned* to `C-5` | R-2 |
 | `TYRE_RELAXATION` (`σ`) | 1.2 m | *physics* (measured 1.22 to 1.57 m) | R-3 |
 | `HANDOVER_LOW`, `HANDOVER_HIGH` | 1 m/s, 3 m/s | maintainer, Q4 | R-6 |
 | `SLIP_SPEED_MIN` (`v_min`) | 1 m/s | *tuned* (below it `w` = 0 anyway) | R-3, R-5 |

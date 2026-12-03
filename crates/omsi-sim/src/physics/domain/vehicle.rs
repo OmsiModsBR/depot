@@ -35,13 +35,37 @@ impl From<Engine> for PhysicsMode {
 
 /// The engine a body follows and what only that engine keeps of it between steps: the rules
 /// themselves are in `implementation/engine.rs`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum EngineState {
     /// OMSI Classic, with the file's own `[rot_pnt_long]` (m, not counted from `[cog]`): where
     /// it measures the lead's arm to a joint when it bends the section behind (`K-4`).
     Classic { file_rot_pnt_long: f32 },
-    /// Project Depot Physics, with the yaw its tyres were asked for (`D-3`).
-    Depot { yaw: YawLag },
+    /// Project Depot Physics, with the yaw its tyres were asked for (`D-3`) and each wheel's
+    /// tyre (`D-8`, indexed like the body's wheels).
+    Depot { yaw: YawLag, tyres: Vec<TyreState> },
+}
+
+/// A wheel's tyre under Project Depot Physics (`D-8`): how many tyres its axle side has (2 for
+/// twin tyres), whether its axle follows the steering wheel, and its slip angle lagged over the
+/// tyre's relaxation length (rad), which starts again from the kinematic one while `fresh`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TyreState {
+    pub(crate) tyres: f32,
+    pub(crate) steered: bool,
+    pub(crate) slip_angle: f32,
+    pub(crate) fresh: bool,
+}
+
+impl TyreState {
+    /// A tyre of `tyres` tyres on an axle side that does (or does not) follow the steering wheel.
+    pub(crate) fn new(tyres: f32, steered: bool) -> TyreState {
+        TyreState {
+            tyres,
+            steered,
+            slip_angle: 0.0,
+            fresh: true,
+        }
+    }
 }
 
 /// The yaw acceleration the body's turning asked of the tyres (rad/s², body z), smoothed over
@@ -54,12 +78,17 @@ pub(crate) struct YawLag {
 
 impl EngineState {
     /// The state a new body of `engine` starts with; `file_rot_pnt_long` the `.bus` file's
-    /// `[rot_pnt_long]` (m).
-    pub(crate) fn new(engine: Engine, file_rot_pnt_long: f32) -> EngineState {
+    /// `[rot_pnt_long]` (m); `tyres` each wheel's tyre, which only Project Depot Physics keeps.
+    pub(crate) fn new(
+        engine: Engine,
+        file_rot_pnt_long: f32,
+        tyres: impl Iterator<Item = TyreState>,
+    ) -> EngineState {
         match engine {
             Engine::Classic => EngineState::Classic { file_rot_pnt_long },
             Engine::Depot => EngineState::Depot {
                 yaw: YawLag::default(),
+                tyres: tyres.collect(),
             },
         }
     }
@@ -74,8 +103,11 @@ impl EngineState {
 
     /// Forgets what the body's motion left behind (the body was put down anew).
     pub(crate) fn reset(&mut self) {
-        if let EngineState::Depot { yaw } = self {
+        if let EngineState::Depot { yaw, tyres } = self {
             *yaw = YawLag::default();
+            for t in tyres {
+                t.fresh = true;
+            }
         }
     }
 }

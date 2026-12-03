@@ -12,7 +12,7 @@ use crate::physics::domain::params::{
 };
 use crate::physics::domain::{
     BodyInputs, Engine, EngineState, Ground, GroundProbe, Payload, PhysicsSpec, RigidBody,
-    RigidWheel, RoadWeather, SteerState,
+    RigidWheel, RoadWeather, SteerState, TyreState,
 };
 use glam::{DVec3, Quat, Vec3};
 use omsi_vehicle::Vehicle;
@@ -82,7 +82,16 @@ impl RigidBody {
             w.rest_load = spec.rest_loads.get(*a).copied().unwrap_or(0.0);
         }
         RigidBody {
-            rules: EngineState::new(engine, spec.rot_pnt_long),
+            rules: EngineState::new(
+                engine,
+                spec.rot_pnt_long,
+                wheels.iter().zip(&wheel_axle).map(|(w, &a)| {
+                    let tyres = def.axles.get(a).map_or(1.0, |x| {
+                        depot::tyre::tyres_per_side(x.max_width, x.min_width)
+                    });
+                    TyreState::new(tyres, w.steered)
+                }),
+            ),
             mass,
             empty_mass: mass,
             payload: 0.0,

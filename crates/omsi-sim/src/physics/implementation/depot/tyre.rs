@@ -1,0 +1,179 @@
+//! `D-8`: the force a tyre passes on from its slip (the model of Dugoff, Fancher and Segel,
+//! with combined slip), its stiffness, its slip angle lagged over its relaxation length and the
+//! band of speeds over which these forces take over from `C-7` and `D-3`, as the model document
+//! `docs/physics/depot-model.md` has them. Pure functions: the Engine rules call them.
+
+use crate::physics::domain::params::{
+    CORNERING_FALL, CORNERING_LINEAR, HANDOVER_HIGH, HANDOVER_LOW, LONGITUDINAL_PER_LOAD,
+    PEAK_SCALE, SLIDING_GRIP, SLIDING_SHARE, SLIDING_SPEED, SLIP_SPEED_MIN, STEER_COMPLIANCE,
+    TWIN_WIDTH, TYRE_RELAXATION,
+};
+
+/// What a tyre passes on: its force along it (`x`, N, forward) and across it (`y`, N, to its
+/// right), and whether it slides: it passes `SLIDING_GRIP` of the road's grip or more, where its
+/// force hardly grows with its slip any more.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TyreForce {
+    pub x: f32,
+    pub y: f32,
+    pub sliding: bool,
+}
+
+/// How much of the tyre forces of `D-8` act on a body going `forward_speed` m/s (0: only
+/// `C-7` and `D-3`; 1: only `D-8`).
+pub fn handover_weight(forward_speed: f32) -> f32 {
+    if !forward_speed.is_finite() {
+        return 0.0;
+    }
+    ((forward_speed.abs() - HANDOVER_LOW) / (HANDOVER_HIGH - HANDOVER_LOW)).clamp(0.0, 1.0)
+}
+
+/// The tyre's slip angle as its motion gives it (rad): `v_y` across it (m/s, to its right)
+/// over `v_x` along it, at least [`SLIP_SPEED_MIN`], whichever way it rolls.
+pub fn kinematic_slip_angle(v_x: f32, v_y: f32) -> f32 {
+    let along = v_x.abs().max(SLIP_SPEED_MIN);
+    let a = (v_y / along).atan();
+    if a.is_finite() {
+        a
+    } else {
+        0.0
+    }
+}
+
+/// The lagged slip angle after a substep of `h` s: it follows the kinematic one `alpha_kin`
+/// over the distance the tyre rolls, `TYRE_RELAXATION`, with the exact exponential step (stable
+/// at any speed and step). A step of `h <= 0` changes nothing; a value that is not finite
+/// starts again from the kinematic one.
+pub fn relax(alpha_lag: f32, alpha_kin: f32, v_x: f32, h: f32) -> f32 {
+    if !(h > 0.0) {
+        return alpha_lag;
+    }
+    let share = 1.0 - (-v_x.abs() * h / TYRE_RELAXATION).exp();
+    let next = alpha_lag + (alpha_kin - alpha_lag) * share;
+    if next.is_finite() {
+        next
+    } else if alpha_kin.is_finite() {
+        alpha_kin
+    } else {
+        0.0
+    }
+}
+
+/// The cornering stiffness (N/rad) of one tyre with load `load` (N): it grows less than the
+/// load and stays at its largest above `CORNERING_LINEAR / (2 CORNERING_FALL)`.
+pub fn tyre_cornering_stiffness(load: f32) -> f32 {
+    let f = load.clamp(0.0, CORNERING_LINEAR / (2.0 * CORNERING_FALL));
+    (CORNERING_LINEAR - CORNERING_FALL * f) * f
+}
+
+/// The cornering stiffness (N/rad) of an axle side carrying `load` (N) on `tyres` tyres (2 for
+/// twin tyres, which share it), lowered by the steering's compliance when the axle follows the
+/// steering wheel.
+pub fn cornering_stiffness(load: f32, tyres: f32, steered: bool) -> f32 {
+    let n = tyres.max(1.0);
+    let c = n * tyre_cornering_stiffness(load / n);
+    if steered {
+        c * STEER_COMPLIANCE
+    } else {
+        c
+    }
+}
+
+/// How many tyres an axle side has, from its widths (m): two when the band between
+/// `achse_minwidth` and `achse_maxwidth` is wider than `TWIN_WIDTH` on each side; one without
+/// a valid inner width.
+pub fn tyres_per_side(max_width: f32, min_width: f32) -> f32 {
+    let valid = min_width > 0.0 && min_width < max_width;
+    if valid && (max_width - min_width) / 2.0 > TWIN_WIDTH {
+        2.0
+    } else {
+        1.0
+    }
+}
+
+/// The road's grip as the tyre has it at sliding speed `slide` (m/s): `PEAK_SCALE · mu` while
+/// it hardly slides, falling towards `SLIDING_SHARE` of that as it slides faster.
+pub fn friction(mu: f32, slide: f32) -> f32 {
+    let fall = (-slide.abs() / SLIDING_SPEED).exp();
+    PEAK_SCALE * mu * (SLIDING_SHARE + (1.0 - SLIDING_SHARE) * fall)
+}
+
+/// The Dugoff force of a tyre with load `load` (N), longitudinal slip `kappa` (clamped to
+/// [−1, 1]), the tangent of its slip angle `tan_alpha`, the road's grip `mu_d` (from
+/// [`friction`]) and its stiffnesses across (`c_alpha`, N/rad) and along (`c_s`, N per unit
+/// slip). A tyre without load, or with anything that is not finite, passes nothing.
+pub fn dugoff(
+    load: f32,
+    kappa: f32,
+    tan_alpha: f32,
+    mu_d: f32,
+    c_alpha: f32,
+    c_s: f32,
+) -> TyreForce {
+    if !(load > 0.0) || !load.is_finite() || !tan_alpha.is_finite() || !mu_d.is_finite() {
+        return TyreForce::default();
+    }
+    let kappa = if kappa.is_finite() {
+        kappa.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let free = 1.0 - kappa.abs();
+    let demand = ((c_s * kappa).powi(2) + (c_alpha * tan_alpha).powi(2)).sqrt();
+    if !(demand > 0.0) || !demand.is_finite() {
+        return TyreForce::default();
+    }
+    let lambda = mu_d * load * free / (2.0 * demand);
+    // (past the peak, `f / (1 − |κ|)` written without the division, so that a locked wheel,
+    // `κ = ±1`, passes the road's grip in the direction of its slip)
+    // (past `λ = 1` the force is `(1 − λ / 2)` of the road's grip)
+    let force = if lambda < 1.0 {
+        let scale = mu_d * load * (2.0 - lambda) / (2.0 * demand);
+        TyreForce {
+            x: c_s * kappa * scale,
+            y: -c_alpha * tan_alpha * scale,
+            sliding: 1.0 - lambda / 2.0 >= SLIDING_GRIP,
+        }
+    } else {
+        TyreForce {
+            x: c_s * kappa / free,
+            y: -c_alpha * tan_alpha / free,
+            sliding: false,
+        }
+    };
+    if force.x.is_finite() && force.y.is_finite() {
+        force
+    } else {
+        TyreForce::default()
+    }
+}
+
+/// A tyre of `D-8` on the ground this substep, as the Engine rule reads it.
+#[derive(Debug, Clone, Copy)]
+pub struct TyreInput {
+    /// The load of the axle side (N), the road's grip under it (`C-5`) and how many tyres it has.
+    pub load: f32,
+    pub mu: f32,
+    pub tyres: f32,
+    /// Whether its axle follows the steering wheel.
+    pub steered: bool,
+    /// Its speed along it at the contact point (m/s).
+    pub v_x: f32,
+    /// Its longitudinal slip (0 while the wheel rolls with the road).
+    pub kappa: f32,
+}
+
+/// The force of tyre `t` with its lagged slip angle `alpha` (rad), the road's grip falling with
+/// how fast it slides.
+pub fn tyre_force(t: &TyreInput, alpha: f32) -> TyreForce {
+    let tan_alpha = alpha.tan();
+    let slide = t.v_x.abs() * (t.kappa * t.kappa + tan_alpha * tan_alpha).sqrt();
+    dugoff(
+        t.load,
+        t.kappa,
+        tan_alpha,
+        friction(t.mu, slide),
+        cornering_stiffness(t.load, t.tyres, t.steered),
+        LONGITUDINAL_PER_LOAD * t.load.max(0.0),
+    )
+}
