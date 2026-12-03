@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft
+**Status**: Clarified (session 2026-12-03)
 
 **Input**: User description (maintainer, 2026-12-03): "Project Depot model: a new `D-*` rule with
 unsprung mass and a tyre spring, so that the physical inertia gives the right body motion. Needs a
@@ -63,7 +63,14 @@ stiffness). `/speckit-plan` research confirms the default values against these s
 
 ## Clarifications
 
-_None yet; open questions are marked in the requirements._
+### Session 2026-12-03
+
+- Q: Where does each axle's unsprung mass come from? → A: a default derived from what the file
+  already says about the axle (whether it is steered or driven, single or twin tyres, its rated
+  force); no new `.bus` key, as spec 007 decided for the tyres (FR-004).
+- Q: Is `[momentofintertia]` the whole vehicle's or the sprung body's alone? → A: the whole
+  vehicle's, as `[mass]` is: the axles' share is taken out of it to give the sprung body's inertia
+  (FR-006).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -183,15 +190,18 @@ the bus on a level road and lean the body by a side load; record the axle's roll
 - **FR-003**: The strut of `C-3` (`achse_feder`, `achse_daempfer`, `Axle_Springfactor`,
   `achse_maxforce`) MUST act between the body and its side of the axle, instead of between the
   body and the ground. Its spring rate, damping and force limit keep their meaning and values.
-- **FR-004**: Each axle's unsprung mass MUST be [NEEDS CLARIFICATION: where it comes from: a default
-  derived from what the file already says about the axle (its place, whether it is driven, steered
-  or has twin tyres, its rated force), or a new optional per-axle `.bus` key with that default when
-  absent].
+- **FR-004**: Each axle's unsprung mass MUST be a default derived from what the file already says
+  about the axle: whether it is steered (the front axle of the leading section, or an axle of spec
+  004) or driven (`achse_antrieb`), whether it has twin tyres (as spec 007 recognises them from
+  `achse_maxwidth` and `achse_minwidth`), and its rated force (`achse_maxforce`). No new `.bus` key
+  is added.
 - **FR-005**: The vehicle's sprung mass MUST be `[mass]` less the sum of the axles' unsprung masses,
   so the vehicle's total mass stays `[mass]` and the weight on the road is unchanged.
-- **FR-006**: The body's inertia MUST be [NEEDS CLARIFICATION: whether `[momentofintertia]` is read
-  as the whole vehicle's (and the axles' share is taken out of it for the sprung body) or as the
-  sprung body's alone].
+- **FR-006**: `[momentofintertia]` MUST be read as the whole vehicle's inertia about its centre of
+  gravity, as `[mass]` is the whole vehicle's mass: the sprung body's inertia is the file's less
+  each axle's own inertia and its share about the centre (the parallel-axis term at its place), and
+  the sprung body's centre of gravity is moved accordingly. A file whose inertia is smaller than the
+  axles' share keeps a floor and is reported, never a crash (Principle IV).
 - **FR-007**: The tyre's vertical stiffness and damping MUST default to published values for bus
   tyres, scaled by the number of tyres on that side (single or twin, recognised as spec 007 does
   from `achse_maxwidth` and `achse_minwidth`). No new `.bus` key is added for them.
@@ -284,4 +294,4 @@ the bus on a level road and lean the body by a side load; record the axle's roll
 - **Out of scope**: a tyre's lateral and longitudinal compliance (spec 007 has the relaxation
   length), axle steer from suspension motion (roll steer), anti-dive and anti-squat geometry,
   progressive air springs and their levelling (scripts keep `Axle_Springfactor`), a seat or cabin
-  suspension, and new `.bus` keys beyond what FR-004 settles.
+  suspension, and new `.bus` keys.
