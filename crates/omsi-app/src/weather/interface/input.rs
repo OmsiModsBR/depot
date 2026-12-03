@@ -1,5 +1,6 @@
 //! What the rest of the game reaches of the weather, by subject.
 
+pub(crate) use super::super::domain::storm;
 pub(crate) use super::super::domain::weather_cycle;
 pub(crate) use super::super::domain::weather_model;
 pub(crate) use super::super::implementation::ambience;

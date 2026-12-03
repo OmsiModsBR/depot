@@ -86,12 +86,13 @@ pub(in crate::hud) type Page = (&'static str, Vec<(String, String)>);
 
 /// The cloud types of OMSI's weather (`Weather/clouds.cfg`): the name in a weather file and
 /// the name shown.
-pub(in crate::hud) const CLOUD_TYPES: [(&str, &str); 5] = [
+pub(in crate::hud) const CLOUD_TYPES: [(&str, &str); 6] = [
     ("-1", omsi_launcher_lib::weather::CUSTOM_CLOUDS[0]),
     ("Cumulus 1", omsi_launcher_lib::weather::CUSTOM_CLOUDS[1]),
     ("Cumulus 2", omsi_launcher_lib::weather::CUSTOM_CLOUDS[2]),
     ("Cumulus 3", omsi_launcher_lib::weather::CUSTOM_CLOUDS[3]),
     ("Overcast 1", omsi_launcher_lib::weather::CUSTOM_CLOUDS[4]),
+    ("Cumulonimbus", omsi_launcher_lib::weather::CUSTOM_CLOUDS[5]),
 ];
 
 /// The kinds of precipitation of a weather file (`[precip]`'s first number).

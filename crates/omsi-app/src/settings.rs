@@ -244,6 +244,10 @@ pub struct Settings {
     pub windy_trees: bool,
     /// The glare round the sun (OMSI 2's "Sun Glow"), in every graphics mode.
     pub sun_glow: bool,
+    /// Enhanced only: a storm's cells are drawn in the sky (their towers, anvils and rain
+    /// shafts). Off, a storm shows the overcast sky the other modes show; the rain under its
+    /// cells stays.
+    pub storm_clouds: bool,
     /// "DirectX9 (D3D9Ex)" only: the puddles of a wet road mirror the street (OMSI 2's "Rain
     /// reflexions"; off writes its `[no_rain_refl]`). On unless switched off; off, they
     /// mirror the sky alone.
@@ -568,6 +572,7 @@ impl Settings {
             clouds: true,
             windy_trees: true,
             sun_glow: true,
+            storm_clouds: true,
             rain_reflections: true,
             humans_in_rain_reflections: true,
             fewer_night_lights: false,
@@ -975,6 +980,7 @@ impl Settings {
                 "clouds" => s.clouds = b(v),
                 "windy_trees" => s.windy_trees = b(v),
                 "sun_glow" => s.sun_glow = b(v),
+                "storm_clouds" => s.storm_clouds = b(v),
                 "rain_reflections" => s.rain_reflections = b(v),
                 "humans_in_rain_reflections" => s.humans_in_rain_reflections = b(v),
                 "fewer_night_lights" => s.fewer_night_lights = b(v),
@@ -1618,6 +1624,7 @@ impl Settings {
         self.detail_textures = on("detail_textures", self.detail_textures);
         self.shadow_blobs = on("shadow_blobs", self.shadow_blobs);
         self.windy_trees = on("windy_trees", self.windy_trees);
+        self.storm_clouds = on("storm_clouds", self.storm_clouds);
         // (OMSI 2's sky in Vanilla: the weather's own clouds, none added to a clear sky, see
         // `fair_weather_clouds`)
         self.clouds = on("clouds", self.clouds);

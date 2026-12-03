@@ -401,6 +401,7 @@ pub mod settings {
             text.push_str(&format!("voice_chat={}\n", self.voice_chat as u8));
             text.push_str(&format!("windy_trees={}\n", self.windy_trees as u8));
             text.push_str(&format!("sun_glow={}\n", self.sun_glow as u8));
+            text.push_str(&format!("storm_clouds={}\n", self.storm_clouds as u8));
             text.push_str(&format!(
                 "rain_reflections={}\nhumans_in_rain_reflections={}\n",
                 self.rain_reflections as u8, self.humans_in_rain_reflections as u8
@@ -642,6 +643,9 @@ pub mod weather_cycle {
 }
 pub mod weather_model {
     pub use crate::weather::weather_model::*;
+}
+pub mod storm {
+    pub use crate::weather::storm::*;
 }
 pub mod weather_setup {
     pub use crate::weather::weather_setup::*;

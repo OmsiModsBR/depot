@@ -329,6 +329,64 @@ pub struct Lighting {
     /// Ångström exponent and its layer's depth (m); without it the day's own air is drawn
     /// from the calendar (`day_air`).
     pub air: Option<[f32; 3]>,
+    /// A storm's cells and its flash of this frame (the `Cumulonimbus` weather); `None`
+    /// changes nothing in any mode.
+    pub storm: Option<StormLight>,
+}
+
+/// What the renderer gets of a storm each frame (spec 006, `contracts/storm.md`): the cells
+/// near the camera, whether Enhanced draws them, how much of the sky they cover and the
+/// flash. The weather side makes it; the renderer knows nothing of METARs or settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StormLight {
+    /// Up to 8 cells within 60 km, nearest first (`count` of them used).
+    pub cells: [StormCellLight; 8],
+    pub count: u8,
+    /// Whether Enhanced draws the cells' volume (the `storm_clouds` setting); off, it shows
+    /// the overcast sky as the other modes do.
+    pub drawn: bool,
+    /// Share of the upper hemisphere the cells' bases cover from the camera (0..1).
+    pub sky_cover: f32,
+    /// The lightning flash of this frame, if any.
+    pub flash: Option<FlashLight>,
+}
+
+impl StormLight {
+    /// The cells in use.
+    pub fn cells(&self) -> &[StormCellLight] {
+        &self.cells[..(self.count as usize).min(self.cells.len())]
+    }
+}
+
+/// One storm cell as the renderer draws it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StormCellLight {
+    /// Where the cell's axis stands from the camera, metres along the world's x and y (the
+    /// cloud drift already taken in).
+    pub centre: [f32; 2],
+    /// Radius of the cell's base (m).
+    pub base_radius: f32,
+    /// Height of its top, metres above the map's height zero (absolute, not above the base).
+    pub top: f32,
+    /// Radius of the anvil at the top (m).
+    pub anvil_radius: f32,
+    /// The way the anvil leans: downwind, a unit vector in the world's x and y.
+    pub lean: [f32; 2],
+    /// How grown the cell is (0 none .. 1 mature).
+    pub strength: f32,
+}
+
+/// A lightning flash as the renderer lights the scene and the sky with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FlashLight {
+    /// From the camera towards the flash (unit, world).
+    pub dir: [f32; 3],
+    /// Irradiance at the camera, scene units (1 = 10 000 lux).
+    pub irradiance: f32,
+    /// The flash's point, metres from the camera (world axes).
+    pub point: [f32; 3],
+    /// A bolt to the ground (else a flash inside the cloud).
+    pub to_ground: bool,
 }
 
 /// The full moon's light high in a clear night sky as Vanilla+ adds it to the ambient light
@@ -445,6 +503,7 @@ impl Default for Lighting {
             star_brightness: 0.0,
             veil: 0.0,
             air: None,
+            storm: None,
         }
     }
 }

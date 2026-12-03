@@ -6,7 +6,7 @@
 //! OMSI 2 itself keeps one weather for the whole session (its `.owt` files are fixed
 //! states; only the real weather of METAR changes, when it is downloaded again).
 
-use omsi_content::weather::Weather;
+use omsi_content::weather::{CloudKind, Weather};
 
 /// What the weather choice says for the cycle.
 pub const CYCLE: &str = "cycle";
@@ -89,6 +89,7 @@ pub fn lerp(a: &Weather, b: &Weather, k: f32) -> Weather {
         ],
         snow: if late { b.snow } else { a.snow },
         snow_on_road: if late { b.snow_on_road } else { a.snow_on_road },
+        storm_cover: if late { b.storm_cover } else { a.storm_cover },
     }
 }
 
@@ -114,15 +115,13 @@ pub fn installed() -> Vec<(String, Weather)> {
 }
 
 /// How much of the sky its clouds cover (0 none .. 1 overcast), from the cloud type of its
-/// `[clouds]` (-1 none, Cumulus 1..3, Overcast): the number beside it is their height.
+/// `[clouds]` (-1 none, Cumulus 1..3, Overcast or a storm; another type none): the number
+/// beside it is their height.
 fn cover(w: &Weather) -> f32 {
-    let t = w.clouds.0.trim().to_ascii_lowercase();
-    if t.starts_with("overcast") {
-        1.0
-    } else if let Some(n) = t.strip_prefix("cumulus") {
-        0.15 + 0.2 * n.trim().parse::<f32>().unwrap_or(1.0).clamp(1.0, 3.0)
-    } else {
-        0.0
+    match w.cloud_kind() {
+        CloudKind::Other(_) => 0.0,
+        CloudKind::Cumulus(n) => 0.15 + 0.2 * n.clamp(1, 3) as f32,
+        kind => kind.cover(),
     }
 }
 

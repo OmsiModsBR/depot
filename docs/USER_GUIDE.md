@@ -395,6 +395,7 @@ and the options marked "next start" are changed in the launcher. This table is p
 | `mirror_refresh` | only off, full | yes | yes | at once |
 | `clouds` | fixed: As OMSI 2 | yes | yes | at once |
 | `sun_glow` | yes | yes | yes | at once |
+| `storm_clouds` | no | no | yes | at once |
 | `windy_trees` | fixed: Off | yes | yes | at once |
 | `smoke` | yes | yes | yes | next start |
 | `smoke_user_only` | yes | yes | yes | next start |

@@ -135,13 +135,7 @@ pub(crate) fn new_humans(
 /// overcast sky. Drivers switch their lights on in these, as in the day.
 pub(crate) fn gloomy(w: &omsi_content::weather::Weather) -> bool {
     let (kind, rate) = precip_of(w);
-    w.fog.0 < 600.0
-        || (kind != 0 && rate > 0.05)
-        || w.clouds
-            .0
-            .trim()
-            .to_ascii_lowercase()
-            .starts_with("overcast")
+    w.fog.0 < 600.0 || (kind != 0 && rate > 0.05) || w.cloud_kind().is_overcast()
 }
 
 /// The AI's lights for a frame: on below a light value of 0.75 (before the street lamps), or

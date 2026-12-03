@@ -198,6 +198,9 @@ impl App {
         }
         if let Some(w) = self.weather.as_ref() {
             crate::weather::weather_setup::cloud_drift_step(&mut self.cloud_drift, w, secs as f64);
+            let c = &self.clock;
+            let time = crate::weather::storm::storm_time(c.year, c.day_of_year, c.time);
+            self.storm.advance(w, time, secs);
         }
         let follows = self.is_lan_client();
         if follows || self.weather_blend.is_some() {

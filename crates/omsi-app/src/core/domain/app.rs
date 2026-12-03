@@ -351,6 +351,8 @@ pub(crate) struct App {
     /// How far the cloud cover has drifted with the wind (units of 2500 m), summed
     /// up frame by frame so that a change of wind does not throw the sky around.
     pub(crate) cloud_drift: [f64; 2],
+    /// The storm's cells (a `Cumulonimbus` weather), moved on frame by frame.
+    pub(crate) storm: crate::weather::storm::Storm,
     /// A change of weather coming in (see `weather_cycle`).
     pub(crate) weather_blend: Option<crate::weather::weather_cycle::Blend>,
     /// The weather cycle, when the weather chosen is `cycle`.

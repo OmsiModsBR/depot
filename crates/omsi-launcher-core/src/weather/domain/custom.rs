@@ -1,13 +1,14 @@
 //! A weather typed by hand on the Drive page (`custom:` choice), its fields and its text.
 
-use super::super::interface::output::{absolute_humidity, relative_humidity, Weather};
+use super::super::interface::output::{absolute_humidity, relative_humidity, CloudKind, Weather};
 
-pub const CUSTOM_CLOUDS: [&str; 5] = [
+pub const CUSTOM_CLOUDS: [&str; 6] = [
     "No clouds",
     "Cumulus 1",
     "Cumulus 2",
     "Cumulus 3",
     "Overcast 1",
+    "Cumulonimbus",
 ];
 pub const CUSTOM_PRECIP: [&str; 3] = ["None", "Rain", "Snow"];
 
@@ -272,17 +273,11 @@ impl CustomWeather {
             c.precip,c.precip_intensity,c.road_wetness,c.snow_cover as u8,c.snow_on_road as u8)
     }
     pub fn from_weather(w: &Weather, brightness: f32, wetness: f32) -> Self {
-        let kind = w.clouds.0.trim().to_ascii_lowercase();
-        let cloud = if kind.starts_with("cumulus 1") {
-            1
-        } else if kind.starts_with("cumulus 2") {
-            2
-        } else if kind.starts_with("cumulus 3") {
-            3
-        } else if kind.starts_with("overcast") {
-            4
-        } else {
-            0
+        let cloud = match w.cloud_kind() {
+            CloudKind::Cumulus(n @ 1..=3) => n as usize,
+            CloudKind::Overcast => 4,
+            CloudKind::Cumulonimbus => 5,
+            _ => 0,
         };
         let mut c = Self {
             visibility_m: w.fog.0,
@@ -311,6 +306,7 @@ impl CustomWeather {
             2 => "Cumulus 2",
             3 => "Cumulus 3",
             4 => "Overcast 1",
+            5 => "Cumulonimbus",
             _ => "-1",
         };
         Weather {
@@ -326,6 +322,7 @@ impl CustomWeather {
             ground_wet: [c.road_wetness * 255.0, 0.0, 0.0],
             snow: c.snow_cover,
             snow_on_road: c.snow_on_road,
+            storm_cover: None,
         }
     }
 }

@@ -1095,6 +1095,13 @@ pub static OPTS: &[Opt] = &[
     toggle(
         GRAPHICS,
         "Effects",
+        "storm_clouds",
+        "Storm clouds",
+        "A storm's tall clouds in the sky. Off, a storm shows an overcast sky",
+    ),
+    toggle(
+        GRAPHICS,
+        "Effects",
         "windy_trees",
         "Windy trees",
         "Leaves sway in the wind",

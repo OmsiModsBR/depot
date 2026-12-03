@@ -110,6 +110,17 @@ crates/omsi-render/src/shaders/ (reduced path)   # no cells, still valid (T023)
 | P6 | `feat/cumulonimbus-trovao` | thunder queue, voices, distance gain and low-pass, cab muffling, samples with provenance | SC-008 |
 | P7 | `docs/cumulonimbus-resultados` | in-game quickstart with the maintainer, frame times, ticks | SC-005, SC-006 |
 
+## Measurements
+
+The gate of SC-005: frame time with cells in view against `Cumulus 3`, before and after each
+phase that draws (`crates/omsi-render/tests/storm_bench.rs`: Enhanced, 640 x 360, shadows, 32
+pictures after 3 warm-up, camera 2 m up looking 5 degrees up).
+
+| When | Where | `Cumulus 3` | Cells in view | `drawn: false` |
+| --- | --- | --- | --- | --- |
+| Before (p1, 2026-12-03) | lavapipe | 9956 ms a picture | (from p2) | (from p2) |
+| Before | maintainer's GPU, quickstart Q6 route | asked | (from p2) | (from p2) |
+
 ## Risks
 
 - **P2 over budget**: the cost table is an estimate; P2 measures before it merges, and the
