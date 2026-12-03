@@ -306,11 +306,20 @@ impl RigidBody {
             contacts[k].v_long.abs() <= STANDING
                 && !contacts[k].wheel.is_some_and(|i| self.wheels[i].slipping)
         }));
-        // (the standing tyres hold along the body, each by what its brake bears)
+        // (the standing tyres hold along the body, each by what its brake bears. They stop
+        // the slide of their own contact points, not the centre of gravity: the centre stands
+        // above the road, and a body pitching on its springs moves it back and forth while
+        // the tyres stand. Held on the centre's speed, the tyres pushed against every pitch
+        // swing a substep late, and an articulated bus standing without its brakes rocked on
+        // its springs for ever, by as much as its rolling resistance let them push.)
         let hold_long = &mut work.hold_long;
         {
             let (axis, mass, cap) = (body_fwd, self.mass + towed, |c: &Contact| c.brake);
-            let need = -outer.dot(axis) - self.velocity.dot(axis) * mass / h;
+            // (the mean speed of their contact points: the body's at their mean lever)
+            let r = standing.iter().map(|&k| contacts[k].r).sum::<Vec3>()
+                / standing.len().max(1) as f32;
+            let slide = (self.velocity + omega_world.cross(r)).dot(axis);
+            let need = -outer.dot(axis) - slide * mass / h;
             let total: f32 = standing.iter().map(|&k| cap(&contacts[k])).sum();
             hold_long.clear();
             hold_long.extend(standing.iter().map(|&k| {

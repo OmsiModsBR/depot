@@ -13,7 +13,8 @@ use glam::{DVec3, Vec3};
 use omsi_sim::physics::{
     place_train, step_train, support_rest_loads, BodyInputs, Engine, Joint, RigidBody,
 };
-use omsi_vehicle::Vehicle;
+use omsi_vehicle::vehicle::Coupling;
+use omsi_vehicle::{Axle, Vehicle};
 use support::ground::flat;
 use support::vehicles::gn92;
 
@@ -22,11 +23,83 @@ use support::vehicles::gn92;
 /// the middle axle's compression (mm) over the last half, the largest horizontal speed of a
 /// section there (m/s), and how far the front section went (m).
 fn stand_in_gear(engine: Engine, brake: f32, torque: f32, secs: f32) -> (f32, f32, f32) {
+    let (front, rear) = pusher();
+    stand(engine, front, rear, brake, torque, secs)
+}
+
+/// GN92's sections as a pusher with the hinge of `[coupling_pitch_offset]`.
+fn pusher() -> (Vehicle, Vehicle) {
     let (front, rear) = gn92(false);
     let rear = Vehicle {
         coupling_pitch_offset: Some(0.8),
         ..rear
     };
+    (front, rear)
+}
+
+/// A pusher with the weight and inertia of a modern 18 m low-floor bus: heavy on soft springs
+/// for a light pitch inertia, its joint 0.5 m up, the hinge 0.785 m behind the ball.
+fn light_pusher() -> (Vehicle, Vehicle) {
+    let axle =
+        |long: f32, max_width: f32, min_width: f32, spring: f32, max_force: f32, damper: f32| {
+            Axle {
+                long,
+                max_width,
+                min_width,
+                wheel_diameter: 1.04,
+                spring,
+                max_force,
+                damper,
+                inertia_inv: 0.034,
+                ..Default::default()
+            }
+        };
+    let front = Vehicle {
+        mass: 11.3,
+        moment_of_inertia: [119.0, 23.0, 113.0],
+        cog: Some([0.0, 0.77, 1.38]),
+        cog_height: 1.38,
+        rolling_resistance: 950.0,
+        rot_pnt_long: -2.67,
+        inv_min_turn_radius: 0.11,
+        axles: vec![
+            axle(3.35, 2.39, 1.8, 171.0, 68.7, 14.2),
+            axle(-1.9, 2.43, 1.22, 144.5, 98.1, 12.0),
+        ],
+        coupling_back: Some(Coupling {
+            pos: [0.0, -4.43, 0.5],
+        }),
+        ..Default::default()
+    };
+    let rear = Vehicle {
+        mass: 9.1,
+        moment_of_inertia: [50.0, 15.5, 45.0],
+        cog: Some([0.0, -0.74, 1.35]),
+        cog_height: 1.35,
+        rolling_resistance: 860.0,
+        axles: vec![Axle {
+            driven: true,
+            ..axle(0.0, 2.43, 1.22, 286.0, 120.6, 23.8)
+        }],
+        coupling_front: Some(Coupling {
+            pos: [0.0, 4.17, 0.5],
+        }),
+        coupling_pitch_offset: Some(0.785),
+        coupling_front_character: Some([62.0, -20.0, 20.0, 1.0]),
+        ..Default::default()
+    };
+    (front, rear)
+}
+
+/// [`stand_in_gear`] for the sections `front` and `rear`.
+fn stand(
+    engine: Engine,
+    front: Vehicle,
+    rear: Vehicle,
+    brake: f32,
+    torque: f32,
+    secs: f32,
+) -> (f32, f32, f32) {
     let mut bodies = vec![
         RigidBody::for_engine(&front, &[], engine),
         RigidBody::for_engine(&rear, &[], engine),
@@ -103,5 +176,22 @@ fn a_drive_beating_the_brakes_still_moves_the_bus() {
     for engine in [Engine::Classic, Engine::Depot] {
         let (_, _, went) = stand_in_gear(engine, 1000.0, -7000.0, 4.0);
         assert!(went > 1.0, "{engine:?}: went {went} m");
+    }
+}
+
+/// Neither brakes nor drive: the bus stands on its rolling resistance alone, its sections still
+/// on their springs. It used to fail: the standing tyres held the centre of gravity's speed
+/// along the road, which the body's pitch on its springs moves while the tyres stand, so they
+/// pushed against every swing a substep late and kept it going; the middle axle rocked for ever,
+/// the more the larger the rolling resistance.
+#[test]
+fn an_articulated_bus_without_brakes_stands_still_on_its_springs() {
+    for engine in [Engine::Classic, Engine::Depot] {
+        let (front, rear) = light_pusher();
+        let (axle, speed, went) = stand(engine, front, rear, 0.0, 0.0, 20.0);
+        assert!(
+            axle < 0.05 && speed < 0.001 && went < 0.01,
+            "{engine:?}: middle axle {axle} mm, speed {speed} m/s, went {went} m"
+        );
     }
 }
