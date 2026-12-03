@@ -211,6 +211,9 @@ struct Scalar {
     row: Row,
     target: f32,
     inv_k: f32,
+    /// How far the row gives under its impulse (s/(kg m²) for an angular row): 0 for a hard
+    /// constraint, `1 / (c h)` for a damper of `c` (`D-9`).
+    softness: f32,
     unilateral: bool,
     acc: f32,
 }
@@ -284,13 +287,14 @@ impl JointRows {
         };
         let point_target = Vec3::new(bias(err.x, h), bias(err.y, h), bias(err.z, h));
         let mut scalars = Vec::new();
-        let mut push = |row: Row, target: f32, unilateral: bool| {
+        let mut push = |row: Row, target: f32, unilateral: bool, softness: f32| {
             let k = row.coupling(&row, sa, sb);
             if k > 1e-9 {
                 scalars.push(Scalar {
                     row,
                     target,
-                    inv_k: 1.0 / k,
+                    inv_k: 1.0 / (k + softness),
+                    softness,
                     unilateral,
                     acc: 0.0,
                 });
@@ -313,11 +317,36 @@ impl JointRows {
                 },
                 bias(p.dot(q), h),
                 false,
+                0.0,
             );
+        }
+        // the damper of an articulation (`D-9`): a torque against the bending rate, and a
+        // harder one against bending further past the bend the track asks for - each solved
+        // implicitly as a soft row, stable at any damping and step
+        let (alpha, beta) = j.angles(bodies);
+        if j.kind == JointKind::Articulation {
+            let (either, further) = lead.engine().joint_damping(j, bodies, alpha);
+            if either > 0.0 {
+                let row = Row {
+                    a_ang: yaw_axis,
+                    b_ang: -yaw_axis,
+                    ..Default::default()
+                };
+                push(row, 0.0, false, 1.0 / (either * h));
+            }
+            if further > 0.0 {
+                // (d alpha / dt = -row velocity: the row only pushes against the bend growing)
+                let towards = yaw_axis * alpha.signum();
+                let row = Row {
+                    a_ang: towards,
+                    b_ang: -towards,
+                    ..Default::default()
+                };
+                push(row, 0.0, true, 1.0 / (further * h));
+            }
         }
         // the limits: alpha grows as the follower turns left of the lead, beta as it pitches
         // down against it (d alpha / dt = (w_f - w_l) . yaw, d beta / dt = (w_l - w_f) . pitch)
-        let (alpha, beta) = j.angles(bodies);
         let mut limit = |gap: f32, a_ang: Vec3| {
             if gap < LIMIT_WINDOW {
                 let target = if gap > 0.0 {
@@ -333,6 +362,7 @@ impl JointRows {
                     },
                     target,
                     true,
+                    0.0,
                 );
             }
         };
@@ -363,7 +393,7 @@ impl JointRows {
         for s in self.scalars.iter_mut() {
             let v = s.row.velocity(&sa, la, &sb, lb);
             let before = s.acc;
-            s.acc += (s.target - v) * s.inv_k;
+            s.acc += (s.target - v - s.softness * s.acc) * s.inv_k;
             if s.unilateral {
                 s.acc = s.acc.max(0.0);
             }

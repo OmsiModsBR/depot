@@ -378,3 +378,58 @@ pub fn v6_coach() -> Vec<Vehicle> {
         ..Default::default()
     }]
 }
+
+/// A pusher with the weight and inertia of a modern 18 m low-floor bus: heavy on soft springs
+/// for a light pitch inertia, its joint 0.5 m up, the hinge 0.785 m behind the ball, and the
+/// engine in the rear section's tail: its centre of gravity 0.74 m behind its axle.
+pub fn light_pusher() -> (Vehicle, Vehicle) {
+    let axle =
+        |long: f32, max_width: f32, min_width: f32, spring: f32, max_force: f32, damper: f32| {
+            Axle {
+                long,
+                max_width,
+                min_width,
+                wheel_diameter: 1.04,
+                spring,
+                max_force,
+                damper,
+                inertia_inv: 0.034,
+                ..Default::default()
+            }
+        };
+    let front = Vehicle {
+        mass: 11.3,
+        moment_of_inertia: [119.0, 23.0, 113.0],
+        cog: Some([0.0, 0.77, 1.38]),
+        cog_height: 1.38,
+        rolling_resistance: 950.0,
+        rot_pnt_long: -2.67,
+        inv_min_turn_radius: 0.11,
+        axles: vec![
+            axle(3.35, 2.39, 1.8, 171.0, 68.7, 14.2),
+            axle(-1.9, 2.43, 1.22, 144.5, 98.1, 12.0),
+        ],
+        coupling_back: Some(Coupling {
+            pos: [0.0, -4.43, 0.5],
+        }),
+        ..Default::default()
+    };
+    let rear = Vehicle {
+        mass: 9.1,
+        moment_of_inertia: [50.0, 15.5, 45.0],
+        cog: Some([0.0, -0.74, 1.35]),
+        cog_height: 1.35,
+        rolling_resistance: 860.0,
+        axles: vec![Axle {
+            driven: true,
+            ..axle(0.0, 2.43, 1.22, 286.0, 120.6, 23.8)
+        }],
+        coupling_front: Some(Coupling {
+            pos: [0.0, 4.17, 0.5],
+        }),
+        coupling_pitch_offset: Some(0.785),
+        coupling_front_character: Some([62.0, -20.0, 20.0, 1.0]),
+        ..Default::default()
+    };
+    (front, rear)
+}

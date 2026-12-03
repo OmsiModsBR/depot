@@ -91,6 +91,29 @@ impl Engine {
         }
     }
 
+    /// How the damper of the articulation `j`, bent by `alpha` (rad), resists its bending
+    /// (N m s/rad): either way, and on top of that against bending further. None in OMSI
+    /// Classic; Project Depot Physics has the joint damper of a real articulated bus (`D-9`).
+    pub(in crate::physics) fn joint_damping(
+        self,
+        j: &Joint,
+        bodies: &[RigidBody],
+        alpha: f32,
+    ) -> (f32, f32) {
+        match self {
+            Engine::Classic => (0.0, 0.0),
+            Engine::Depot => {
+                let (l, f) = (&bodies[j.lead], &bodies[j.follow]);
+                let steady = depot::joint::steady_alpha(
+                    l.kappa,
+                    j.anchor_lead.y - l.rot_pnt_long,
+                    j.anchor_follow.y - f.rot_pnt_long,
+                );
+                depot::joint::damping(alpha, steady, l.forward_speed())
+            }
+        }
+    }
+
     /// What the engine does to a train at the end of a step that ran: OMSI Classic puts the
     /// sections behind back on their joints (`K-2`); Depot leaves them where the solver
     /// left them.

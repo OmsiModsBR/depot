@@ -270,3 +270,17 @@ pub(in crate::physics) mod fallbacks {
     /// height first). *fallback*
     pub const DEFAULT_COG_HEIGHT: f32 = 1.0;
 }
+
+/// `D-9`: the damping of an articulated bus's joint against its bending rate (N m s/rad),
+/// the hydraulic damper every articulated bus has. *tuned*
+pub const JOINT_DAMPING: f32 = 250_000.0;
+/// `D-9`: the speeds (m/s) between which the joint's damper grows from nothing to
+/// `JOINT_DAMPING` (20 and 40 km/h): a manoeuvring bus bends freely. *tuned*
+pub const JOINT_DAMPING_SPEEDS: (f32, f32) = (5.56, 11.1);
+/// `D-9`: the most the joint's damper adds against bending further once the bend passes the
+/// one the track asks for (N m s/rad): the damper's hardening against jackknifing. *tuned*
+pub const JOINT_BLOCK_DAMPING: f32 = 10_000_000.0;
+/// `D-9`: how far (rad) the bend may pass the one the track asks for before the damper hardens
+/// (3 degrees), and over how much more (rad) it hardens fully (5 degrees). *tuned*
+pub const JOINT_BLOCK_MARGIN: f32 = 0.052;
+pub const JOINT_BLOCK_RAMP: f32 = 0.087;
