@@ -91,6 +91,7 @@ fn flick_response(defs: &[Vehicle]) -> (f32, f32) {
     (peak, back)
 }
 
+/// Checks: D-9 (the bend damper, above 20 km/h)
 #[test]
 fn a_flick_of_the_wheel_leaves_no_swing_at_the_joint() {
     // the joint bends with the flick and comes back without swinging through
@@ -102,6 +103,7 @@ fn a_flick_of_the_wheel_leaves_no_swing_at_the_joint() {
     );
 }
 
+/// Checks: D-9 (hardening against folding past the track's bend)
 #[test]
 fn a_pusher_pulling_away_hard_at_full_lock_does_not_fold_in() {
     // full lock and a hard pull away: the drive in the rear section pushes the front round;
@@ -112,6 +114,7 @@ fn a_pusher_pulling_away_hard_at_full_lock_does_not_fold_in() {
     assert!(most < 56.0, "the joint folds in to {most:.1} deg");
 }
 
+/// Checks: D-9 (no torque in a steady bend)
 #[test]
 fn a_steady_turn_bends_the_joint_as_far_with_the_damper() {
     // the damper acts only while the joint bends: at full lock and walking pace, the bend
@@ -127,6 +130,7 @@ fn a_steady_turn_bends_the_joint_as_far_with_the_damper() {
     );
 }
 
+/// Checks: D-9 (a pusher's joint only)
 #[test]
 fn a_puller_joint_has_no_damper() {
     // the same sections joined as a puller: the joint swings back as it does without `D-9`
