@@ -213,11 +213,12 @@ directly.
 1. **Given** the OMSI Classic and Depot model documents, **When** a reader looks up an equation,
    **Then** it has an identifier, its inputs and outputs, and (for OMSI Classic) "validated" with how,
    or "to validate" with the check that will settle it.
-2. **Given** the test suite, **When** it runs, **Then** each of the five test buses (4x2; 6x2 with a
-   steered third axle; 6x2 articulated; bi-articulated 8x2 driven on the front section's second axle;
-   23 m articulated 8x2 driven on the rear section's first axle, with a steered fourth axle) is
-   checked in both engines, for the player's vehicle and for the AI, against the documents'
-   equations.
+2. **Given** the test suite, **When** it runs, **Then** each of the standard test buses (4x2; 6x2
+   with a steered third axle; 6x2 articulated pusher; bi-articulated 8x2 driven on the front
+   section's second axle; 23 m articulated 8x2 driven on the rear section's first axle, with a
+   steered fourth axle; and, added on 2026-12-03, a 6x2 articulated puller, a 15 m twin-steer 6x2
+   and an 8 m 4x2 minibus) is checked in both engines, for the player's vehicle and for the AI,
+   against the documents' equations.
 
 ### Edge Cases
 
@@ -397,7 +398,7 @@ directly.
 - Handing the player's bus to the computer (an OMSI 2 menu feature) is out of scope.
 - Saved situations do not store the engine; it is resolved again when the situation loads.
 - Mods' scripts read and write the same variables in both engines; nothing in a script needs to change.
-- The five test buses are synthetic and built for the tests; no OMSI 2 content enters the repository.
+- The standard test buses are synthetic and built for the tests; no OMSI 2 content enters the repository.
   Checks on real mods (the Mi5 first) run only on a machine with OMSI 2 installed.
 - Further overrides beyond the weight sharing are out of scope until the maintainer decides them one
   by one.
