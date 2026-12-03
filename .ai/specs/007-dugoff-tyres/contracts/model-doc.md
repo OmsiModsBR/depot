@@ -10,12 +10,13 @@ Fields, in the document's usual form:
 
 - **Inputs**: each tyre's load `F_z` (its strut force, capped at `achse_maxforce`), its slip angle and
   longitudinal slip, the surface grip `μ` of `C-5`, the wheel's spin and `achse_inertia_inv`, the
-  body's forward speed.
+  body's forward speed, the axle's `achse_maxwidth` and `achse_minwidth` (twin tyres) and whether it
+  follows the steering wheel (steering compliance).
 - **Outputs**: each tyre's force along and across, at its contact point; the wheel's spin.
 - **Module**: `physics/implementation/depot/tyre.rs`, through the Engine rules in
   `physics/implementation/engine.rs`.
 - **Basis**: *physics* for the Dugoff law, the relaxation and the measured defaults; *tuned* for
-  `v_c`, `k_μ` and the handover band.
+  `v_c`, `k_μ`, `STEER_COMPLIANCE` and the handover band.
 - **Status**: checked by unit tests against the closed-form law; no claim is made about OMSI 2.
   Classic keeps `C-4`, `C-5` and `C-7`.
 
