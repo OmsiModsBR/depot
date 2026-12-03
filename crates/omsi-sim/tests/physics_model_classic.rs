@@ -1,188 +1,131 @@
 //! Conformance of the player's vehicle in OMSI Classic against the equations of
-//! `docs/physics/` (spec 002, phase 2): the engine run on the five conformance vehicles
+//! `docs/physics/` (spec 002, phase 2): the engine run on the standard test vehicles
 //! (`support::vehicles`) and compared with the closed forms (`support::closed_form`), by the
 //! checks of `support::model`.
 //!
-//! Each test is named `<check>_<vehicle>` and names the equations it checks.
+//! Each check is a module with one test per vehicle (`support::matrix`), named
+//! `<check>::<vehicle>`; the module names the equations it checks.
 
 mod support;
 
 use omsi_sim::physics::Engine;
+use support::matrix::per_vehicle;
 use support::model::{
     alpha_limit_lets_the_tyres_go, articulation_angles, braking_distance, follower_axle_steering,
     follower_kappa_is_its_turn, installed_sag, joints_closed_after_every_frame, pull_away,
-    release_by_speed, static_balance_train, static_sag_solo, steady_turn,
-};
-use support::vehicles::{
-    v1_solo_4x2, v2_rigid_6x2, v3_articulated_6x2, v4_biarticulated, v5_articulated_8x2,
+    release_by_speed, static_rest, steady_turn,
 };
 
-/// Checks: C-3, K-1
-#[test]
-fn static_sag_v1_solo_4x2() {
-    static_sag_solo(v1_solo_4x2(), Engine::Classic);
+per_vehicle! {
+    /// Checks: C-3, C-9, K-1
+    static_rest(
+        v1_solo_4x2,
+        v2_rigid_6x2,
+        v3_articulated_6x2,
+        v4_biarticulated,
+        v5_articulated_8x2,
+        v7_articulated_6x2_puller,
+        v8_rigid_6x2_twin_steer,
+        v9_minibus_4x2,
+    ) => |defs| static_rest(defs, Engine::Classic)
 }
 
-/// Checks: C-3, K-1
-#[test]
-fn static_sag_v2_rigid_6x2() {
-    static_sag_solo(v2_rigid_6x2(), Engine::Classic);
+per_vehicle! {
+    /// Checks: C-4, C-5, C-8, C-9
+    braking(
+        v1_solo_4x2,
+        v2_rigid_6x2,
+        v3_articulated_6x2,
+        v4_biarticulated,
+        v5_articulated_8x2,
+        v7_articulated_6x2_puller,
+        v8_rigid_6x2_twin_steer,
+        v9_minibus_4x2,
+    ) => |defs| braking_distance(defs, Engine::Classic)
 }
 
-/// Checks: C-3, C-9, K-1
-#[test]
-fn static_balance_v3_articulated_6x2() {
-    static_balance_train(v3_articulated_6x2(), Engine::Classic);
+per_vehicle! {
+    /// Checks: C-4, C-5, C-8, C-9
+    pull_away(
+        v1_solo_4x2,
+        v2_rigid_6x2,
+        v3_articulated_6x2,
+        v4_biarticulated,
+        v5_articulated_8x2,
+        v7_articulated_6x2_puller,
+        v8_rigid_6x2_twin_steer,
+        v9_minibus_4x2,
+    ) => |defs| pull_away(defs, Engine::Classic)
 }
 
-/// Checks: C-3, C-9, K-1
-#[test]
-fn static_balance_v4_biarticulated() {
-    static_balance_train(v4_biarticulated(), Engine::Classic);
+per_vehicle! {
+    /// Checks: C-6, C-7, C-9
+    steady_turn(
+        v1_solo_4x2,
+        v2_rigid_6x2,
+        v3_articulated_6x2,
+        v4_biarticulated,
+        v5_articulated_8x2,
+        v7_articulated_6x2_puller,
+        v8_rigid_6x2_twin_steer,
+        v9_minibus_4x2,
+    ) => |defs| steady_turn(defs, Engine::Classic)
 }
 
-/// Checks: C-3, C-9, K-1
-#[test]
-fn static_balance_v5_articulated_8x2() {
-    static_balance_train(v5_articulated_8x2(), Engine::Classic);
+per_vehicle! {
+    /// Checks: C-9
+    articulation_angles(
+        v3_articulated_6x2,
+        v4_biarticulated,
+        v5_articulated_8x2,
+        v7_articulated_6x2_puller,
+    ) => |defs| articulation_angles(defs, Engine::Classic)
 }
 
-/// Checks: C-4, C-5, C-8
-#[test]
-fn braking_v1_solo_4x2() {
-    braking_distance(v1_solo_4x2(), Engine::Classic);
+per_vehicle! {
+    /// Checks: C-9
+    follower_axle_steering(v5_articulated_8x2) => |defs| {
+        follower_axle_steering(defs, Engine::Classic)
+    }
 }
 
-/// Checks: C-4, C-5, C-8
-#[test]
-fn braking_v2_rigid_6x2() {
-    braking_distance(v2_rigid_6x2(), Engine::Classic);
+per_vehicle! {
+    /// Checks: C-7
+    release(
+        v1_solo_4x2,
+        v2_rigid_6x2,
+        v3_articulated_6x2,
+        v4_biarticulated,
+        v5_articulated_8x2,
+        v7_articulated_6x2_puller,
+        v8_rigid_6x2_twin_steer,
+        v9_minibus_4x2,
+    ) => |defs| release_by_speed(defs, Engine::Classic, 0.6)
 }
 
-/// Checks: C-4, C-5, C-8, C-9
-#[test]
-fn braking_v3_articulated_6x2() {
-    braking_distance(v3_articulated_6x2(), Engine::Classic);
+per_vehicle! {
+    /// Checks: K-2
+    joints_closed(
+        v3_articulated_6x2,
+        v4_biarticulated,
+        v7_articulated_6x2_puller,
+    ) => |defs| joints_closed_after_every_frame(defs)
 }
 
-/// Checks: C-4, C-5, C-8, C-9
-#[test]
-fn braking_v4_biarticulated() {
-    braking_distance(v4_biarticulated(), Engine::Classic);
+per_vehicle! {
+    /// Checks: K-4
+    follower_kappa(
+        v3_articulated_6x2,
+        v4_biarticulated,
+        v7_articulated_6x2_puller,
+    ) => |defs| follower_kappa_is_its_turn(defs)
 }
 
-/// Checks: C-4, C-5, C-8, C-9
-#[test]
-fn braking_v5_articulated_8x2() {
-    braking_distance(v5_articulated_8x2(), Engine::Classic);
-}
-
-/// Checks: C-6, C-7
-#[test]
-fn steady_turn_v1_solo_4x2() {
-    steady_turn(v1_solo_4x2(), Engine::Classic);
-}
-
-/// Checks: C-6, C-7
-#[test]
-fn steady_turn_v2_rigid_6x2() {
-    steady_turn(v2_rigid_6x2(), Engine::Classic);
-}
-
-/// Checks: C-4, C-5, C-8
-#[test]
-fn pull_away_v1_solo_4x2() {
-    pull_away(v1_solo_4x2(), Engine::Classic);
-}
-
-/// Checks: C-4, C-5, C-8
-#[test]
-fn pull_away_v2_rigid_6x2() {
-    pull_away(v2_rigid_6x2(), Engine::Classic);
-}
-
-/// Checks: C-4, C-5, C-8, C-9
-#[test]
-fn pull_away_v3_articulated_6x2() {
-    pull_away(v3_articulated_6x2(), Engine::Classic);
-}
-
-/// Checks: C-4, C-5, C-8, C-9
-#[test]
-fn pull_away_v4_biarticulated() {
-    pull_away(v4_biarticulated(), Engine::Classic);
-}
-
-/// Checks: C-4, C-5, C-8, C-9
-#[test]
-fn pull_away_v5_articulated_8x2() {
-    pull_away(v5_articulated_8x2(), Engine::Classic);
-}
-
-/// Checks: C-6, C-7, C-9
-#[test]
-fn steady_turn_v3_articulated_6x2() {
-    steady_turn(v3_articulated_6x2(), Engine::Classic);
-}
-
-/// Checks: C-6, C-7, C-9
-#[test]
-fn steady_turn_v4_biarticulated() {
-    steady_turn(v4_biarticulated(), Engine::Classic);
-}
-
-/// Checks: C-6, C-7, C-9
-#[test]
-fn steady_turn_v5_articulated_8x2() {
-    steady_turn(v5_articulated_8x2(), Engine::Classic);
-}
-
-/// Checks: C-9
-#[test]
-fn articulation_angles_v3_articulated_6x2() {
-    articulation_angles(v3_articulated_6x2(), Engine::Classic);
-}
-
-/// Checks: C-9
-#[test]
-fn articulation_angles_v4_biarticulated() {
-    articulation_angles(v4_biarticulated(), Engine::Classic);
-}
-
-/// Checks: C-9
-#[test]
-fn articulation_angles_v5_articulated_8x2() {
-    articulation_angles(v5_articulated_8x2(), Engine::Classic);
-}
-
-/// Checks: C-7
-#[test]
-fn release_v1_solo_4x2() {
-    release_by_speed(v1_solo_4x2(), Engine::Classic, 0.6);
-}
-
-/// Checks: C-7
-#[test]
-fn release_v2_rigid_6x2() {
-    release_by_speed(v2_rigid_6x2(), Engine::Classic, 0.6);
-}
-
-/// Checks: C-7
-#[test]
-fn release_v3_articulated_6x2() {
-    release_by_speed(v3_articulated_6x2(), Engine::Classic, 0.6);
-}
-
-/// Checks: C-7
-#[test]
-fn release_v4_biarticulated() {
-    release_by_speed(v4_biarticulated(), Engine::Classic, 0.6);
-}
-
-/// Checks: C-7
-#[test]
-fn release_v5_articulated_8x2() {
-    release_by_speed(v5_articulated_8x2(), Engine::Classic, 0.6);
+per_vehicle! {
+    /// Checks: K-3
+    alpha_limit(v3_articulated_6x2, v7_articulated_6x2_puller) => |defs| {
+        alpha_limit_lets_the_tyres_go(defs)
+    }
 }
 
 mod model_ai;
@@ -203,58 +146,29 @@ fn classic_ai_follows_the_lane(defs: Vec<omsi_vehicle::Vehicle>) {
     assert!(!model_ai::static_loads_follow_cog(&defs, Engine::Classic));
 }
 
-/// Checks: KA-1, KA-4
-#[test]
-fn ai_route_v1_solo_4x2() {
-    classic_ai_follows_the_lane(v1_solo_4x2());
+per_vehicle! {
+    /// Checks: KA-1, KA-4, KA-5
+    ai_route(
+        v1_solo_4x2,
+        v2_rigid_6x2,
+        v3_articulated_6x2,
+        v4_biarticulated,
+        v5_articulated_8x2,
+        v7_articulated_6x2_puller,
+        v8_rigid_6x2_twin_steer,
+        v9_minibus_4x2,
+    ) => |defs| classic_ai_follows_the_lane(defs)
 }
 
-/// Checks: KA-1, KA-4
-#[test]
-fn ai_route_v2_rigid_6x2() {
-    classic_ai_follows_the_lane(v2_rigid_6x2());
-}
-
-/// Checks: KA-1, KA-4, KA-5
-#[test]
-fn ai_route_v3_articulated_6x2() {
-    classic_ai_follows_the_lane(v3_articulated_6x2());
-}
-
-/// Checks: KA-1, KA-4, KA-5
-#[test]
-fn ai_route_v4_biarticulated() {
-    classic_ai_follows_the_lane(v4_biarticulated());
-}
-
-/// Checks: KA-1, KA-4, KA-5
-#[test]
-fn ai_route_v5_articulated_8x2() {
-    classic_ai_follows_the_lane(v5_articulated_8x2());
-}
-
-/// Checks: KA-6, KA-6b, KA-7
-#[test]
-fn ai_release_v1_solo_4x2() {
-    assert!(model_ai::release_and_return(&v1_solo_4x2()) < 4.0);
-}
-
-/// Checks: KA-6, KA-6b, KA-7
-#[test]
-fn ai_release_v3_articulated_6x2() {
-    assert!(model_ai::release_and_return(&v3_articulated_6x2()) < 4.0);
-}
-
-/// Checks: KA-6, KA-6b, KA-7
-#[test]
-fn ai_release_v4_biarticulated() {
-    assert!(model_ai::release_and_return(&v4_biarticulated()) < 4.0);
-}
-
-/// Checks: C-9
-#[test]
-fn follower_axle_steering_v5_articulated_8x2() {
-    follower_axle_steering(v5_articulated_8x2(), Engine::Classic);
+per_vehicle! {
+    /// Checks: KA-6, KA-6b, KA-7
+    ai_release(
+        v1_solo_4x2,
+        v3_articulated_6x2,
+        v4_biarticulated,
+        v7_articulated_6x2_puller,
+        v9_minibus_4x2,
+    ) => |defs| assert!(model_ai::release_and_return(&defs) < 4.0)
 }
 
 /// T016: the static sag of an installed bus against what OMSI 2 shows for it, each axle within
@@ -299,34 +213,4 @@ fn static_sag_installed_bus() {
             i + 1
         );
     }
-}
-
-/// Checks: K-2
-#[test]
-fn joints_closed_v3_articulated_6x2() {
-    joints_closed_after_every_frame(v3_articulated_6x2());
-}
-
-/// Checks: K-2
-#[test]
-fn joints_closed_v4_biarticulated() {
-    joints_closed_after_every_frame(v4_biarticulated());
-}
-
-/// Checks: K-4
-#[test]
-fn follower_kappa_v3_articulated_6x2() {
-    follower_kappa_is_its_turn(v3_articulated_6x2());
-}
-
-/// Checks: K-4
-#[test]
-fn follower_kappa_v4_biarticulated() {
-    follower_kappa_is_its_turn(v4_biarticulated());
-}
-
-/// Checks: K-3
-#[test]
-fn alpha_limit_v3_articulated_6x2() {
-    alpha_limit_lets_the_tyres_go(v3_articulated_6x2());
 }

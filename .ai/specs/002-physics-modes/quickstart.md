@@ -50,7 +50,7 @@ cargo test -p omsi-sim --test physics_model_classic
 ```
 
 Expected: every player row of [contracts/test-vehicles.md](contracts/test-vehicles.md) passes for
-V1-V5 in Classic. A failing row is either a defect (a `fix/` PR with that test failing before it) or a
+its vehicles in Classic. A failing row is either a defect (a `fix/` PR with that test failing before it) or a
 document error (corrected in `docs/physics/`), decided in the pull request.
 
 ## Q7. Phases 3-6: nothing changes
@@ -65,7 +65,7 @@ document error (corrected in `docs/physics/`), decided in the pull request.
 
 ## Q8. Phase 7: Depot shares the weight about `[cog]`
 
-- `physics_model_depot`: static sag rows (D-1) pass on V1-V5; the Classic rows still pass.
+- `physics_model_depot`: static sag rows (D-1) pass on every standard vehicle; the Classic rows still pass.
 - Trace diff: only the `.depot` player traces change (`physics-delta`, predicted in the PR from D-1);
   every Classic trace and every AI trace identical.
 - In the game: the Mi5 with `[depot_physics]` added stands nose down as before #675 (front 12.7 cm),
@@ -73,7 +73,7 @@ document error (corrected in `docs/physics/`), decided in the pull request.
 
 ## Q9. Phase 8: Classic AI
 
-- `physics_model_classic`: the AI rows of every KA-* on V1-V5.
+- `physics_model_classic`: the AI rows of every KA-* on their vehicles.
 - Trace diff: Depot AI traces identical; Classic AI traces change (`physics-delta`).
 - Cost: the AI step per vehicle and frame on 40 AI vehicles, Classic against `AiBody`; Classic not
   slower (R-P). The frame time with 10 loose AI vehicles is measured and reported (there is no
