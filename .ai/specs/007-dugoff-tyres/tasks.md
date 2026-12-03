@@ -59,20 +59,20 @@ No vehicle behaviour changes; every trace stays identical.
 
 ### Model document (docs only, ph 1)
 
-- [ ] T003 [ph 1] Write `D-8. Tyre forces from slip (Dugoff)` in `docs/physics/depot-model.md` as
+- [x] T003 [ph 1] Write `D-8. Tyre forces from slip (Dugoff)` in `docs/physics/depot-model.md` as
   [contracts/model-doc.md](contracts/model-doc.md) says: Inputs, Outputs, Module, Basis, Status; the
   equations of research R-2 (law, friction fall-off `μ_D`), R-3 (relaxation of `α'`), R-5 (wheel
   spin, `κ`) and R-6 (handover weight `w`) in `text` blocks; the defaults table of
   [data-model.md](data-model.md); a "What it means" paragraph (rear swinging out in a quick swerve,
   locked wheels losing the steering, a lifted wheel losing only its own grip, understeer in ordinary
   bends)
-- [ ] T004 [ph 1] Update the overview table and intro of `docs/physics/depot-model.md` ("eight
+- [x] T004 [ph 1] Update the overview table and intro of `docs/physics/depot-model.md` ("eight
   overrides", `D-8` row) and the scope notes of `D-3` ("applies while the body is under 3 m/s (the
   handover band of `D-8`)") and `D-7` ("applies while the body is under 3 m/s; above, the tyre's slip
   angle gives the scrub (`D-8`)")
-- [ ] T005 [P] [ph 1] Add to `docs/physics/common-model.md` one line under `C-7` ("Under Project Depot
+- [x] T005 [P] [ph 1] Add to `docs/physics/common-model.md` one line under `C-7` ("Under Project Depot
   Physics, above 3 m/s, see `D-8`") and one line under `C-4` on the wheel's spin under `D-8`
-- [ ] T006 [ph 1] Check the public text against Principle VIII (sources by title only: Dugoff,
+- [x] T006 [ph 1] Check the public text against Principle VIII (sources by title only: Dugoff,
   Fancher and Segel 1970; Babulal, Stallmann and Els; Luty 2015; NHTSA DOT HS 811 633; Pacejka; no
   reference-executable details, no OMSI 2 claim)
 
