@@ -1,4 +1,4 @@
-//! The conformance matrix of the player's vehicle, run for an engine: the five conformance
+//! The conformance matrix of the player's vehicle, run for an engine: the standard test
 //! vehicles (`support::vehicles`) put through the checks and compared with the closed forms
 //! of `docs/physics/` (`support::closed_form`). `physics_model_classic.rs` and
 //! `physics_model_depot.rs` hold the tests, each naming the equations it checks.
@@ -28,12 +28,14 @@ pub fn settled(defs: &[Vehicle], engine: Engine) -> Vec<RigidBody> {
     bodies
 }
 
-/// The sections put down at the origin facing +y and joined in order.
+/// The sections put down at the origin facing +y and joined in order, the first one leading
+/// (its front axle the driver's) as the player's vehicle does.
 pub fn build(defs: &[Vehicle], engine: Engine) -> (Vec<RigidBody>, Vec<Joint>) {
     let mut bodies: Vec<RigidBody> = defs
         .iter()
         .map(|d| RigidBody::for_engine(d, &[], engine))
         .collect();
+    bodies[0].lead();
     let joints: Vec<Joint> = (1..defs.len())
         .map(|i| {
             let back = Vec3::from(defs[i - 1].coupling_back.as_ref().unwrap().pos);
@@ -92,6 +94,16 @@ fn reference(def: &Vehicle, engine: Engine) -> f64 {
     match engine {
         Engine::Classic => 0.0,
         Engine::Depot => def.cog.map_or(0.0, |c| c[1] as f64),
+    }
+}
+
+/// C-3, K-1 / D-1, and C-9 for a train: the vehicle at rest, by [`static_sag_solo`] for one
+/// section and [`static_balance_train`] for several.
+pub fn static_rest(defs: Vec<Vehicle>, engine: Engine) {
+    if defs.len() == 1 {
+        static_sag_solo(defs, engine);
+    } else {
+        static_balance_train(defs, engine);
     }
 }
 

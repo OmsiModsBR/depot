@@ -2,29 +2,11 @@
 
 use glam::DVec3;
 use omsi_sim::testing::ai::*;
-use omsi_vehicle::vehicle::Axle;
 use omsi_vehicle::Vehicle;
 
+/// V1 (`support::vehicles`): the AI body runs on one section.
 fn bus() -> Vehicle {
-    let axle = |long: f32| Axle {
-        long,
-        max_width: 2.4,
-        min_width: 1.76,
-        wheel_diameter: 0.94,
-        spring: 260.0,
-        damper: 20.0,
-        ..Default::default()
-    };
-    Vehicle {
-        mass: 10.2,
-        moment_of_inertia: [400.0, 90.0, 400.0],
-        cog: Some([0.0, 0.5, 1.2]),
-        cog_height: 1.2,
-        rot_pnt_long: -2.6 - 0.5,
-        inv_min_turn_radius: 0.12,
-        axles: vec![axle(3.2), axle(-2.6)],
-        ..Default::default()
-    }
+    crate::support::vehicles::v1_solo_4x2().remove(0)
 }
 
 /// A way: straight north for 40 m, then a right turn of radius `r`, climbing at `grade`.

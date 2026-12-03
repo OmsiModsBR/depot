@@ -10,6 +10,7 @@
 pub mod closed_form;
 pub mod ground;
 pub mod manoeuvre;
+pub mod matrix;
 pub mod model;
 pub mod scratch;
 pub mod trace;
