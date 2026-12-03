@@ -78,16 +78,17 @@ gentle bend at the same speed still follows the steering as it does today.
 model: the side force of each tyre follows its slip angle instead of an imposed yaw rate.
 
 **Independent Test**: on a synthetic two-axle coach (mass, centre-of-gravity height and springs of
-a typical 13 m highway coach), run a scripted double lane change at 60 km/h with a steering input
-that reaches the full lock in 0.5 s; measure the yaw rate against `v · κ` and the sideslip at the
-rear axle. Run the same manoeuvre at a steering amplitude a quarter as large.
+a typical 13 m highway coach), run a scripted double lane change at 60 km/h whose steering amplitude asks, by the steering
+geometry alone, for 0.8 g (`v² · κ`, beyond the road's grip), reached in 0.5 s; measure the yaw
+rate against `v · κ` and the sideslip at the rear axle. Run the same manoeuvre at an amplitude that
+asks for 0.1 g.
 
 **Acceptance Scenarios**:
 
 1. **Given** the test coach at 60 km/h on a dry road, **When** the steering swings to one side and
    back within 2 s with a large amplitude, **Then** during the return the yaw rate exceeds `v · κ`
    and the rear axle slides outwards by more than it would in a steady bend.
-2. **Given** the same coach, **When** the swerve has a quarter of that amplitude, **Then** the path
+2. **Given** the same coach, **When** the swerve asks for only 0.1 g, **Then** the path
    stays within the limits of a steady bend (no tyre reaches its peak force).
 3. **Given** a steady bend under 0.3 g, **When** the bus keeps its steering and speed, **Then** its
    turning radius opens with speed by the understeer the tyres' slip angles give (larger than
@@ -135,8 +136,9 @@ the first wheel leaves the ground and whether the other tyres keep their forces 
 
 **Acceptance Scenarios**:
 
-1. **Given** a ramp steer (the steering rises at a fixed rate to a fixed angle, at constant entry
-   speed), **When** an inner wheel lifts, **Then** in that step the forces of the other tyres
+1. **Given** a ramp steer (the front wheels turn at 4° per second to 8°, then hold, with the
+   throttle off from a constant entry speed; road-wheel values, since the test coach has no steering
+   ratio), **When** an inner wheel lifts, **Then** in that step the forces of the other tyres
    change only by their change of load and slip, not by a switch of state.
 2. **Given** the test coach with its stability as configured, **When** the ramp steer is repeated at
    rising entry speeds in steps of 2 km/h, **Then** the first wheel lift happens between 50 and
@@ -173,8 +175,10 @@ parked buses tremble and creep.
   angle, so its scrub follows from the model; `D-7`'s separate scrub rule is no longer needed above
   the handover band.
 - Surfaces of low grip (ice, snow, wet): the peak and sliding forces follow the surface table of
-  `C-5` per wheel, so a bus on ice understeers or spins at much lower speeds.
-- Driving backwards: slip angles and slips keep their meaning with the speed's sign.
+  `C-5` per wheel, so a bus on ice understeers or spins at much lower speeds (tested on the ice
+  value of the table).
+- Driving backwards: slip angles and slips keep their meaning with the speed's sign (tested at
+  15 km/h in reverse).
 - Very large or very small steps of time (a frame drop): the force lag stays stable at any step the
   physics already accepts.
 - The speed crossing the handover band while turning: the force passes from the low-speed rule to
@@ -196,8 +200,9 @@ parked buses tremble and creep.
   are kept.
 - **FR-004**: Beyond the peak, the force MUST fall towards a sliding force lower than the peak as
   the tyre's sliding speed grows, so that a tyre that lets go does not keep its peak grip.
-- **FR-005**: The force across each tyre MUST follow its steady value with a first-order lag over a
-  relaxation length (the distance the tyre rolls), replacing the lag of `D-3`.
+- **FR-005**: Each tyre's slip angle MUST follow its kinematic value with a first-order lag over a
+  relaxation length (the distance the tyre rolls), so that the force across builds up as the tyre
+  rolls; above the handover band this replaces the lag of `D-3`.
 - **FR-006**: While the tyre model is active, the body's yaw rate and sideways speed MUST come only
   from the forces (no imposed `v · κ`), so that the bus can turn more or less than the steering
   asks.
@@ -243,20 +248,22 @@ parked buses tremble and creep.
 
 ### Measurable Outcomes
 
-- **SC-001**: In the double lane change of User Story 1, the yaw rate exceeds the steering's
-  `v · κ` by at least 10 % during the return swing, and the small-amplitude run stays within 2 % of
-  it.
+- **SC-001**: In the double lane change of User Story 1 (amplitude asking for 0.8 g), the yaw rate
+  exceeds the steering's `v · κ` by at least 10 % during the return swing, and the run asking for
+  0.1 g stays within 2 % of it.
 - **SC-002**: In User Story 2, locked wheels keep less than 30 % of the commanded curvature and the
   test ABS keeps at least 70 %.
 - **SC-003**: In the ramp steer of User Story 3, the first wheel lift happens between 50 and 70 km/h
   entry speed on the test coach.
 - **SC-004**: Full lock at 5 km/h and parking scenarios differ from today's by less than 2 % in radius
   and 1 cm in position. In steady bends above the handover band, the radius grows with lateral
-  acceleration (understeer), monotonically, and matches the closed-form steady-state value of the
-  same tyre model within 5 %.
+  acceleration (understeer), monotonically, and matches the steady state of the same tyre model on
+  a single-track (bicycle) model within 5 % (static axle loads, lateral load transfer shared
+  between each axle's two tyres, solved numerically).
 - **SC-005**: Every OMSI Classic physics trace stays bit-identical.
 - **SC-006**: Frame time with the tyre model, against today's Project Depot Physics on the same
-  machine and scenario, rises by no more than 2 % (measured before and after, Principle VII).
+  machine and scenario, rises by no more than 2 % (measured before and after in each pull request
+  that changes the physics step, Principle VII).
 - **SC-007**: The maintainer drives a highway coach with a steering wheel in the game and confirms
   (a) the rear swinging out in a quick double lane change at 50 to 60 km/h, (b) locked wheels
   sliding wide in a braked bend, (c) a script ABS keeping the steering.
@@ -269,8 +276,9 @@ parked buses tremble and creep.
   separate friction ellipse. Dugoff approaches its peak force without reaching it, so its grip
   factor is scaled (about 8 % for typical bus values) to make the peak equal the surface grip
   (FR-003). TMeasy and the Magic Formula need per-tyre fitted data that no bus mod provides.
-- **Defaults** (to be confirmed by `/speckit-plan` research): cornering stiffness about 8 times the
-  load per radian for single tyres and 7 for twin tyres, from published measurements of large tyres
+- **Defaults** (confirmed by `/speckit-plan` research R-4): cornering stiffness 8 times the load
+  per radian for every tyre (the `.bus` file does not say which axles have twin tyres), from
+  published measurements of large tyres
   (Babulal, Stallmann and Els, University of Pretoria: 16.00R20 tyre, 4743 to 6101 N/degree at 23 to
   53 kN, sliding grip 0.72 against static 0.8, relaxation length 1.22 to 1.57 m); relaxation length
   1.2 m.

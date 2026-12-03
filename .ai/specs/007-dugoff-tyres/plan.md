@@ -50,7 +50,7 @@ from the reference executable in public text
 | IV No crash | FR-016 rules in [data-model.md](data-model.md) | Pass |
 | V Domains as packages | law in `physics/implementation/depot/tyre.rs`, constants in `domain/params.rs`, state in `domain` `EngineState`, dispatch in `engine.rs` | Pass |
 | VI Tests outside `src/` | `tests/physics_model_depot.rs`, `tests/support` (V6) through `testing` | Pass |
-| VII Performance | new feature widening per-substep work: justification, before/after measurement (R-11) | Pass with measurement |
+| VII Performance | new feature widening per-substep work: justification, before/after measurement in each code pull request (R-11) | Pass with measurement |
 | VIII Provenance | V6 synthetic; sources cited by title | Pass |
 | IX Small changes | four phases, one PR each, `docs/` and `feat/` prefixes | Pass |
 | X Lean code | above the band today's rules are not evaluated, not duplicated; `D-7` reach and `LineHold` stay only for the band and below, where they still act | Pass |
@@ -107,9 +107,9 @@ Depot rule module beside `grip.rs` and `steering.rs`, reached only through `engi
 | Phase | Branch | Content | Gate |
 | --- | --- | --- | --- |
 | 1 | `docs/dugoff-model` | `D-8` and the scope notes of [contracts/model-doc.md](contracts/model-doc.md) | maintainer review |
-| 2 | `feat/dugoff-lateral` | law + relaxation across, blend, roll at the ground, lifted wheel, steerable-axle scrub; along stays today's (κ from the rolling wheel = 0); V6; T7-1..T7-3, T7-6..T7-11 | `physics-delta`; Classic identical; US1, US3, US4 |
-| 3 | `feat/dugoff-combined-slip` | wheel spin above the band, κ, combined slip, friction law; T7-4, T7-5 | `physics-delta`; US2 |
-| 4 | `docs/dugoff-results` | performance table (SC-006), in-game results (SC-007), statuses in `depot-model.md` | maintainer's in-game checks |
+| 2 | `feat/dugoff-lateral` | law + relaxation across, blend, roll at the ground, lifted wheel, steerable-axle scrub; along stays today's (κ from the rolling wheel = 0, friction fall-off from the slip angle alone); V6; `--bench` in `examples/handling.rs`; T7-1..T7-3, T7-6..T7-13 | `physics-delta`; Classic identical; US1, US3, US4; timing before/after in the PR (SC-006) |
+| 3 | `feat/dugoff-combined-slip` | wheel spin above the band, κ, combined slip, friction fall-off with κ; T7-4, T7-5 | `physics-delta`; US2; timing before/after in the PR (SC-006) |
+| 4 | `docs/dugoff-results` | performance table gathered from phases 2 and 3 (SC-006), in-game results (SC-007), statuses in `depot-model.md` | maintainer's in-game checks |
 
 Phase 2 is playable on its own (US1, US3, US4); phase 3 adds US2. Each PR adds an **Unreleased** line
 to `CHANGELOG.md`.
@@ -122,7 +122,7 @@ to `CHANGELOG.md`.
 | A jolt crossing the band | T7-9 bounds the force step; blend weight per body |
 | Stiff wheel spin for light wheels | semi-implicit spin step (R-5) |
 | Articulated buses (joints plus slip angles) oscillate | V3/V4/V5 traces reviewed in phase 2; `JOINT_PASSES` unchanged |
-| Cost of the new law | the 8 lateral passes are skipped above the band; measured in phase 4 |
+| Cost of the new law | the 8 lateral passes are skipped above the band; measured in the phase 2 and phase 3 pull requests |
 
 ## Complexity Tracking
 

@@ -165,9 +165,12 @@ motorcoaches without stability control).
 
 ## R-11. Performance (SC-006, Principle VII)
 
-**Decision**: measure the physics step time of the player's coach and of 10 loose AI before and
-after, with the existing timing (`physics` debug log) on the same machine and scenario; budget +2 %
-of frame time. Cost per tyre per substep: one `sqrt`, one `exp` (friction) and one `exp` (relaxation),
+**Decision**: the game has no physics timing log, so phase 2 adds a `--bench` option to
+`crates/omsi-sim/examples/handling.rs`: it runs V6-like bodies (the player's coach plus 10 loose
+bodies) for 60 simulated seconds of the T7-2 manoeuvre and prints the wall time per physics step
+(median and 99th percentile). Each pull request that changes the physics step (phases 2 and 3)
+reports it before and after, on the same machine, together with the game's frame rate and 1 % low
+(`show_fps`) on the same map, bus and route; budget +2 % of frame time. Cost per tyre per substep: one `sqrt`, one `exp` (friction) and one `exp` (relaxation),
 about 40 flops; 4 tyres x 4 substeps x 60 fps.
 
 **Rationale**: the PGS passes for the lateral hold (8 per substep) are not evaluated above the band,

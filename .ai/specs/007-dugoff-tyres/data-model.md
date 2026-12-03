@@ -15,6 +15,9 @@ Phase 1 of [plan.md](plan.md). Names are indicative; the implementation may rena
 | `HANDOVER_LOW`, `HANDOVER_HIGH` | 1 m/s, 3 m/s | maintainer, Q4 | R-6 |
 | `SLIP_SPEED_MIN` (`v_min`) | 1 m/s | *tuned* (below it `w` = 0 anyway) | R-3, R-5 |
 
+`κ_sat`, the longitudinal slip at which a tyre's force along saturates, is computed, not stored:
+`λ = 1` in R-2 with `α' = 0` gives `κ_sat = μ_D / (2 c_s + μ_D)` (about 0.037 on a dry road).
+
 `RELAXATION_LENGTH` (0.6 m, `D-3`) stays for the yaw-acceleration lag of the holding check, which now
 runs only inside and below the band.
 
@@ -31,7 +34,7 @@ Indexed like `RigidBody::wheels`. Created with the body's `EngineState`; Classic
 | Field | Change |
 | --- | --- |
 | `spin` | above the band integrated from drive, brake and `F_x` (R-5); below, as today |
-| `slipping`, `locked` | kept for the scripts and the low-speed path; above the band set from the slip: `locked` when `spin` is 0 under a brake, `slipping` when `|κ| > κ_peak` |
+| `slipping`, `locked` | kept for the scripts and the low-speed path; above the band set from the slip: `locked` when `spin` is 0 under a brake, `slipping` when `|κ| > κ_sat` |
 | `hold_reach` | read only while `w < 1` (R-8) |
 
 ## TyreForce (per tyre, per substep; not stored)

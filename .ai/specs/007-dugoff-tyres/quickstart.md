@@ -14,8 +14,14 @@ request's predicted delta (label `physics-delta`).
 
 ## Performance (SC-006)
 
-Same machine, same map and bus, before and after: a 2-minute drive, then the same after pushing
-10 AI vehicles loose, `log_level=debug`, compare the `physics` step timing lines. Pass: frame time +2 % at most.
+In each pull request that changes the physics step (phases 2 and 3), same machine, before and after:
+
+```sh
+cargo run --release -p omsi-sim --example handling -- --bench   # physics step: median, p99
+```
+
+and in game, same map, bus and route, a 2-minute drive with `show_fps` on, then the same after
+pushing 10 AI vehicles loose: compare the frame rate and 1 % low. Pass: frame time +2 % at most.
 
 ## In game (SC-007, maintainer)
 

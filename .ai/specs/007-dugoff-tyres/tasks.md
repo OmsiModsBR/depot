@@ -38,9 +38,13 @@ documents. Physics paths below are under `crates/omsi-sim/src/physics/`; test pa
 
 **Purpose**: the numbers every later phase is compared against.
 
-- [ ] T001 [ph 2] Record today's Depot physics step timing for the player coach and for 10 loose AI
-  (quickstart "Performance", `log_level=debug`, `physics` step lines) on `main` before any code
-  change; keep the numbers for T045 (SC-006, Principle VII)
+- [ ] T001 [ph 2] As the first commit of the phase 2 branch, before any physics change, add a
+  `--bench` option to `crates/omsi-sim/examples/handling.rs`: the player's coach plus 10 loose
+  bodies, 60 simulated seconds of the T7-2 manoeuvre, printing wall time per physics step (median
+  and 99th percentile) (research R-11; the game has no physics timing log)
+- [ ] T001a [ph 2] Record the baseline on that commit: `handling --bench` and, in game on the same
+  map, bus and route, frame rate and 1 % low with `show_fps` (2-minute drive, then 10 AI pushed
+  loose); keep the numbers for T027a (SC-006, Principle VII)
 - [ ] T002 [P] [ph 2] Run `scripts/physics-trace-diff.sh origin/main` on a clean branch to confirm
   the trace harness reports all identical before the work starts (SC-005 baseline)
 
@@ -88,7 +92,7 @@ No vehicle behaviour changes; every trace stays identical.
   `SLIP_SPEED_MIN`: slips computed with `v_min`"; "`h <= 0`: no state change"; "Any non-finite
   result: the tyre passes no force that substep and its `slip_angle` resets"
 - [ ] T009 [ph 2] Expose the pure law of T008 through the `testing` module behind `test-support`
-  (`crates/omsi-sim/src/testing.rs` or its physics submodule)
+  (`crates/omsi-sim/src/testing.rs`, inside its existing `pub mod physics`)
 - [ ] T010 [P] [ph 2] Unit tests in `physics_model_depot.rs` for `D-8` closed forms: `dugoff` against
   hand-computed values (pure cornering, pure slip, combined, `λ ≥ 1` and `λ < 1` branches, `κ = −1`
   gives `F_y = 0`); `friction` limits (`v_s = 0` gives `k_μ μ`, large `v_s` gives `k_μ ρ μ`);
@@ -124,17 +128,20 @@ calls the law yet).
 **Goal**: above 3 m/s the side force of each tyre follows its lagged slip angle; no imposed `v · κ`
 (FR-005, FR-006, FR-017); blended in 1 to 3 m/s (FR-008).
 
-**Independent test**: double lane change of V6 at 60 km/h at full and quarter amplitude; steady
-bends at 0.1 to 0.4 g.
+**Independent test**: double lane change of V6 at 60 km/h with amplitudes asking 0.8 g and 0.1 g;
+steady bends at 0.1 to 0.4 g.
 
 ### Tests for User Story 1
 
 - [ ] T015 [P] [US1] [ph 2] T7-1 in `physics_model_depot.rs`: V6 steady bends at 0.1 to 0.4 g in
-  0.05 g steps; radius grows monotonically with g and is within 5 % of the closed-form steady state
-  of `D-8` (write the closed form in `tests/support/closed_form.rs`) (SC-004, FR-017)
-- [ ] T016 [P] [US1] [ph 2] T7-2 in `physics_model_depot.rs`: double lane change at 60 km/h, full
-  lock reached in 0.5 s, 0.5 Hz; yaw rate > 1.10 `v κ` on the return (SC-001)
-- [ ] T017 [P] [US1] [ph 2] T7-3: same at a quarter amplitude; yaw rate within 2 % of `v κ`, no tyre
+  0.05 g steps; radius grows monotonically with g and is within 5 % of the single-track steady
+  state defined in [contracts/test-coach.md](contracts/test-coach.md) (static axle loads, lateral
+  load transfer by roll stiffness, `κ = 0`, solved numerically for `δ`; write it in
+  `tests/support/closed_form.rs`) (SC-004, FR-017)
+- [ ] T016 [P] [US1] [ph 2] T7-2 in `physics_model_depot.rs`: double lane change at 60 km/h, 0.5 Hz,
+  front-wheel amplitude `δ` asking `v² κ(δ)` = 0.8 g, reached in 0.5 s; yaw rate > 1.10 `v κ` on
+  the return (SC-001)
+- [ ] T017 [P] [US1] [ph 2] T7-3: same with `δ` asking 0.1 g; yaw rate within 2 % of `v κ`, no tyre
   past its peak (SC-001)
 - [ ] T018 [P] [US1] [ph 2] T7-9: V6 in a bend with speed swept from 0.5 to 4 m/s; no step in a
   tyre's lateral force larger than 5 % of `μ F_z` between substeps (FR-008)
@@ -142,6 +149,12 @@ bends at 0.1 to 0.4 g.
   forces at the first substep match the `D-8` closed form (FR-018)
 - [ ] T020 [P] [US1] [ph 2] Add the Depot scenarios of T016 and T018 to `physics_traces.rs` (V6
   double lane change, V6 speed sweep) with their expected traces
+- [ ] T020a [P] [US1] [ph 2] T7-12 in `physics_model_depot.rs`: V6 reversing at 15 km/h with a
+  quarter of the full lock; finite forces, yaw rate within 2 % of `v κ` with the reverse path's sign
+  (spec edge case "Driving backwards")
+- [ ] T020b [P] [US1] [ph 2] T7-13: V6 steady bend on the ice value of `C-5` (`surface_grip`),
+  demand raised 0.02 g per second; largest lateral acceleration within 5 % of `μ_ice · g`, then the
+  bus slides (spec edge case "Surfaces of low grip", FR-003)
 
 ### Implementation for User Story 1
 
@@ -149,7 +162,8 @@ bends at 0.1 to 0.4 g.
   `implementation/engine.rs`: Classic returns today's path; Depot computes `w` per body per substep
   and, for `w > 0`, each tyre's `F_y` from `depot::tyre` with `κ = 0` (the rolling wheel; R-2,
   phase 2 scope), `F_z` = strut force capped at `achse_maxforce`, `μ_surface` from `C-5`
-  (`surface_grip`) per wheel (FR-002, FR-003)
+  (`surface_grip`) per wheel, and `μ_D` from `friction` with the sliding speed of the slip angle
+  alone, `v_s = |v| · |tan α'|` (T037 adds `κ` in phase 3) (FR-002, FR-003, FR-004)
 - [ ] T022 [US1] [ph 2] Advance each tyre's `slip_angle` by `relax` once per substep in the Depot
   rule; reset it to the kinematic angle when the wheel lands or the body crosses `HANDOVER_LOW`
   upwards (data-model TyreState) (FR-005)
@@ -168,6 +182,9 @@ bends at 0.1 to 0.4 g.
 - [ ] T027 [US1] [ph 2] Run T015-T020 and the V3/V4/V5 articulated traces; review joints for
   oscillation (plan risk; `JOINT_PASSES` unchanged); write the predicted delta per changed Depot
   trace for the pull request (`physics-delta`)
+- [ ] T027a [US1] [ph 2] Re-run `handling --bench` and the in-game `show_fps` drive of T001a on the
+  finished phase 2 branch; put the before/after table and the justification in the phase 2 pull
+  request; pass at +2 % frame time at most (SC-006, Principle VII)
 
 **Checkpoint**: US1 tests green; Classic traces identical.
 
@@ -204,8 +221,8 @@ budget (FR-002, FR-004, FR-009, FR-011).
   `achse_inertia_inv` (0.002 when absent); semi-implicit in `F_x` (slope `∂F_x/∂ω` at the start of
   the substep); below the band `advance_spin` stays as today (R-5, FR-009)
 - [ ] T035 [US2] [ph 3] Set `RigidWheel::locked` (spin 0 under a brake) and `slipping` (`|κ| >
-  κ_peak`) from the slip above the band, for the scripts and the low-speed path; the scripts keep
-  reading `Wheel_RotationSpeed_*` unchanged (data-model Wheel)
+  κ_sat`, with `κ_sat = μ_D / (2 c_s + μ_D)` of data-model) from the slip above the band, for the
+  scripts and the low-speed path; the scripts keep reading `Wheel_RotationSpeed_*` unchanged (data-model Wheel)
 - [ ] T036 [US2] [ph 3] Engine rule for the force along the tyre in `implementation/engine.rs`,
   called by `prepare` in `implementation/tyre.rs`: Depot passes `w · F_x + (1 − w) · F_today`;
   across, T021 now uses the wheel's `κ` (combined slip, one budget); Classic unchanged (FR-002,
@@ -214,6 +231,9 @@ budget (FR-002, FR-004, FR-009, FR-011).
   every tyre (FR-004); re-run T010 to confirm `PEAK_SCALE` still holds
 - [ ] T038 [US2] [ph 3] Run T028-T032 plus every phase 2 test; write the predicted delta for the
   pull request (`physics-delta`)
+- [ ] T038a [US2] [ph 3] Run `handling --bench` and the `show_fps` drive on `main` (phase 2 merged)
+  and on the finished phase 3 branch; put the before/after table and the justification in the
+  phase 3 pull request; pass at +2 % frame time at most (SC-006, Principle VII)
 
 **Checkpoint**: US1 and US2 tests green; Classic traces identical.
 
@@ -229,7 +249,9 @@ budget (FR-002, FR-004, FR-009, FR-011).
 ### Tests for User Story 3
 
 - [ ] T039 [P] [US3] [ph 2] T7-6 in `physics_model_depot.rs`: ramp steer at entry speeds 40 to 80 km/h
-  in 2 km/h steps; first wheel lift between 50 and 70 km/h (SC-003)
+  in 2 km/h steps: front wheels turn at 4 °/s to 8° and hold 3 s, throttle off (road-wheel values,
+  [contracts/test-coach.md](contracts/test-coach.md)); first wheel lift between 50 and 70 km/h
+  (SC-003)
 - [ ] T040 [P] [US3] [ph 2] In the substep a wheel lifts, the other tyres' forces change only by
   their change of load and slip (compare with `dugoff` called on the traced inputs) (US3 scenario 1)
 
@@ -266,11 +288,12 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
 
 ## Phase 7: Polish & cross-cutting concerns
 
-- [ ] T045 [ph 4] Measure the physics step timing after phase 3 against T001 (same machine, map,
-  bus, 10 loose AI); put the table in `.ai/specs/007-dugoff-tyres/` and the phase 4 pull request;
-  pass at +2 % frame time at most (SC-006)
+- [ ] T045 [ph 4] Gather the timing tables of T027a and T038a (overall: T001a against phase 3) in
+  `.ai/specs/007-dugoff-tyres/` and the phase 4 pull request (SC-006)
 - [ ] T046 [P] [ph 2] Add an **Unreleased** line to `CHANGELOG.md` for phase 2 (swerve, lifted
-  wheel, understeer) and [ph 3] one for phase 3 (locked wheels, script ABS)
+  wheel, understeer)
+- [ ] T046a [P] [ph 3] Add an **Unreleased** line to `CHANGELOG.md` for phase 3 (locked wheels,
+  script ABS)
 - [ ] T047 [ph 2] Maintainer in game after phase 2 merges: quickstart Q1, Q4, Q5 with a steering
   wheel; tune `CORNERING_PER_LOAD` only if the bus feels too loose or stiff (plan risk), before
   phase 3 starts
@@ -278,14 +301,16 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
   `fix/` pull requests with their failing test
 - [ ] T049 [ph 4] Update the statuses in `docs/physics/depot-model.md` (`D-8`) with the in-game results
   of T047-T048 and the performance of T045
-- [ ] T050 [ph 2] [ph 3] Before each pull request: `cargo test --workspace`, `cargo build --release`,
+- [ ] T050 [ph 2] Before the phase 2 pull request: `cargo test --workspace`, `cargo build --release`,
   `scripts/physics-trace-diff.sh origin/main` (Classic all identical, SC-005), rustfmt 100 cols
+- [ ] T050a [ph 3] The same checks before the phase 3 pull request
 
 ---
 
 ## Dependencies
 
-- **Setup (T001-T002)**: before any ph 2 code.
+- **Setup (T001-T002)**: T001 is the first commit of ph 2, T001a right after it, before any physics
+  change.
 - **Foundational**: T003-T006 (ph 1, docs) block ph 2. T007 before T008; T008 before T009-T011;
   T012-T014 before every story test.
 - **US1 (ph 2)**: needs the foundational phase. T015-T020 can be written first in parallel; T021
@@ -293,13 +318,14 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
 - **US3 (ph 2)**: same pull request as US1; T041 after T023, T042 after T024.
 - **US4 (ph 2)**: same pull request; its tests guard T023's `w = 0` path.
 - **US2 (ph 3)**: needs ph 2 merged and T047's in-game check. T033 before T034-T036; T037 after T036.
-- **Polish**: T046, T050 with each code phase; T045, T048, T049 after ph 3 merges.
+- **Polish**: T046, T050 with ph 2; T046a, T050a with ph 3; T045, T048, T049 after ph 3 merges.
+- **Timing**: T027a closes ph 2, T038a closes ph 3; T045 only gathers them.
 
 ## Parallel examples
 
 - ph 1: T005 alongside T003-T004.
 - ph 2 foundational: T010, T011 together after T008; T013, T014 with T012.
-- US1/US3/US4 tests: T015-T020, T039-T040, T043-T044 together before T021.
+- US1/US3/US4 tests: T015-T020b, T039-T040, T043-T044 together before T021.
 - US2 tests: T028-T032 together before T033.
 
 ## Implementation strategy
