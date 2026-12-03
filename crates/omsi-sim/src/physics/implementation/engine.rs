@@ -102,6 +102,9 @@ impl Engine {
     ) -> (f32, f32) {
         match self {
             Engine::Classic => (0.0, 0.0),
+            // a puller's joint has no damper (`D-9`): only a pusher's, whose hinge is ahead
+            // of the ball (`[coupling_pitch_offset]`)
+            Engine::Depot if j.pitch_offset <= 0.0 => (0.0, 0.0),
             Engine::Depot => {
                 let (l, f) = (&bodies[j.lead], &bodies[j.follow]);
                 let steady = depot::joint::steady_alpha(

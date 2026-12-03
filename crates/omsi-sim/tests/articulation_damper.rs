@@ -1,11 +1,11 @@
 //! `D-9`: the damper of an articulated bus's joint under Project Depot Physics.
 //!
-//! An articulated bus whose rear section carries its engine in the tail (its centre of gravity
+//! A pusher, whose rear section carries its engine in the tail (its centre of gravity
 //! behind its axle) swung from side to side at the joint after a quick flick of the wheel,
 //! with the wheel then held still: under the tyre forces of `D-8` the rear section's yaw is
 //! lightly damped. A pusher pulling away hard at full lock folded in further than its track
-//! asks for. Every articulated bus has a hydraulic damper at the joint for both; the cases are
-//! made from the model alone (a synthetic bus), no reference material.
+//! asks for. A pusher has a hydraulic damper at the joint for both; a puller's joint has none.
+//! The cases are made from the model alone (a synthetic bus), no reference material.
 
 mod support;
 
@@ -57,10 +57,17 @@ fn hold(v: f32) -> impl Fn(&[RigidBody]) -> f32 {
     }
 }
 
-#[test]
-fn a_flick_of_the_wheel_leaves_no_swing_at_the_joint() {
-    // 30 km/h, the wheel flicked to a third of its lock for half a second, then held
-    // straight: the joint bends with the flick and comes back without swinging through
+/// The same sections joined as a puller: the joint pitches at the ball.
+fn puller() -> Vec<Vehicle> {
+    let mut defs = sections();
+    defs[1].coupling_pitch_offset = None;
+    defs
+}
+
+/// The flick of the wheel at 30 km/h: the joint's largest bend after it, and its largest
+/// swing back through straight.
+fn flick_response(defs: &[Vehicle]) -> (f32, f32) {
+    // the wheel flicked to a third of its lock for half a second, then held straight
     let flick = |t: f32| {
         if (1.0..1.5).contains(&t) {
             -0.35
@@ -69,7 +76,7 @@ fn a_flick_of_the_wheel_leaves_no_swing_at_the_joint() {
         }
     };
     let v = 30.0 / 3.6;
-    let bends = drive(&sections(), Engine::Depot, v, 6.0, flick, hold(v));
+    let bends = drive(defs, Engine::Depot, v, 6.0, flick, hold(v));
     let after = &bends[(1.5 / DT) as usize..];
     let peak = after.iter().fold(0.0f32, |m, a| m.max(a.abs()));
     let first = after
@@ -81,6 +88,13 @@ fn a_flick_of_the_wheel_leaves_no_swing_at_the_joint() {
         .iter()
         .filter(|a| a.signum() != first.signum())
         .fold(0.0f32, |m, a| m.max(a.abs()));
+    (peak, back)
+}
+
+#[test]
+fn a_flick_of_the_wheel_leaves_no_swing_at_the_joint() {
+    // the joint bends with the flick and comes back without swinging through
+    let (peak, back) = flick_response(&sections());
     assert!(peak > 3.0, "the flick bends the joint: {peak:.1} deg");
     assert!(
         back < 0.2 * peak,
@@ -110,5 +124,15 @@ fn a_steady_turn_bends_the_joint_as_far_with_the_damper() {
     assert!(
         (classic - depot).abs() < 1.0,
         "Classic {classic:.1} deg, Depot {depot:.1} deg"
+    );
+}
+
+#[test]
+fn a_puller_joint_has_no_damper() {
+    // the same sections joined as a puller: the joint swings back as it does without `D-9`
+    let (peak, back) = flick_response(&puller());
+    assert!(
+        back > 0.3 * peak,
+        "the puller's joint swings back only {back:.1} deg after {peak:.1} deg: damped"
     );
 }

@@ -4,8 +4,8 @@ Project Depot Physics runs every shared rule of [common-model.md](common-model.m
 road vehicle, with the overrides listed here. It holds only changes that **override** a behaviour of
 OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are nine overrides: `D-1`
 (the plan's decision D2), `D-2`, `D-3`, `D-4`, `D-5` to `D-7` for steerable axles, `D-8` for the
-tyres' forces from their slip (across the road; along it planned), and `D-9` for the damper of an
-articulated bus's joint. The AI road vehicle is today's Depot AI, `DA-1` to `DA-6`.
+tyres' forces from their slip (across the road; along it planned), and `D-9` for the damper of a
+pusher's joint. The AI road vehicle is today's Depot AI, `DA-1` to `DA-6`.
 
 How to read an entry (inputs, outputs, module, basis, status) is explained in the [README](README.md).
 Module paths are under `crates/omsi-sim/src/`. Every rule that differs between the engines is chosen
@@ -25,7 +25,7 @@ themselves are in `physics/implementation/depot/`.
 | [D-6](#d-6-modes-of-a-steerable-axle) | modes of a steerable axle | physics |
 | [D-7](#d-7-scrub) | scrub of tyres that do not point at the centre of the turn | physics, tuned |
 | [D-8](#d-8-tyre-forces-from-slip-dugoff) | tyre forces from slip (Dugoff); across the road in the game, along it planned | physics, tuned |
-| [D-9](#d-9-the-joint-damper-of-an-articulated-bus) | the joint damper of an articulated bus, hardening against jackknifing | physics, tuned |
+| [D-9](#d-9-the-joint-damper-of-a-pusher) | the joint damper of a pusher, hardening against jackknifing | physics, tuned |
 | [DA-1](#da-1-path-follower) | path follower | tuned |
 | [DA-2](#da-2-pure-pursuit) | pure pursuit steering | tuned |
 | [DA-3](#da-3-heading) | heading | physics |
@@ -584,7 +584,7 @@ Relaxation on the Simulation Results of the Vehicle Lateral Dynamics* (Journal o
 Elsasser, Barickman et al., *Test Track Lateral Stability Performance of Motorcoaches Equipped With
 Electronic Stability Control Systems* (NHTSA DOT HS 811 633, 2013; validation targets).
 
-## D-9. The joint damper of an articulated bus
+## D-9. The joint damper of a pusher
 
 - **Inputs:** the joint's bend `α` and its rate `α̇`; the speed `v` and curvature `κ` of the section
   in front; the distances `a` from that section's turning line to the joint (negative behind it)
@@ -592,10 +592,11 @@ Electronic Stability Control Systems* (NHTSA DOT HS 811 633, 2013; validation ta
 - **Outputs:** a torque between the two sections about the joint's vertical axis.
 - **Module:** `physics/implementation/depot/joint.rs` (`steady_alpha`, `damping`), solved in
   `physics/implementation/train.rs` with the joint's other constraints.
-- **Basis:** *physics* (every articulated bus has a hydraulic damper at its turntable, which a
-  pusher's controls harden against jackknifing), *tuned* (its values).
-- **Status:** in the game, Project Depot Physics only; an articulation (`[coupling_front_character]`
-  not type 0) only. OMSI 2 and Classic have no damper: their rear section follows its joint's
+- **Basis:** *physics* (a pusher has a hydraulic damper at its turntable, which its controls
+  harden against jackknifing), *tuned* (its values).
+- **Status:** in the game, Project Depot Physics only; a pusher's articulation only (a
+  `[coupling_front_character]` not type 0 whose joint pitches about a hinge ahead of the ball,
+  `[coupling_pitch_offset]` above 0). A puller's joint has no damper. OMSI 2 and Classic have no damper: their rear section follows its joint's
   bend directly (`K-2`).
 
 The joint resists its bending rate with a viscous torque that grows with the speed, and hardens
@@ -622,7 +623,7 @@ damping and substep.
 | `m` (`JOINT_BLOCK_MARGIN`) | 3° | *tuned* |
 | `r` (`JOINT_BLOCK_RAMP`) | 5° | *tuned* |
 
-**What it means.** An articulated bus whose rear section carries its engine in the tail (its
+**What it means.** A pusher whose rear section carries its engine in the tail (its
 centre of gravity behind its axle) no longer swings from side to side at the joint after a quick
 flick of the wheel: under the tyre forces of `D-8` the rear section's own yaw is lightly damped,
 and the damper takes the swing out. A pusher pulling away hard at full lock no longer folds in to
