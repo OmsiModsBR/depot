@@ -2,8 +2,9 @@
 
 Project Depot Physics runs every shared rule of [common-model.md](common-model.md) for the player's
 road vehicle, with the overrides listed here. It holds only changes that **override** a behaviour of
-OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are seven overrides: `D-1`
-(the plan's decision D2), `D-2`, `D-3`, `D-4`, and `D-5` to `D-7` for steerable axles. The AI road vehicle is today's Depot AI, `DA-1` to `DA-6`.
+OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are eight overrides: `D-1`
+(the plan's decision D2), `D-2`, `D-3`, `D-4`, `D-5` to `D-7` for steerable axles, and `D-8` for the
+tyres' forces from their slip (planned). The AI road vehicle is today's Depot AI, `DA-1` to `DA-6`.
 
 How to read an entry (inputs, outputs, module, basis, status) is explained in the [README](README.md).
 Module paths are under `crates/omsi-sim/src/`. Every rule that differs between the engines is chosen
@@ -22,6 +23,7 @@ themselves are in `physics/implementation/depot/`.
 | [D-5](#d-5-steerable-axles-and-the-turning-line) | steerable axles and the turning line | physics |
 | [D-6](#d-6-modes-of-a-steerable-axle) | modes of a steerable axle | physics |
 | [D-7](#d-7-scrub) | scrub of tyres that do not point at the centre of the turn | physics, tuned |
+| [D-8](#d-8-tyre-forces-from-slip-dugoff) | tyre forces from slip (Dugoff), planned | physics, tuned |
 | [DA-1](#da-1-path-follower) | path follower | tuned |
 | [DA-2](#da-2-pure-pursuit) | pure pursuit steering | tuned |
 | [DA-3](#da-3-heading) | heading | physics |
@@ -208,7 +210,8 @@ m, with `F_i` the load of the weight shared about `[cog]` (`D-1`).
 - **Basis**: *physics* for the split of the force between the axles; *tuned* for the tyres'
   relaxation length (`RELAXATION_LENGTH`, 0.6 m). **Status**: checked by unit tests; no claim is made
   here about OMSI 2. Classic keeps `C-7`: the bend's pull against the grip of all tyres together,
-  with no turning to start.
+  with no turning to start. Once `D-8` is in the game, this rule applies only while the body is
+  under 3 m/s (the handover band of `D-8`).
 
 While holding, the body's yaw rate is set to `v · κ` (`C-7`), so the tyres must also give the moment
 that starts or stops that turning. With the tyres ahead of the centre of gravity at their
@@ -377,7 +380,8 @@ any other law (pointing at the centre of the turn, a speed-dependent ratio) and 
   `physics/implementation/depot/steering.rs` (`scrub_reach`), `physics/implementation/tyre.rs`
   (`lateral_start`), the angle `SCRUB_FULL_ANGLE` in `physics/domain/params.rs`.
 - **Basis**: *physics* for the friction; *tuned* for the angle. **Status**: checked by the
-  conformance tests; no claim is made here about OMSI 2.
+  conformance tests; no claim is made here about OMSI 2. Once `D-8` is in the game, this rule
+  applies only while the body is under 3 m/s; above, the tyre's slip angle gives the scrub (`D-8`).
 
 Under `C-7` the leading section's tyres hold with unlimited reach, which is right only while every
 tyre points at the centre of the turn. In a section with steerable axles, while the tyres hold, only
@@ -425,6 +429,146 @@ it a jolt. The share that grows with the angle has neither. With the turning lin
 alone, a tag axle that turns less than the centre asks (as a linked one does) scrubbed alone against
 the line's unlimited hold, with the road's whole grip at a few degrees: in a turn the bus needed far
 more drive and spun its driven wheels. The line where the slip balances (`D-5`) shares it.
+
+## D-8. Tyre forces from slip (Dugoff)
+
+> Planned (spec 007): not in the game yet. Until it is, `C-4`, `C-7` and `D-3` act at every speed.
+
+- **Inputs**: each tyre's load `F_z` (its strut force, capped at `achse_maxforce`), its slip angle and
+  longitudinal slip, the surface grip `μ` of `C-5`, the wheel's spin and `achse_inertia_inv`, the
+  body's forward speed, the axle's `achse_maxwidth` and `achse_minwidth` (twin tyres) and whether the
+  axle follows the steering wheel (steering compliance). **Outputs**: each tyre's force along and
+  across, at its contact point; the wheel's spin. **Module**: `physics/implementation/depot/tyre.rs`,
+  through the Engine rules in `physics/implementation/engine.rs`.
+- **Basis**: *physics* for the Dugoff law, the tyre stiffness, the relaxation and the measured
+  defaults; *tuned* for `v_c`, `k_μ`, `STEER_COMPLIANCE` and the handover band. **Status**: checked by
+  unit tests against the closed-form law; no claim is made here about OMSI 2. Classic keeps `C-4`,
+  `C-5` and `C-7`.
+
+Above walking pace the tyres no longer hold or let go together. Each tyre passes on the force its
+own slip gives, along and across the road from one budget, by the model of Dugoff, Fancher and
+Segel, with the slip angle lagged over the tyre's relaxation length.
+
+**Slips.** With the tyre's velocity `v_x` along it and `v_y` across it at its contact point, and the
+wheel's spin `ω` and radius `r`:
+
+```text
+κ      = (ω · r − v_x) / max(|v_x|, v_min)          longitudinal slip, clamped to [−1, 1]
+α_kin  = atan( v_y / max(|v_x|, v_min) )            kinematic slip angle
+α'    += (α_kin − α') · (1 − exp(−|v_x| · h / σ))   lagged slip angle, once per substep
+```
+
+`α'` starts from `α_kin` when the wheel lands and when the body speeds up past `HANDOVER_LOW`. The
+exponential step is exact for a constant `α_kin`, so it stays stable at any speed and step.
+
+**Stiffness.** Per tyre with load `F_t`, fitted through the two published points of a large tyre:
+
+```text
+F_c          = min(F_t, a / (2 b))                  a = 15.8 /rad, b = 1.74e-4 /(N · rad)
+C_α(F_t)     = (a − b · F_c) · F_c                  grows less than the load, constant above 45.4 kN
+n            = 2 if (achse_maxwidth − achse_minwidth) / 2 > TWIN_WIDTH, else 1
+C_α,side     = n · C_α(F_z / n) · (STEER_COMPLIANCE if the axle follows the steering wheel, else 1)
+C_s          = c_s · F_z
+```
+
+`F_z` is the load of one axle side (one wheel of the body); a side wider than `TWIN_WIDTH` counts as
+twin tyres that share it.
+
+**Force law.** With `μ_D` from the friction below:
+
+```text
+λ   = μ_D · F_z · (1 − |κ|) / (2 · sqrt(C_s² κ² + C_α,side² tan² α'))
+f   = λ · (2 − λ) if λ < 1, else 1
+F_x =   C_s · κ / (1 − |κ|) · f
+F_y = − C_α,side · tan α' / (1 − |κ|) · f
+```
+
+**Friction.** The road's grip falls from its peak towards a sliding value as the tyre slides faster:
+
+```text
+v_s = |v_x| · sqrt(κ² + tan² α')
+μ_D = k_μ · μ · (ρ + (1 − ρ) · exp(−v_s / v_c))
+```
+
+`μ` is the wheel's value of `C-5`. `k_μ` is chosen so that the largest force the law reaches equals
+`μ · F_z`, which keeps each surface's limit as the table of `C-5` gives it. A tyre's force along
+saturates (`λ = 1` with `α' = 0`) at
+
+```text
+κ_sat = μ_D / (2 · c_s + μ_D)                        about 0.037 on a dry road
+```
+
+and the wheel counts as slipping (`C-4`'s state, read by the scripts) when `|κ| > κ_sat`.
+
+**Wheel spin.** Every wheel on the ground turns by the drive and brake torques of `C-4` and its
+tyre's force along:
+
+```text
+I_inv = achse_inertia_inv (0.002 when absent)
+ω    += h · I_inv · (T_drive − T_brake · sign(ω) − F_x(κ) · r)
+```
+
+semi-implicit in `F_x` (its slope in `ω` taken at the start of the substep), so a light wheel stays
+stable. The brake never turns a wheel backwards: a wheel it stops stays at `ω = 0` (locked). The
+scripts read the spin as before (`Wheel_RotationSpeed_*`).
+
+**Handover band.** Per body and substep, from its forward speed:
+
+```text
+w = clamp( (|v_fwd| − HANDOVER_LOW) / (HANDOVER_HIGH − HANDOVER_LOW), 0, 1 )
+F = w · F_D-8 + (1 − w) · F_today
+```
+
+`F_today` is the force of `C-4`, `C-7`, `D-3` and `D-7` over the substep. At `w = 0` (under 1 m/s)
+only those rules act, so a parked or standing bus behaves as before; at `w = 1` (over 3 m/s) they are
+not evaluated. The holding state of `C-7` is kept only while `w < 1`; a body slowing back into the
+band starts it as sliding and holds again by `C-7`'s rule.
+
+**At the ground.** The forces act at each tyre's contact point with their whole lever, so the roll
+of a bend comes from them; the holding state's roll by the bend's pull (`C-7`) scales with `1 − w`.
+A wheel with no load passes no force and changes nothing for the other tyres.
+
+**Steerable axles.** `D-5` and `D-6` still set the angles. A tyre that does not point at the centre
+of the turn has a slip angle and passes the force for it, so `D-7`'s reach and the hold at the
+turning line act only while `w < 1`.
+
+**Invalid inputs.** A tyre with `F_z <= 0` or a non-finite load passes no force. A step `h <= 0`
+changes no state. Any non-finite result makes the tyre pass no force that substep and resets its
+`α'`.
+
+| Value | Default | Basis |
+|---|---|---|
+| `a`, `b` (`CORNERING_LINEAR`, `CORNERING_FALL`) | 15.8 /rad, 1.74e-4 /(N · rad) | *physics*: fit through 4743 N/degree at 23 kN and 6101 N/degree at 53 kN |
+| `TWIN_WIDTH` | 0.40 m per side | *physics*: wider than a single 385 mm tyre |
+| `STEER_COMPLIANCE` | 0.8 | *tuned*: heavy-vehicle steering lowers the front axle's stiffness by 15 to 30 % |
+| `c_s` (`LONGITUDINAL_PER_LOAD`) | 12 | *physics*: common ratio for truck tyres |
+| `ρ` (`SLIDING_SHARE`) | 0.9 | *physics*: 0.72 sliding against 0.80 peak measured on a large tyre |
+| `v_c` (`SLIDING_SPEED`) | 3 m/s | *tuned* |
+| `k_μ` (`PEAK_SCALE`) | about 1.08, fixed by a unit test | *tuned* to `C-5` |
+| `σ` (`TYRE_RELAXATION`) | 1.2 m | *physics*: 1.22 to 1.57 m measured on a large tyre |
+| `HANDOVER_LOW`, `HANDOVER_HIGH` | 1 m/s, 3 m/s | *tuned* |
+| `v_min` (`SLIP_SPEED_MIN`) | 1 m/s | *tuned*; below it `w = 0` |
+
+**What it means.** In a quick swerve the rear tyres can reach their limit before the front ones:
+the rear swings out little by little and the bus turns more than the steering asks, where before it
+followed the steering exactly or slid as a whole. Locked wheels use their whole budget along the
+road and pass almost nothing across, so a bus that locks its wheels in a bend goes on wide of it;
+an ABS written in the vehicle's scripts, which releases a brake while a wheel turns slower than the
+road, keeps the wheels turning and the bus in the bend. A wheel that lifts in a hard bend loses only
+its own force, so the bus keeps its path while it leans and either settles back or rolls on over.
+In ordinary bends the bus understeers a little, more as the bend tightens: about 1.2° of extra
+steering per g on a two-axle coach with twin rear tyres and a third of its weight on the front
+axle, from the stiffness that grows less than the load, the twin tyres and the steering's
+compliance. A bus whose widths say single rear tyres, or whose `[cog]` puts little weight on the
+front axle, steers closer to neutral or oversteers, as its numbers imply (Principle III).
+
+Sources: Dugoff, Fancher and Segel, *An Analysis of Tire Traction Properties and Their Influence on
+Vehicle Dynamic Performance* (1970); Pacejka, *Tire and Vehicle Dynamics* (relaxation); Babulal,
+Stallmann and Els, *Parameterisation and Modelling of Large Off-Road Tyres for Handling Analyses*
+(University of Pretoria; stiffness, sliding grip, relaxation length); Luty, *Influence of the Tire
+Relaxation on the Simulation Results of the Vehicle Lateral Dynamics* (Journal of KONES, 2015);
+Elsasser, Barickman et al., *Test Track Lateral Stability Performance of Motorcoaches Equipped With
+Electronic Stability Control Systems* (NHTSA DOT HS 811 633, 2013; validation targets).
 
 ## Further `D-*`
 

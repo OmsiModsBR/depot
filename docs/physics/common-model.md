@@ -150,6 +150,11 @@ Driving and braking pitch the body about a lever longer than the centre of gravi
 tyres' forces act at the hubs, so the body is also turned by `Σ F_i · r_1` (`r_1` the radius of the
 first axle's wheels), unless every tyre stands and the brakes hold.
 
+Under Project Depot Physics, above 1 m/s, a wheel on the ground turns by its drive, its brake and
+its tyre's force along, and its tyre's force follows its slip (`D-8` of
+[depot-model.md](depot-model.md), planned); the rolling, slipping and standing rules above act fully
+only under 1 m/s.
+
 A train that stands on its brakes is put to rest: once every section moves at less than 0.03 m/s
 across the ground, the brakes bear more than 2 % of its weight and the drive pushes with no more than
 the brakes bear (`ΣF_drive,i ≤ ΣBrakeforce`), its speed across the ground and its yaw rate are set
@@ -255,6 +260,8 @@ holding, the bend's pull rolls the body by `m · h_cog · v · ω_z` (about the 
 
 Under Project Depot Physics the tyres of a section with steerable axles that do not point at the
 centre of the turn are held with the road's reach (`D-7` of [depot-model.md](depot-model.md)).
+Under Project Depot Physics, above 3 m/s, see `D-8` of [depot-model.md](depot-model.md) (planned):
+each tyre passes the force of its own slip, with no holding state.
 
 **Status**: **to validate**: full lock at rising speed on a dry and a wet road, noting the speed at
 which the bus lets go and the speed at which it holds again, in OMSI 2 and in the game.
