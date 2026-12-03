@@ -14,6 +14,7 @@ typical 13 m two-axle highway coach, made for the test (Principle VIII).
 | Axle 1 (front) | long 4.67, maxwidth 2.30, minwidth 1.81, diameter 1.04, feder 215, maxforce 64, daempfer 14 |
 | Axle 2 (rear, driven) | long -2.82, maxwidth 2.42, minwidth 1.28, diameter 1.04, feder 416, maxforce 113, daempfer 27 |
 | Key | `[depot_physics]` |
+| Tyres (derived, R-4) | front single (band 0.245 m per side), rear twin (0.57 m per side); front axle follows the steering wheel |
 
 ## Scenarios (new rows in `physics_model_depot.rs` and `physics_traces.rs`)
 
@@ -21,7 +22,7 @@ typical 13 m two-axle highway coach, made for the test (Principle VIII).
 | --- | --- | --- |
 | T7-1 | Steady bend, 0.1 to 0.4 g in 0.05 g steps | radius grows with g, within 5 % of the steady state below (SC-004) |
 | T7-2 | Double lane change at 60 km/h, 0.5 Hz, front-wheel amplitude `δ` asking `v² κ(δ)` = 0.8 g, reached in 0.5 s | yaw rate > 1.10 `v κ` on the return (SC-001) |
-| T7-3 | Same with `δ` asking 0.1 g | yaw rate within 2 % of `v κ` (SC-001) |
+| T7-3 | Same with `δ` asking 0.1 g | yaw rate within 2 % of the single-track steady state (below) at that `δ`, which with V6's understeer sits about 8 % under `v κ` (SC-001) |
 | T7-4 | Braked bend at 50 km/h, full brake, no ABS | curvature < 30 % of commanded within 0.5 s (SC-002) |
 | T7-5 | Same with a test ABS (release under 80 % of road speed) | curvature >= 70 % (SC-002) |
 | T7-6 | Ramp steer at entry speeds 40 to 80 km/h, step 2 km/h: front wheels at 4 °/s to 8°, held 3 s, throttle off | first wheel lift between 50 and 70 km/h (SC-003) |
@@ -39,7 +40,8 @@ steering-wheel values do not apply. In T7-6, 8° (curvature `tan δ / (4.67 + 2.
 
 The steady state of T7-1 is the single-track (bicycle) model of the same law, solved numerically
 for the front-wheel angle at each lateral acceleration: each axle's force is the sum of its two
-tyres' `D-8` forces (`κ = 0`, `α'` = the kinematic angle), at the static axle load plus and minus
+tyres' `D-8` forces (`κ = 0`, `α'` = the kinematic angle, `C_α` of research R-4 with V6's twin
+rear tyres and the front axle's steering compliance), at the static axle load plus and minus
 the lateral load transfer `m a_y h / track` shared by the axle's roll stiffness (springs of the
 table); radius `R = v² / a_y`. It lives in `tests/support/closed_form.rs`.
 

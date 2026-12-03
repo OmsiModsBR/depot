@@ -6,7 +6,10 @@ Phase 1 of [plan.md](plan.md). Names are indicative; the implementation may rena
 
 | Field | Value | Basis | Rule |
 | --- | --- | --- | --- |
-| `CORNERING_PER_LOAD` (`c_α`) | 8 /rad | *physics* (measured large tyre) | R-4 |
+| `CORNERING_LINEAR` (`a`) | 15.8 /rad | *physics* (fit to a measured large tyre) | R-4 |
+| `CORNERING_FALL` (`b`) | 1.74e-4 /(N rad) | *physics* (same fit); `C_α` constant above `a / 2b` | R-4 |
+| `TWIN_WIDTH` | 0.40 m per side | *physics* (wider than a single 385 mm tyre) | R-4 |
+| `STEER_COMPLIANCE` | 0.8 | *tuned* (steering compliance of heavy vehicles, 15 to 30 %) | R-4 |
 | `LONGITUDINAL_PER_LOAD` (`c_s`) | 12 | *physics* (textbook ratio) | R-4 |
 | `SLIDING_SHARE` (`ρ`) | 0.9 | *physics* (0.72 / 0.80 measured) | R-2 |
 | `SLIDING_SPEED` (`v_c`) | 3 m/s | *tuned* | R-2 |
@@ -14,6 +17,10 @@ Phase 1 of [plan.md](plan.md). Names are indicative; the implementation may rena
 | `TYRE_RELAXATION` (`σ`) | 1.2 m | *physics* (measured 1.22 to 1.57 m) | R-3 |
 | `HANDOVER_LOW`, `HANDOVER_HIGH` | 1 m/s, 3 m/s | maintainer, Q4 | R-6 |
 | `SLIP_SPEED_MIN` (`v_min`) | 1 m/s | *tuned* (below it `w` = 0 anyway) | R-3, R-5 |
+
+Each `RigidWheel` (one axle side) gets, at spawn, its tyre count `n` (1 or 2, from its axle's
+widths) and whether its axle follows the steering wheel; both are read from the `.bus` file as
+today, nothing new is stored in it.
 
 `κ_sat`, the longitudinal slip at which a tyre's force along saturates, is computed, not stored:
 `λ = 1` in R-2 with `α' = 0` gives `κ_sat = μ_D / (2 c_s + μ_D)` (about 0.037 on a dry road).

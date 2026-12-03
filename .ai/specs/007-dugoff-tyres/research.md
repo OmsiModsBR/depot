@@ -70,18 +70,36 @@ load change); no relaxation (Luty 2015: relaxation amplifies yaw and lateral acc
 
 ## R-4. Default stiffnesses (FR-010)
 
-**Decision**: `C_α = c_α · F_z` with `c_α = 8 /rad`, `C_s = c_s · F_z` with `c_s = 12` (per unit
-slip), the same for every tyre; no distinction between single and twin tyres.
+**Decision** (revised 2026-12-03, spec clarification after the analysis): per tyre with load `F_t`,
 
-**Rationale**: the `.bus` file does not say whether an axle has twin tyres, and Q2 ruled out new
-keys. Normalising by the wheel's own load already gives a heavier rear axle a stiffer tyre pair.
-8 /rad sits in the 8 to 12 /rad measured on a 16.00R20 tyre (4743 to 6101 N/degree at 23 to 53 kN);
-`c_s` is a common textbook ratio for truck tyres (to be confirmed against the braking scenario of
-US2, where it sets how fast a wheel locks).
+```text
+C_α(F_t) = (a − b · min(F_t, F_max)) · min(F_t, F_max)      a = 15.8 /rad, b = 1.74e-4 /(N rad)
+F_max    = a / (2 b) ≈ 45.5 kN                               (C_α constant above it)
+```
 
-**Alternatives considered**: a constant `C_α` per wheel (wrong for buses whose loads span 20 to
-60 kN per wheel); load sensitivity (`C_α` growing less than the load, as measured): left out until
-in-game tests ask for it, since it needs a second parameter with no source per bus.
+fitted through the two published points of a 16.00R20 tyre (4743 N/degree at 23 kN, 6101 N/degree
+at 53 kN). Each axle side (one `RigidWheel`) counts as `n = 2` tyres when its contact band
+`(achse_maxwidth − achse_minwidth) / 2` is wider than `TWIN_WIDTH` = 0.40 m (a single 385 mm tyre is
+narrower), else `n = 1`; the side's stiffness is `n · C_α(F_z / n)`. Every axle whose angle follows
+the steering wheel (the front axles of `C-6`; a `D-5` axle steered by the driver) multiplies its
+`C_α` by `STEER_COMPLIANCE` = 0.8. Along the tyre, `C_s = c_s · F_z` with `c_s = 12`.
+
+**Rationale**: with `C_α ∝ F_z` on every tyre, the Dugoff `λ` and `F_y / F_z` do not depend on the
+load, so every axle needs the same slip angle for the same lateral acceleration: the bus steers
+exactly neutral until the limit, which contradicts Q1 (found by `/speckit-analyze`). The three
+sources above are the measured physical ones and need no `.bus` key (Q2). Linear understeer
+gradient `K = F_f / C_f − F_r / C_r` on V6 (33 % of the weight on the front axle, twin rear tyres):
+load sensitivity and twins alone give −0.03 °/g (neutral); with `STEER_COMPLIANCE` 0.8, +1.2 °/g;
+the same coach with 40 % on the front axle, +1.8 °/g; real coaches lie around 1 to 3 °/g. Single
+rear tyres give about −2.5 °/g without compliance, so a bus whose `.bus` widths say single rear
+tyres oversteers as its numbers imply (Principle III). `STEER_COMPLIANCE` is *tuned* (heavy-vehicle
+steering systems lower the front axle's effective stiffness by 15 to 30 %); `c_s` is a common
+textbook ratio for truck tyres (to be confirmed against the braking scenario of US2, where it sets
+how fast a wheel locks).
+
+**Alternatives considered**: `C_α = 8 · F_z` on every tyre (neutral steer, above); a per-axle `.bus`
+key for twin tyres or stiffness (ruled out by Q2); steering compliance alone (understeer then does
+not depend on how the bus is loaded); accepting neutral steer (rejected by the maintainer).
 
 ## R-5. The wheel's spin above the handover band
 

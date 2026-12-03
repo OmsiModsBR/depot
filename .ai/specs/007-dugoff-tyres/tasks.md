@@ -79,7 +79,8 @@ No vehicle behaviour changes; every trace stays identical.
 ### Constants and pure law (ph 2)
 
 - [ ] T007 [ph 2] Add the Depot `TyreLaw` constants to `domain/params.rs` with their basis in a doc
-  comment: `CORNERING_PER_LOAD` = 8 /rad, `LONGITUDINAL_PER_LOAD` = 12, `SLIDING_SHARE` = 0.9,
+  comment: `CORNERING_LINEAR` = 15.8 /rad, `CORNERING_FALL` = 1.74e-4 /(N rad), `TWIN_WIDTH` =
+  0.40 m, `STEER_COMPLIANCE` = 0.8, `LONGITUDINAL_PER_LOAD` = 12, `SLIDING_SHARE` = 0.9,
   `SLIDING_SPEED` = 3 m/s, `PEAK_SCALE` (placeholder 1.08 until T010), `TYRE_RELAXATION` = 1.2 m,
   `HANDOVER_LOW` = 1 m/s, `HANDOVER_HIGH` = 3 m/s, `SLIP_SPEED_MIN` = 1 m/s; keep `RELAXATION_LENGTH`
   (0.6 m, `D-3`) for the band and below
@@ -91,6 +92,11 @@ No vehicle behaviour changes; every trace stays identical.
   data-model.md verbatim: "`F_z <= 0`, `!F_z.is_finite()`: the tyre passes no force"; "`|v_x|` below
   `SLIP_SPEED_MIN`: slips computed with `v_min`"; "`h <= 0`: no state change"; "Any non-finite
   result: the tyre passes no force that substep and its `slip_angle` resets"
+- [ ] T008a [ph 2] Add `cornering_stiffness(f_side, twins, steered)` to `implementation/depot/tyre.rs`
+  (research R-4: `n · C_α(F_z / n)`, `C_α(F) = (a − b · min(F, a/2b)) · min(F, a/2b)`, times
+  `STEER_COMPLIANCE` when steered) and, at spawn, each `RigidWheel`'s tyre count `n` from its axle's
+  `(achse_maxwidth − achse_minwidth) / 2` against `TWIN_WIDTH`, and whether its axle follows the
+  steering wheel (`C-6` front axles, driver-steered `D-5` axles) (FR-010)
 - [ ] T009 [ph 2] Expose the pure law of T008 through the `testing` module behind `test-support`
   (`crates/omsi-sim/src/testing.rs`, inside its existing `pub mod physics`)
 - [ ] T010 [P] [ph 2] Unit tests in `physics_model_depot.rs` for `D-8` closed forms: `dugoff` against
@@ -100,6 +106,10 @@ No vehicle behaviour changes; every trace stays identical.
   `handover_weight` at 0.5, 1, 2, 3, 4 m/s; a test that maximises `|F_y|` numerically at the V6
   front-axle reference load and fixes `PEAK_SCALE` so the peak equals `μ_surface · F_z` within 0.5 %
   (FR-003), then sets the value in `domain/params.rs`
+- [ ] T010a [P] [ph 2] Unit tests for T008a: `C_α` at 23 kN within 1 % of 4743 N/degree, at 53 kN
+  within 3 % of 6101 N/degree (the cap at `a / 2b` ≈ 45.4 kN keeps it constant above), twin rule on V6 (front single,
+  rear twin), compliance only on the front axle; the linear understeer gradient of V6 equals
+  +1.2 °/g within 0.1 °/g (R-4)
 - [ ] T011 [P] [ph 2] T7-11 in `physics_model_depot.rs`: zero and negative load, NaN and infinite
   speeds, `h = 0` into every function of T008 give finite outputs and no panic (FR-016)
 
@@ -141,8 +151,9 @@ steady bends at 0.1 to 0.4 g.
 - [ ] T016 [P] [US1] [ph 2] T7-2 in `physics_model_depot.rs`: double lane change at 60 km/h, 0.5 Hz,
   front-wheel amplitude `δ` asking `v² κ(δ)` = 0.8 g, reached in 0.5 s; yaw rate > 1.10 `v κ` on
   the return (SC-001)
-- [ ] T017 [P] [US1] [ph 2] T7-3: same with `δ` asking 0.1 g; yaw rate within 2 % of `v κ`, no tyre
-  past its peak (SC-001)
+- [ ] T017 [P] [US1] [ph 2] T7-3: same with `δ` asking 0.1 g; yaw rate within 2 % of the single-track
+  steady state at that `δ` (about 8 % under `v κ` with V6's understeer), no tyre past its peak
+  (SC-001)
 - [ ] T018 [P] [US1] [ph 2] T7-9: V6 in a bend with speed swept from 0.5 to 4 m/s; no step in a
   tyre's lateral force larger than 5 % of `μ F_z` between substeps (FR-008)
 - [ ] T019 [P] [US1] [ph 2] T7-10: loose AI V1 under Depot pushed sideways at 30 km/h; its tyre
@@ -295,7 +306,7 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
 - [ ] T046a [P] [ph 3] Add an **Unreleased** line to `CHANGELOG.md` for phase 3 (locked wheels,
   script ABS)
 - [ ] T047 [ph 2] Maintainer in game after phase 2 merges: quickstart Q1, Q4, Q5 with a steering
-  wheel; tune `CORNERING_PER_LOAD` only if the bus feels too loose or stiff (plan risk), before
+  wheel; tune `STEER_COMPLIANCE` only if the bus feels too loose or stiff (plan risk), before
   phase 3 starts
 - [ ] T048 [ph 4] Maintainer in game after phase 3 merges: quickstart Q2, Q3 (SC-007); findings go to
   `fix/` pull requests with their failing test
@@ -332,7 +343,7 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
 
 1. MVP = ph 1 + ph 2: US1, US3, US4 playable (a quick swerve swings the rear out, a lifted wheel
    loses only its own grip, standing unchanged).
-2. Maintainer's in-game check of `c_α` (T047) before ph 3.
+2. Maintainer's in-game check of the understeer (`STEER_COMPLIANCE`, T047) before ph 3.
 3. ph 3 adds US2 (locked wheels, script ABS).
 4. ph 4 closes with performance and in-game results.
 5. Each phase is one pull request; each keeps `cargo test --workspace` green and every Classic trace

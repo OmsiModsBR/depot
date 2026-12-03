@@ -64,6 +64,16 @@ track tests of motorcoaches with and without electronic stability control (DOT H
   this feature? → A: no: this feature changes only the tyres; script variables for an ESP are a
   separate spec (Assumptions, Out of scope).
 
+### Session 2026-12-03 (after `/speckit-analyze`)
+
+- Q: With the same stiffness per unit of load on every tyre, the Dugoff force is proportional to the
+  load and the bus steers exactly neutral; where does the understeer of Q1 come from? → A: from
+  two physical sources, with no new `.bus` key: the cornering stiffness grows less than the load
+  (fitted to the measured large tyre), and twin tyres, recognised from the width of the axle's
+  contact band (`achse_maxwidth` − `achse_minwidth`), share the side's load between two tyres; plus
+  the compliance of the steering, which lowers the stiffness of every axle turned by the steering
+  wheel (FR-010, research R-4).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A quick swerve makes the rear of the bus swing out (Priority: P1)
@@ -216,7 +226,9 @@ parked buses tremble and creep.
   today (`Wheel_RotationSpeed_*`).
 - **FR-010**: The cornering stiffness and longitudinal stiffness of each tyre MUST come from its load
   by default factors, with no new `.bus` parameter needed; a bus without any new parameter MUST drive
-  with the model.
+  with the model. The cornering stiffness MUST grow less than the load, an axle side MUST count as
+  twin tyres when its contact band is wider than a single tyre, and an axle turned by the steering
+  wheel MUST have its cornering stiffness lowered by the steering's compliance.
 - **FR-011**: Rolling resistance, drive and brake MUST keep their current sources (`C-4`); only how
   much of them the road takes changes.
 - **FR-012**: The roll the bend causes MUST come from the tyre forces acting at the ground, replacing
@@ -250,7 +262,7 @@ parked buses tremble and creep.
 
 - **SC-001**: In the double lane change of User Story 1 (amplitude asking for 0.8 g), the yaw rate
   exceeds the steering's `v · κ` by at least 10 % during the return swing, and the run asking for
-  0.1 g stays within 2 % of it.
+  0.1 g stays within 2 % of the same model's steady state at that steering angle.
 - **SC-002**: In User Story 2, locked wheels keep less than 30 % of the commanded curvature and the
   test ABS keeps at least 70 %.
 - **SC-003**: In the ramp steer of User Story 3, the first wheel lift happens between 50 and 70 km/h
@@ -276,9 +288,11 @@ parked buses tremble and creep.
   separate friction ellipse. Dugoff approaches its peak force without reaching it, so its grip
   factor is scaled (about 8 % for typical bus values) to make the peak equal the surface grip
   (FR-003). TMeasy and the Magic Formula need per-tyre fitted data that no bus mod provides.
-- **Defaults** (confirmed by `/speckit-plan` research R-4): cornering stiffness 8 times the load
-  per radian for every tyre (the `.bus` file does not say which axles have twin tyres), from
-  published measurements of large tyres
+- **Defaults** (research R-4, after the 2026-12-03 clarification): cornering stiffness per tyre
+  `(15.8 − 1.74·10⁻⁴ · F_z) · F_z` per radian (`F_z` in N, constant above 45.5 kN), fitted to the
+  two published points below; twin tyres when the axle's contact band is wider than 0.40 m per side;
+  steering compliance 0.8 on axles turned by the steering wheel; from published measurements of
+  large tyres
   (Babulal, Stallmann and Els, University of Pretoria: 16.00R20 tyre, 4743 to 6101 N/degree at 23 to
   53 kN, sliding grip 0.72 against static 0.8, relaxation length 1.22 to 1.57 m); relaxation length
   1.2 m.

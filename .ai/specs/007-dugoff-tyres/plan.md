@@ -118,7 +118,8 @@ to `CHANGELOG.md`.
 
 | Risk | Mitigation |
 | --- | --- |
-| Buses feel too loose or too stiff with the default `c_α` | single constant, maintainer's in-game check in phase 2 before phase 3 |
+| Buses feel too loose or too stiff, or the understeer is off | `STEER_COMPLIANCE` is the one tuned constant; maintainer's in-game check in phase 2 before phase 3 |
+| Twin tyres misread from a bus's widths | the rule and its threshold are in `D-8`; a wrong width shows as the bus's own handling (Principle III) |
 | A jolt crossing the band | T7-9 bounds the force step; blend weight per body |
 | Stiff wheel spin for light wheels | semi-implicit spin step (R-5) |
 | Articulated buses (joints plus slip angles) oscillate | V3/V4/V5 traces reviewed in phase 2; `JOINT_PASSES` unchanged |
