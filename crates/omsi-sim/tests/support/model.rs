@@ -194,13 +194,23 @@ pub fn braking_distance(defs: Vec<Vehicle>, engine: Engine) {
     );
 }
 
+/// The walking pace (m/s) the checks of `C-6`, `C-7` and `C-9` run at: under Project Depot
+/// Physics under the handover band of `D-8`, over which the tyres' forces come from their slip
+/// and those rules no longer act.
+pub fn walking_pace(engine: Engine) -> f32 {
+    match engine {
+        Engine::Classic => 3.0,
+        Engine::Depot => 0.9,
+    }
+}
+
 /// C-6, C-7: a steady turn at full lock and walking pace. The wheels point at the turning
 /// line, `delta_i = atan((y_i - y_turn) kappa)` with `y_turn = [cog] y + [rot_pnt_long]`, and
 /// the body turns on it, `omega_z = v kappa`.
 pub fn steady_turn(defs: Vec<Vehicle>, engine: Engine) {
     let def = defs[0].clone();
     let (mut bodies, joints) = build(&defs, engine);
-    let v = 3.0_f32;
+    let v = walking_pace(engine);
     launch(&mut bodies, v);
     let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
     let radius = bodies
@@ -328,10 +338,10 @@ pub fn follower_axle_steering(defs: Vec<Vehicle>, engine: Engine) {
     }
 }
 
-/// The train after 25 s at 3 m/s with the steering held at `steer`.
+/// The train after 75 m at walking pace with the steering held at `steer`.
 fn steady_bend(defs: &[Vehicle], engine: Engine, steer: f32) -> (Vec<RigidBody>, Vec<Joint>) {
     let (mut bodies, joints) = build(defs, engine);
-    let v = 3.0_f32;
+    let v = walking_pace(engine);
     launch(&mut bodies, v);
     let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
     let radius = bodies
@@ -342,7 +352,9 @@ fn steady_bend(defs: &[Vehicle], engine: Engine, steer: f32) -> (Vec<RigidBody>,
         .unwrap();
     let mass: f32 = bodies.iter().map(|b| b.mass()).sum();
     let rolling: f32 = bodies.iter().map(|b| b.rolling_resistance()).sum();
-    for _ in 0..1500 {
+    // (75 m, which 25 s take at 3 m/s)
+    let frames = (75.0 / (v * DT)) as usize;
+    for _ in 0..frames {
         let torque = ((v - bodies[0].forward_speed()) * mass * 2.0 + rolling) * radius;
         step(&mut bodies, &joints, &brakes, torque, steer);
     }

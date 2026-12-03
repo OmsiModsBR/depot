@@ -343,3 +343,38 @@ pub fn conformance_vehicles() -> [(&'static str, Vec<Vehicle>); 5] {
         ("v5_articulated_8x2", v5_articulated_8x2()),
     ]
 }
+
+/// V6 (spec 007, `contracts/test-coach.md`): a two-axle 13 m highway coach, 14 t, its centre
+/// of gravity 1.64 m high and a third of its weight on the front axle; single front tyres
+/// (a band of 0.245 m a side) and twin rear tyres (0.57 m a side), the rear axle driven.
+/// Synthetic: the round values of the class, made for the test.
+pub fn v6_coach() -> Vec<Vehicle> {
+    let axle = |long, max_width, min_width, spring, max_force, damper, driven| Axle {
+        long,
+        max_width,
+        min_width,
+        wheel_diameter: 1.04,
+        spring,
+        max_force,
+        damper,
+        driven,
+        inertia_inv: 0.0,
+        ..Default::default()
+    };
+    vec![Vehicle {
+        mass: 14.0,
+        moment_of_inertia: [250.0, 29.0, 240.0],
+        cog: Some([0.0, -0.35, 1.64]),
+        cog_height: 1.64,
+        rolling_resistance: 1260.0,
+        rot_pnt_long: -2.5,
+        inv_min_turn_radius: 0.11,
+        axles: vec![
+            axle(4.67, 2.30, 1.81, 215.0, 64.0, 14.0, false),
+            axle(-2.82, 2.42, 1.28, 416.0, 113.0, 27.0, true),
+        ],
+        bounding_box: Some([2.55, 13.0, 3.7, 0.0, 0.5, 1.85]),
+        depot_physics: true,
+        ..Default::default()
+    }]
+}

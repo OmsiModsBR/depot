@@ -1,0 +1,102 @@
+//! The manoeuvres of spec 007 (`D-8`): a coach held at a speed while the steering follows a
+//! profile, with what the checks read of it (lateral acceleration, path radius, the angle of
+//! the front wheels, wheel lift).
+
+use super::model::{build, launch, step, DT};
+use omsi_sim::physics::{Engine, RigidBody};
+use omsi_vehicle::Vehicle;
+
+/// The drive torque (N m at the driven wheels) that brings the first section towards `v`
+/// m/s within about half a second and pays its rolling resistance.
+pub fn hold_speed(bodies: &[RigidBody], v: f32) -> f32 {
+    let b = &bodies[0];
+    let radius = b
+        .wheels()
+        .iter()
+        .find(|w| w.driven())
+        .map_or(0.5, |w| w.radius());
+    ((v - b.forward_speed()) * b.mass() * 2.0 + b.rolling_resistance()) * radius
+}
+
+/// How the first section moves in a frame, as the checks read it.
+#[derive(Debug, Clone, Copy)]
+pub struct Sample {
+    /// Time since the start (s).
+    pub t: f32,
+    /// The speed along the body (m/s).
+    pub speed: f32,
+    /// The yaw rate (rad/s, positive to the right as the steering).
+    pub yaw_rate: f32,
+    /// The lateral acceleration of the path, `|v ω|` (m/s²).
+    pub lateral: f32,
+    /// The mean angle of the front axle's wheels (rad, magnitude).
+    pub front_angle: f32,
+    /// Whether any wheel is off the ground.
+    pub lifted: bool,
+    /// Whether the body's tyres hold (no tyre sliding, no wheel slipping).
+    pub holding: bool,
+}
+
+impl Sample {
+    fn of(bodies: &[RigidBody], t: f32) -> Sample {
+        let b = &bodies[0];
+        let front = b
+            .wheels()
+            .iter()
+            .map(|w| w.attach().y)
+            .fold(f32::MIN, f32::max);
+        let steered: Vec<f32> = b
+            .wheels()
+            .iter()
+            .filter(|w| w.attach().y == front)
+            .map(|w| w.steer().abs())
+            .collect();
+        Sample {
+            t,
+            speed: b.forward_speed(),
+            yaw_rate: -b.omega().z,
+            lateral: (b.omega().z * b.forward_speed()).abs(),
+            front_angle: steered.iter().sum::<f32>() / steered.len().max(1) as f32,
+            lifted: b.wheels().iter().any(|w| !w.on_ground()),
+            holding: b.holding(),
+        }
+    }
+}
+
+/// Runs `defs` under `engine` on the flat for `seconds`, launched at `v0` m/s: each frame the
+/// steering is `steer(t)` and the drive `drive(bodies, t)`; `friction` sets every tyre's grip
+/// when given. Returns a sample per frame.
+pub fn run(
+    defs: &[Vehicle],
+    engine: Engine,
+    v0: f32,
+    seconds: f32,
+    friction: Option<f32>,
+    steer: impl Fn(f32) -> f32,
+    drive: impl Fn(&[RigidBody], f32) -> f32,
+) -> Vec<Sample> {
+    let (mut bodies, joints) = build(defs, engine);
+    if let Some(mu) = friction {
+        for b in bodies.iter_mut() {
+            b.set_friction(mu);
+        }
+    }
+    launch(&mut bodies, v0);
+    let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
+    let frames = (seconds / DT).round() as usize;
+    (0..frames)
+        .map(|i| {
+            let t = i as f32 * DT;
+            let torque = drive(&bodies, t);
+            step(&mut bodies, &joints, &brakes, torque, steer(t));
+            Sample::of(&bodies, t + DT)
+        })
+        .collect()
+}
+
+/// The mean of `f` over the samples of the last `share` of a run.
+pub fn tail_mean(samples: &[Sample], share: f32, f: impl Fn(&Sample) -> f32) -> f32 {
+    let from = ((1.0 - share) * samples.len() as f32) as usize;
+    let tail = &samples[from..];
+    tail.iter().map(f).sum::<f32>() / tail.len() as f32
+}

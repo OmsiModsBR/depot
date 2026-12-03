@@ -5,3 +5,4 @@ pub(super) mod grip;
 pub(super) mod joint;
 pub(super) mod load_share;
 pub(crate) mod steering;
+pub(crate) mod tyre;
