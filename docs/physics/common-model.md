@@ -142,13 +142,20 @@ rolling tyre (|v| > 0.15 m/s):   F_i = F_drive,i − F_brake,i · sign(v)
 slipping tyre:                   F_i = μ · N_i · sign(slide)          slide = ω·r − v
 standing tyres (|v| ≤ 0.15 m/s): hold together: each takes
                                  clamp( need · F_brake,i / Σ F_brake , ± F_brake,i )
-                                 need = −(everything else along the body) − m·v/h
+                                 need = −(everything else along the body) − m·v_c/h
+                                 v_c = mean speed along the body of the standing tyres' contact points
 every F_i is limited to  ± μ · min(N_i, F_max,i)              (C-5)
 ```
 
 Driving and braking pitch the body about a lever longer than the centre of gravity's height: the
 tyres' forces act at the hubs, so the body is also turned by `Σ F_i · r_1` (`r_1` the radius of the
 first axle's wheels), unless every tyre stands and the brakes hold.
+
+The standing tyres stop the slide of their own contact points (`v_c`), not the centre of gravity's
+speed: the centre stands above the road, and a body pitching on its springs moves it back and forth
+while the tyres stand. (Held on the centre's speed, the tyres pushed against each swing a substep
+late: an articulated bus standing without its brakes rocked on its springs for ever, by as much as
+its rolling resistance let the tyres push.)
 
 Under Project Depot Physics, above 1 m/s, a wheel on the ground turns by its drive, its brake and
 its tyre's force along, and its tyre's force follows its slip (`D-8` of

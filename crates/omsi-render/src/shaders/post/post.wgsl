@@ -111,8 +111,8 @@ fn fs_down_first(in: VsOut) -> @location(0) vec4<f32> {
     let g3 = (d + e + g + h) * 0.25;
     let g4 = (e + f + h + i) * 0.25;
     // (Karis' average: no single bright pixel flickers through. A small, very bright source -
-    // a lamp, a headlight - gets its halo from the eye's glare drawn round it instead
-    // (fog_lamps.wgsl `point_glare`); the glow is the halo of what is wide and bright)
+    // a lamp, a headlight - gets its glare from its own corona sprite instead (corona.wgsl
+    // `fs_enhanced`); the glow is the halo of what is wide and bright)
     let w0 = 0.5 / (1.0 + luma(g0.rgb));
     let w1 = 0.125 / (1.0 + luma(g1.rgb));
     let w2 = 0.125 / (1.0 + luma(g2.rgb));
@@ -219,6 +219,15 @@ fn soft_shoulder(x: vec3<f32>) -> vec3<f32> {
 // above the knee the highlights roll off softly, partly per channel (a low sun's sky
 // near the disc runs to a warm white, as on film) and partly by the brightest channel
 // (a lit yellow bus stays yellow), and what lies far above white bleaches out.
+//
+// How far a colour bleaches goes by its luminance over the shoulder, not by its brightest
+// channel, and slowly. Driven by the brightest channel, a saturated light bleached as soon
+// as that one channel passed white, though the light as a whole was not much brighter than
+// the screen: a red tail light (one channel) at twice white came out pink (255, 147, 146),
+// an amber marker cream, a lit sign's colours pale - lamps and lit textures lost their
+// colour exactly where they were meant to stand out. By luminance, at a third of the old
+// rate, the same red stays red (255, 45, 40) and only a light many times brighter than the
+// screen runs to a white core; a white or grey highlight rolls off as before.
 fn natural_tone(color: vec3<f32>, contrast: f32) -> vec3<f32> {
     let x = max(color, vec3<f32>(0.0));
     let y = 0.18 * pow(x / 0.18 + vec3<f32>(1e-7), vec3<f32>(contrast));
@@ -229,9 +238,12 @@ fn natural_tone(color: vec3<f32>, contrast: f32) -> vec3<f32> {
     let np = soft_shoulder(vec3<f32>(peak)).x;
     let by_peak = y * (np / peak);
     let o = mix(by_peak, soft_shoulder(y), 0.4);
-    let g = 1.0 - 1.0 / (0.3 * (peak - np) + 1.0);
+    let lum = luma(y);
+    let over = max(lum - soft_shoulder(vec3<f32>(lum)).x, 0.0);
+    let g = 1.0 - 1.0 / (BLEACH_RATE * over + 1.0);
     return mix(o, vec3<f32>(np), g);
 }
+const BLEACH_RATE: f32 = 0.1;
 
 // What a misted pane shows of what lies behind it: half the light its film scatters is
 // diffracted forward by the droplets, within some 2 degrees for droplets of 10 um (0.61
