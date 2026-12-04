@@ -190,7 +190,7 @@ the bus on a level road and lean the body by a side load; record the axle's roll
 ### User Story 4 - An air-suspended bus stands at its height with soft springs (Priority: P1)
 
 A mod author sets a city bus's axles as air-sprung and recalculates its springs at 1.15 Hz. Empty
-and with the script's nominal pressure, the bus stands at its design height, not sunk. Passengers
+and with the script's nominal pressure, the bus stands at its design travel, not sunk. Passengers
 board and the body sinks softly; a script that levels raises the pressure and the body comes back
 up; a script that kneels lowers it at the doors. A bus on leaf springs sinks with its load as a
 real one does, and its springs feel stiff over small bumps and give over larger ones.
@@ -235,8 +235,8 @@ as leaf springs, and with no type entry.
   on a steel spring, or an axle without a type entry, it scales the spring as today; on a mixed
   axle it acts on the air part only.
 - An air-sprung side in the air: it pushes nothing, as today; its nominal load is kept.
-- A design travel entry that is not a number, is negative, or exceeds the travel the strut's force
-  limit allows: the vehicle uses the 11.8 cm reference and the file is reported (Principle IV).
+- A design travel entry that is not a number, is negative, or reaches the axle's stop against the
+  body (0.24 m): the vehicle uses the 11.8 cm reference and the file is reported (Principle IV).
 - A design travel entry on a vehicle with no air-sprung or mixed axle: it changes nothing.
 - A mixed side whose steel part's rate would exceed `achse_feder`: the steel rate is limited to
   `achse_feder` (the air part's rate is then zero) and the file is reported (Principle IV).
@@ -272,9 +272,10 @@ as leaf springs, and with no type entry.
 - **FR-005**: The vehicle's sprung mass MUST be `[mass]` less the sum of the axles' unsprung masses,
   so the vehicle's total mass stays `[mass]` and the weight on the road is unchanged.
 - **FR-006**: `[momentofintertia]` MUST be read as the whole vehicle's inertia about its centre of
-  gravity, as `[mass]` is the whole vehicle's mass: the sprung body's inertia is the file's less
-  each axle's own inertia and its share about the centre (the parallel-axis term at its place), and
-  the sprung body's centre of gravity is moved accordingly. A file whose inertia is smaller than the
+  gravity, as `[mass]` is the whole vehicle's mass: the sprung body's pitch and roll inertia is the
+  file's less each axle's own inertia and its share about the centre (the parallel-axis term at its
+  place), and the sprung body's centre of gravity is moved accordingly. The yaw inertia stays the
+  file's, because the axles turn with the body. A file whose inertia is smaller than the
   axles' share keeps a floor and is reported, never a crash (Principle IV).
 - **FR-007**: The tyre's vertical stiffness and damping MUST default to published values for bus
   tyres, scaled by the number of tyres on that side (single or twin, recognised as spec 007 does

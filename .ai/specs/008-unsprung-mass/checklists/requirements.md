@@ -44,3 +44,4 @@
   `/speckit-plan` research confirms or replaces them.
 - Plan 2026-12-04: research settled the tyre stiffness (1.7 / 2.3 MN/m, Magweba 2019) and replaced
   the spec's first guess; rule id is `D-10`.
+- Analysis 2026-12-04 (all 9 findings applied, Zane card): FR-006 pitch/roll only, design travel limit 0.24 m, T025a loose AI, edge-case tests in T028/T034, T034a timing.
