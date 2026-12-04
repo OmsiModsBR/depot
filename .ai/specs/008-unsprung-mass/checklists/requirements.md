@@ -38,6 +38,7 @@
   is the whole vehicle's); all items pass.
 - Session 2026-12-04 added suspension types (FR-018..FR-023): optional per-axle type entry, air
   preload law at 11.8 cm design travel, levelling and kneeling left to the script, leaf friction,
-  mixed steel share. Then FR-024: optional per-vehicle design travel entry, 11.8 cm when absent.
+  mixed steel share. Then FR-024: optional per-vehicle design travel entry, 11.8 cm when absent. Clarify pass (3 questions): mixed split with `achse_feder` as total rate,
+  read-only design travel variable for scripts (FR-025), calculator design travel field.
 - Default tyre stiffness and unsprung masses are informed guesses from the cited sources;
   `/speckit-plan` research confirms or replaces them.

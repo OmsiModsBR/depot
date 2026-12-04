@@ -86,6 +86,13 @@ and its stiffness about that height is low.
 - Q: Can a vehicle set its own design travel? → A: yes: a new optional per-vehicle entry in the
   `.bus` file sets it for every air-sprung or mixed axle of the vehicle; without the entry the
   game uses the 11.8 cm reference (FR-024).
+- Q: On a mixed axle, how is the stiffness split between the steel spring and the air spring? → A:
+  `achse_feder` is the side's total stiffness about the design travel; the steel part is its share
+  of the nominal load over the design travel, and the air part is the rest (FR-023).
+- Q: Can a script read the vehicle's design travel? → A: yes, through a new read-only per-axle
+  variable (FR-025).
+- Q: Must the calculator ask for and write the design travel? → A: yes, as an optional field, empty
+  by default (the game then uses 11.8 cm) (FR-017).
 
 ### Session 2026-12-03
 
@@ -228,6 +235,8 @@ as leaf springs, and with no type entry.
 - A design travel entry that is not a number, is negative, or exceeds the travel the strut's force
   limit allows: the vehicle uses the 11.8 cm reference and the file is reported (Principle IV).
 - A design travel entry on a vehicle with no air-sprung or mixed axle: it changes nothing.
+- A mixed side whose steel part's rate would exceed `achse_feder`: the steel rate is limited to
+  `achse_feder` (the air part's rate is then zero) and the file is reported (Principle IV).
 - A type entry with an unknown value, or a mixed axle's steel share outside 0 to 1: the axle keeps
   today's law, or the share is clamped, and the file is reported (Principle IV).
 - A very light or very heavy axle in a file, or an axle whose computed unsprung mass is out of the
@@ -292,7 +301,9 @@ as leaf springs, and with no type entry.
 - **FR-017**: The maintainer's physics calculator MUST show, for each axle, the unsprung mass the
   game uses, and its estimates of body and axle frequencies MUST use the two-stage model. It MUST
   write each axle's suspension type entry (and the steel share of a mixed axle) from the type it
-  already asks for.
+  already asks for. It MUST offer an optional design travel field, empty by default: when filled it
+  writes the entry of FR-024 and uses that travel for the mixed axles' split (FR-023); when empty it
+  writes no entry and computes with the 11.8 cm reference.
 - **FR-018**: Each axle's suspension type MUST come from an optional per-axle entry in the `.bus`
   file: air, mixed (with the share of the static load its steel spring carries), leaf, coil, or leaf
   with coil. An axle without the entry MUST keep today's strut law (linear from zero, no friction).
@@ -315,12 +326,20 @@ as leaf springs, and with no type entry.
   A coil spring has no friction.
 - **FR-023**: A mixed side MUST add a steel spring, linear from zero and carrying the entry's share
   of the nominal load, to an air spring that carries the rest under the law of FR-019; the script's
-  factor acts on the air part only. Without a share in the entry, the steel spring MUST carry half.
+  factor acts on the air part only. Without a share in the entry, the steel spring MUST carry half. The
+  side's spring rate (`achse_feder`) MUST be its total stiffness about the design travel: the steel
+  part's rate is its share of the nominal load over the design travel, and the air part's rate is
+  `achse_feder` minus that.
 - **FR-024**: A vehicle's design travel MUST come from a new optional per-vehicle entry in the
   `.bus` file, which applies to every air-sprung or mixed axle in that file (each section of an
   articulated bus has its own file). Without the entry, the game MUST use the reference of FR-020. Steel-sprung axles
   and axles without a type entry MUST ignore it. The entry MUST be written so that OMSI 2 reads the
   rest of the file as before, and Classic MUST ignore it.
+- **FR-025**: The game MUST hand each axle's design travel to the vehicle's scripts through a new
+  read-only per-axle variable, with the sign and units of `Axle_Suspension`, so that a side standing
+  at its design travel reads the same value in both. On a steel-sprung axle or an axle without a
+  type entry it MUST read 0. Its exact name is settled in `/speckit-plan`; writes from a script MUST
+  be ignored.
 
 ### Key Entities
 
