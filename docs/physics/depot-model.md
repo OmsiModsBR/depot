@@ -443,18 +443,26 @@ more drive and spun its driven wheels. The line where the slip balances (`D-5`) 
   axle follows the steering wheel (steering compliance). **Outputs**: each tyre's force along and
   across, at its contact point; the wheel's spin; whether the body's tyres hold. **Module**:
   `physics/implementation/depot/tyre.rs` (the law), the Engine rules in
-  `physics/implementation/engine.rs` (`slip_weight`, `force_along`, `forces_across`,
+  `physics/implementation/engine.rs` (`slip_weight`, `tyre_step`, `tyre_across`, `tyre_trace`,
   `tyres_restart`) and `physics/implementation/tyre.rs` (`slip_forces`, the blend along in
   `prepare` and across in `lateral_start` and `lateral_end`);
-  each wheel's `TyreState` in `physics/domain/vehicle.rs`.
+  each wheel's `TyreState` in `physics/domain/vehicle.rs`. The physics log
+  (`OMSI_DEBUG_PHYSICS`) shows each tyre's slip, slip angle and forces.
 - **Basis**: *physics* for the Dugoff law, the tyre stiffness, the relaxation and the measured
   defaults; *tuned* for `v_c`, `k_μ`, `STEER_COMPLIANCE` and the handover band. **Status**: checked by
   unit tests against the closed-form law and by the scenarios of the test coach V6 in
   `tests/physics_model_depot.rs` (steady bends against the single track, ramp steer, double lane
   change, ice, reverse, the band, a braked bend with and without a test ABS, a straight stop, a
   light wheel under full brake, a lifted wheel leaving the other tyres to their own slip); its
-  cost per frame of physics is in `.ai/specs/007-dugoff-tyres/timing.md`; no claim is made here about OMSI 2. Classic keeps `C-4`,
-  `C-5` and `C-7`.
+  cost per frame of physics is in `.ai/specs/007-dugoff-tyres/timing.md`. Tried in the game by the
+  maintainer (2026-12-04, a high-floor two-axle coach with script ABS and ASR, steering wheel): in a
+  double lane change at 62 to 64 km/h the yaw lags the steering and the inner front wheel leaves
+  the ground at 5.4 to 6.1 m/s² before any tyre slides (the physics log shows it; the wheel only
+  hangs at its full spring travel, too little to see from the cab); a full brake in a 50 km/h
+  bend runs wide without ABS and keeps the bend with the script's ABS; parked on a steep slope
+  the bus neither creeps nor trembles; ordinary driving understeers slightly more, with no jolt
+  moving off or stopping. The frame rate in game against `main` is not measured yet. No claim is
+  made here about OMSI 2. Classic keeps `C-4`, `C-5` and `C-7`.
 
 Above walking pace the tyres no longer hold or let go together. Each tyre passes on the force its
 own slip gives, along and across the road from one budget, by the model of Dugoff, Fancher and
