@@ -1,10 +1,10 @@
-# Feature Specification: Unsprung mass and tyre spring in Project Depot Physics
+# Feature Specification: Unsprung mass, tyre spring and suspension types in Project Depot Physics
 
 **Feature Branch**: one per delivery phase (see `plan.md`, to be written by `/speckit-plan`)
 
 **Created**: 2026-12-03
 
-**Status**: Clarified (session 2026-12-03)
+**Status**: Clarified (sessions 2026-12-03 and 2026-12-04)
 
 **Input**: User description (maintainer, 2026-12-03): "Project Depot model: a new `D-*` rule with
 unsprung mass and a tyre spring, so that the physical inertia gives the right body motion. Needs a
@@ -62,6 +62,27 @@ frequency response approach*, Advances in Mechanical Engineering 2014 (11.3 m bu
 stiffness). `/speckit-plan` research confirms the default values against these sources.
 
 ## Clarifications
+
+### Session 2026-12-04 (suspension types and air-spring levelling)
+
+Found after the calculator's air-spring target was lowered to 1.15 Hz: the maintainer's Mi5, whose
+scripts drive `Axle_Springfactor` to a fixed value, stood low at the front and rear. With today's
+spring, linear from zero, the static sag is tied to the frequency (`g / (2πf)²`: 11.8 cm at
+1.45 Hz, 18.8 cm at 1.15 Hz), so neither the file nor the script can have a soft spring and a body
+at its height. A real air spring holds the weight with its pressure, set by the levelling valve,
+and its stiffness about that height is low.
+
+- Q: Which engine and who controls the levelling? → A: Project Depot Physics only; levelling and
+  kneeling stay controlled by the vehicle's scripts through `Axle_Springfactor`; the engine never
+  levels or kneels on its own (FR-018, FR-021).
+- Q: Must the engine tell suspension types apart? → A: yes: air springs, mixed (air spring with
+  leaf or coil springs) and steel springs (semi-elliptic leaf springs, or leaf with coil springs)
+  (FR-019, FR-022, FR-023).
+- Q: How does the engine know each axle's type? → A: an optional per-axle entry in the `.bus`
+  file; an axle without it keeps today's law (FR-018).
+- Q: What height does an air-sprung body stand at with the spring at its nominal pressure? → A: the
+  sag of OMSI's reference, 11.8 cm (that of a spring of 1.45 Hz), close to how mods look in OMSI 2
+  (FR-020).
 
 ### Session 2026-12-03
 
@@ -156,6 +177,37 @@ the bus on a level road and lean the body by a side load; record the axle's roll
 
 ---
 
+### User Story 4 - An air-suspended bus stands at its height with soft springs (Priority: P1)
+
+A mod author sets a city bus's axles as air-sprung and recalculates its springs at 1.15 Hz. Empty
+and with the script's nominal pressure, the bus stands at its design height, not sunk. Passengers
+board and the body sinks softly; a script that levels raises the pressure and the body comes back
+up; a script that kneels lowers it at the doors. A bus on leaf springs sinks with its load as a
+real one does, and its springs feel stiff over small bumps and give over larger ones.
+
+**Why this priority**: without it, the softer springs that physical values call for leave every
+air-suspended bus standing low, the problem the maintainer found on his Mi5.
+
+**Independent Test**: on the test bus with both axles set as air-sprung, stand it empty with
+`Axle_Springfactor` at 1, then add 3 t of payload with the factor kept at 1, then raise the factor
+until the height returns, then set it to 0.55; record each axle's travel. Repeat with the axles set
+as leaf springs, and with no type entry.
+
+**Acceptance Scenarios**:
+
+1. **Given** air-sprung axles and a factor of 1, **When** the bus stands empty, **Then** every
+   strut's travel is 11.8 cm, whatever the spring rate.
+2. **Given** the same bus, **When** 3 t of payload board with the factor kept at 1, **Then** the
+   body sinks by the extra load over the spring rate, and the engine does not bring it back up.
+3. **Given** the factor set to 0.55 by the script, **When** the bus kneels, **Then** each side drops
+   by 0.45 of its nominal load over its spring rate; back at 1, it returns to 11.8 cm.
+4. **Given** leaf-sprung axles, **When** small and large road inputs are compared, **Then** below
+   the leaves' breakaway force the strut does not move, and above it a load-unload loop appears.
+5. **Given** axles without a type entry, **When** any of the above runs, **Then** the strut follows
+   today's law.
+
+---
+
 ### Edge Cases
 
 - A wheel in the air: its side of the axle hangs on the strut and the axle's own weight, the tyre
@@ -166,8 +218,12 @@ the bus on a level road and lean the body by a side load; record the axle's roll
   and pitch) is the one today's `D-1` gives, so a bus does not sink or rise when the feature lands.
 - An articulated bus: every section's axles get their own unsprung bodies; a single-axle rear
   section still stands on its joint and its axle.
-- `Axle_Springfactor` set by a script (air-suspension levelling): it scales the strut between body
-  and axle, as today it scales the strut between body and ground.
+- `Axle_Springfactor` set by a script: on an air spring it is the pressure over its nominal value;
+  on a steel spring, or an axle without a type entry, it scales the spring as today; on a mixed
+  axle it acts on the air part only.
+- An air-sprung side in the air: it pushes nothing, as today; its nominal load is kept.
+- A type entry with an unknown value, or a mixed axle's steel share outside 0 to 1: the axle keeps
+  today's law, or the share is clamped, and the file is reported (Principle IV).
 - A very light or very heavy axle in a file, or an axle whose computed unsprung mass is out of the
   plausible range: the value is used as is or clamped to the plausible range and reported, never a
   crash (Principle IV).
@@ -205,7 +261,9 @@ the bus on a level road and lean the body by a side load; record the axle's roll
 - **FR-007**: The tyre's vertical stiffness and damping MUST default to published values for bus
   tyres, scaled by the number of tyres on that side (single or twin, recognised as spec 007 does
   from `achse_maxwidth` and `achse_minwidth`). No new `.bus` key is added for them.
-- **FR-008**: At rest on a level road, the body's height and pitch MUST be those of today's `D-1`:
+- **FR-008**: At rest on a level road, for axles without a type entry and for steel springs, the
+  body's height and pitch MUST be those of today's `D-1` (air-sprung axles stand at the height of
+  FR-020):
   the file's tyre radius is taken as the loaded radius at rest, so the tyre's static deflection does
   not lower the body.
 - **FR-009**: The load each tyre passes to the tyre force rules (`C-4`, `C-5`, `C-7`, `D-3`, and
@@ -226,7 +284,32 @@ the bus on a level road and lean the body by a side load; record the axle's roll
   with its inputs, outputs, basis and status, and `C-3` MUST note that Project Depot Physics
   replaces its lower end.
 - **FR-017**: The maintainer's physics calculator MUST show, for each axle, the unsprung mass the
-  game uses, and its estimates of body and axle frequencies MUST use the two-stage model.
+  game uses, and its estimates of body and axle frequencies MUST use the two-stage model. It MUST
+  write each axle's suspension type entry (and the steel share of a mixed axle) from the type it
+  already asks for.
+- **FR-018**: Each axle's suspension type MUST come from an optional per-axle entry in the `.bus`
+  file: air, mixed (with the share of the static load its steel spring carries), leaf, coil, or leaf
+  with coil. An axle without the entry MUST keep today's strut law (linear from zero, no friction).
+  The entry MUST be written so that OMSI 2 reads the rest of the file as before, and Classic MUST
+  ignore it.
+- **FR-019**: An air-sprung side MUST push with a preloaded law: the script's factor times the
+  side's nominal load, plus the spring rate (`achse_feder`) times the travel past the design travel.
+  The nominal load is the side's static load with the vehicle empty and at rest (`D-1`), worked out
+  once when the vehicle appears. The damper and the force limit (`achse_maxforce`) stay as today.
+- **FR-020**: The design travel of an air-sprung side MUST be 11.8 cm, so that with the factor at 1
+  an empty air-sprung bus stands as one with a 1.45 Hz spring stood under the old law, whatever its
+  spring rate.
+- **FR-021**: The engine MUST NOT level or kneel on its own. Height, levelling and kneeling stay with
+  the vehicle's scripts through `Axle_Springfactor`; on an air-sprung side the factor stands for
+  the spring's pressure over its nominal value (1 = nominal).
+- **FR-022**: A leaf spring (alone or with a coil) MUST keep today's law, linear from zero, and add
+  the dry friction between its leaves: the strut does not move until the force change passes a
+  breakaway force, and loading and unloading follow a hysteresis loop. The friction force MUST
+  default to a share of the side's static load taken from published measurements of leaf springs.
+  A coil spring has no friction.
+- **FR-023**: A mixed side MUST add a steel spring, linear from zero and carrying the entry's share
+  of the nominal load, to an air spring that carries the rest under the law of FR-019; the script's
+  factor acts on the air part only. Without a share in the entry, the steel spring MUST carry half.
 
 ### Key Entities
 
@@ -236,6 +319,9 @@ the bus on a level road and lean the body by a side load; record the axle's roll
   its force is the tyre's load.
 - **Strut**: today's `C-3` spring and damper, now between the body and the axle side.
 - **Sprung body**: today's rigid body, with `[mass]` less the axles' masses and the inertia of FR-006.
+- **Suspension type**: per axle, from the optional `.bus` entry: none (today's law), air, mixed (with
+  its steel share), leaf, coil, leaf with coil. An air or mixed side keeps its nominal load and design
+  travel; a leaf side keeps its friction state (stuck or sliding).
 
 ## Success Criteria *(mandatory)*
 
@@ -248,8 +334,8 @@ the bus on a level road and lean the body by a side load; record the axle's roll
   the two-stage closed form within 10 %.
 - **SC-003**: Over a 5 cm step at 30 km/h, the body's peak vertical acceleration at the driver's
   seat is lower than today's on the same bus, and the axle's hop decays to a tenth within 0.5 s.
-- **SC-004**: At rest on a level road, every bus of the test set stands within 5 mm and 0.05° of
-  today's rest pose under Project Depot Physics.
+- **SC-004**: At rest on a level road, every bus of the test set whose axles have no type entry
+  stands within 5 mm and 0.05° of today's rest pose under Project Depot Physics.
 - **SC-005**: On a flat road at a constant 50 km/h, and after any of the scenarios above, the body's
   and the axles' vertical motion falls below 1 mm within 3 s: no bus floats or rocks on its own.
 - **SC-006**: In a braking stop at 2.5 m/s² and in a steady bend at 0.3 g, no tyre's load drops to
@@ -263,6 +349,16 @@ the bus on a level road and lean the body by a side load; record the axle's roll
 - **SC-010**: In the game, the maintainer drives one recalculated bus (Mi5 UA E5 or MAN A23) over a
   speed table, a kerb and a braking stop, and judges that the body no longer feels too firm and that
   the wheels move as a real bus's do.
+- **SC-011**: With air-sprung axles and a factor of 1, an empty test bus stands with every strut at
+  11.8 cm ± 5 mm, for spring rates from 0.9 to 1.8 Hz.
+- **SC-012**: With the factor at 0.55, each air-sprung side drops by 0.45 of its nominal load over
+  its spring rate, within 5 %; back at 1 it returns to 11.8 cm ± 5 mm, and with no change of the
+  factor the engine never moves the height back after a load change.
+- **SC-013**: On leaf springs, a road input whose force change stays under the breakaway force moves
+  the strut by less than 1 mm, and a larger one shows a load-unload loop whose width matches the
+  friction default within 10 %.
+- **SC-014**: A bus whose axles carry no type entry runs, under Project Depot Physics, exactly as it
+  would with the unsprung model alone (the type entries change nothing when absent).
 
 ## Assumptions
 
@@ -276,9 +372,9 @@ the bus on a level road and lean the body by a side load; record the axle's roll
   about 0.8 to 1.2 MN/m and a small damping (Cebon 1999; Kong et al. 2014 measured 1.6 MN/m per
   wheel position on an 11.3 m bus); unsprung masses of about 0.8 t for a steered axle, 1.5 t for a
   free twin-tyre axle and 1.8 t for a driven axle, as the maintainer's calculator already estimates.
-- **Rest pose**: the file's tyre radius stays the radius the wheel stands on at rest, so the
-  feature does not change how a bus stands (FR-008); the tyre's static deflection is part of that
-  radius.
+- **Rest pose**: the file's tyre radius stays the radius the wheel stands on at rest; the tyre's
+  static deflection is part of that radius. Axles without a type entry and steel-sprung axles stand
+  as they do today (FR-008); air-sprung and mixed axles stand at the design travel of FR-020.
 - **Bump stops**: none are added beyond what the strut's force limit already does today, except a
   hard limit that keeps the axle from passing through the body.
 - **Body frequencies**: putting the tyres in series with the suspension lowers the body's bounce,
@@ -288,10 +384,17 @@ the bus on a level road and lean the body by a side load; record the axle's roll
   (1.15 Hz, changed 2026-12-03); this feature makes the rest of the motion physical.
 - **Spec 007 (Dugoff tyres)**: independent of this feature. Whichever lands first, the tyre force
   rules take the tyre spring's force as the load once both are in (FR-009).
+- **Defaults for the types, to confirm in `/speckit-plan` research**: the leaves' friction as a share
+  of the static load (Fancher, Ervin, MacAdam and Winkler, *Measurement and representation of the
+  mechanical properties of truck leaf springs*, SAE 800905, 1980; Cebon 1999); the steel share of a
+  mixed axle, half by default.
+- **Design travel**: 11.8 cm is OMSI's reference look, not a measurement of any bus; a per-axle
+  design travel is a later feature if mod authors ask for it.
 - **Lesson from the removed model**: the earlier wheel-mass model floated because of a smoothing
   tyre envelope combined with OMSI-tuned values. This feature keeps today's envelope, adds no
   smoothing of its own, and is judged by SC-005.
 - **Out of scope**: a tyre's lateral and longitudinal compliance (spec 007 has the relaxation
   length), axle steer from suspension motion (roll steer), anti-dive and anti-squat geometry,
-  progressive air springs and their levelling (scripts keep `Axle_Springfactor`), a seat or cabin
-  suspension, and new `.bus` keys.
+  the progressive (non-linear) stiffness of an air spring with its travel, levelling or kneeling done
+  by the engine (scripts keep them), a seat or cabin suspension, and `.bus` keys beyond the type
+  entry of FR-018.

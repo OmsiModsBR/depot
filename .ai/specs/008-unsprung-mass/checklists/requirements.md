@@ -36,5 +36,8 @@
   `Axle_Springfactor`): they are the documented behaviour this feature changes, not code structure.
 - Session 2026-12-03 settled FR-004 (derived default, no new key) and FR-006 (`[momentofintertia]`
   is the whole vehicle's); all items pass.
+- Session 2026-12-04 added suspension types (FR-018..FR-023): optional per-axle type entry, air
+  preload law at 11.8 cm design travel, levelling and kneeling left to the script, leaf friction,
+  mixed steel share.
 - Default tyre stiffness and unsprung masses are informed guesses from the cited sources;
   `/speckit-plan` research confirms or replaces them.
