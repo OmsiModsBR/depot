@@ -41,12 +41,12 @@ documents. Physics paths below are under `crates/omsi-sim/src/physics/`; `omsi-s
 
 **Purpose**: the numbers later phases are compared against.
 
-- [ ] T001 [ph 3] As the first commit of the phase 3 branch, before any physics change, make sure
+- [x] T001 [ph 3] As the first commit of the phase 3 branch, before any physics change, make sure
   `crates/omsi-sim/examples/handling.rs` has a `--bench` option (spec 007 phase 2 adds it; if that has
   not landed, add it here: player's V5 plus 10 loose bodies, 60 simulated seconds, wall time per
   physics step, median and 99th percentile) and record the baseline for T034a (SC-009, Principle VII).
   It sits here because every later timing compares against it, though it ships with phase 3
-- [ ] T002 [P] [ph 3] Run `scripts/physics-trace-diff.sh origin/main` on a clean branch to confirm
+- [x] T002 [P] [ph 3] Run `scripts/physics-trace-diff.sh origin/main` on a clean branch to confirm
   the trace harness reports all identical before the work starts (SC-001 baseline)
 
 **Checkpoint**: baseline timing and a clean trace diff exist.
@@ -99,21 +99,28 @@ identical.
 
 ### Domain types and test vehicles (ph 3)
 
-- [ ] T012 [ph 3] Add the `D-10` constants of [data-model.md](data-model.md) to
+- [x] T012 [ph 3] Add the `D-10` constants of [data-model.md](data-model.md) to
   `domain/params.rs`, each with its basis in the doc comment (physics / estimate / tuned)
 - [ ] T013 [ph 3] Add `domain/suspension.rs` with `SuspensionLaw` (`Linear`, `Leaf`, `Air`, `Mixed`)
   and the side state fields on `RigidWheel` in `domain/wheel.rs` (`law`, `unsprung`, `tyre_k`,
   `tyre_c`, `tyre_deflection0`, `travel`, `travel_rate`, `leaf_friction`); export
   through `domain/mod.rs`
+  *(phase 3: the side state is on `RigidWheel` (`unsprung`, `tyre_k`, `tyre_c`, `tyre_deflection0`;
+  `compression` / `compression_rate` kept as the travel and its rate); `SuspensionLaw` comes with the
+  laws in phase 4)*
 - [ ] T014 [ph 3] Add `sprung_mass`, `sprung_inertia`, `sprung_cog`, `design_travel` to `RigidBody` in
   `domain/body.rs`; Classic bodies set them equal to the whole body's (no effect)
-- [ ] T015 [P] [ph 3] Unsprung mass defaults (research R-6) in `implementation/spec.rs`: kind from
+  *(phase 3: `axle_mass` and `axle_inertia` on `RigidBody`, the sprung values derived from them;
+  `[cog]` is kept and each side's weight is given back where the side is, which stands the body
+  the same; `design_travel` with phase 4)*
+- [x] T015 [P] [ph 3] Unsprung mass defaults (research R-6) in `implementation/spec.rs`: kind from
   steered / driven / twin (spec 007's width rule), scaled by rated load, clamped to 200..2500 kg +
   log; expose through `testing`
 - [ ] T016 [P] [ph 3] V1 variants (no entry, `air`, `leaf`, `mixed` 0.5, with 1.15 Hz / 1.8 Hz
   springs) built by one helper in `crates/omsi-sim/tests/support/vehicles.rs`, plus
   `[depot_design_travel]` on demand ([contracts/test-bus.md](contracts/test-bus.md))
-- [ ] T017 [P] [ph 3] Two-stage closed forms (body bounce, pitch and roll on suspension in series with
+  *(phase 3: `v1_tuned(hz, zeta)`; the typed variants with phase 4)*
+- [x] T017 [P] [ph 3] Two-stage closed forms (body bounce, pitch and roll on suspension in series with
   tyres; axle hop `sqrt((k + k_t) / m_s)`) in `crates/omsi-sim/tests/support/closed_form.rs`
 
 **Checkpoint**: entries parsed and validated, script variable in place, domain ready; traces identical.
@@ -129,37 +136,37 @@ strut; the body feels the road only through the strut.
 
 ### Tests for User Story 1
 
-- [ ] T018 [P] [US1] [ph 3] T8-1 in `tests/physics_model_depot.rs`: axle hop 8–15 Hz, decays to a
+- [x] T018 [P] [US1] [ph 3] T8-1 in `tests/physics_model_depot.rs`: axle hop 8–15 Hz, decays to a
   tenth within 0.5 s, body peak vertical acceleration at the driver's seat lower than today's
   (today's value taken from the `main` baseline trace) (SC-002 hop, SC-003)
-- [ ] T019 [P] [US1] [ph 3] T8-14: Classic runs of every existing scenario identical, through
+- [x] T019 [P] [US1] [ph 3] T8-14: Classic runs of every existing scenario identical, through
   `scripts/physics-trace-diff.sh` and a Classic copy of T8-1 in `tests/physics_model_depot.rs`
   (US1 scenario 2, SC-001)
 
 ### Implementation for User Story 1
 
-- [ ] T020 [US1] [ph 3] Add `implementation/depot/suspension.rs`: tyre force
+- [x] T020 [US1] [ph 3] Add `implementation/depot/suspension.rs`: tyre force
   `max(0, k_t · δ + c_t · δ̇)` capped at `achse_maxforce`, strut force for `SuspensionLaw::Linear`
   (today's `k · sf · s` + damper, limited to `[0, achse_maxforce]`), the side's implicit step and the
   stop at `BUMP` (research R-2, R-13); register in `depot/mod.rs`
-- [ ] T021 [US1] [ph 3] Add the rule `Engine::strut` in `implementation/engine.rs`: Classic runs
+- [x] T021 [US1] [ph 3] Add the rule `Engine::strut` in `implementation/engine.rs`: Classic runs
   today's strut code unchanged; Depot calls `depot::suspension`. Move today's strut lines of
   `implementation/suspension.rs` into the Classic branch byte for byte (R-16)
-- [ ] T022 [US1] [ph 3] In `implementation/suspension.rs`, under Depot, hand the tyre force (not the
+- [x] T022 [US1] [ph 3] In `implementation/suspension.rs`, under Depot, hand the tyre force (not the
   strut force) to `Contact::grip`, `w.load` and the step push, and the strut force to the body's
   force and torque; `compression` / `compression_rate` become `travel` / `travel_rate` (FR-003,
   FR-009, FR-012)
-- [ ] T023 [US1] [ph 3] Build the laws and side state in `implementation/body.rs`
+- [x] T023 [US1] [ph 3] Build the laws and side state in `implementation/body.rs`
   (`RigidBody::for_engine`): unsprung masses (T015), tyre stiffness single/twin and `c_t`, `δ_0`
   from the side's empty rest load (research R-5), `SuspensionLaw::Linear` for every axle in this phase
-- [ ] T024 [US1] [ph 3] Rest placement in `RigidBody::place` and `place_train` (`implementation/body.rs`,
+- [x] T024 [US1] [ph 3] Rest placement in `RigidBody::place` and `place_train` (`implementation/body.rs`,
   `implementation/train.rs`): each side at `s_rest`, rate 0; the linear law takes the side's own
   weight off the strut so a bus stands where `D-1` stands it today (research R-14)
-- [ ] T025 [US1] [ph 3] Wheel in the air: tyre force 0, the side hangs on its strut and weight down
+- [x] T025 [US1] [ph 3] Wheel in the air: tyre force 0, the side hangs on its strut and weight down
   to `−DROOP`, comes back without a bounce larger than the drop (edge case) in
   `depot/suspension.rs`
 
-- [ ] T025a [US1] [ph 3] Loose AI under Depot (FR-015): a loose AI body built with the Depot engine
+- [x] T025a [US1] [ph 3] Loose AI under Depot (FR-015): a loose AI body built with the Depot engine
   gets the same side state and laws as the player's (`RigidBody::for_engine`, no separate path); test
   in `tests/physics_model_depot.rs` with a loose V1 copy over the T8-1 step (axle hop present) and a
   check that the kinematic AI on its route (`DA-*`) traces stay identical in `tests/ai_traces.rs`
@@ -177,23 +184,23 @@ body.
 
 ### Tests for User Story 2
 
-- [ ] T026 [P] [US2] [ph 3] T8-2 in `tests/physics_model_depot.rs`: pitch and roll within 10 % of the
+- [x] T026 [P] [US2] [ph 3] T8-2 in `tests/physics_model_depot.rs`: pitch and roll within 10 % of the
   closed form (T017), bounce 1.0–1.5 Hz for calculator values (SC-002)
-- [ ] T027 [P] [US2] [ph 3] T8-5: 2.5 m/s² stop and 0.3 g bend, no tyre load reaches 0, stop and
+- [x] T027 [P] [US2] [ph 3] T8-5: 2.5 m/s² stop and 0.3 g bend, no tyre load reaches 0, stop and
   bend end within 2 % of today (SC-006)
-- [ ] T028 [P] [US2] [ph 3] T8-3: V1 and V5 without entries stand within 5 mm and 0.05° of today's
+- [x] T028 [P] [US2] [ph 3] T8-3: V1 and V5 without entries stand within 5 mm and 0.05° of today's
   pose (SC-004); T8-11: V1 with no entries equals the unsprung model alone (SC-014); a file with an
   axle whose unsprung mass falls out of range and a `[momentofintertia]` below the axles' share
   logs one line each, uses the clamp and the floor, and never panics (edge cases, Principle IV)
 
 ### Implementation for User Story 2
 
-- [ ] T029 [US2] [ph 3] Sprung body in `implementation/body.rs`: translation along the body's up axis
+- [x] T029 [US2] [ph 3] Sprung body in `implementation/body.rs`: translation along the body's up axis
   with `sprung_mass`, along and across with `[mass]`; pitch and roll with `sprung_inertia`, yaw with
   the file's; `sprung_cog`; floor `INERTIA_FLOOR_SHARE` + log (research R-4, FR-005, FR-006)
-- [ ] T030 [US2] [ph 3] `D-2` payload adds to the sprung body only (`depot/load_share.rs::loaded_body`
+- [x] T030 [US2] [ph 3] `D-2` payload adds to the sprung body only (`depot/load_share.rs::loaded_body`
   takes the sprung values), axles unchanged; `D-4` keeps working from the sprung mass
-- [ ] T031 [US2] [ph 3] Side acceleration term `a_up` (the body's acceleration along its up axis at
+- [x] T031 [US2] [ph 3] Side acceleration term `a_up` (the body's acceleration along its up axis at
   the attachment, gravity included, from the last substep) in `depot/suspension.rs` (R-2)
 
 **Checkpoint**: T026–T028 pass.
@@ -208,22 +215,22 @@ body.
 
 ### Tests for User Story 3
 
-- [ ] T032 [P] [US3] [ph 3] T8-6 in `tests/physics_model_depot.rs`: kerb climbed at walking pace,
+- [x] T032 [P] [US3] [ph 3] T8-6 in `tests/physics_model_depot.rs`: kerb climbed at walking pace,
   head-on is a wall, axle rolls with the kerb and more than the body; in a steady bend the axle rolls
   less than a tenth of the body; `Axle_Suspension` = −travel (SC-007, US3 scenarios)
 
 ### Implementation for User Story 3
 
-- [ ] T033 [US3] [ph 3] `Axle_Suspension_{a}_{s}` reads `−travel` under Depot in
+- [x] T033 [US3] [ph 3] `Axle_Suspension_{a}_{s}` reads `−travel` under Depot in
   `crates/omsi-sim/src/vehicle.rs` and `vehicle/coupled/articulation.rs` (FR-010, FR-011: the drawn
   wheels follow through the model's existing `Axle_Suspension` animations)
-- [ ] T034 [US3] [ph 3] Stability: T8-4 (flat 50 km/h after each scenario, below 1 mm in 3 s) and T8-7
+- [x] T034 [US3] [ph 3] Stability: T8-4 (flat 50 km/h after each scenario, below 1 mm in 3 s) and T8-7
   (V1, V5, V9 at 20–300 fps, 0.5 s spikes, pauses) in `tests/physics_model_depot.rs` (SC-005, SC-008);
   plus the edge cases: a wheel dropped 10 cm off an edge comes back without a bounce larger than the
   drop, and a 30 cm step at speed never takes the travel past `BUMP` (0.24 m) (T025, T020 stop)
-- [ ] T034a [US3] [ph 3] Timing after the phase with `handling --bench` against T001, both numbers in
+- [x] T034a [US3] [ph 3] Timing after the phase with `handling --bench` against T001, both numbers in
   the PR body (SC-009, Principle VII)
-- [ ] T035 [US3] [ph 3] Update `D-10` status (phase 3 part implemented) in
+- [x] T035 [US3] [ph 3] Update `D-10` status (phase 3 part implemented) in
   `docs/physics/depot-model.md`, **Unreleased** line in `CHANGELOG.md`, PR with label `physics-delta`
   and the predicted delta
 

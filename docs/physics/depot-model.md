@@ -664,7 +664,9 @@ it.
 - **Basis:** *physics* (two-stage model, measured tyre stiffness, preloaded air spring, leaf
   friction envelope), *estimated* (unsprung masses, tyre damping, leaf friction and its length,
   the mixed default), *reference look* (the design travel 0.118 m).
-- **Status:** planned (spec 008). OMSI 2 and Classic keep `C-3`: the strut stands on the ground.
+- **Status:** in the game, Project Depot Physics only, with the linear law on every axle (spec
+  008 phase 3); the air, leaf and mixed laws and the design travel are planned (phase 4). Checked by
+  `tests/physics_unsprung_depot.rs`. OMSI 2 and Classic keep `C-3`: the strut stands on the ground.
 
 **The axle between the road and the body.** Each side of each axle is a mass `m_s` (half the
 axle's) that moves along the body's up axis by the strut travel `s` (positive into the body). It
@@ -702,7 +704,14 @@ P0 = rest load of the side (D-1, empty) − m_s · g
 ```
 
 The linear law takes the axle's own weight off the strut, so a bus without entries stands where
-`C-3` stands it, at any `s_f`. On an air side `s_f` is the spring's pressure over its nominal one:
+`C-3` stands it, at any `s_f`. The side's weight is given back to the body's force and turning
+moment where the side is, so the body stands as before about the file's `[cog]`, which is kept.
+
+**Bumps.** The damper works on the travel's rate, between the axle and the body, as a real one
+does. `C-3`'s damper worked on the body's own speed (against the world), so a bump never reached the
+body through it: under `D-10` a sharp step is felt harder than under `C-3` (on the test bus at
+30 km/h over a 5 cm step, about three times the peak at the driver's seat), and a soft bump about
+the same. On an air side `s_f` is the spring's pressure over its nominal one:
 at 1 the empty side stands at the design travel `t0`, and the engine never levels or kneels; the
 scripts do, through `s_f`. `t0` is `[depot_design_travel]` (metres, `0 ≤ t0 < 0.24`) or 0.118 m,
 the sag of a 1.45 Hz spring under `C-3`. A mixed side's `share` is `achse_steel_share` (0.5 by
@@ -719,7 +728,7 @@ F_env = +F_c while s grows, −F_c while it shrinks;   F_c = 0.10 · P0
 |---|---|---|
 | `k_t` single tyre / twin pair (`TYRE_K_SINGLE`, `TYRE_K_TWIN`) | 1.7 / 2.3 MN/m | *physics*: Magweba 2019, Kong et al. 2014 |
 | tyre damping ratio (`TYRE_ZETA`) | 0.05 | *estimated*: Cebon 1999 |
-| `m_axle` steered / driven / free twin / free single | 0.8 / 1.8 / 1.5 / 0.9 t, times the rated load over 7.5 / 11.5 / 10 / 7.5 t, within 0.6–1.4, within 0.2–2.5 t | *estimated* |
+| `m_axle` steered / driven / free twin / free single | 0.8 / 1.8 / 1.5 / 0.9 t, times the rated load (a side's `achse_maxforce` over g) over 7.5 / 11.5 / 10 / 7.5 t, within 0.6–1.4, within 0.2–2.5 t | *estimated* |
 | `t0` (`DESIGN_TRAVEL_REF`) | 0.118 m | *reference look* |
 | leaf friction share, length (`LEAF_FRICTION_SHARE`, `LEAF_BETA`) | 0.10, 2 mm | *estimated*: Fancher et al., SAE 800905, 1980; Hryciów et al. 2018 |
 | mixed steel share (`MIXED_STEEL_SHARE`) | 0.5 | *estimated* |

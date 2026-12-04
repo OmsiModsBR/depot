@@ -290,3 +290,29 @@ pub const JOINT_BLOCK_DAMPING: f32 = 10_000_000.0;
 /// (3 degrees), and over how much more (rad) it hardens fully (5 degrees). *tuned*
 pub const JOINT_BLOCK_MARGIN: f32 = 3.0_f32.to_radians();
 pub const JOINT_BLOCK_RAMP: f32 = 5.0_f32.to_radians();
+
+// Project Depot Physics' unsprung axles on tyre springs (`D-10`, spec 008).
+
+/// A tyre's vertical stiffness (N/m): a single bus tyre and a pair of twin tyres (the means of the
+/// loading and unloading rates measured on a 385/65 R22.5 and a pair of 315/80 R22.5, Magweba
+/// 2019). *physics*
+pub const TYRE_K_SINGLE: f32 = 1.7e6;
+pub const TYRE_K_TWIN: f32 = 2.3e6;
+/// A tyre's damping as a share of the critical damping of its side's mass on it (Cebon 1999:
+/// small for a radial tyre). *estimate*
+pub const TYRE_ZETA: f32 = 0.05;
+/// The unsprung mass (kg) of a typical axle of each kind and the rated load (kg) it is typical
+/// for: a driven axle, a steered one, a free one with twin tyres and one with single tyres (the
+/// maintainer's calculator: wheels, tyres, hubs, brakes, beam, half the springs and dampers). An
+/// axle's own is scaled by its rated load within `UNSPRUNG_SCALE`. *estimate*
+pub const UNSPRUNG_DRIVEN: (f32, f32) = (1800.0, 11500.0);
+pub const UNSPRUNG_STEERED: (f32, f32) = (800.0, 7500.0);
+pub const UNSPRUNG_FREE_TWIN: (f32, f32) = (1500.0, 10000.0);
+pub const UNSPRUNG_FREE_SINGLE: (f32, f32) = (900.0, 7500.0);
+pub const UNSPRUNG_SCALE: (f32, f32) = (0.6, 1.4);
+/// The range (kg) an axle's unsprung mass is kept in (reported when it is not). *fallback*
+pub const UNSPRUNG_MIN: f32 = 200.0;
+pub const UNSPRUNG_MAX: f32 = 2500.0;
+/// The least share of the file's pitch and roll inertia the sprung body keeps when the axles'
+/// share is taken out. *fallback*
+pub const INERTIA_FLOOR_SHARE: f32 = 0.3;

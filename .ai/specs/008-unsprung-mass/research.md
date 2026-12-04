@@ -111,8 +111,9 @@ The spec's assumption is corrected to these values.
 | Free, twin tyres (tag, rear section) | 1.5 t | 10 t |
 | Free, single tyres | 0.9 t | 7.5 t |
 
-`m_axle = base · clamp(F_rated / F_ref, 0.6, 1.4)`, where `F_rated` is the axle's two sides'
-`achse_maxforce` over `g`. Each side carries half. Outside `[0.2 t, 2.5 t]` the value is clamped
+`m_axle = base · clamp(F_rated / F_ref, 0.6, 1.4)`, where `F_rated` is one side's `achse_maxforce`
+over `g`: the physics calculator writes each side's limit as the whole axle's rated weight, so a
+strut may carry the axle's full load alone (a wheel on a kerb). Each side carries half. Outside `[0.2 t, 2.5 t]` the value is clamped
 and reported (FR-004 edge case).
 
 **Rationale**: the bases are the calculator's estimates (wheels, tyres, hubs, brakes, beam, half the
