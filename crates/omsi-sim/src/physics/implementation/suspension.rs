@@ -91,7 +91,7 @@ impl RigidBody {
                 // `D-10`: the strut pushes on the axle's side, which stands on its tyre
                 let r_side = rot.mul_vec3(w.attach - self.cog);
                 let v_side = (self.velocity + omega_world.cross(r_side)).dot(up);
-                let (n, tyre) = depot::suspension::side_step(w, t, v_side, GRAVITY * up.z, h);
+                let side = depot::suspension::side_step(w, t, v_side, GRAVITY * up.z, h);
                 // (the side's own weight along the body's up axis is its tyre's to carry, not
                 // the body's: the body's gravity, which acts on the whole mass at the centre,
                 // gives it back where the side is)
@@ -99,9 +99,9 @@ impl RigidBody {
                 *force += up * weight;
                 *torque += (w.attach - self.cog).cross(Vec3::Z * weight);
                 w.touch = t;
-                w.on_ground = tyre > 0.0;
-                w.load = tyre;
-                (n, tyre)
+                w.on_ground = side.tyre > 0.0;
+                w.load = side.tyre;
+                (side.strut, side.tyre)
             } else {
                 let r_out = rot.mul_vec3(w.attach - self.cog + Vec3::new(w.lever, 0.0, 0.0));
                 let v_up = (self.velocity + omega_world.cross(r_out)).dot(up);

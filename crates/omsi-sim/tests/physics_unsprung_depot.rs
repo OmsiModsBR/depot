@@ -12,7 +12,7 @@ use omsi_sim::physics::{
 };
 use omsi_vehicle::Vehicle;
 use support::closed_form::{hop_hz, in_series, natural_hz};
-use support::ground::road;
+use support::ground::{flat, road};
 use support::vehicles::{bus, v1_solo_4x2, v1_tuned, v5_articulated_8x2, v9_minibus_4x2};
 
 const DT: f32 = 1.0 / 60.0;
@@ -35,13 +35,6 @@ fn ramp(at: f64, rise: f64, len: f64) -> impl Fn(f64, f64, f64) -> GroundProbe {
             below: Some(rise * 0.5 * (1.0 - (std::f64::consts::PI * u).cos())),
             above: None,
         }
-    }
-}
-
-fn flat(_x: f64, _y: f64, _top: f64) -> GroundProbe {
-    GroundProbe {
-        below: Some(0.0),
-        above: None,
     }
 }
 

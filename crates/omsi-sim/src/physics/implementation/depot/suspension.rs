@@ -5,18 +5,24 @@
 
 use crate::physics::domain::params::{
     BUMP, DROOP, GRAVITY, INERTIA_FLOOR_SHARE, TYRE_K_SINGLE, TYRE_K_TWIN, TYRE_ZETA,
-    UNSPRUNG_DRIVEN, UNSPRUNG_FREE_SINGLE, UNSPRUNG_FREE_TWIN, UNSPRUNG_MAX, UNSPRUNG_MIN,
-    UNSPRUNG_SCALE, UNSPRUNG_STEERED,
+    UNSPRUNG_BODY_MAX_SHARE, UNSPRUNG_DRIVEN, UNSPRUNG_FREE_SINGLE, UNSPRUNG_FREE_TWIN,
+    UNSPRUNG_MAX, UNSPRUNG_MIN, UNSPRUNG_SCALE, UNSPRUNG_STEERED,
 };
 use crate::physics::domain::{RigidBody, RigidWheel};
 use crate::physics::implementation::depot::tyre::tyres_per_side;
 use glam::Vec3;
 use omsi_vehicle::Vehicle;
 
-/// The kind of axle its unsprung mass is estimated for, with the mass (kg) of a typical one and
-/// the rated load (kg) it is typical for.
-fn typical(steered: bool, driven: bool, twin: bool) -> (f32, f32) {
-    if driven {
+/// A typical axle of a kind: its unsprung mass (kg) and the rated load (kg) it is typical for.
+struct Typical {
+    mass: f32,
+    rated: f32,
+}
+
+/// The typical axle of the kind an axle is: driven, else steered, else free with twin tyres or
+/// with single ones.
+fn typical(steered: bool, driven: bool, twin: bool) -> Typical {
+    let (mass, rated) = if driven {
         UNSPRUNG_DRIVEN
     } else if steered {
         UNSPRUNG_STEERED
@@ -24,15 +30,16 @@ fn typical(steered: bool, driven: bool, twin: bool) -> (f32, f32) {
         UNSPRUNG_FREE_TWIN
     } else {
         UNSPRUNG_FREE_SINGLE
-    }
+    };
+    Typical { mass, rated }
 }
 
 /// The unsprung mass (kg) of a whole axle: its kind's typical mass, scaled by its rated load
 /// over its kind's typical one within `UNSPRUNG_SCALE`. The rated load is a side's
 /// `achse_maxforce` over `g`: the strut of each side may carry the whole axle's rated weight, as
 /// the physics calculator writes it. The caller keeps it within `UNSPRUNG_MIN` to `UNSPRUNG_MAX`.
-pub fn axle_mass(steered: bool, driven: bool, twin: bool, max_force_side: f32) -> f32 {
-    let (mass, rated) = typical(steered, driven, twin);
+fn axle_mass(steered: bool, driven: bool, twin: bool, max_force_side: f32) -> f32 {
+    let Typical { mass, rated } = typical(steered, driven, twin);
     let load = max_force_side.max(0.0) / GRAVITY;
     let scale = if load > 0.0 {
         (load / rated).clamp(UNSPRUNG_SCALE.0, UNSPRUNG_SCALE.1)
@@ -42,52 +49,56 @@ pub fn axle_mass(steered: bool, driven: bool, twin: bool, max_force_side: f32) -
     mass * scale
 }
 
+/// The axles' share of `body`'s pitch (x) and roll (y) inertia about its centre of gravity
+/// (kg m²): each side's mass at its arm.
+pub(in crate::physics) fn axle_inertia(body: &RigidBody) -> Vec3 {
+    body.wheels.iter().fold(Vec3::ZERO, |sum, w| {
+        let d = w.attach - body.cog;
+        // pitch about x (its arm along y and z), roll about y (along x and z)
+        sum + w.unsprung * Vec3::new(d.y * d.y + d.z * d.z, d.x * d.x + d.z * d.z, 0.0)
+    })
+}
+
 /// Gives every side of `body`'s axles its mass, tyre spring and damping (`D-10`), from the axles
 /// of `def`, and takes the axles out of the body's mass and inertia along its up axis and in
 /// pitch and roll.
 pub(in crate::physics) fn fit_axles(body: &mut RigidBody, def: &Vehicle) {
-    let mut axle_mass_sum = 0.0;
-    let mut axle_inertia = Vec3::ZERO;
-    let cog = body.cog;
-    let n = body.wheels.len();
-    for i in 0..n {
-        let a = body.wheel_axle[i];
+    let mut logged = None;
+    for (w, &a) in body.wheels.iter_mut().zip(&body.wheel_axle) {
         let Some(x) = def.axles.get(a) else { continue };
-        let steered = body.wheels[i].steered || body.steer_axles.iter().any(|(s, _)| s.axle == a);
-        let w = &body.wheels[i];
+        let steered = w.steered || body.steer_axles.iter().any(|(s, _)| s.axle == a);
         let twin = tyres_per_side(x.max_width, x.min_width) > 1.0;
-        let mut m_axle = axle_mass(steered, w.driven, twin, w.max_force);
-        if !(UNSPRUNG_MIN..=UNSPRUNG_MAX).contains(&m_axle) {
-            if i % 2 == 0 {
-                log::info!(
-                    "{}: axle {a}: an unsprung mass of {m_axle:.0} kg is out of range, {:.0} kg is used",
-                    def.path.display(),
-                    m_axle.clamp(UNSPRUNG_MIN, UNSPRUNG_MAX)
-                );
-            }
-            m_axle = m_axle.clamp(UNSPRUNG_MIN, UNSPRUNG_MAX);
+        let m_axle = axle_mass(steered, w.driven, twin, w.max_force);
+        let kept = m_axle.clamp(UNSPRUNG_MIN, UNSPRUNG_MAX);
+        if kept != m_axle && logged != Some(a) {
+            logged = Some(a);
+            log::info!(
+                "{}: axle {a}: an unsprung mass of {m_axle:.0} kg is out of range, {kept:.0} kg is used",
+                def.path.display()
+            );
         }
-        let m = 0.5 * m_axle;
+        let m = 0.5 * kept;
         let k_t = if twin { TYRE_K_TWIN } else { TYRE_K_SINGLE };
-        let w = &mut body.wheels[i];
         w.unsprung = m;
         w.tyre_k = k_t;
         w.tyre_c = 2.0 * TYRE_ZETA * (k_t * m).sqrt();
         w.tyre_deflection0 = w.rest_load.max(0.0) / k_t;
-        let d = Vec3::new(w.attach.x, w.attach.y, w.attach.z) - cog;
-        axle_mass_sum += m;
-        // pitch about x (its arm along y and z), roll about y (along x and z)
-        axle_inertia += Vec3::new(
-            m * (d.y * d.y + d.z * d.z),
-            m * (d.x * d.x + d.z * d.z),
-            0.0,
-        );
     }
-    body.axle_mass = axle_mass_sum.min(0.9 * body.mass);
-    body.axle_inertia = axle_inertia;
+    // a body lighter than its axles (a file whose [mass] is far too small) keeps a tenth of its
+    // mass sprung: the sides are scaled down together
+    let sum: f32 = body.wheels.iter().map(|w| w.unsprung).sum();
+    let most = UNSPRUNG_BODY_MAX_SHARE * body.mass;
+    if sum > most {
+        for w in body.wheels.iter_mut() {
+            w.unsprung *= most / sum;
+            w.tyre_c = 2.0 * TYRE_ZETA * (w.tyre_k * w.unsprung).sqrt();
+        }
+    }
+    body.axle_mass = sum.min(most);
+    body.axle_inertia = axle_inertia(body);
     let file = body.inertia;
-    if axle_inertia.x > file.x * (1.0 - INERTIA_FLOOR_SHARE)
-        || axle_inertia.y > file.y * (1.0 - INERTIA_FLOOR_SHARE)
+    if body.axle_inertia.x > file.x * (1.0 - INERTIA_FLOOR_SHARE)
+        || body.axle_inertia.y > file.y * (1.0 - INERTIA_FLOOR_SHARE)
     {
         log::info!(
             "{}: [momentofintertia] leaves the body less than {INERTIA_FLOOR_SHARE} of its pitch or roll inertia once the axles' share is out: that much is kept",
@@ -96,18 +107,23 @@ pub(in crate::physics) fn fit_axles(body: &mut RigidBody, def: &Vehicle) {
     }
 }
 
+/// What a side's step gives the body: the strut's push along the body's up axis (with, at
+/// either end of the travel, the stop's), and the tyre's load (N).
+pub(in crate::physics) struct SideForces {
+    pub strut: f32,
+    pub tyre: f32,
+}
+
 /// What a side of an axle does over a substep `h`: its tyre and strut forces and its travel,
 /// from `t` (the ground's height over the side's unloaded place; `None`: nothing under it) and
-/// the body's speed `v_up` along its up axis at the side. Returns the force the strut (and,
-/// at either end of its travel, the stop) pushes the body with, along its up axis, and the
-/// tyre's load.
+/// the body's speed `v_up` along its up axis at the side.
 pub(in crate::physics) fn side_step(
     w: &mut RigidWheel,
     t: Option<f32>,
     v_up: f32,
     g_up: f32,
     h: f32,
-) -> (f32, f32) {
+) -> SideForces {
     let m = w.unsprung.max(1.0);
     let a_p = (v_up - w.point_v_up) / h;
     w.point_v_up = v_up;
@@ -144,5 +160,8 @@ pub(in crate::physics) fn side_step(
     }
     w.compression = s_new;
     w.compression_rate = rate_new;
-    (strut + stop, tyre)
+    SideForces {
+        strut: strut + stop,
+        tyre,
+    }
 }

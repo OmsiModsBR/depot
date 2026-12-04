@@ -253,6 +253,10 @@ impl RigidBody {
             engine.loaded_body((self.empty_cog, self.empty_mass, self.empty_inertia), load);
         self.inertia = inertia;
         self.move_cog(cog);
+        if self.axle_mass > 0.0 {
+            // (`D-10`: the axles' share of pitch and roll about the new centre)
+            self.axle_inertia = super::depot::suspension::axle_inertia(self);
+        }
     }
 
     /// Puts the centre of gravity at `cog` (body frame) with the model origin and the motion

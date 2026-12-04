@@ -313,6 +313,9 @@ pub const UNSPRUNG_SCALE: (f32, f32) = (0.6, 1.4);
 /// The range (kg) an axle's unsprung mass is kept in (reported when it is not). *fallback*
 pub const UNSPRUNG_MIN: f32 = 200.0;
 pub const UNSPRUNG_MAX: f32 = 2500.0;
+/// The most of a body's mass its axles may take; a body lighter than its axles keeps the rest
+/// sprung. *fallback*
+pub const UNSPRUNG_BODY_MAX_SHARE: f32 = 0.9;
 /// The least share of the file's pitch and roll inertia the sprung body keeps when the axles'
 /// share is taken out. *fallback*
 pub const INERTIA_FLOOR_SHARE: f32 = 0.3;
