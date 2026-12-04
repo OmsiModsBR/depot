@@ -31,14 +31,25 @@ fn fs_enhanced(in: CoronaOut) -> @location(0) vec4<f32> {
         // ... and never wider than half the sprite, and inside its disc: on a far lamp's
         // sprite of a few pixels the pixel-wide core had grown past the sprite's edge, and
         // lit by the bitmap's centre colour it filled the whole square to its corners
-        let w = clamp(px * 1.5, 0.1, 0.5);
+        // (three quarters of a pixel: a pixel and a half wide, the core of a lamp at its
+        // distance floor - a sprite some seven pixels across - stayed past white over a
+        // block of five by five pixels, which the screen shows as one flat white square;
+        // this narrow, only the middle pixel and its four neighbours burn)
+        let w = clamp(px * 0.75, 0.05, 0.5);
         let disc = clamp((1.0 - r) / max(px, 1e-3), 0.0, 1.0);
         let core = (exp(-r * r / (w * w)) * 3.0 + exp(-r * 9.0) * 0.35) * disc;
         // The bitmap itself is cut to the disc as well. On a sprite a few pixels wide it is
         // read from one of its last mip levels, where its round glow is averaged over the
         // whole square: a flat value up to the corners, which the lamp's brightness took
-        // past white - every far lamp a solid little square.
-        shape = shape * disc;
+        // past white - every far lamp a solid little square. Cut to the disc it was still a
+        // flat disc, seven pixels of one value with a hard rim: a block again. So on a
+        // sprite only a few pixels wide the bitmap's own falloff, which those mips have lost,
+        // is drawn in its place - its centre colour fading to nothing at the rim - and
+        // the bitmap comes back as the sprite grows (fully once it is some 25 pixels
+        // across: every lamp seen from near keeps its bitmap as the content draws it).
+        let small = smoothstep(0.08, 0.3, px);
+        let fall = clamp(1.0 - r * r, 0.0, 1.0);
+        shape = mix(shape, lit * fall * fall, small) * disc;
         shape = mix(core * max(lit, shape) + shape * 0.22, shape, wet);
     }
     // (the light's colour in the picture's linear terms: see `light_colour`)

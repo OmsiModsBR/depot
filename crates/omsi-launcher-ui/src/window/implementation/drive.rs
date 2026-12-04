@@ -185,15 +185,19 @@ pub fn drive(
 
 /// The icon a weather file deserves: what it says about itself.
 fn weather_icon_of(w: &WeatherInfo) -> &'static str {
+    use omsi_content::weather::CloudKind;
+    let clouds = CloudKind::parse(&w.clouds);
     if w.snow || w.precip.starts_with("snow") {
         "weather_snowy"
+    } else if clouds == CloudKind::Cumulonimbus {
+        "thunderstorm"
     } else if w.precip.starts_with("rain") {
         "rainy"
     } else if w.fog_m < 1500.0 {
         "foggy"
-    } else if w.clouds.to_lowercase().contains("overcast") {
+    } else if clouds == CloudKind::Overcast {
         "cloud"
-    } else if w.clouds.to_lowercase().contains("cumulus") {
+    } else if matches!(clouds, CloudKind::Cumulus(_)) {
         "partly_cloudy_day"
     } else {
         "wb_sunny"

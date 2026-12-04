@@ -501,6 +501,7 @@ pub(in crate::hud) fn toggle_now(app: &App, id: &str) -> Option<bool> {
         "clouds" => s.clouds,
         "windy_trees" => s.windy_trees,
         "sun_glow" => s.sun_glow,
+        "storm_clouds" => s.storm_clouds,
         "rain_reflections" => s.rain_reflections,
         "humans_in_rain_reflections" => s.humans_in_rain_reflections,
         "fewer_night_lights" => s.fewer_night_lights,
@@ -789,6 +790,10 @@ pub(in crate::hud) fn toggle_set(
         "sun_glow" => {
             app.settings.sun_glow = on;
             Some(("sun_glow", bit))
+        }
+        "storm_clouds" => {
+            app.settings.storm_clouds = on;
+            Some(("storm_clouds", bit))
         }
         "rain_reflections" => {
             app.settings.rain_reflections = on;

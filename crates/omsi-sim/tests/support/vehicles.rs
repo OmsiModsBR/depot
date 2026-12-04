@@ -85,7 +85,7 @@ pub fn gn92(puller: bool) -> (Vehicle, Vehicle) {
 }
 
 // ---------------------------------------------------------------------------------------
-// The five conformance vehicles (spec 002, `contracts/test-vehicles.md`)
+// The standard test vehicles (spec 002, `contracts/test-vehicles.md`)
 //
 // Synthetic, plausible for their class, copied from no mod. Each section has its `[cog]`
 // 0.3-0.8 m forward of the origin, so the static share about the origin (Classic) and about
@@ -242,6 +242,78 @@ pub fn v5_articulated_8x2() -> Vec<Vehicle> {
     ]
 }
 
+/// V7: a 6x2 articulated bus, 18 m, a puller: the front section's rear axle drives and the
+/// rear section's axle rolls free.
+pub fn v7_articulated_6x2_puller() -> Vec<Vehicle> {
+    vec![
+        conformance_section(&Section {
+            mass: 9.5,
+            cog_y: 0.3,
+            axles: &[(3.3, false), (-2.5, true)],
+            turning_axle: -2.5,
+            front: None,
+            back: Some(-4.4),
+        }),
+        conformance_section(&Section {
+            mass: 6.5,
+            cog_y: 0.6,
+            axles: &[(-0.6, false)],
+            turning_axle: -0.6,
+            front: Some(4.0),
+            back: None,
+        }),
+    ]
+}
+
+/// The lock (degrees) of V8's second axle: the angle that points it at the centre of a turn
+/// about the rear axle at full lock, `atan((3.4 - -2.6) * 0.11)`.
+pub const V8_SECOND_AXLE_LOCK: f32 = 33.42;
+
+/// V8: a 6x2 rigid bus, 15 m, twin-steer: the two front axles steer, the rear axle drives.
+/// As a `.bus` file gives it, the second axle steers by its `achse_steer_angle` (spec 004,
+/// Project Depot Physics; OMSI Classic ignores the parameter and turns every axle about the
+/// turning line), and the turning line is the rear axle's.
+pub fn v8_rigid_6x2_twin_steer() -> Vec<Vehicle> {
+    let mut defs = vec![conformance_section(&Section {
+        mass: 15.0,
+        cog_y: 0.6,
+        axles: &[(5.2, false), (3.4, false), (-2.6, true)],
+        turning_axle: -2.6,
+        front: None,
+        back: None,
+    })];
+    defs[0].inv_min_turn_radius = 0.11;
+    steerable(defs, 0, 1, V8_SECOND_AXLE_LOCK, 200.0)
+}
+
+/// V9: a 4x2 minibus, 8 m: 6 t on smaller tyres (0.78 m), a narrower track and softer
+/// springs, and a tighter lock than the full-size buses.
+pub fn v9_minibus_4x2() -> Vec<Vehicle> {
+    let mut defs = vec![conformance_section(&Section {
+        mass: 6.0,
+        cog_y: 0.3,
+        axles: &[(2.2, false), (-2.1, true)],
+        turning_axle: -2.1,
+        front: None,
+        back: None,
+    })];
+    let bus = &mut defs[0];
+    // pitch and yaw inertia shrink with the square of the length: (8 / 12)² of a 12 m bus's
+    bus.moment_of_inertia = [bus.mass * 18.0, bus.mass * 6.0, bus.mass * 18.0];
+    bus.cog = Some([0.0, 0.3, 1.0]);
+    bus.cog_height = 1.0;
+    bus.inv_min_turn_radius = 0.15;
+    for axle in &mut bus.axles {
+        axle.max_width = 2.1;
+        axle.min_width = 1.5;
+        axle.wheel_diameter = 0.78;
+        axle.spring = 150.0;
+        axle.max_force = 60.0;
+        axle.damper = 12.0;
+    }
+    defs
+}
+
 /// `defs` with axle `axle` of section `section` steerable (`achse_steer_angle` `lock_deg`,
 /// `achse_steer_centring` `centring_deg_s`).
 pub fn steerable(
@@ -286,25 +358,6 @@ pub fn v2_front_declared() -> Vec<Vehicle> {
     steerable(v2_rigid_6x2(), 0, 0, 15.0, 200.0)
 }
 
-/// The front section of an 8x2, a twin-steer: its second axle, ahead of the driven one,
-/// steerable (12°, 200°/s), its fourth rigid (spec 004).
-pub fn twin_steer_8x2() -> Vec<Vehicle> {
-    steerable(
-        vec![conformance_section(&Section {
-            mass: 16.0,
-            cog_y: 0.4,
-            axles: &[(4.4, false), (2.6, false), (-2.0, true), (-3.4, false)],
-            turning_axle: -2.7,
-            front: None,
-            back: None,
-        })],
-        0,
-        1,
-        12.0,
-        200.0,
-    )
-}
-
 /// A 15 m 6x2-4 whose `[cog]` stands 1.4 m ahead of its driven axle, its tag axle 1.5 m
 /// behind that axle steerable by the 10.5° a turn about it asks at full lock (60°/s): at speed
 /// in a turn its middle moves across faster than `GRIPPED_ACROSS` (spec 004).
@@ -331,15 +384,4 @@ pub fn v5_last_axle_steer() -> Vec<Vehicle> {
 /// steers turns about its file's line (spec 004).
 pub fn v4_rear_axle_steer() -> Vec<Vehicle> {
     steerable(v4_biarticulated(), 2, 0, 10.0, 60.0)
-}
-
-/// The five vehicles by name, as the conformance tests are named after them.
-pub fn conformance_vehicles() -> [(&'static str, Vec<Vehicle>); 5] {
-    [
-        ("v1_solo_4x2", v1_solo_4x2()),
-        ("v2_rigid_6x2", v2_rigid_6x2()),
-        ("v3_articulated_6x2", v3_articulated_6x2()),
-        ("v4_biarticulated", v4_biarticulated()),
-        ("v5_articulated_8x2", v5_articulated_8x2()),
-    ]
 }

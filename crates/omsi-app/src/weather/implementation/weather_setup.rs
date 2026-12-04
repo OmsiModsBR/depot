@@ -2,11 +2,13 @@
 
 use crate::core::cli::Args;
 use crate::core::startup::{CLOUDS, FAIR_CLOUDS};
+use crate::weather::storm::{NearCell, Storm, MAX_CELLS, NEAR};
 use crate::world::lights;
 use crate::world::scene;
 pub(crate) use omsi_content::weather::psychro::{
     absolute_humidity_of_relative as absolute_humidity, dew_point_of_relative as dew_point_c,
 };
+use omsi_content::weather::CloudKind;
 use omsi_render::{Renderer, Scene};
 use std::path::Path;
 
@@ -184,10 +186,11 @@ pub(crate) fn setup_sky(
             }
         }
     }
-    // the weather's cloud type (Weather/clouds.cfg: Cumulus 1..3, Overcast 1) with its own
-    // texture, whose alpha is the clouds' shape; `Texture\clouds.tga` when there is none
+    // the weather's cloud type (Weather/clouds.cfg: Cumulus 1..3, Overcast 1; the storm's is
+    // Overcast 1) with its own texture, whose alpha is the clouds' shape;
+    // `Texture\clouds.tga` when there is none
     let kind = weather
-        .map(|w| w.clouds.0.trim().to_string())
+        .and_then(|w| w.cloud_kind().texture_type(&w.clouds.0).map(str::to_string))
         .unwrap_or_default();
     let typed = cloud_texture(&args.root, &kind);
     // "DirectX9 (D3D9Ex)" draws the weather's cloud type itself, from its picture (nothing
@@ -419,35 +422,15 @@ fn cloud_picture(cover: &omsi_texture::Image) -> omsi_texture::Image {
     img
 }
 
-/// Cloud cover of a weather file: `[clouds] type density`, type -1 = clear, density up to
-/// ~300 (Cumulus 3) - mapped to 0..1; the cover drifts with the wind.
+/// Cloud cover of a weather file (`[clouds]` type, see `CloudKind::cover`: Cumulus 1..3
+/// scattered to broken, Overcast and the storm closed) - 0..1; the cover drifts with the
+/// wind.
 pub(crate) fn clouds_of(w: &omsi_content::weather::Weather, drift: [f64; 2]) -> (f32, [f32; 2]) {
-    let kind = w.clouds.0.trim();
-    if kind.is_empty()
-        || kind.starts_with("-1")
-        || !CLOUDS.load(std::sync::atomic::Ordering::Relaxed)
-    {
+    let kind = w.cloud_kind();
+    if kind == CloudKind::Clear || !CLOUDS.load(std::sync::atomic::Ordering::Relaxed) {
         return (0.0, [0.0; 2]);
     }
-    // cover by type: Cumulus 1..3 scattered → broken, Overcast closed
-    let lower = kind.to_ascii_lowercase();
-    let density = if lower.starts_with("overcast") {
-        1.0
-    } else if lower.starts_with("cumulus") {
-        match lower
-            .trim_start_matches("cumulus")
-            .trim()
-            .parse::<i32>()
-            .unwrap_or(1)
-        {
-            1 => 0.35,
-            2 => 0.55,
-            _ => 0.75,
-        }
-    } else {
-        0.5
-    };
-    (density, [drift[0] as f32, drift[1] as f32])
+    (kind.cover(), [drift[0] as f32, drift[1] as f32])
 }
 
 /// The clouds' drift after `time` seconds of a steady wind (see `cloud_drift_step`).
@@ -468,6 +451,44 @@ pub fn cloud_drift_step(d: &mut [f64; 2], w: &omsi_content::weather::Weather, se
     let s = secs * speed / 2500.0;
     d[0] = (d[0] + dir.sin() * s).rem_euclid(wrap);
     d[1] = (d[1] + dir.cos() * s).rem_euclid(wrap);
+}
+
+/// What the renderer gets of the storm this frame (`Lighting::storm`): its cells within 60
+/// km of the camera (world position, m), nearest first, their anvils leaning downwind;
+/// whether Enhanced draws them (the `storm_clouds` setting). `None` when the weather is no
+/// storm or the clouds are off.
+pub fn storm_light(
+    storm: &Storm,
+    w: &omsi_content::weather::Weather,
+    time: f64,
+    camera: [f64; 2],
+    cloud_drift: [f64; 2],
+    drawn: bool,
+) -> Option<omsi_render::StormLight> {
+    if storm.cover == 0 || !CLOUDS.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    let mut near = [NearCell::default(); MAX_CELLS];
+    let n = storm.cells_near(time, camera, cloud_drift, NEAR, &mut near);
+    // (the clouds drift against the wind's "from": downwind)
+    let dir = w.wind.0.to_radians();
+    let lean = [-dir.sin(), -dir.cos()];
+    let mut light = omsi_render::StormLight {
+        count: n as u8,
+        drawn,
+        ..Default::default()
+    };
+    for (out, c) in light.cells.iter_mut().zip(&near[..n]) {
+        *out = omsi_render::StormCellLight {
+            centre: [c.offset[0] as f32, c.offset[1] as f32],
+            base_radius: c.cell.base_radius,
+            top: c.cell.top,
+            anvil_radius: c.cell.anvil_radius,
+            lean,
+            strength: c.strength,
+        };
+    }
+    Some(light)
 }
 
 /// How wet the roads are: rain soaks them in a few minutes, sunshine dries them in about
@@ -537,12 +558,7 @@ pub fn weather_lighting(
     omsi_sim::particles::set_wind(lighting.wind);
     // OMSI hides the sun under an 'ovc' cloud type (the Overcast ones in clouds.cfg) and
     // draws no sun shadows below 350 m visibility
-    let overcast = w
-        .clouds
-        .0
-        .trim()
-        .to_ascii_lowercase()
-        .starts_with("overcast");
+    let overcast = w.cloud_kind().is_overcast();
     // (Enhanced: an overcast sky is shaded through the clouds' shade map, so it keeps its
     // shadows; only the thick weather fog takes them)
     lighting.shadows = shadows && (lighting.hdr() || !overcast) && w.fog.0 > 350.0;

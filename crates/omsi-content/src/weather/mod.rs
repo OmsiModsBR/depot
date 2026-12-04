@@ -3,7 +3,9 @@
 use omsi_cfg::CfgFile;
 use std::path::{Path, PathBuf};
 
+mod cloud_kind;
 pub mod psychro;
+pub use cloud_kind::CloudKind;
 pub use psychro::absolute_humidity;
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -23,12 +25,20 @@ pub struct Weather {
     pub ground_wet: [f32; 3],
     pub snow: bool,
     pub snow_on_road: bool,
+    /// How many storm cells a `Cumulonimbus` sky has, as a METAR's cover of its storm cloud
+    /// says it (1 FEW, 2 SCT, 3 BKN, 4 OVC); `None` when nothing says it (a weather file, a
+    /// weather set by hand: the storm is then a broken one).
+    pub storm_cover: Option<u8>,
 }
 
 impl Weather {
     pub fn load(path: &Path) -> Result<Weather, omsi_cfg::CfgError> {
         let f = CfgFile::read(path)?;
         Ok(Self::parse(&f))
+    }
+    /// The cloud type of `[clouds]`, read into a [`CloudKind`].
+    pub fn cloud_kind(&self) -> CloudKind {
+        CloudKind::parse(&self.clouds.0)
     }
     pub fn parse(f: &CfgFile) -> Weather {
         let mut w = Weather {
@@ -77,6 +87,9 @@ pub fn from_metar(station: &str, text: &str) -> Weather {
     };
     let mut cover_rank = 0;
     let mut precip: Option<(f32, f32)> = None;
+    // the densest storm cloud group (cover rank, base), and thunder in the present weather
+    let mut storm_cloud: Option<(u8, f32)> = None;
+    let mut thunder = false;
     for tok in text.split_whitespace() {
         let t = tok.trim_end_matches('=');
         // what follows is a forecast or remarks, not the weather now
@@ -86,6 +99,24 @@ pub fn from_metar(station: &str, text: &str) -> Weather {
         if t == "CAVOK" || t == "NSC" || t == "SKC" || t == "CLR" {
             if t == "CAVOK" {
                 w.fog.0 = 50_000.0;
+            }
+            continue;
+        }
+        // clouds: the densest layer (FEW < SCT < BKN < OVC), its base in feet; a storm cloud
+        // (`CB`, or `TCU` towering into one) after the height
+        if let Some((rank, base, storm)) = cloud_group(t) {
+            if rank > cover_rank {
+                cover_rank = rank;
+                let kind = match rank {
+                    1 => "Cumulus 1",
+                    2 => "Cumulus 2",
+                    3 => "Cumulus 3",
+                    _ => "Overcast 1",
+                };
+                w.clouds = (kind.to_string(), base.max(50.0));
+            }
+            if storm && storm_cloud.is_none_or(|(r, _)| rank > r) {
+                storm_cloud = Some((rank, base.max(50.0)));
             }
             continue;
         }
@@ -142,36 +173,15 @@ pub fn from_metar(station: &str, text: &str) -> Weather {
             w.pressure = a / 100.0 * 33.8639;
             continue;
         }
-        // clouds: the densest layer (FEW < SCT < BKN < OVC), its base in feet
-        for (code, rank) in [("FEW", 1), ("SCT", 2), ("BKN", 3), ("OVC", 4), ("VV", 4)] {
-            if let Some(h) = t.strip_prefix(code) {
-                let base = h
-                    .chars()
-                    .take(3)
-                    .collect::<String>()
-                    .parse::<f32>()
-                    .map(|x| x * 30.48)
-                    .unwrap_or(600.0);
-                if rank > cover_rank {
-                    cover_rank = rank;
-                    let kind = match rank {
-                        1 => "Cumulus 1",
-                        2 => "Cumulus 2",
-                        3 => "Cumulus 3",
-                        _ => "Overcast 1",
-                    };
-                    w.clouds = (kind.to_string(), base.max(50.0));
-                }
-            }
-        }
         // precipitation: -/+ strength, RA DZ SN SG PL GR, with showers and thunder
         let (strength, rest) = match t.chars().next() {
             Some('-') => (70.0, &t[1..]),
             Some('+') => (230.0, &t[1..]),
             _ => (150.0, t),
         };
+        let rest = rest.trim_start_matches("VC");
+        thunder |= is_thunder(rest);
         let rest = rest
-            .trim_start_matches("VC")
             .trim_start_matches("SH")
             .trim_start_matches("TS")
             .trim_start_matches("FZ");
@@ -207,7 +217,68 @@ pub fn from_metar(station: &str, text: &str) -> Weather {
         }
         w.ground_wet = [if k == 1.0 { 80.0 } else { 20.0 }, 255.0, 115.0];
     }
+    // a storm: from its own cloud group, or from thunder under the densest layer (a scattered
+    // one at 1000 m when the report gives none)
+    let storm = storm_cloud.or_else(|| {
+        thunder.then_some(match cover_rank {
+            0 => (2, 1000.0),
+            r => (r, w.clouds.1),
+        })
+    });
+    if let Some((rank, base)) = storm {
+        w.clouds = ("Cumulonimbus".to_string(), base);
+        w.storm_cover = Some(rank);
+    }
     w
+}
+
+/// A METAR cloud group: FEW, SCT, BKN, OVC or VV, the base in hundreds of feet (`///` when
+/// not known: 600 m), then nothing, `CB`, `TCU` or `///`. Its cover rank (1..4), its base (m)
+/// and whether it is a storm cloud; `None` for any other token, a malformed group too. (An
+/// automatic station that sees a storm cloud but not its cover writes `///` for the cover:
+/// taken as scattered.)
+fn cloud_group(t: &str) -> Option<(u8, f32, bool)> {
+    let (rank, rest) = [
+        ("FEW", 1),
+        ("SCT", 2),
+        ("BKN", 3),
+        ("OVC", 4),
+        ("VV", 4),
+        ("///", 0),
+    ]
+    .into_iter()
+    .find_map(|(code, rank)| t.strip_prefix(code).map(|rest| (rank, rest)))?;
+    let height = rest.get(..3)?;
+    let base = if height == "///" {
+        600.0
+    } else if height.bytes().all(|b| b.is_ascii_digit()) {
+        height.parse::<f32>().ok()? * 30.48
+    } else {
+        return None;
+    };
+    let storm = match &rest[3..] {
+        "" | "///" => false,
+        "CB" | "TCU" => true,
+        _ => return None,
+    };
+    match rank {
+        0 if storm => Some((2, base, true)),
+        0 => None,
+        _ => Some((rank, base, storm)),
+    }
+}
+
+/// Whether a present weather group (its strength and `VC` taken off) is a thunderstorm:
+/// `TS` alone or followed by what falls (`TSRA`, `TSSN`, `TSRAGR` ...).
+fn is_thunder(group: &str) -> bool {
+    const FALLS: [&str; 8] = ["RA", "SN", "GR", "GS", "PL", "DZ", "SG", "UP"];
+    group.strip_prefix("TS").is_some_and(|rest| {
+        rest.len() % 2 == 0
+            && rest
+                .as_bytes()
+                .chunks(2)
+                .all(|c| FALLS.iter().any(|f| f.as_bytes() == c))
+    })
 }
 
 #[cfg(test)]

@@ -382,6 +382,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         log_state: Default::default(),
         wetness: 0.0,
         cloud_drift: [0.0; 2],
+        storm: Default::default(),
         menu_edit: None,
         menu_edit_icao: false,
         swap_pending: false,

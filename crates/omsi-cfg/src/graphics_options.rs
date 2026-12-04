@@ -206,6 +206,7 @@ pub const GRAPHICS_OPTIONS: &[GraphicsOption] = &[
         Live,
     ),
     row("sun_glow", EVERY, Live),
+    row("storm_clouds", ENHANCED, Live),
     row(
         "windy_trees",
         [

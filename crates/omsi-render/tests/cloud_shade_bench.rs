@@ -4,49 +4,17 @@
 //! Run with `-- --ignored --nocapture`; the times are CPU-rasteriser times, to be compared
 //! with each other and not with a GPU's.
 
-use glam::{DVec3, Mat4, Vec2, Vec3};
-use omsi_geometry::MeshData;
-use omsi_render::{AlphaMode, Camera, Lighting, RenderOptions, Renderer, ShadingPath};
-use omsi_texture::Image;
+#[path = "common/cloud_floor.rs"]
+mod cloud_floor;
+
+use glam::{DVec3, Vec3};
+use omsi_render::{Camera, Lighting, ShadingPath};
 use std::time::Instant;
 
 #[test]
 #[ignore = "benchmark: requires a graphics adapter; run with --ignored --nocapture"]
 fn enhanced_frame_time_under_clouds() {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let mut renderer = pollster::block_on(Renderer::new_with(
-        &instance,
-        None,
-        Some(wgpu::TextureFormat::Rgba8UnormSrgb),
-        RenderOptions {
-            msaa: 1,
-            ssao: false,
-            fxaa: false,
-            render_scale: 1.0,
-            ..Default::default()
-        },
-    ))
-    .expect("test renderer");
-    let mut scene = renderer.new_scene();
-    let sky = renderer.add_texture(&mut scene, &Image::solid([90, 140, 220, 255]), false);
-    renderer.set_sky_textures(&mut scene, [sky, sky, sky]);
-    let grey = renderer.add_material(&mut scene, None, AlphaMode::Opaque, [0.5; 4], false);
-    let floor = MeshData {
-        positions: vec![
-            Vec3::new(-2000.0, -2000.0, 0.0),
-            Vec3::new(2000.0, -2000.0, 0.0),
-            Vec3::new(2000.0, 2000.0, 0.0),
-            Vec3::new(-2000.0, 2000.0, 0.0),
-        ],
-        normals: vec![Vec3::Z; 4],
-        uvs: vec![Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
-        indices: vec![0, 1, 2, 0, 2, 3],
-        ranges: vec![(0, 6, 0)],
-        one_sided: false,
-    };
-    let mesh = renderer.add_mesh(&mut scene, &floor);
-    renderer.add_surface_instance(&mut scene, mesh, DVec3::ZERO, Mat4::IDENTITY, vec![grey]);
+    let (mut renderer, mut scene) = cloud_floor::cloud_floor();
     let camera = Camera {
         position: DVec3::new(0.0, 0.0, 2.0),
         yaw: 0.0,

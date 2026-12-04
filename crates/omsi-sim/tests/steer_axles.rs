@@ -12,8 +12,8 @@ use omsi_sim::testing::physics::implementation::depot::steering::{
 use omsi_sim::testing::physics::RigidBodyInternals;
 use support::model::{build, launch, step};
 use support::vehicles::{
-    tag_6x2_4_long, twin_steer_8x2, v2_front_declared, v2_rigid_6x2, v2_tag_steer,
-    v5_articulated_8x2, v5_last_axle_steer,
+    tag_6x2_4_long, v2_front_declared, v2_rigid_6x2, v2_tag_steer, v5_articulated_8x2,
+    v5_last_axle_steer, v8_rigid_6x2_twin_steer, V8_SECOND_AXLE_LOCK,
 };
 
 fn axle(lock_deg: f32, centring_deg_s: f32) -> SteerAxle {
@@ -151,13 +151,6 @@ fn a_tyre_takes_more_grip_the_further_it_points_off_the_centre() {
     assert_eq!(scrub_reach(20f32.to_radians()), 1.0);
 }
 
-/// The bodies of `defs` under Project Depot Physics, the first one leading.
-fn depot(defs: &[omsi_vehicle::Vehicle]) -> (Vec<RigidBody>, Vec<omsi_sim::physics::Joint>) {
-    let (mut bodies, joints) = build(defs, Engine::Depot);
-    bodies[0].lead();
-    (bodies, joints)
-}
-
 /// Lock the leading section's steerable axles straight (mode 1, reached).
 fn lock_all(body: &mut RigidBody) {
     for (_, s) in body.steer_axles_mut() {
@@ -206,7 +199,7 @@ fn radius(b: &RigidBody) -> f32 {
 /// Checks: D-5, D-6
 #[test]
 fn v2_turns_tighter_with_its_tag_axle_steering() {
-    let (bodies, joints) = depot(&v2_tag_steer());
+    let (bodies, joints) = build(&v2_tag_steer(), Engine::Depot);
     let (b, _) = steady(bodies, &joints, 1.0);
     assert!(b.holding());
     // D-5: the tag axle at its 15° lock turns less than a turn about the middle axle asks
@@ -237,7 +230,7 @@ fn v2_turns_tighter_with_its_tag_axle_steering() {
 /// Checks: D-5, D-7
 #[test]
 fn v2_turns_wider_with_its_tag_axle_locked() {
-    let (mut bodies, joints) = depot(&v2_tag_steer());
+    let (mut bodies, joints) = build(&v2_tag_steer(), Engine::Depot);
     lock_all(&mut bodies[0]);
     let (b, _) = steady(bodies, &joints, 1.0);
     assert!(b.holding());
@@ -253,7 +246,7 @@ fn v2_turns_wider_with_its_tag_axle_locked() {
 /// Checks: D-6
 #[test]
 fn v2_tag_axle_at_half_steering_turns_half_its_lock() {
-    let (bodies, joints) = depot(&v2_tag_steer());
+    let (bodies, joints) = build(&v2_tag_steer(), Engine::Depot);
     let (b, _) = steady(bodies, &joints, 0.5);
     let tag = b.axle_steer(4);
     assert!((tag - -7.5f32.to_radians()).abs() < 1e-4, "tag {tag} rad");
@@ -262,24 +255,23 @@ fn v2_tag_axle_at_half_steering_turns_half_its_lock() {
 /// Checks: D-6
 #[test]
 fn a_twin_steer_axle_turns_the_same_way_as_the_front() {
-    let (bodies, joints) = depot(&twin_steer_8x2());
+    let (bodies, joints) = build(&v8_rigid_6x2_twin_steer(), Engine::Depot);
     let (b, _) = steady(bodies, &joints, 1.0);
     let (front, second) = (b.axle_steer(0), b.axle_steer(2));
     assert!(
         front > 0.0 && second > 0.0,
         "front {front}, second {second}"
     );
-    assert!((second - 12f32.to_radians()).abs() < 1e-4);
+    assert!((second - V8_SECOND_AXLE_LOCK.to_radians()).abs() < 1e-4);
     assert_eq!(b.axle_steer(4), 0.0);
-    assert_eq!(b.axle_steer(6), 0.0);
 }
 
 /// Checks: D-7
 #[test]
 fn rigid_axles_off_the_centre_cost_drive() {
-    let (bodies, joints) = depot(&v2_tag_steer());
+    let (bodies, joints) = build(&v2_tag_steer(), Engine::Depot);
     let (_, steering) = steady(bodies, &joints, 1.0);
-    let (mut bodies, joints) = depot(&v2_tag_steer());
+    let (mut bodies, joints) = build(&v2_tag_steer(), Engine::Depot);
     lock_all(&mut bodies[0]);
     let (_, locked) = steady(bodies, &joints, 1.0);
     assert!(
@@ -292,7 +284,7 @@ fn rigid_axles_off_the_centre_cost_drive() {
 #[test]
 fn sliding_the_tag_axle_angle_changes_the_yaw() {
     let fast = |lock: bool| {
-        let (mut bodies, joints) = depot(&v2_tag_steer());
+        let (mut bodies, joints) = build(&v2_tag_steer(), Engine::Depot);
         if lock {
             lock_all(&mut bodies[0]);
         }
@@ -316,10 +308,10 @@ fn sliding_the_tag_axle_angle_changes_the_yaw() {
 /// Checks: D-5 (the front axle is the driver's)
 #[test]
 fn the_parameters_on_the_front_axle_change_nothing() {
-    let (bodies, joints) = depot(&v2_front_declared());
+    let (bodies, joints) = build(&v2_front_declared(), Engine::Depot);
     assert!(bodies[0].steer_axles().is_empty());
     let (a, _) = steady(bodies, &joints, 1.0);
-    let (plain, joints) = depot(&v2_rigid_6x2());
+    let (plain, joints) = build(&v2_rigid_6x2(), Engine::Depot);
     let (b, _) = steady(plain, &joints, 1.0);
     assert_eq!(a.omega(), b.omega());
     assert_eq!(a.position(), b.position());
@@ -329,7 +321,7 @@ fn the_parameters_on_the_front_axle_change_nothing() {
 #[test]
 fn every_rear_axle_steering_turns_about_the_c6_line() {
     let defs = support::vehicles::steerable(v2_tag_steer(), 0, 1, 15.0, 200.0);
-    let (bodies, joints) = depot(&defs);
+    let (bodies, joints) = build(&defs, Engine::Depot);
     assert_eq!(bodies[0].steer_axles().len(), 2);
     let (b, _) = steady(bodies, &joints, 1.0);
     // the file's line is the middle axle: the full lock of `[inv_min_turnradius]`
@@ -343,7 +335,7 @@ fn every_rear_axle_steering_turns_about_the_c6_line() {
 #[test]
 fn a_slight_steer_costs_no_drive() {
     let speed = |defs: Vec<omsi_vehicle::Vehicle>| {
-        let (mut bodies, joints) = depot(&defs);
+        let (mut bodies, joints) = build(&defs, Engine::Depot);
         let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
         for _ in 0..900 {
             step(&mut bodies, &joints, &brakes, 9000.0, 0.05);
@@ -360,7 +352,7 @@ fn a_slight_steer_costs_no_drive() {
 /// Pulling away with the steering at `steer` and 9 kN m on the driven wheels for 8 s: the
 /// speed (m/s) at the end and the fastest roll (rad/s) in the first 2 s.
 fn pull_away_turning(defs: &[omsi_vehicle::Vehicle], steer: f32) -> (f32, f32) {
-    let (mut bodies, joints) = depot(defs);
+    let (mut bodies, joints) = build(defs, Engine::Depot);
     let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
     let mut roll = 0.0_f32;
     for frame in 0..480 {
@@ -402,7 +394,7 @@ fn a_steered_tag_axle_does_not_rock_the_body_pulling_away() {
 /// tyres and back in one step, rocking the body)
 #[test]
 fn a_turning_line_far_behind_the_cog_does_not_rock_the_body_at_speed() {
-    let (mut bodies, joints) = depot(&tag_6x2_4_long());
+    let (mut bodies, joints) = build(&tag_6x2_4_long(), Engine::Depot);
     let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
     let mut roll = 0.0_f32;
     for frame in 0..600 {
@@ -418,7 +410,7 @@ fn a_turning_line_far_behind_the_cog_does_not_rock_the_body_at_speed() {
 /// V5's train after 25 s at 3 m/s with the steering at half; `lock` locks the rear section's
 /// steerable axle straight first.
 fn v5_at_half_steering(defs: &[omsi_vehicle::Vehicle], lock: bool) -> (Vec<RigidBody>, f32) {
-    let (mut bodies, joints) = depot(defs);
+    let (mut bodies, joints) = build(defs, Engine::Depot);
     if lock {
         lock_all(&mut bodies[1]);
     }
@@ -543,7 +535,7 @@ fn v5_rear_section_without_declarations_keeps_its_file_line() {
 /// joint straight it stands straight at full lock)
 #[test]
 fn v5_rear_axle_stands_straight_while_the_joint_is() {
-    let (mut bodies, joints) = depot(&v5_last_axle_steer());
+    let (mut bodies, joints) = build(&v5_last_axle_steer(), Engine::Depot);
     launch(&mut bodies, 3.0);
     let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
     for _ in 0..60 {
@@ -570,7 +562,7 @@ fn v5_rear_axle_stands_straight_while_the_joint_is() {
 #[test]
 fn locking_the_rear_axle_in_a_turn_moves_the_line_continuously() {
     let (mut bodies, _) = v5_at_half_steering(&v5_last_axle_steer(), false);
-    let joints = depot(&v5_last_axle_steer()).1;
+    let joints = build(&v5_last_axle_steer(), Engine::Depot).1;
     bodies[1].set_steer_input(1, SteerMode::Locked, 0.0);
     let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
     let radius = bodies[1].wheels()[0].radius();
@@ -597,7 +589,7 @@ fn locking_the_rear_axle_in_a_turn_moves_the_line_continuously() {
 /// second, with no turn's pull to damp it)
 #[test]
 fn v5_standing_bent_with_its_last_axle_locked_does_not_sway() {
-    let (mut bodies, joints) = depot(&v5_last_axle_steer());
+    let (mut bodies, joints) = build(&v5_last_axle_steer(), Engine::Depot);
     lock_all(&mut bodies[1]);
     launch(&mut bodies, 1.5);
     let brakes = |bodies: &[RigidBody], f: f32| -> Vec<Vec<f32>> {

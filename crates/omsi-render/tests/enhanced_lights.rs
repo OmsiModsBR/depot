@@ -170,9 +170,58 @@ fn a_far_lamp_with_its_own_bitmap_glows_round_not_square() {
     }));
 }
 
-/// A lamp 300 m ahead, seen through a long lens (its sprite a few pixels across), with the
-/// standard glow or with `bitmap`, glows as a round point.
-fn far_lamp_is_round(bitmap: Option<&Image>) {
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn a_far_lamp_burns_a_point_not_a_block() {
+    // only the middle of a far lamp is past white: a flat white block of a few pixels each
+    // way is what the screen showed as a square light
+    let (img, size) = far_lamp([1.0, 1.0, 1.0], None);
+    let c = size / 2;
+    let burnt = (c - 8..c + 8)
+        .flat_map(|y| (c - 8..c + 8).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let i = ((y * size + x) * 4) as usize;
+            img[i..i + 3].iter().all(|&v| v >= 240)
+        })
+        .count();
+    assert!(burnt <= 5, "{burnt} pixels of the far lamp burn white");
+}
+
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn a_bright_red_lamp_stays_red() {
+    // a red lamp twice as bright as white: its brightest channel far past the screen's
+    // white, its light as a whole not; it came out pink (the tone curve bleached it by its
+    // brightest channel)
+    let (img, size) = far_lamp([1.0, 0.1, 0.08], None);
+    let c = size / 2;
+    let at = |x: u32, y: u32| ((y * size + x) * 4) as usize;
+    let (mut r, mut g) = (0.0, 0.0);
+    for y in c - 8..c + 8 {
+        for x in c - 8..c + 8 {
+            let i = at(x, y);
+            if img[i] as f32 > r {
+                r = img[i] as f32;
+                g = img[i + 1] as f32;
+            }
+        }
+    }
+    // (what lies round it: the night sky, metered bright in an empty scene)
+    let bg = at(c - 12, c - 12);
+    let (bg_r, bg_g) = (img[bg] as f32, img[bg + 1] as f32);
+    eprintln!("red lamp's brightest pixel: {r} {g} over {bg_r} {bg_g}");
+    assert!(r > bg_r + 40.0, "no red lamp to be seen: {r} over {bg_r}");
+    // what the lamp adds is red, no green with it (bleached, its core went pink: green
+    // some 30 over the sky's)
+    assert!(
+        g < bg_g,
+        "the red lamp is washed out: {r} {g} over {bg_r} {bg_g}"
+    );
+}
+
+/// A lamp of `color` 300 m ahead, seen through a long lens (its sprite a few pixels
+/// across), with the standard glow or with `bitmap`: the picture and its size.
+fn far_lamp(color: [f32; 3], bitmap: Option<&Image>) -> (Vec<u8>, u32) {
     const SIZE: u32 = 96;
     let mut renderer = renderer();
     if let Some(img) = bitmap {
@@ -183,7 +232,7 @@ fn far_lamp_is_round(bitmap: Option<&Image>) {
         texture: u16::from(bitmap.is_some()),
         position: DVec3::new(0.0, 300.0, 0.0),
         size: 0.5,
-        color: [1.0, 1.0, 1.0],
+        color,
         brightness: 2.0,
         rotating: 2,
         z_offset: 0.0,
@@ -198,12 +247,18 @@ fn far_lamp_is_round(bitmap: Option<&Image>) {
         near: 0.1,
         far: 1000.0,
     };
-    let img = render(&mut renderer, &mut scene, SIZE, &camera);
+    (render(&mut renderer, &mut scene, SIZE, &camera), SIZE)
+}
+
+/// A lamp 300 m ahead, seen through a long lens (its sprite a few pixels across), with the
+/// standard glow or with `bitmap`, glows as a round point.
+fn far_lamp_is_round(bitmap: Option<&Image>) {
+    let (img, size) = far_lamp([1.0, 1.0, 1.0], bitmap);
     let px = |x: u32, y: u32| -> f32 {
-        let i = ((y * SIZE + x) * 4) as usize;
+        let i = ((y * size + x) * 4) as usize;
         (img[i] as f32 + img[i + 1] as f32 + img[i + 2] as f32) / 3.0
     };
-    let c = SIZE / 2;
+    let c = size / 2;
     let mut rows = String::new();
     for y in c - 8..c + 8 {
         for x in c - 8..c + 8 {
@@ -212,7 +267,9 @@ fn far_lamp_is_round(bitmap: Option<&Image>) {
         rows.push('\n');
     }
     eprintln!("{rows}");
-    // the brightest pixel, and how far out along the axes and the diagonals the glow reaches
+    // the brightest pixel, and how far out along the axes and the diagonals the glow stays
+    // over half of it: the dot the eye sees (measured at a tenth, a block of four by four
+    // pixels near white passed for round on its faint fringe)
     let peak = (c - 8..c + 8)
         .flat_map(|y| (c - 8..c + 8).map(move |x| (x, y)))
         .map(|(x, y)| px(x, y))
@@ -225,7 +282,7 @@ fn far_lamp_is_round(bitmap: Option<&Image>) {
             .take_while(|k| {
                 let x = (c as i32 + dx * k) as u32;
                 let y = (c as i32 + dy * k) as u32;
-                px(x, y) - bg > (peak - bg) * 0.1
+                px(x, y) - bg > (peak - bg) * 0.5
             })
             .count() as i32
     };
