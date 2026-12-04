@@ -81,6 +81,7 @@ impl RigidBody {
                     mu: DRY_GRIP,
                     walls: Vec::new(),
                     step_force: 0.0,
+                    design_travel: 0.0,
                 });
                 wheel_axle.push(ai);
             }

@@ -70,6 +70,9 @@ pub struct RigidWheel {
     pub(crate) walls: Vec<WallFace>,
     /// Horizontal push (N) of a step the tyre climbs or a wall it stands against.
     pub(crate) step_force: f32,
+    /// The travel (m) an air or mixed spring stands at with its nominal pressure (`D-10`); 0 on
+    /// any other side.
+    pub(crate) design_travel: f32,
 }
 
 impl RigidWheel {
@@ -202,6 +205,12 @@ impl RigidWheel {
     /// Sets `Axle_Springfactor_*`, the spring's scale by the bellows pressure.
     pub fn set_spring_factor(&mut self, factor: f32) {
         self.spring_factor = factor;
+    }
+
+    /// The travel (m) an air or mixed spring stands at with its nominal pressure (`D-10`); 0 on
+    /// any other side.
+    pub fn design_travel(&self) -> f32 {
+        self.design_travel
     }
 
     /// The faces the tyre is up against.

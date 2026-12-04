@@ -679,6 +679,8 @@ impl VehicleInstance {
                 }
             }
         }
+        let design = self.v_design_travel.clone();
+        self.show_design_travel(&rb, &design);
     }
 
     /// The bus's total mileage, as OMSI writes it into a situation:

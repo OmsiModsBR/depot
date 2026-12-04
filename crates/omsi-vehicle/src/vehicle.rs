@@ -41,7 +41,52 @@ pub struct Axle {
     /// Physics (spec 004, `D-5` to `D-7` of `docs/physics/depot-model.md`). `None` without
     /// them, and for an invalid set, which is logged and dropped, never corrected.
     pub steer: Option<AxleSteer>,
+    /// `achse_suspension`: the axle's suspension type under Project Depot Physics (spec 008,
+    /// `D-10`). `None` without it, and for a word that names no type (logged).
+    pub suspension: Option<SuspensionType>,
+    /// `achse_steel_share`: the share of a mixed axle's static load its steel spring carries,
+    /// 0 to 1 (clamped and logged). `None` without it, and on an axle that is not mixed
+    /// (logged).
+    pub steel_share: Option<f32>,
 }
+
+/// An axle's suspension type, as `achse_suspension` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SuspensionType {
+    /// `air`: air springs.
+    Air,
+    /// `mixed`: an air spring with a steel spring (leaf or coil) beside it.
+    Mixed,
+    /// `leaf`: semi-elliptic leaf springs.
+    Leaf,
+    /// `coil`: coil springs.
+    Coil,
+    /// `leaf_coil`: leaf springs with coil springs.
+    LeafCoil,
+}
+
+impl SuspensionType {
+    pub const KEY: &'static str = "achse_suspension";
+    pub const SHARE_KEY: &'static str = "achse_steel_share";
+
+    /// The type a value word names (any case), `None` for any other word.
+    pub fn from_word(word: &str) -> Option<SuspensionType> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "air" => Some(SuspensionType::Air),
+            "mixed" => Some(SuspensionType::Mixed),
+            "leaf" => Some(SuspensionType::Leaf),
+            "coil" => Some(SuspensionType::Coil),
+            "leaf_coil" => Some(SuspensionType::LeafCoil),
+            _ => None,
+        }
+    }
+}
+
+/// `[depot_design_travel]`: the travel an air or mixed spring stands at with its nominal
+/// pressure, metres; at least 0 and less than the axle's stop against the body.
+pub const DESIGN_TRAVEL_KEY: &str = "depot_design_travel";
+/// The travel at which an axle meets the body's stop (m): a design travel must stay short of it.
+pub const DESIGN_TRAVEL_MAX: f32 = 0.24;
 
 /// A steerable axle's two parameters, as the file gives them.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -116,12 +161,7 @@ impl AxleSteer {
 /// read as a point, as everywhere in the file); OMSI's reading of garbage as 0 would turn a
 /// typo into an out-of-range value instead of naming it.
 fn steer_number(name: &'static str, line: &str) -> Result<f32, SteerParamError> {
-    let word = line.split_whitespace().next().unwrap_or("");
-    word.replace(',', ".")
-        .parse::<f32>()
-        .ok()
-        .filter(|v| v.is_finite())
-        .ok_or_else(|| SteerParamError::NotANumber(name, line.trim().to_string()))
+    strict_number(line).ok_or_else(|| SteerParamError::NotANumber(name, line.trim().to_string()))
 }
 
 impl Default for Axle {
@@ -137,6 +177,8 @@ impl Default for Axle {
             driven: false,
             inertia_inv: 0.0,
             steer: None,
+            suspension: None,
+            steel_share: None,
         }
     }
 }
@@ -244,6 +286,10 @@ pub struct Vehicle {
     /// Physics whatever the game's setting says. A section with no value lines; OMSI 2 and
     /// the other readers skip it as an unknown line.
     pub depot_physics: bool,
+    /// `[depot_design_travel]`: the travel (m) the file's air and mixed axles stand at with
+    /// their nominal pressure under Project Depot Physics (spec 008, `D-10`). `None` without
+    /// it, and for a value out of range or not a number (logged).
+    pub design_travel: Option<f32>,
     pub unknown_keywords: Vec<(String, usize)>,
 }
 
@@ -340,6 +386,8 @@ fn parse_axle(r: &mut omsi_cfg::CfgReader) -> Axle {
     }
     let mut steer_angle: Option<&str> = None;
     let mut steer_centring: Option<&str> = None;
+    let mut suspension: Option<&str> = None;
+    let mut steel_share: Option<&str> = None;
     loop {
         let save = r.pos();
         let l = r.str();
@@ -376,6 +424,22 @@ fn parse_axle(r: &mut omsi_cfg::CfgReader) -> Axle {
                     *slot = Some(value);
                 }
             }
+            "achse_suspension" | "achse_steel_share" => {
+                let (name, slot) = if w == SuspensionType::KEY {
+                    (SuspensionType::KEY, &mut suspension)
+                } else {
+                    (SuspensionType::SHARE_KEY, &mut steel_share)
+                };
+                let value = r.word();
+                if slot.is_some() {
+                    log::info!(
+                        "{}: [newachse] at line {line}: {name} is given twice, the second is ignored",
+                        r.path().display()
+                    );
+                } else {
+                    *slot = Some(value);
+                }
+            }
             _ => {
                 if omsi_cfg::keyword_of(l).is_some() || r.at_end() {
                     r.seek(save);
@@ -392,7 +456,57 @@ fn parse_axle(r: &mut omsi_cfg::CfgReader) -> Axle {
             r.path().display()
         ),
     }
+    a.suspension = suspension.and_then(|word| {
+        let t = SuspensionType::from_word(word);
+        if t.is_none() {
+            log::info!(
+                "{}: [newachse] at line {line}: {} {word:?} names no suspension type (air, mixed, leaf, coil, leaf_coil): the axle keeps the plain spring",
+                r.path().display(),
+                SuspensionType::KEY
+            );
+        }
+        t
+    });
+    a.steel_share = steel_share.and_then(|text| {
+        let name = SuspensionType::SHARE_KEY;
+        if a.suspension != Some(SuspensionType::Mixed) {
+            log::info!(
+                "{}: [newachse] at line {line}: {name} is ignored: the axle is not mixed",
+                r.path().display()
+            );
+            return None;
+        }
+        match strict_number(text) {
+            Some(v) if (0.0..=1.0).contains(&v) => Some(v),
+            Some(v) => {
+                log::info!(
+                    "{}: [newachse] at line {line}: {name} {v} is out of range (0 to 1): {} is used",
+                    r.path().display(),
+                    v.clamp(0.0, 1.0)
+                );
+                Some(v.clamp(0.0, 1.0))
+            }
+            None => {
+                log::info!(
+                    "{}: [newachse] at line {line}: {name} is not a number: {:?}: the default share is used",
+                    r.path().display(),
+                    text.trim()
+                );
+                None
+            }
+        }
+    });
     a
+}
+
+/// A value line's first word as a finite number (a decimal comma read as a point), `None`
+/// otherwise.
+fn strict_number(line: &str) -> Option<f32> {
+    let word = line.split_whitespace().next().unwrap_or("");
+    word.replace(',', ".")
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite())
 }
 
 impl Vehicle {
@@ -465,6 +579,8 @@ impl Vehicle {
             ..Default::default()
         };
         let base = file.dir().to_path_buf();
+        // (`[depot_design_travel]` met, valid or not: a second one is ignored)
+        let mut design_travel_given = false;
         let mut r = file.reader().disabled_blocks();
         while let Some(k) = r.next_keyword() {
             match k.as_str() {
@@ -612,6 +728,37 @@ impl Vehicle {
                             "{}: the lines under [depot_physics] are ignored",
                             r.path().display()
                         );
+                    }
+                }
+                "depot_design_travel" => {
+                    let line = r.block_line();
+                    let text = r.str().to_string();
+                    let name = DESIGN_TRAVEL_KEY;
+                    if design_travel_given {
+                        log::info!(
+                            "{}: [{name}] at line {line} is given twice, the second is ignored",
+                            r.path().display()
+                        );
+                    } else {
+                        design_travel_given = true;
+                        v.design_travel = match strict_number(&text) {
+                            Some(t) if (0.0..DESIGN_TRAVEL_MAX).contains(&t) => Some(t),
+                            Some(t) => {
+                                log::info!(
+                                    "{}: [{name}] at line {line}: {t} m is out of range (at least 0, less than {DESIGN_TRAVEL_MAX} m): the reference travel is used",
+                                    r.path().display()
+                                );
+                                None
+                            }
+                            None => {
+                                log::info!(
+                                    "{}: [{name}] at line {line}: {:?} is not a number: the reference travel is used",
+                                    r.path().display(),
+                                    text.trim()
+                                );
+                                None
+                            }
+                        };
                     }
                 }
                 _ => v.unknown_keywords.push((k, r.block_line())),

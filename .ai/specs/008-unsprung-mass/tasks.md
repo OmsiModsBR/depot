@@ -75,23 +75,23 @@ identical.
 
 ### File entries and script variable (ph 2)
 
-- [ ] T006 [ph 2] Add `SuspensionType` (`Air`, `Mixed`, `Leaf`, `Coil`, `LeafCoil`) and the fields
+- [x] T006 [ph 2] Add `SuspensionType` (`Air`, `Mixed`, `Leaf`, `Coil`, `LeafCoil`) and the fields
   `Axle::suspension`, `Axle::steel_share` in `crates/omsi-vehicle/src/vehicle.rs`; read
   `achse_suspension` and `achse_steel_share` in the `[newachse]` loop beside `achse_steer_*`, with
   the rules of research R-12 (unknown word → `None` + log; share clamped to 0..1 + log; share on a
   non-mixed axle ignored + log; given twice → first kept + log)
-- [ ] T007 [ph 2] Add `Vehicle::design_travel` and read the `[depot_design_travel]` section in
+- [x] T007 [ph 2] Add `Vehicle::design_travel` and read the `[depot_design_travel]` section in
   `crates/omsi-vehicle/src/vehicle.rs` (one value line in metres, decimal comma accepted;
   `0 ≤ t0 < 0.24` else `None` + log with file and line; twice → first kept + log) (research R-11)
-- [ ] T008 [P] [ph 2] Tests in `crates/omsi-vehicle/tests/suspension_entries.rs` (T8-15): every type
+- [x] T008 [P] [ph 2] Tests in `crates/omsi-vehicle/tests/suspension_entries.rs` (T8-15): every type
   word in any case, missing entries, unknown word, share out of range and on a non-mixed axle, design
   travel valid / comma / negative / 0.24 / not a number / twice; each invalid case logs once and
   never panics
-- [ ] T009 [ph 2] Write `Axle_DesignTravel_{a}` before each script frame in
+- [x] T009 [ph 2] Write `Axle_DesignTravel_{a}` before each script frame in
   `crates/omsi-sim/src/vehicle.rs` (player) and `crates/omsi-sim/src/vehicle/coupled/articulation.rs`
   and `vehicle/coupled/trailer.rs` (sections), resolved with `program.var` like the other `Axle_*`
   names; it reads 0 until phase 4 fills it (research R-15)
-- [ ] T010 [P] [ph 2] Test in `crates/omsi-sim/tests/suspension_scripts.rs` (as
+- [x] T010 [P] [ph 2] Test in `crates/omsi-sim/tests/suspension_scripts.rs` (as
   `steer_axle_scripts.rs` does for spec 004): a script that writes `Axle_DesignTravel_0` sees the
   game's value again on the next frame; an undeclared name changes nothing (T8-16, first half)
 - [ ] T011 [ph 2] Run `scripts/physics-trace-diff.sh` (every trace identical) and add the
