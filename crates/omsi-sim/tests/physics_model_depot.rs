@@ -149,7 +149,7 @@ per_vehicle! {
 
 mod tyres {
     use super::support::manoeuvre::{hold_speed, run, tail_mean};
-    use super::support::model::{settled, DT};
+    use super::support::model::{build, launch, settled, step, DT};
     use super::support::vehicles::{v1_solo_4x2, v6_coach};
     use glam::Vec3;
     use omsi_sim::physics::{Engine, RigidBody};
@@ -157,8 +157,9 @@ mod tyres {
         DRY_GRIP, PEAK_SCALE, SLIDING_SHARE, TYRE_RELAXATION,
     };
     use omsi_sim::testing::physics::implementation::depot::tyre::{
-        cornering_stiffness, dugoff, friction, handover_weight, kinematic_slip_angle, relax,
-        tyre_cornering_stiffness, tyre_force, tyres_per_side, TyreInput,
+        cornering_stiffness, dugoff, friction, handover_weight, kinematic_slip_angle,
+        longitudinal_slip, relax, spin_step, tyre_cornering_stiffness, tyre_force, tyres_per_side,
+        SpinInput, TyreInput,
     };
     use omsi_vehicle::Vehicle;
 
@@ -716,5 +717,212 @@ mod tyres {
         }
         let moved = (body.position() - start).length();
         assert!(moved < 0.01, "moved {moved} m");
+    }
+
+    /// The test ABS of contract test-coach.md: each wheel's brake opens while the wheel turns
+    /// under 80 % of the road's speed and closes again above 95 %.
+    struct Abs {
+        open: Vec<Vec<bool>>,
+    }
+
+    impl Abs {
+        fn new(bodies: &[RigidBody]) -> Abs {
+            Abs {
+                open: bodies
+                    .iter()
+                    .map(|b| vec![false; b.wheels().len()])
+                    .collect(),
+            }
+        }
+
+        fn brakes(&mut self, bodies: &[RigidBody], full: &[Vec<f32>]) -> Vec<Vec<f32>> {
+            bodies
+                .iter()
+                .zip(&mut self.open)
+                .zip(full)
+                .map(|((b, open), full)| {
+                    let road = b.forward_speed().abs();
+                    b.wheels()
+                        .iter()
+                        .zip(open.iter_mut())
+                        .zip(full)
+                        .map(|((w, o), &f)| {
+                            let turning = w.spin().abs() * w.radius();
+                            if turning < 0.8 * road {
+                                *o = true;
+                            } else if turning > 0.95 * road {
+                                *o = false;
+                            }
+                            if *o {
+                                0.0
+                            } else {
+                                f
+                            }
+                        })
+                        .collect()
+                })
+                .collect()
+        }
+    }
+
+    /// A coach driven at `v` m/s with the steering at `steer` (0 for straight on), held there
+    /// for `settle` s, then braked with every wheel's brake at twice its static load (enough to
+    /// lock it), through the test ABS or not, until it stops or `secs` s pass: each frame after
+    /// the brakes close, the time since, the speed and the path's curvature (1/m, from the turn
+    /// of the velocity; positive towards the side the coach turned to before the brakes).
+    fn braked(v: f32, steer: f32, settle: f32, secs: f32, abs: bool) -> Vec<(f32, f32, f32)> {
+        let defs = v6_coach();
+        let (mut bodies, joints) = build(&defs, Engine::Depot);
+        launch(&mut bodies, v);
+        let open: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
+        for _ in 0..(settle / DT) as usize {
+            let torque = hold_speed(&bodies, v);
+            step(&mut bodies, &joints, &open, torque, steer);
+        }
+        let full: Vec<Vec<f32>> = bodies
+            .iter()
+            .map(|b| b.wheels().iter().map(|w| 2.0 * w.rest_load()).collect())
+            .collect();
+        let side = -bodies[0].omega().z.signum();
+        let mut test_abs = Abs::new(&bodies);
+        let mut out = Vec::new();
+        for i in 0..(secs / DT) as usize {
+            let before = bodies[0].velocity();
+            let brakes = if abs {
+                test_abs.brakes(&bodies, &full)
+            } else {
+                full.clone()
+            };
+            step(&mut bodies, &joints, &brakes, 0.0, steer);
+            let after = bodies[0].velocity();
+            let (a, b) = (before.truncate(), after.truncate());
+            let turned = -a.perp_dot(b).atan2(a.dot(b)) * side;
+            let speed = b.length();
+            out.push((i as f32 * DT + DT, speed, turned / (speed * DT).max(1e-6)));
+            if speed < 0.05 {
+                break;
+            }
+        }
+        out
+    }
+
+    /// The steering that asks 0.2 g of the coach at `v` m/s, and the curvature it asks.
+    fn bend(v: f32) -> (f32, f32) {
+        let kappa = 0.2 * G / (v * v);
+        (kappa / v6_coach()[0].inv_min_turn_radius, kappa)
+    }
+
+    /// Checks: D-8 (T7-4, SC-002: a braked bend at 50 km/h with every wheel locked; within
+    /// 0.5 s the path bends towards the turn by under 30 % of the curvature asked, and no more
+    /// after that while the tyres' forces act)
+    #[test]
+    fn locked_wheels_lose_the_steering_v6_coach() {
+        let v = 50.0 / 3.6;
+        let (steer, kappa) = bend(v);
+        let path = braked(v, steer, 5.0, 2.0, false);
+        let lost = path
+            .iter()
+            .position(|p| p.2 < 0.3 * kappa)
+            .expect("the path kept its bend");
+        assert!(
+            path[lost].0 <= 0.5,
+            "the bend held until {} s",
+            path[lost].0
+        );
+        let most = path[lost..]
+            .iter()
+            .filter(|p| p.1 > 3.0)
+            .fold(f32::MIN, |m, p| m.max(p.2));
+        assert!(
+            most < 0.3 * kappa,
+            "the path bent back towards the turn by {most} 1/m, asked {kappa}"
+        );
+    }
+
+    /// Checks: D-8 (T7-5, SC-002: the same braked bend through the test ABS; after its first
+    /// cycle the path keeps at least 70 % of the curvature asked while the tyres' forces act,
+    /// over a quarter of a second, about the ABS's cycle, at a time)
+    #[test]
+    fn a_script_abs_keeps_the_steering_v6_coach() {
+        let v = 50.0 / 3.6;
+        let (steer, kappa) = bend(v);
+        let path = braked(v, steer, 5.0, 6.0, true);
+        let acting: Vec<f32> = path
+            .iter()
+            .filter(|p| p.0 > 0.25 && p.1 > 3.0)
+            .map(|p| p.2)
+            .collect();
+        let window = (0.25 / DT) as usize;
+        let least = acting
+            .windows(window)
+            .map(|w| w.iter().sum::<f32>() / w.len() as f32)
+            .fold(f32::MAX, f32::min);
+        assert!(
+            least >= 0.7 * kappa,
+            "path curvature down to {least} 1/m, asked {kappa}"
+        );
+    }
+
+    /// Checks: D-8 (US2 scenario 3: a full stop on the straight from 50 km/h stops with and
+    /// without the test ABS, the distances no further apart than the tyre's peak grip over its
+    /// sliding grip allows, 5 % more for the ABS's on and off cycle)
+    #[test]
+    fn a_straight_stop_with_and_without_abs_v6_coach() {
+        let v = 50.0 / 3.6;
+        let distance = |abs: bool| {
+            let path = braked(v, 0.0, 1.0, 20.0, abs);
+            let last = path.last().unwrap();
+            assert!(last.1 < 0.05, "still at {} m/s after 20 s", last.1);
+            path.iter().map(|p| p.1 * DT).sum::<f32>()
+        };
+        let (locked, abs) = (distance(false), distance(true));
+        assert!(
+            locked * PEAK_SCALE * 1.05 >= abs && locked <= PEAK_SCALE * 1.05 * abs,
+            "locked {locked} m, ABS {abs} m"
+        );
+    }
+
+    /// Checks: D-8 (R-5: a light wheel, `achse_inertia_inv` 0.02, under full brake at 1 and at
+    /// 30 m/s: its spin never turns back nor rings over 10 substeps)
+    #[test]
+    fn a_light_wheel_under_full_brake_is_stable() {
+        let (load, r, h) = (30_000.0_f32, 0.5_f32, 1.0 / 240.0);
+        for v in [1.0_f32, 30.0] {
+            let force = |omega: f32| {
+                let t = TyreInput {
+                    load,
+                    mu: DRY_GRIP,
+                    tyres: 1.0,
+                    steered: false,
+                    v_x: v,
+                    kappa: longitudinal_slip(omega, r, v),
+                };
+                tyre_force(&t, 0.0).x
+            };
+            let mut omega = v / r;
+            let mut last_change = 0.0_f32;
+            let mut rings = 0;
+            for _ in 0..10 {
+                let next = spin_step(
+                    SpinInput {
+                        omega,
+                        radius: r,
+                        inertia_inv: 0.02,
+                        drive: 0.0,
+                        brake: 1.5 * DRY_GRIP * load,
+                        h,
+                    },
+                    force,
+                );
+                assert!(next.is_finite() && next >= 0.0, "{v} m/s: spin {next}");
+                let change = next - omega;
+                if change * last_change < 0.0 && change.abs() > 1e-3 {
+                    rings += 1;
+                }
+                last_change = change;
+                omega = next;
+            }
+            assert!(rings == 0, "{v} m/s: the spin rang {rings} times");
+        }
     }
 }

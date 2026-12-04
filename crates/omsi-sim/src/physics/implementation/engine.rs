@@ -3,8 +3,11 @@
 //! (`docs/physics/common-model.md`); what each engine's rules do is in
 //! `docs/physics/classic-model.md` and `docs/physics/depot-model.md`.
 
+use super::tyre::Contact;
 use super::{classic, depot};
-use crate::physics::domain::{Engine, EngineState, Joint, Payload, RigidBody, SteerAxle};
+use crate::physics::domain::{
+    Engine, EngineState, Joint, Payload, RigidBody, RigidWheel, SteerAxle,
+};
 use glam::Vec3;
 use omsi_vehicle::Vehicle;
 
@@ -192,8 +195,8 @@ impl EngineState {
 
     /// The force across each of `tyres` (N, to the tyre's right; in their order, into `out`)
     /// after a substep of `h` s, its slip angle lagged over its relaxation length, and whether
-    /// any tyre slides (`D-8`). The wheel rolls with the road (no longitudinal slip).
-    /// OMSI Classic has no such forces (`C-7`).
+    /// any tyre slides (`D-8`), with the longitudinal slip its wheel has this substep (one force
+    /// budget, see [`Self::force_along`]). OMSI Classic has no such forces (`C-7`).
     pub(in crate::physics) fn forces_across(
         &mut self,
         tyres: impl Iterator<Item = SlipTyre>,
@@ -223,13 +226,78 @@ impl EngineState {
                 tyres: s.tyres,
                 steered: s.steered,
                 v_x: t.v_x,
-                kappa: 0.0,
+                kappa: s.kappa,
             };
             let f = depot::tyre::tyre_force(&input, s.slip_angle);
             sliding |= f.sliding;
             out.push(f.y);
         }
         sliding
+    }
+
+    /// The force along the tyre of `contact` (N, forward), its wheel `wheel` turning by the drive,
+    /// the brake and that force over a substep of `h` s, on a body that takes `weight` of the
+    /// tyre forces from slip (`D-8`): the longitudinal slip the wheel's spin gives, through the
+    /// tyre's one force budget with its slip angle. None where those forces do not act (OMSI
+    /// Classic, and under the handover band), and the wheel turns as today (`advance_spin`).
+    pub(super) fn force_along(
+        &mut self,
+        wheel: &mut RigidWheel,
+        contact: &Contact,
+        weight: f32,
+        h: f32,
+    ) -> Option<f32> {
+        let EngineState::Depot { tyres: state, .. } = self else {
+            return None;
+        };
+        if weight <= 0.0 {
+            return None;
+        }
+        let i = contact.wheel?;
+        let s = state.get_mut(i)?;
+        let (v_x, r) = (contact.v_long, wheel.radius.max(0.05));
+        let alpha = if s.fresh { 0.0 } else { s.slip_angle };
+        let input = |omega: f32| depot::tyre::TyreInput {
+            load: contact.grip,
+            mu: contact.mu,
+            tyres: s.tyres,
+            steered: s.steered,
+            v_x,
+            kappa: depot::tyre::longitudinal_slip(omega, r, v_x),
+        };
+        let force = |omega: f32| depot::tyre::tyre_force(&input(omega), alpha).x;
+        // (a turning wheel keeps up with the road as it speeds up or slows: its torques turn
+        // only its slip, so that the drive and the brakes pass on as they do today, the wheels'
+        // own inertia aside, as in OMSI 2's gripping wheel)
+        // (and a wheel that gripped under today's rules, below the band or landing, starts
+        // rolling with the road)
+        let rolled = match s.road {
+            Some(road) if wheel.spin != 0.0 => (v_x - road) / r,
+            Some(_) => 0.0,
+            None if wheel.slipping => 0.0,
+            None => v_x / r - wheel.spin,
+        };
+        s.road = Some(v_x);
+        let omega = depot::tyre::spin_step(
+            depot::tyre::SpinInput {
+                omega: wheel.spin + rolled,
+                radius: r,
+                inertia_inv: wheel.inertia_inv,
+                drive: contact.drive,
+                brake: contact.brake,
+                h,
+            },
+            force,
+        );
+        let tyre = depot::tyre::tyre_force(&input(omega), alpha);
+        s.kappa = depot::tyre::longitudinal_slip(omega, r, v_x);
+        wheel.spin = omega;
+        // (locked: the brake stopped it; slipping: its tyre passes its grip, spinning or
+        // skidding, as the scripts and today's rules read it)
+        wheel.locked = omega == 0.0 && contact.brake > 0.0;
+        wheel.slipping = wheel.locked || tyre.sliding;
+        wheel.turned(h);
+        Some(tyre.x)
     }
 
     /// Marks the tyres of `wheels` (those off the ground, or a body under the handover band)
@@ -239,6 +307,8 @@ impl EngineState {
             for i in wheels {
                 if let Some(t) = tyres.get_mut(i) {
                     t.fresh = true;
+                    t.kappa = 0.0;
+                    t.road = None;
                 }
             }
         }

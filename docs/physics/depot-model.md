@@ -4,7 +4,7 @@ Project Depot Physics runs every shared rule of [common-model.md](common-model.m
 road vehicle, with the overrides listed here. It holds only changes that **override** a behaviour of
 OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are nine overrides: `D-1`
 (the plan's decision D2), `D-2`, `D-3`, `D-4`, `D-5` to `D-7` for steerable axles, `D-8` for the
-tyres' forces from their slip (across the road; along it planned), and `D-9` for the damper of a
+tyres' forces from their slip (along and across the road), and `D-9` for the damper of a
 pusher's joint. The AI road vehicle is today's Depot AI, `DA-1` to `DA-6`.
 
 How to read an entry (inputs, outputs, module, basis, status) is explained in the [README](README.md).
@@ -24,7 +24,7 @@ themselves are in `physics/implementation/depot/`.
 | [D-5](#d-5-steerable-axles-and-the-turning-line) | steerable axles and the turning line | physics |
 | [D-6](#d-6-modes-of-a-steerable-axle) | modes of a steerable axle | physics |
 | [D-7](#d-7-scrub) | scrub of tyres that do not point at the centre of the turn | physics, tuned |
-| [D-8](#d-8-tyre-forces-from-slip-dugoff) | tyre forces from slip (Dugoff); across the road in the game, along it planned | physics, tuned |
+| [D-8](#d-8-tyre-forces-from-slip-dugoff) | tyre forces from slip (Dugoff), along and across the road | physics, tuned |
 | [D-9](#d-9-the-joint-damper-of-a-pusher) | the joint damper of a pusher, hardening against jackknifing | physics, tuned |
 | [DA-1](#da-1-path-follower) | path follower | tuned |
 | [DA-2](#da-2-pure-pursuit) | pure pursuit steering | tuned |
@@ -434,9 +434,8 @@ more drive and spun its driven wheels. The line where the slip balances (`D-5`) 
 
 ## D-8. Tyre forces from slip (Dugoff)
 
-> In the game: the forces across the road (spec 007, phase 2), with the wheel rolling with the road
-> (`κ = 0`). Planned (phase 3): the longitudinal slip, the force along, the wheel spin and `κ_sat`;
-> until then `C-4` acts along the road at every speed.
+> In the game: the forces across the road (spec 007, phase 2) and along it, with the wheel's spin
+> and its longitudinal slip (phase 3). Under the handover band `C-4` acts along the road as before.
 
 - **Inputs**: each tyre's load `F_z` (its strut force, capped at `achse_maxforce`), its slip angle and
   longitudinal slip, the surface grip `μ` of `C-5`, the wheel's spin and `achse_inertia_inv`, the
@@ -444,14 +443,16 @@ more drive and spun its driven wheels. The line where the slip balances (`D-5`) 
   axle follows the steering wheel (steering compliance). **Outputs**: each tyre's force along and
   across, at its contact point; the wheel's spin; whether the body's tyres hold. **Module**:
   `physics/implementation/depot/tyre.rs` (the law), the Engine rules in
-  `physics/implementation/engine.rs` (`slip_weight`, `forces_across`, `tyres_restart`) and
-  `physics/implementation/tyre.rs` (`slip_forces`, the blend in `lateral_start` and `lateral_end`);
+  `physics/implementation/engine.rs` (`slip_weight`, `force_along`, `forces_across`,
+  `tyres_restart`) and `physics/implementation/tyre.rs` (`slip_forces`, the blend along in
+  `prepare` and across in `lateral_start` and `lateral_end`);
   each wheel's `TyreState` in `physics/domain/vehicle.rs`.
 - **Basis**: *physics* for the Dugoff law, the tyre stiffness, the relaxation and the measured
   defaults; *tuned* for `v_c`, `k_μ`, `STEER_COMPLIANCE` and the handover band. **Status**: checked by
   unit tests against the closed-form law and by the scenarios of the test coach V6 in
   `tests/physics_model_depot.rs` (steady bends against the single track, ramp steer, double lane
-  change, ice, reverse, the band); no claim is made here about OMSI 2. Classic keeps `C-4`,
+  change, ice, reverse, the band, a braked bend with and without a test ABS, a straight stop, a
+  light wheel under full brake); no claim is made here about OMSI 2. Classic keeps `C-4`,
   `C-5` and `C-7`.
 
 Above walking pace the tyres no longer hold or let go together. Each tyre passes on the force its
@@ -502,26 +503,28 @@ v_s = |v_x| · sqrt(κ² + tan² α')
 
 `μ` is the wheel's value of `C-5`. `k_μ = 1 / ρ`, so a tyre sliding fast passes `μ · F_z`, each
 surface's limit as the table of `C-5` gives it; at its peak, at low sliding speed, the law passes at
-most 4 % more (checked from 3 to 25 m/s). A tyre's force along
-saturates (`λ = 1` with `α' = 0`) at
+most 4 % more (checked from 3 to 25 m/s). The wheel counts as slipping (`C-4`'s state, read by the
+scripts and by `C-4`'s share in the band) while its tyre slides, as above, or the brake holds it
+locked. (A tyre's force along leaves its linear part at `κ_sat = μ_D / (2 · c_s + μ_D)`, about 0.037
+on a dry road, but passes only half its grip there: a wheel driven or braked firmly but within the
+grip goes past it.)
 
-```text
-κ_sat = μ_D / (2 · c_s + μ_D)                        about 0.037 on a dry road
-```
-
-and the wheel counts as slipping (`C-4`'s state, read by the scripts) when `|κ| > κ_sat`.
-
-**Wheel spin.** Every wheel on the ground turns by the drive and brake torques of `C-4` and its
-tyre's force along:
+**Wheel spin.** Over the band every wheel on the ground turns by the drive and the brake of `C-4`
+(forces at the ground, as `C-4`'s slipping wheel turns) and its tyre's force along:
 
 ```text
 I_inv = achse_inertia_inv (0.002 when absent)
-ω    += h · I_inv · (T_drive − T_brake · sign(ω) − F_x(κ) · r)
+ω    += Δv_x / r + h · I_inv · (F_drive − F_brake · sign(ω) − F_x(κ))
 ```
 
 semi-implicit in `F_x` (its slope in `ω` taken at the start of the substep), so a light wheel stays
-stable. The brake never turns a wheel backwards: a wheel it stops stays at `ω = 0` (locked). The
-scripts read the spin as before (`Wheel_RotationSpeed_*`).
+stable. `Δv_x / r` keeps a turning wheel with the road as the road's speed under it changes: the
+torques turn only the slip, and the drive and the brakes pass on as under `C-4`, the wheels' own
+inertia aside (with `0.002` a wheel weighs as a tonne of the bus when it speeds up). A wheel that
+gripped under `C-4` starts the band rolling with the road. The brake never turns a wheel
+backwards: a wheel it stops stays at `ω = 0` (locked) while the drive and the tyre's pull do not
+beat it. The scripts read the spin as before (`Wheel_RotationSpeed_*`). Under the band the wheel
+turns as `C-4` has it.
 
 **Handover band.** Per body and substep, from its forward speed:
 

@@ -339,6 +339,9 @@ impl RigidBody {
                 }
             }));
         }
+        // (over the handover band the wheels turn by their tyres' slip and pass its force,
+        // `D-8`: `weight` of it, the rest as above)
+        let weight = self.rules.slip_weight(self.velocity.dot(body_fwd));
         // (the tyres' pull along the body, for the pitch lever below)
         let mut long_sum = 0.0f32;
         for (k, c) in contacts.iter().enumerate() {
@@ -348,11 +351,14 @@ impl RigidBody {
             };
             let max_f = c.mu * c.grip;
             f_long = f_long.clamp(-max_f, max_f);
+            if let Some(i) = c.wheel {
+                match self.rules.force_along(&mut self.wheels[i], c, weight, h) {
+                    Some(f) => f_long = weight * f + (1.0 - weight) * f_long,
+                    None => self.wheels[i].advance_spin(c, f_long, h),
+                }
+            }
             let f_world = c.base + c.fwd * f_long;
             long_sum += f_long * c.fwd.dot(body_fwd);
-            if let Some(i) = c.wheel {
-                self.wheels[i].advance_spin(c, f_long, h);
-            }
             force += f_world;
             torque += rot
                 .inverse()

@@ -46,14 +46,18 @@ pub(crate) enum EngineState {
 }
 
 /// A wheel's tyre under Project Depot Physics (`D-8`): how many tyres its axle side has (2 for
-/// twin tyres), whether its axle follows the steering wheel, and its slip angle lagged over the
-/// tyre's relaxation length (rad), which starts again from the kinematic one while `fresh`.
+/// twin tyres), whether its axle follows the steering wheel, its slip angle lagged over the
+/// tyre's relaxation length (rad), which starts again from the kinematic one while `fresh`, and
+/// its longitudinal slip this substep (0 while the wheel rolls with the road) and the road's speed
+/// under it the substep before (m/s; None when it starts again).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct TyreState {
     pub(crate) tyres: f32,
     pub(crate) steered: bool,
     pub(crate) slip_angle: f32,
     pub(crate) fresh: bool,
+    pub(crate) kappa: f32,
+    pub(crate) road: Option<f32>,
 }
 
 impl TyreState {
@@ -64,6 +68,8 @@ impl TyreState {
             steered,
             slip_angle: 0.0,
             fresh: true,
+            kappa: 0.0,
+            road: None,
         }
     }
 }

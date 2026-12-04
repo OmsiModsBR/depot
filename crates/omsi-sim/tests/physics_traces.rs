@@ -220,6 +220,8 @@ scenarios!(
     t17_cog_ahead_parks_pulls_away_and_brakes,
     t18_coach_double_lane_change,
     t19_coach_speed_sweep_through_the_band,
+    t20_coach_braked_bend,
+    t21_coach_braked_bend_with_abs,
     b1_vehicle_with_script_variables,
     b2_articulated_vehicle,
     b3_vehicle_crash,
@@ -498,6 +500,59 @@ mod scenarios {
             frame += 1;
             (hold(rb, v), 0.0, 0.25)
         });
+        t.text
+    }
+
+    /// V6 in a bend of 0.2 g at 50 km/h, then every brake at twice its wheel's static load:
+    /// the wheels lock and the coach loses the steering (`D-8`).
+    pub fn t20_coach_braked_bend() -> String {
+        braked_bend(false)
+    }
+
+    /// The same bend braked through a test ABS that opens a wheel's brake while it turns under
+    /// 80 % of the road's speed and closes it above 95 %: the coach keeps the steering.
+    pub fn t21_coach_braked_bend_with_abs() -> String {
+        braked_bend(true)
+    }
+
+    fn braked_bend(abs: bool) -> String {
+        let mut t = Trace::default();
+        let def = &super::support::vehicles::v6_coach()[0];
+        let mut rb = placed(def);
+        let v = 50.0 / 3.6;
+        let steer = 0.2 * 9.81 / (v * v * def.inv_min_turn_radius);
+        run(&mut t, &mut rb, 120, 1.0 / 60.0, &flat, |_| (0.0, 0.0, 0.0));
+        launch(&mut rb, v);
+        run(&mut t, &mut rb, 240, 1.0 / 60.0, &flat, |rb| {
+            (hold(rb, v), 0.0, steer)
+        });
+        let full: Vec<f32> = rb.wheels().iter().map(|w| 2.0 * w.rest_load()).collect();
+        let mut open = vec![false; full.len()];
+        for _ in 0..240 {
+            let road = rb.forward_speed().abs();
+            let brakes: Vec<f32> = rb
+                .wheels()
+                .iter()
+                .zip(open.iter_mut())
+                .zip(&full)
+                .map(|((w, o), &f)| {
+                    let turning = w.spin().abs() * w.radius();
+                    if turning < 0.8 * road {
+                        *o = abs;
+                    } else if turning > 0.95 * road {
+                        *o = false;
+                    }
+                    if *o {
+                        0.0
+                    } else {
+                        f
+                    }
+                })
+                .collect();
+            t.frame(1.0 / 60.0, &inputs(0.0, &brakes, steer));
+            rb.step(1.0 / 60.0, 0.0, &brakes, steer, &flat);
+            t.body(0, &rb);
+        }
         t.text
     }
 

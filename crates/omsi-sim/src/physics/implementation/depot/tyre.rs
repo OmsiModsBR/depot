@@ -177,3 +177,77 @@ pub fn tyre_force(t: &TyreInput, alpha: f32) -> TyreForce {
         LONGITUDINAL_PER_LOAD * t.load.max(0.0),
     )
 }
+
+/// The wheel's longitudinal slip (`κ`, in [−1, 1]): how much faster its tread turns (`omega`
+/// rad/s at radius `r` m) than the road passes under it (`v_x` m/s), over that speed, at least
+/// [`SLIP_SPEED_MIN`]. Positive while it spins under drive, −1 locked; 0 for anything not finite.
+pub fn longitudinal_slip(omega: f32, r: f32, v_x: f32) -> f32 {
+    let kappa = (omega * r - v_x) / v_x.abs().max(SLIP_SPEED_MIN);
+    if kappa.is_finite() {
+        kappa.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// What turns a wheel over a substep: its spin (rad/s), radius (m) and `achse_inertia_inv`, the
+/// drive and what the brake (and the rolling resistance) can hold, both as forces at the
+/// ground (N), and the substep (s).
+#[derive(Debug, Clone, Copy)]
+pub struct SpinInput {
+    pub omega: f32,
+    pub radius: f32,
+    pub inertia_inv: f32,
+    pub drive: f32,
+    pub brake: f32,
+    pub h: f32,
+}
+
+/// The wheel's spin after a substep, its tyre passing `force(ω)` along the road (N, forward):
+/// the drive turns it, the brake holds it like Coulomb friction (never turning it back: a wheel
+/// it stops stays at 0 while the drive and the tyre's pull do not beat it), and the tyre's force
+/// turns it back, as the axle's existing slipping wheel turns (`inertia_inv` per newton at the
+/// ground). Semi-implicit in the tyre's force (its slope in `ω` at the start of the substep),
+/// so that a light wheel stays stable at any substep.
+pub fn spin_step(s: SpinInput, force: impl Fn(f32) -> f32) -> f32 {
+    let r = s.radius.max(0.05);
+    let a = s.h.max(0.0) * s.inertia_inv.max(0.0);
+    let slope = |omega: f32| {
+        let d = 1e-3 / r;
+        ((force(omega + d) - force(omega - d)) / (2.0 * d)).max(0.0)
+    };
+    let step = |from: f32, brake: f32| {
+        let f0 = force(from);
+        from + a * (s.drive - brake - f0) / (1.0 + a * slope(from))
+    };
+    let next = if s.omega != 0.0 {
+        let next = step(s.omega, s.brake * s.omega.signum());
+        if next.signum() == s.omega.signum() || s.brake <= 0.0 {
+            Some(next)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    // standing (or stopped by the brake within the substep): it turns only when the drive and
+    // the tyre's pull beat the brake, and then the brake holds against that
+    let next = next.unwrap_or_else(|| {
+        let net = s.drive - force(0.0);
+        if net.abs() <= s.brake {
+            0.0
+        } else {
+            let next = step(0.0, s.brake * net.signum());
+            if next.signum() == net.signum() {
+                next
+            } else {
+                0.0
+            }
+        }
+    });
+    if next.is_finite() {
+        next
+    } else {
+        0.0
+    }
+}

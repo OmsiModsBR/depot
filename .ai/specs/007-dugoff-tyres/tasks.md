@@ -214,37 +214,42 @@ budget (FR-002, FR-004, FR-009, FR-011).
 
 ### Tests for User Story 2
 
-- [ ] T028 [P] [US2] [ph 3] T7-4 in `physics_model_depot.rs`: V6 steady bend at 50 km/h, full brake,
+- [x] T028 [P] [US2] [ph 3] T7-4 in `physics_model_depot.rs`: V6 steady bend at 50 km/h, full brake,
   no ABS; path curvature < 30 % of commanded within 0.5 s (SC-002)
-- [ ] T029 [P] [US2] [ph 3] T7-5: same with the test ABS closure of
+- [x] T029 [P] [US2] [ph 3] T7-5: same with the test ABS closure of
   [contracts/test-coach.md](contracts/test-coach.md) (releases a wheel's brake while its speed is
   under 80 % of road speed, re-applies above 95 %); curvature ≥ 70 % until stop or exit (SC-002)
-- [ ] T030 [P] [US2] [ph 3] Straight-line full stop with and without the test ABS; both stop, and
+- [x] T030 [P] [US2] [ph 3] Straight-line full stop with and without the test ABS; both stop, and
   the stopping distance differs by no more than the peak-to-sliding grip ratio allows (US2
   scenario 3)
-- [ ] T031 [P] [US2] [ph 3] Unit test for the spin step: a light wheel (`achse_inertia_inv` 0.02)
+- [x] T031 [P] [US2] [ph 3] Unit test for the spin step: a light wheel (`achse_inertia_inv` 0.02)
   under full brake at 1 m/s and at 30 m/s stays stable (no sign flip of `ω`, no oscillation over
   10 substeps) (R-5)
-- [ ] T032 [P] [US2] [ph 3] Add the T028 and T029 scenarios to `physics_traces.rs`
+- [x] T032 [P] [US2] [ph 3] Add the T028 and T029 scenarios to `physics_traces.rs`
 
 ### Implementation for User Story 2
 
-- [ ] T033 [US2] [ph 3] Add `longitudinal_slip(omega, r, v_x)` to `implementation/depot/tyre.rs`:
+- [x] T033 [US2] [ph 3] Add `longitudinal_slip(omega, r, v_x)` to `implementation/depot/tyre.rs`:
   `κ = (ω r − v_x) / max(|v_x|, SLIP_SPEED_MIN)`, clamped to [−1, 1] (R-5)
-- [ ] T034 [US2] [ph 3] Integrate the wheel's spin above the band in `implementation/wheel.rs`: drive
+- [x] T034 [US2] [ph 3] Integrate the wheel's spin above the band in `implementation/wheel.rs`: drive
   torque, brake torque (Coulomb, never reversing the wheel) and `−F_x(κ) · r`, with
   `achse_inertia_inv` (0.002 when absent); semi-implicit in `F_x` (slope `∂F_x/∂ω` at the start of
   the substep); below the band `advance_spin` stays as today (R-5, FR-009)
-- [ ] T035 [US2] [ph 3] Set `RigidWheel::locked` (spin 0 under a brake) and `slipping` (`|κ| >
+- [x] T035 [US2] [ph 3] Set `RigidWheel::locked` (spin 0 under a brake) and `slipping` (`|κ| >
   κ_sat`, with `κ_sat = μ_D / (2 c_s + μ_D)` of data-model) from the slip above the band, for the
   scripts and the low-speed path; the scripts keep reading `Wheel_RotationSpeed_*` unchanged (data-model Wheel)
-- [ ] T036 [US2] [ph 3] Engine rule for the force along the tyre in `implementation/engine.rs`,
+  *Done differently:* `slipping` is set while the tyre slides (`SLIDING_GRIP` of its grip) or the
+  brake holds the wheel locked; `κ_sat` is where the force leaves its linear part, at half the grip,
+  and marked a wheel driven within the grip as slipping, which `C-4`'s share in the band read as
+  sliding. The wheel also keeps up with the road's change of speed (only its slip turns by the
+  torques), so drive and brakes pass on as under `C-4`.
+- [x] T036 [US2] [ph 3] Engine rule for the force along the tyre in `implementation/engine.rs`,
   called by `prepare` in `implementation/tyre.rs`: Depot passes `w · F_x + (1 − w) · F_today`;
   across, T021 now uses the wheel's `κ` (combined slip, one budget); Classic unchanged (FR-002,
   FR-011)
-- [ ] T037 [US2] [ph 3] Use the sliding speed `v_s = |v| · sqrt(κ² + tan² α')` in `friction` for
+- [x] T037 [US2] [ph 3] Use the sliding speed `v_s = |v| · sqrt(κ² + tan² α')` in `friction` for
   every tyre (FR-004); re-run T010 to confirm `PEAK_SCALE` still holds
-- [ ] T038 [US2] [ph 3] Run T028-T032 plus every phase 2 test; write the predicted delta for the
+- [x] T038 [US2] [ph 3] Run T028-T032 plus every phase 2 test; write the predicted delta for the
   pull request (`physics-delta`)
 - [ ] T038a [US2] [ph 3] Run `handling --bench` and the `show_fps` drive on `main` (phase 2 merged)
   and on the finished phase 3 branch; put the before/after table and the justification in the
