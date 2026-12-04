@@ -124,13 +124,31 @@ fn coupled_parts(v: &omsi_sim::VehicleInstance) -> String {
     out
 }
 
-/// How a body turns for the physics log: its yaw rate (deg/s, positive to the left) and
-/// whether its tyres hold (`C-7`) or slide.
+/// How a body turns for the physics log: its yaw rate (deg/s, positive to the left), whether
+/// its tyres hold (`C-7`) or slide and, over the handover band of `D-8`, each tyre's
+/// longitudinal slip, slip angle (deg) and forces along and across (kN; `*` when it slides).
 fn turning(rb: Option<&omsi_sim::physics::RigidBody>) -> String {
     rb.map(|rb| {
         let yaw = rb.orientation().mul_vec3(rb.omega()).z.to_degrees();
         let hold = if rb.holding() { "hold" } else { "slide" };
-        format!(" yaw {yaw:+.1} {hold}")
+        let tyres: Vec<String> = (0..rb.wheels().len())
+            .filter_map(|i| rb.tyre_trace(i))
+            .map(|t| {
+                format!(
+                    "k{:+.2} a{:+.1} {:+.1}/{:+.1}{}",
+                    t.kappa,
+                    t.slip_angle.to_degrees(),
+                    t.x / 1000.0,
+                    t.y / 1000.0,
+                    if t.sliding { "*" } else { "" }
+                )
+            })
+            .collect();
+        if tyres.is_empty() {
+            format!(" yaw {yaw:+.1} {hold}")
+        } else {
+            format!(" yaw {yaw:+.1} {hold} tyres [{}]", tyres.join(", "))
+        }
     })
     .unwrap_or_default()
 }

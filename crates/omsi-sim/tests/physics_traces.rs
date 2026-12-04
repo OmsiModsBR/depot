@@ -529,26 +529,11 @@ mod scenarios {
         let full: Vec<f32> = rb.wheels().iter().map(|w| 2.0 * w.rest_load()).collect();
         let mut open = vec![false; full.len()];
         for _ in 0..240 {
-            let road = rb.forward_speed().abs();
-            let brakes: Vec<f32> = rb
-                .wheels()
-                .iter()
-                .zip(open.iter_mut())
-                .zip(&full)
-                .map(|((w, o), &f)| {
-                    let turning = w.spin().abs() * w.radius();
-                    if turning < 0.8 * road {
-                        *o = abs;
-                    } else if turning > 0.95 * road {
-                        *o = false;
-                    }
-                    if *o {
-                        0.0
-                    } else {
-                        f
-                    }
-                })
-                .collect();
+            let brakes = if abs {
+                super::support::manoeuvre::abs_brakes(&rb, &mut open, &full)
+            } else {
+                full.clone()
+            };
             t.frame(1.0 / 60.0, &inputs(0.0, &brakes, steer));
             rb.step(1.0 / 60.0, 0.0, &brakes, steer, &flat);
             t.body(0, &rb);

@@ -100,3 +100,54 @@ pub fn tail_mean(samples: &[Sample], share: f32, f: impl Fn(&Sample) -> f32) -> 
     let tail = &samples[from..];
     tail.iter().map(f).sum::<f32>() / tail.len() as f32
 }
+
+/// The brakes of one body through the test ABS of contract test-coach.md: each wheel's brake
+/// (`full`, N m) opens while the wheel turns under 80 % of the road's speed and closes again
+/// above 95 %; `open` keeps which brakes are open from frame to frame.
+pub fn abs_brakes(body: &RigidBody, open: &mut [bool], full: &[f32]) -> Vec<f32> {
+    let road = body.forward_speed().abs();
+    body.wheels()
+        .iter()
+        .zip(open.iter_mut())
+        .zip(full)
+        .map(|((w, o), &f)| {
+            let turning = w.spin().abs() * w.radius();
+            if turning < 0.8 * road {
+                *o = true;
+            } else if turning > 0.95 * road {
+                *o = false;
+            }
+            if *o {
+                0.0
+            } else {
+                f
+            }
+        })
+        .collect()
+}
+
+/// The test ABS on every body of a vehicle.
+pub struct Abs {
+    open: Vec<Vec<bool>>,
+}
+
+impl Abs {
+    pub fn new(bodies: &[RigidBody]) -> Abs {
+        Abs {
+            open: bodies
+                .iter()
+                .map(|b| vec![false; b.wheels().len()])
+                .collect(),
+        }
+    }
+
+    /// Each body's brakes for this frame, from its full brakes.
+    pub fn brakes(&mut self, bodies: &[RigidBody], full: &[Vec<f32>]) -> Vec<Vec<f32>> {
+        bodies
+            .iter()
+            .zip(&mut self.open)
+            .zip(full)
+            .map(|((b, open), full)| abs_brakes(b, open, full))
+            .collect()
+    }
+}

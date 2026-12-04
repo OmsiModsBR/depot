@@ -12,7 +12,7 @@ use crate::physics::domain::params::{
 };
 use crate::physics::domain::{
     BodyInputs, Engine, EngineState, Ground, GroundProbe, Payload, PhysicsSpec, RigidBody,
-    RigidWheel, RoadWeather, SteerState, TyreState,
+    RigidWheel, RoadWeather, SteerState, TyreState, TyreTrace,
 };
 use glam::{DVec3, Quat, Vec3};
 use omsi_vehicle::Vehicle;
@@ -27,6 +27,13 @@ pub fn body_damping(body_freq: f32, dt: f32) -> f32 {
 }
 
 impl RigidBody {
+    /// What the tyre law of `D-8` took and gave for wheel `wheel`'s tyre in its last substep
+    /// over the handover band (for the physics log; None under OMSI Classic, under the band, or
+    /// with the wheel in the air).
+    pub fn tyre_trace(&self, wheel: usize) -> Option<TyreTrace> {
+        self.rules.tyre_trace(wheel)
+    }
+
     /// `hub_heights[a]`: unloaded hub height of axle `a` above the model origin; the tyre
     /// radius when not given. The player's vehicle gives none: OMSI's springs stand on the
     /// model origin's plane, whatever the model's wheels look like.

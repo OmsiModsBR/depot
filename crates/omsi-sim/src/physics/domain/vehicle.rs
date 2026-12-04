@@ -46,25 +46,30 @@ pub(crate) enum EngineState {
 }
 
 /// A wheel's tyre under Project Depot Physics (`D-8`): how many tyres its axle side has (2 for
-/// twin tyres), whether its axle follows the steering wheel, its slip angle lagged over the
-/// tyre's relaxation length (rad), which starts again from the kinematic one while `fresh`, and
-/// its longitudinal slip this substep (0 while the wheel rolls with the road) and the road's speed
-/// under it the substep before (m/s; None when it starts again), and what the law took and gave
-/// across in the last substep it acted (`last`).
+/// twin tyres), whether its axle follows the steering wheel, and where it is in its rolling.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct TyreState {
     pub(crate) tyres: f32,
     pub(crate) steered: bool,
-    pub(crate) slip_angle: f32,
-    pub(crate) fresh: bool,
-    pub(crate) kappa: f32,
-    pub(crate) road: Option<f32>,
-    pub(crate) last: Option<TyreTrace>,
+    pub(crate) contact: TyreContact,
 }
 
-/// A tyre's inputs to the law of `D-8` in a substep and the force it gave (N, along forward and
-/// across to its right), as the tests read them.
+/// Where a tyre of `D-8` is in its rolling.
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum TyreContact {
+    /// Starting again (new, put down, landed, or the body back under the handover band): its
+    /// slip angle starts from the kinematic one and a wheel that gripped rolls with the road.
+    Fresh,
+    /// Rolling over the band: what its last substep took and gave, and the road's speed under
+    /// it then (m/s), which the wheel keeps up with.
+    Rolling { trace: TyreTrace, road: f32 },
+}
+
+/// A tyre's inputs to the law of `D-8` in a substep and what it gave: its load (N), the road's
+/// grip, its tyre count and steering, its speed along it (m/s), its longitudinal slip, its
+/// slip angle lagged over the relaxation length (rad), its force along (`x`, N, forward) and
+/// across (`y`, N, to its right), and whether it slides.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TyreTrace {
     pub load: f32,
     pub mu: f32,
@@ -75,6 +80,7 @@ pub struct TyreTrace {
     pub slip_angle: f32,
     pub x: f32,
     pub y: f32,
+    pub sliding: bool,
 }
 
 impl TyreState {
@@ -83,11 +89,21 @@ impl TyreState {
         TyreState {
             tyres,
             steered,
-            slip_angle: 0.0,
-            fresh: true,
-            kappa: 0.0,
-            road: None,
-            last: None,
+            contact: TyreContact::Fresh,
+        }
+    }
+
+    /// Starts the tyre again (see [`TyreContact::Fresh`]).
+    pub(crate) fn restart(&mut self) {
+        self.contact = TyreContact::Fresh;
+    }
+
+    /// What the tyre took and gave in its last substep over the band (None while it starts
+    /// again).
+    pub(crate) fn trace(&self) -> Option<TyreTrace> {
+        match self.contact {
+            TyreContact::Rolling { trace, .. } => Some(trace),
+            TyreContact::Fresh => None,
         }
     }
 }
@@ -129,9 +145,7 @@ impl EngineState {
     pub(crate) fn reset(&mut self) {
         if let EngineState::Depot { yaw, tyres } = self {
             *yaw = YawLag::default();
-            for t in tyres {
-                t.fresh = true;
-            }
+            tyres.iter_mut().for_each(TyreState::restart);
         }
     }
 }
