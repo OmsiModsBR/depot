@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Clarified (`/speckit-clarify` session 2026-12-02)
+**Status**: Implemented on the integration branch `feat/dugoff-tyres` (phases 1 to 4, 2026-12-04); tried in the game by the maintainer (quickstart Q1 to Q5, frame rate against `main`). It merges into `main` together with spec 008.
 
 **Input**: User description (maintainer, 2026-12-02): "Implement the Dugoff tyre model in the Depot
 physics." Background from the maintainer's in-game test: a highway coach driven with Project Depot

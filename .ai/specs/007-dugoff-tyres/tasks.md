@@ -335,9 +335,12 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
 - [x] T049 [ph 4] Update the statuses in `docs/physics/depot-model.md` (`D-8`) with the in-game results
   of T047-T048 and the performance of T045. *The in-game frame rate is in
   [timing.md](timing.md).*
-- [ ] T050 [ph 2] Before the phase 2 pull request: `cargo test --workspace`, `cargo build --release`,
+- [x] T050 [ph 2] Before the phase 2 pull request: `cargo test --workspace`, `cargo build --release`,
   `scripts/physics-trace-diff.sh origin/main` (Classic all identical, SC-005), rustfmt 100 cols
-- [ ] T050a [ph 3] The same checks before the phase 3 pull request
+  - *`cargo test -p omsi-sim`, the trace diff (Classic identical) and rustfmt before each pull request;
+    the workspace tests and the release build by CI (`windows-workspace`, `quality`) on #934, the
+    head of the integration branch, and the maintainer's release build of `605e53d7`.*
+- [x] T050a [ph 3] The same checks before the phase 3 pull request
 
 ---
 
