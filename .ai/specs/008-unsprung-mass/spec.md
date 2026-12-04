@@ -205,7 +205,8 @@ as leaf springs, and with no type entry.
 
 **Acceptance Scenarios**:
 
-1. **Given** air-sprung axles and a factor of 1, **When** the bus stands empty, **Then** every
+1. **Given** air-sprung axles, no design travel entry and a factor of 1, **When** the bus stands
+   empty, **Then** every
    strut's travel is 11.8 cm, whatever the spring rate.
 2. **Given** the same bus, **When** 3 t of payload board with the factor kept at 1, **Then** the
    body sinks by the extra load over the spring rate, and the engine does not bring it back up.
@@ -224,8 +225,10 @@ as leaf springs, and with no type entry.
   passes no force, and the axle comes back to the road without a bounce larger than the drop.
 - A strut at full travel: the strut reaches `achse_maxforce` as today; the axle does not pass
   through the body (a stop of its own takes the rest).
-- A vehicle at rest: the body and the axles stand still on their tyres; the rest pose (body height
-  and pitch) is the one today's `D-1` gives, so a bus does not sink or rise when the feature lands.
+- A vehicle at rest: the body and the axles stand still on their tyres; on axles without a type
+  entry and on steel springs the rest pose (body height and pitch) is the one today's `D-1` gives,
+  so such a bus does not sink or rise when the feature lands; air-sprung and mixed axles stand at
+  the design travel (FR-020, FR-024).
 - An articulated bus: every section's axles get their own unsprung bodies; a single-axle rear
   section still stands on its joint and its axle.
 - `Axle_Springfactor` set by a script: on an air spring it is the pressure over its nominal value;
