@@ -29,5 +29,18 @@ Maintainer's round on 2026-12-04, integration branch (build `605e53d7`: phases 2
 Over the 223 one-second intervals: median 198 fps, 1 % low 170 fps, lowest 166 fps.
 
 - The frame time grows with the traffic (rendering and `traffic`). The `player` stage, which holds the player's physics with its scripts, stays at 0.58 to 0.68 ms of the 4.0 to 5.6 ms frame.
-- There's no `main` run on the same map, bus and route yet, so the +2 % check of SC-006 against `main` is still open (T001a, T027a, T038a). The ten loose AI vehicles weren't part of this round.
+
+The same round on `main` (build `bf1bd824`, the commit the integration branch starts from), same map, bus, settings and traffic, 2 min 47 s of driving. The first window (455.6 fps, 2.2 ms, `player` 0.25 ms) covers the start before the bus moves and is left out:
+
+| Window | fps | ms a frame | AI vehicles near (out of range) | `player` stage, ms a frame |
+|---|---|---|---|---|
+| 2 | 219.5 | 4.6 | 9 (+33) | 0.59 |
+| 3 | 197.9 | 5.1 | 14 (+54) | 0.71 |
+| 4 | 187.0 | 5.3 | 26 (+71) | 0.72 |
+| 5 | 184.9 | 5.4 | 37 (+84) | 0.70 |
+
+Over the 167 one-second intervals: median 194 fps, 1 % low 164 fps, lowest 160 fps.
+
+- **Result (SC-006):** at the same traffic, the integration branch's frame time is the same as `main`'s or lower. With 9 to 10 AI vehicles near, it's 4.5 ms against 4.6 ms. With 33 to 37, it's 5.1 ms against 5.4 ms. The `player` stage is 0.58 to 0.68 ms against 0.59 to 0.72 ms. The median (198 against 194 fps) and the 1 % low (170 against 164 fps) are higher, even though the branch's round ended with more traffic. This is within the +2 % limit, in line with `handling --bench` (Depot 149 µs on `main`, 129 to 131 µs after phase 3).
+- The rounds compare `main` with phases 2 and 3 together. No in-game round was run between the phases. The ten loose AI vehicles weren't part of either round.
 

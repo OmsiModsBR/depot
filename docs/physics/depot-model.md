@@ -461,7 +461,7 @@ more drive and spun its driven wheels. The line where the slip balances (`D-5`) 
   hangs at its full spring travel, too little to see from the cab); a full brake in a 50 km/h
   bend runs wide without ABS and keeps the bend with the script's ABS; parked on a steep slope
   the bus neither creeps nor trembles; ordinary driving understeers slightly more, with no jolt
-  moving off or stopping. The frame rate in game against `main` is not measured yet. No claim is
+  moving off or stopping. In game the frame time is no higher than on `main` (`timing.md`). No claim is
   made here about OMSI 2. Classic keeps `C-4`, `C-5` and `C-7`.
 
 Above walking pace the tyres no longer hold or let go together. Each tyre passes on the force its

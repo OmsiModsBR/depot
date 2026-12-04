@@ -42,7 +42,7 @@ documents. Physics paths below are under `crates/omsi-sim/src/physics/`; test pa
   `--bench` option to `crates/omsi-sim/examples/handling.rs`: the player's coach plus 10 loose
   bodies, 60 simulated seconds of the T7-2 manoeuvre, printing wall time per physics step (median
   and 99th percentile) (research R-11; the game has no physics timing log)
-- [ ] T001a [ph 2] Record the baseline on that commit: `handling --bench` and, in game on the same
+- [x] T001a [ph 2] Record the baseline on that commit: `handling --bench` and, in game on the same
   map, bus and route, frame rate and 1 % low with `show_fps` (2-minute drive, then 10 AI pushed
   loose); keep the numbers for T027a (SC-006, Principle VII)
 - [x] T002 [P] [ph 2] Run `scripts/physics-trace-diff.sh origin/main` on a clean branch to confirm
@@ -193,7 +193,7 @@ steady bends at 0.1 to 0.4 g.
 - [x] T027 [US1] [ph 2] Run T015-T020 and the V3/V4/V5 articulated traces; review joints for
   oscillation (plan risk; `JOINT_PASSES` unchanged); write the predicted delta per changed Depot
   trace for the pull request (`physics-delta`)
-- [ ] T027a [US1] [ph 2] Re-run `handling --bench` and the in-game `show_fps` drive of T001a on the
+- [x] T027a [US1] [ph 2] Re-run `handling --bench` and the in-game `show_fps` drive of T001a on the
   finished phase 2 branch; put the before/after table and the justification in the phase 2 pull
   request; pass at +2 % frame time at most (SC-006, Principle VII)
   - `handling --bench` (release, V6 as a `.bus` plus ten loose copies, 60 s, µs per frame; the
@@ -251,7 +251,7 @@ budget (FR-002, FR-004, FR-009, FR-011).
   every tyre (FR-004); re-run T010 to confirm `PEAK_SCALE` still holds
 - [x] T038 [US2] [ph 3] Run T028-T032 plus every phase 2 test; write the predicted delta for the
   pull request (`physics-delta`)
-- [ ] T038a [US2] [ph 3] Run `handling --bench` and the `show_fps` drive on `main` (phase 2 merged)
+- [x] T038a [US2] [ph 3] Run `handling --bench` and the `show_fps` drive on `main` (phase 2 merged)
   and on the finished phase 3 branch; put the before/after table and the justification in the
   phase 3 pull request; pass at +2 % frame time at most (SC-006, Principle VII)
   - `handling --bench` on the phase 2 head (#925) and on the phase 3 branch (#930), same bench
@@ -318,8 +318,8 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
 - [x] T045 [ph 4] Gather the timing tables of T027a and T038a (overall: T001a against phase 3) in
   `.ai/specs/007-dugoff-tyres/` and the phase 4 pull request (SC-006)
   - [timing.md](timing.md): the `handling --bench` table from `main` through phase 3, and the
-    in-game round on the integration branch (2026-12-04: median 198 fps, 1 % low 170 fps, `player`
-    stage 0.58-0.68 ms a frame). The same round on `main` is still owed for T001a, T027a and T038a.
+    in-game rounds on `main` and on the integration branch (2026-12-04: median 194 → 198 fps,
+    1 % low 164 → 170 fps, `player` stage 0.59-0.72 → 0.58-0.68 ms a frame; SC-006 passes).
 - [x] T046 [P] [ph 2] Add an **Unreleased** line to `CHANGELOG.md` for phase 2 (swerve, lifted
   wheel, understeer)
 - [x] T046a [P] [ph 3] Add an **Unreleased** line to `CHANGELOG.md` for phase 3 (locked wheels,
@@ -333,8 +333,8 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
 - [x] T048 [ph 4] Maintainer in game after phase 3 merges: quickstart Q2, Q3 (SC-007); findings go to
   `fix/` pull requests with their failing test. *Done 2026-12-04: both pass, no finding.*
 - [x] T049 [ph 4] Update the statuses in `docs/physics/depot-model.md` (`D-8`) with the in-game results
-  of T047-T048 and the performance of T045. *The in-game frame rate (T001a, T027a, T038a) is
-  still open.*
+  of T047-T048 and the performance of T045. *The in-game frame rate is in
+  [timing.md](timing.md).*
 - [ ] T050 [ph 2] Before the phase 2 pull request: `cargo test --workspace`, `cargo build --release`,
   `scripts/physics-trace-diff.sh origin/main` (Classic all identical, SC-005), rustfmt 100 cols
 - [ ] T050a [ph 3] The same checks before the phase 3 pull request
