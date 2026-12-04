@@ -258,9 +258,8 @@ frequencies).
 **Decision**: when a body is placed (`RigidBody::place`, `place_train`), each side starts at its rest
 travel and rate 0:
 
-- no type, steel: `s_rest = (P0) / (k · sf)` with `P0` as R-7 (the strut's share), so with the axle's
-  own weight on the tyre the body stands where today's `D-1` stands it (the tyre deflection `δ_0`
-  is inside the file radius);
+- no type, steel: `s_rest = rest_load / (k · sf)`, today's (the tyre deflection `δ_0` is inside
+  the file radius);
 - air: `s_rest = t0`; mixed: `s_rest = t0` too (both parts balance there by construction).
 
 Today's `D-1` body height is `t = rest_load / (k · sf)`; with the axle's weight on the tyre the
