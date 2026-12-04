@@ -18,10 +18,9 @@ use omsi_geometry::util::smoothstep;
 pub const STORM_TILE: f64 = omsi_render::clouds::DRIFT_PERIOD / 23.0;
 /// At most this many cells reach the renderer (nearest first).
 pub const MAX_CELLS: usize = 8;
-/// The renderer gets the cells within this distance of the camera (m).
-pub const NEAR: f64 = 60_000.0;
-/// From this distance (m) a cell fades out towards `NEAR`, so none pops up at the edge.
-const FADE_FROM: f64 = 45_000.0;
+/// The renderer gets the cells within this distance of the camera (m); it hides them in
+/// the haze before they reach it, so none pops up at the edge.
+pub const NEAR: f64 = omsi_render::STORM_REACH as f64;
 /// A slot's cell lives inside a period of this many seconds of game time.
 const SLOT_SECS: f64 = 3600.0;
 /// How long (s) a slot takes to fade in or out when the storm's cover changes.
@@ -66,7 +65,7 @@ pub struct NearCell {
     /// Where it stands from the camera (m, world x and y).
     pub offset: [f64; 2],
     pub distance: f64,
-    /// How grown it is, faded by its slot's presence and by its distance (0..1).
+    /// How grown it is, faded by its slot's presence (0..1).
     pub strength: f32,
 }
 
@@ -146,8 +145,7 @@ impl Storm {
             let cell = self.cells[slot];
             let offset = [wrap(cell.centre[0] - q[0]), wrap(cell.centre[1] - q[1])];
             let distance = offset[0].hypot(offset[1]);
-            let fade = 1.0 - smoothstep(FADE_FROM as f32, NEAR as f32, distance as f32);
-            let strength = cell.strength(time) * self.presence[slot] * fade;
+            let strength = cell.strength(time) * self.presence[slot];
             if distance > reach || strength <= 0.0 {
                 continue;
             }

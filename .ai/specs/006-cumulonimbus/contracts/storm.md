@@ -28,6 +28,9 @@ pub struct StormCellLight {
     pub anvil_radius: f32,
     /// Downwind lean of the anvil (unit xy).
     pub lean: [f32; 2],
+    /// How grown the cell is, faded by its slot's presence (0..1); its distance does not
+    /// fade it: the renderer sinks a cell into the haze from `STORM_HAZE_FROM` (45 km) to
+    /// `STORM_REACH` (60 km, `storm_visibility`), as a far mountain, rather than thinning it.
     pub strength: f32,
 }
 

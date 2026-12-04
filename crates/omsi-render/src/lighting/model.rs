@@ -339,7 +339,7 @@ pub struct Lighting {
 /// flash. The weather side makes it; the renderer knows nothing of METARs or settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StormLight {
-    /// Up to 8 cells within 60 km, nearest first (`count` of them used).
+    /// Up to 8 cells within `STORM_REACH`, nearest first (`count` of them used).
     pub cells: [StormCellLight; 8],
     pub count: u8,
     /// Whether Enhanced draws the cells' volume (the `storm_clouds` setting); off, it shows
@@ -358,6 +358,19 @@ impl StormLight {
     }
 }
 
+/// How far from the camera (m) a storm's cells are drawn: from `STORM_HAZE_FROM` on they
+/// sink into the haze, gone at this distance, so none pops up or leaves at once.
+pub const STORM_REACH: f32 = 60_000.0;
+/// From this distance (m) a storm's cells sink into the haze (`storm_visibility`).
+pub const STORM_HAZE_FROM: f32 = 45_000.0;
+
+/// How much of a storm's cell standing `distance` m from the camera stands out of the haze
+/// (1 near, 0 at `STORM_REACH`): far off it takes on the colour of the air in front of it,
+/// as a far mountain does, rather than thinning into a pale sheet.
+pub fn storm_visibility(distance: f32) -> f32 {
+    1.0 - smoothstep(STORM_HAZE_FROM, STORM_REACH, distance)
+}
+
 /// One storm cell as the renderer draws it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StormCellLight {
@@ -372,7 +385,8 @@ pub struct StormCellLight {
     pub anvil_radius: f32,
     /// The way the anvil leans: downwind, a unit vector in the world's x and y.
     pub lean: [f32; 2],
-    /// How grown the cell is (0 none .. 1 mature).
+    /// How grown the cell is (0 none .. 1 mature); its distance does not fade it (the
+    /// renderer hides a far cell in the haze, `storm_visibility`).
     pub strength: f32,
 }
 

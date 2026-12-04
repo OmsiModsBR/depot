@@ -1,7 +1,7 @@
 //! A storm's cells as the Enhanced sky draws them (spec 006): packed into the sky's uniform,
 //! two `vec4` a cell (`sky_light.wgsl` `storm_cell`).
 
-use crate::lighting::{StormCellLight, StormLight};
+use crate::lighting::{storm_visibility, StormCellLight, StormLight};
 use glam::Vec3;
 
 /// At most this many cells reach the sky shader.
@@ -69,6 +69,13 @@ fn growth(s: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// How much a cell `visibility` out of the haze (`storm_visibility`) still covers what lies
+/// behind it: all of it until the haze has nearly taken its colour (`sky_light.wgsl`
+/// `cell_haze`, which thins it the same way).
+fn haze_cover(visibility: f32) -> f32 {
+    (visibility / 0.3).clamp(0.0, 1.0)
+}
+
 /// How much of the sun gets through a storm's cells on its way to the camera (0..1): the
 /// cells' columns as the sky draws them (`storm_uniform`'s cells, their heaps left out), for a
 /// camera `camera_z` m and a layer base `base` m over the render origin, which stands
@@ -103,7 +110,9 @@ pub fn storm_sun_transmittance(
         let t = (centre.dot(s.truncate()) / flat).clamp(t_lo, t_hi);
         let miss = (s.truncate() * t - centre).length();
         let edge = ((miss - 0.7 * radius) / (0.3 * radius)).clamp(0.0, 1.0);
-        let cover = (1.0 - edge * edge * (3.0 - 2.0 * edge)) * (b[3] / 0.3).clamp(0.0, 1.0);
+        let cover = (1.0 - edge * edge * (3.0 - 2.0 * edge))
+            * (b[3] / 0.3).clamp(0.0, 1.0)
+            * haze_cover(storm_visibility(centre.length()));
         through *= 1.0 - cover;
     }
     through

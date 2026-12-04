@@ -11,9 +11,9 @@ pub use crate::gpu::{
 };
 pub use crate::interface::{FramePlan, PlanBatch, PlanKind, PlanSink};
 pub use crate::lighting::{
-    Corona, FlashLight, LightMode, Lighting, PointLight, ShadingPath, SmokeParticle,
-    StormCellLight, StormLight, LM_ATLAS_TILES, LM_TILE_PX, SUN_GLARE_BRIGHTNESS,
-    SUN_GLARE_DISTANCE, SUN_GLARE_SIZE,
+    storm_visibility, Corona, FlashLight, LightMode, Lighting, PointLight, ShadingPath,
+    SmokeParticle, StormCellLight, StormLight, LM_ATLAS_TILES, LM_TILE_PX, STORM_HAZE_FROM,
+    STORM_REACH, SUN_GLARE_BRIGHTNESS, SUN_GLARE_DISTANCE, SUN_GLARE_SIZE,
 };
 pub use crate::output::{winit_window, SurfaceState};
 pub use crate::passes::{SHADOW_RANGE, SHADOW_RANGE_CLOSE, SHADOW_RANGE_FAR};

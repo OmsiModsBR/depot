@@ -9,8 +9,9 @@ pub mod light_map;
 pub mod model;
 
 pub use model::{
-    Corona, FlashLight, LightMode, Lighting, PointLight, ShadingPath, SmokeParticle,
-    StormCellLight, StormLight, LM_ATLAS_TILES, LM_TILE_PX,
+    storm_visibility, Corona, FlashLight, LightMode, Lighting, PointLight, ShadingPath,
+    SmokeParticle, StormCellLight, StormLight, LM_ATLAS_TILES, LM_TILE_PX, STORM_HAZE_FROM,
+    STORM_REACH,
 };
 
 #[cfg(feature = "test-support")]
