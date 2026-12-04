@@ -101,25 +101,26 @@ identical.
 
 - [x] T012 [ph 3] Add the `D-10` constants of [data-model.md](data-model.md) to
   `domain/params.rs`, each with its basis in the doc comment (physics / estimate / tuned)
-- [ ] T013 [ph 3] Add `domain/suspension.rs` with `SuspensionLaw` (`Linear`, `Leaf`, `Air`, `Mixed`)
+- [x] T013 [ph 3] Add `domain/suspension.rs` with `SuspensionLaw` (`Linear`, `Leaf`, `Air`, `Mixed`)
   and the side state fields on `RigidWheel` in `domain/wheel.rs` (`law`, `unsprung`, `tyre_k`,
   `tyre_c`, `tyre_deflection0`, `travel`, `travel_rate`, `leaf_friction`); export
   through `domain/mod.rs`
-  *(phase 3: the side state is on `RigidWheel` (`unsprung`, `tyre_k`, `tyre_c`, `tyre_deflection0`;
-  `compression` / `compression_rate` kept as the travel and its rate); `SuspensionLaw` comes with the
-  laws in phase 4)*
-- [ ] T014 [ph 3] Add `sprung_mass`, `sprung_inertia`, `sprung_cog`, `design_travel` to `RigidBody` in
+  *(done: `SuspensionLaw` with `Linear`, `Leaf`, `Air`, `Mixed { steel_share }`; the side state on
+  `RigidWheel` (`law`, `unsprung`, `tyre_k`, `tyre_c`, `leaf_friction`), `compression` /
+  `compression_rate` kept as the travel and its rate; `P0` and `δ_0` follow `rest_load`, which a
+  train's joints change after the body is built)*
+- [x] T014 [ph 3] Add `sprung_mass`, `sprung_inertia`, `sprung_cog`, `design_travel` to `RigidBody` in
   `domain/body.rs`; Classic bodies set them equal to the whole body's (no effect)
   *(phase 3: `axle_mass` and `axle_inertia` on `RigidBody`, the sprung values derived from them;
   `[cog]` is kept and each side's weight is given back where the side is, which stands the body
-  the same; `design_travel` with phase 4)*
+  the same; the design travel is on each side, `RigidWheel::design_travel`)*
 - [x] T015 [P] [ph 3] Unsprung mass defaults (research R-6) in `implementation/spec.rs`: kind from
   steered / driven / twin (spec 007's width rule), scaled by rated load, clamped to 200..2500 kg +
   log; expose through `testing`
-- [ ] T016 [P] [ph 3] V1 variants (no entry, `air`, `leaf`, `mixed` 0.5, with 1.15 Hz / 1.8 Hz
+- [x] T016 [P] [ph 3] V1 variants (no entry, `air`, `leaf`, `mixed` 0.5, with 1.15 Hz / 1.8 Hz
   springs) built by one helper in `crates/omsi-sim/tests/support/vehicles.rs`, plus
   `[depot_design_travel]` on demand ([contracts/test-bus.md](contracts/test-bus.md))
-  *(phase 3: `v1_tuned(hz, zeta)`; the typed variants with phase 4)*
+  *(done: `v1_tuned(hz, zeta)` and `v1_typed(kind, hz, design_travel)`)*
 - [x] T017 [P] [ph 3] Two-stage closed forms (body bounce, pitch and roll on suspension in series with
   tyres; axle hop `sqrt((k + k_t) / m_s)`) in `crates/omsi-sim/tests/support/closed_form.rs`
 
@@ -248,30 +249,30 @@ inputs; V1 with no entry (T8-8 to T8-13).
 
 ### Tests for User Story 4
 
-- [ ] T036 [P] [US4] [ph 4] T8-8: V1-air at sf 1 with springs 0.9–1.8 Hz, every strut at
+- [x] T036 [P] [US4] [ph 4] T8-8: V1-air at sf 1 with springs 0.9–1.8 Hz, every strut at
   0.118 ± 0.005 m (SC-011)
-- [ ] T037 [P] [US4] [ph 4] T8-9: sf 0.55 drops `0.45 · P0 / k` ± 5 %, back to 0.118; +3 t at sf 1
+- [x] T037 [P] [US4] [ph 4] T8-9: sf 0.55 drops `0.45 · P0 / k` ± 5 %, back to 0.118; +3 t at sf 1
   sinks `ΔW / k` and the engine does not lift it (SC-012, FR-021)
-- [ ] T038 [P] [US4] [ph 4] T8-10: V1-leaf, small sine below breakaway moves < 1 mm, large one shows a
+- [x] T038 [P] [US4] [ph 4] T8-10: V1-leaf, small sine below breakaway moves < 1 mm, large one shows a
   loop of width `2 · F_c` ± 10 % (SC-013)
-- [ ] T039 [P] [US4] [ph 4] T8-12: `[depot_design_travel]` 0.08 and 0.15 → struts at that travel
+- [x] T039 [P] [US4] [ph 4] T8-12: `[depot_design_travel]` 0.08 and 0.15 → struts at that travel
   ± 5 mm; T8-13: V1-mixed stands at t0 and only the air part drops at sf 0.55 (SC-015, FR-023)
-- [ ] T040 [P] [US4] [ph 4] T8-16 second half in `tests/suspension_scripts.rs`: `Axle_DesignTravel_{a}`
+- [x] T040 [P] [US4] [ph 4] T8-16 second half in `tests/suspension_scripts.rs`: `Axle_DesignTravel_{a}`
   reads `−t0` on air and mixed axles, 0 on others (FR-025)
 
 ### Implementation for User Story 4
 
-- [ ] T041 [US4] [ph 4] Laws `Air` (research R-7, `P0 = P_rest_side − m_s · g`), `Leaf` (R-9, Fancher
+- [x] T041 [US4] [ph 4] Laws `Air` (research R-7, `P0 = P_rest_side − m_s · g`), `Leaf` (R-9, Fancher
   envelope, `F_c = LEAF_FRICTION_SHARE · P_rest_strut`, `β = LEAF_BETA`) and `Mixed` (R-10,
   `k_steel = min(share · P0 / t0, k)` + log when it bites) in `depot/suspension.rs`; `Coil` and no
   entry stay `Linear`, `LeafCoil` is `Leaf`
-- [ ] T042 [US4] [ph 4] Pick each side's law from `Axle::suspension` / `steel_share` and `t0` from
+- [x] T042 [US4] [ph 4] Pick each side's law from `Axle::suspension` / `steel_share` and `t0` from
   `Vehicle::design_travel` (else `DESIGN_TRAVEL_REF`) in `implementation/body.rs`; a design travel on
   a vehicle without air or mixed axles changes nothing
-- [ ] T043 [US4] [ph 4] Rest placement for air and mixed sides at `t0` in
+- [x] T043 [US4] [ph 4] Rest placement for air and mixed sides at `t0` in
   `RigidBody::place` (research R-14)
-- [ ] T044 [US4] [ph 4] Fill `Axle_DesignTravel_{a}` with `−t0` on air and mixed axles (T009's writer)
-- [ ] T045 [US4] [ph 4] Timing after the phase with `handling --bench` against T001 in the PR
+- [x] T044 [US4] [ph 4] Fill `Axle_DesignTravel_{a}` with `−t0` on air and mixed axles (T009's writer)
+- [x] T045 [US4] [ph 4] Timing after the phase with `handling --bench` against T001 in the PR
   (SC-009); `D-10` status, **Unreleased** line in `CHANGELOG.md` (air buses stand at the design
   travel; `[depot_design_travel]` per vehicle), PR with `physics-delta`
 

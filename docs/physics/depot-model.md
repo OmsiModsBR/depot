@@ -664,9 +664,9 @@ it.
 - **Basis:** *physics* (two-stage model, measured tyre stiffness, preloaded air spring, leaf
   friction envelope), *estimated* (unsprung masses, tyre damping, leaf friction and its length,
   the mixed default), *reference look* (the design travel 0.118 m).
-- **Status:** in the game, Project Depot Physics only, with the linear law on every axle (spec
-  008 phase 3); the air, leaf and mixed laws and the design travel are planned (phase 4). Checked by
-  `tests/physics_unsprung_depot.rs`. OMSI 2 and Classic keep `C-3`: the strut stands on the ground.
+- **Status:** in the game, Project Depot Physics only (spec 008). Checked by
+  `tests/physics_unsprung_depot.rs` and `tests/physics_suspension_laws.rs`; the leaf friction and
+  the unsprung masses are estimates still to be checked in the game. OMSI 2 and Classic keep `C-3`: the strut stands on the ground.
 
 **The axle between the road and the body.** Each side of each axle is a mass `m_s` (half the
 axle's) that moves along the body's up axis by the strut travel `s` (positive into the body). It
@@ -715,7 +715,8 @@ the same. On an air side `s_f` is the spring's pressure over its nominal one:
 at 1 the empty side stands at the design travel `t0`, and the engine never levels or kneels; the
 scripts do, through `s_f`. `t0` is `[depot_design_travel]` (metres, `0 ≤ t0 < 0.24`) or 0.118 m,
 the sag of a 1.45 Hz spring under `C-3`. A mixed side's `share` is `achse_steel_share` (0.5 by
-default); `s_f` acts on its air part only.
+default); `s_f` acts on its air part only. `P0` follows the side's rest load as the train's
+joints share it (`C-9`), and so does the tyre's static deflection `δ_0`.
 
 The leaves' friction follows the travel (Fancher's envelope):
 

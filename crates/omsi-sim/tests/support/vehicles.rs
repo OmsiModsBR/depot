@@ -175,6 +175,21 @@ pub fn v1_tuned(hz: f32, zeta: f32) -> Vec<Vehicle> {
     defs
 }
 
+/// V1 with both axles of one suspension type (`achse_suspension`; `None`: no entry) and
+/// calculator springs at `hz`; `[depot_design_travel]` when given (spec 008, T016).
+pub fn v1_typed(
+    kind: Option<omsi_vehicle::SuspensionType>,
+    hz: f32,
+    design_travel: Option<f32>,
+) -> Vec<Vehicle> {
+    let mut defs = v1_tuned(hz, 0.3);
+    for a in defs[0].axles.iter_mut() {
+        a.suspension = kind;
+    }
+    defs[0].design_travel = design_travel;
+    defs
+}
+
 /// V2: a 6x2 rigid bus, 15 m; steered front axle, driven middle axle, steered tag axle.
 pub fn v2_rigid_6x2() -> Vec<Vehicle> {
     vec![conformance_section(&Section {

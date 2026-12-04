@@ -1,6 +1,6 @@
 //! A wheel of the body ([`RigidWheel`]), with what reading it gives.
 
-use super::WallFace;
+use super::{SuspensionLaw, WallFace};
 use glam::Vec3;
 
 #[derive(Debug, Clone)]
@@ -74,14 +74,15 @@ pub struct RigidWheel {
     /// any other side.
     pub(crate) design_travel: f32,
     /// `D-10` (0 under Classic, whose strut stands on the ground): the side's own mass (kg, half
-    /// the axle's), its tyre's vertical stiffness (N/m) and damping (N s/m), the tyre's static
-    /// deflection (m, inside the file's radius) and the body's speed along its up axis at the
-    /// side the substep before (m/s).
+    /// the axle's), its tyre's vertical stiffness (N/m) and damping (N s/m), and the body's speed
+    /// along its up axis at the side the substep before (m/s).
     pub(crate) unsprung: f32,
     pub(crate) tyre_k: f32,
     pub(crate) tyre_c: f32,
-    pub(crate) tyre_deflection0: f32,
     pub(crate) point_v_up: f32,
+    /// `D-10`: the side's strut law, and its leaves' friction force (N) now.
+    pub(crate) law: SuspensionLaw,
+    pub(crate) leaf_friction: f32,
 }
 
 impl RigidWheel {
@@ -230,6 +231,11 @@ impl RigidWheel {
     /// The tyre's vertical stiffness (N/m) under Project Depot Physics (`D-10`); 0 under Classic.
     pub fn tyre_k(&self) -> f32 {
         self.tyre_k
+    }
+
+    /// The side's strut law (`D-10`); `Linear` under Classic.
+    pub fn law(&self) -> SuspensionLaw {
+        self.law
     }
 
     /// The faces the tyre is up against.
