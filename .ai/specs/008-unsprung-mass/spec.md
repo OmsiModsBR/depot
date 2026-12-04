@@ -406,9 +406,9 @@ as leaf springs, and with no type entry.
   front suspension, which some low-floor buses have, is modelled as a beam axle; a per-axle choice
   is a later feature if mod authors ask for it. The axle does not pitch, steer or move along the
   vehicle against the body.
-- **Defaults to confirm in `/speckit-plan` research**: a single bus tyre's vertical stiffness of
-  about 0.8 to 1.2 MN/m and a small damping (Cebon 1999; Kong et al. 2014 measured 1.6 MN/m per
-  wheel position on an 11.3 m bus); unsprung masses of about 0.8 t for a steered axle, 1.5 t for a
+- **Defaults (settled in research R-5, R-6)**: a single bus tyre's vertical stiffness of about
+  1.7 MN/m (2.3 MN/m for a twin pair) and a small damping (Magweba 2019; Cebon 1999; Kong et al.
+  2014 measured 1.6 MN/m per wheel position on an 11.3 m bus); unsprung masses of about 0.8 t for a steered axle, 1.5 t for a
   free twin-tyre axle and 1.8 t for a driven axle, as the maintainer's calculator already estimates.
 - **Rest pose**: the file's tyre radius stays the radius the wheel stands on at rest; the tyre's
   static deflection is part of that radius. Axles without a type entry and steel-sprung axles stand

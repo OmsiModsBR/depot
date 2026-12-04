@@ -42,3 +42,5 @@
   read-only design travel variable for scripts (FR-025), calculator design travel field.
 - Default tyre stiffness and unsprung masses are informed guesses from the cited sources;
   `/speckit-plan` research confirms or replaces them.
+- Plan 2026-12-04: research settled the tyre stiffness (1.7 / 2.3 MN/m, Magweba 2019) and replaced
+  the spec's first guess; rule id is `D-10`.
