@@ -263,10 +263,11 @@ travel and rate 0:
   is inside the file radius);
 - air: `s_rest = t0`; mixed: `s_rest = t0` too (both parts balance there by construction).
 
-Today's `D-1` body height is `t = rest_load / (k · sf)`; with the axle mass taken out the strut
-carries less, so `s_rest` is a little shorter. To keep SC-004 (5 mm), the side's unloaded place is
-moved down by `m_s · g / (k · sf)` for axles without a type entry and steel axles: the body then
-stands where it stands today. (For air and mixed, the height is `t0` by definition.)
+Today's `D-1` body height is `t = rest_load / (k · sf)`; with the axle's weight on the tyre the
+strut carries less, so the linear and leaf laws take the side's own weight off the strut:
+`k · sf · s − m_s · g`. At rest the strut then stands at `rest_load / (k · sf)` as today, at any
+`sf`, and the body stands where it stands today (SC-004). The stiffness about rest is still
+`k · sf`. (For air and mixed, the height is `t0` by definition.)
 
 **Rationale**: no bus changes its rest pose when the feature lands, except the air ones, which move to
 their design travel on purpose.

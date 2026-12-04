@@ -28,8 +28,8 @@ Classic never reads these fields.
 
 | Variant | Data | Force on the body (before damper and limits) |
 | --- | --- | --- |
-| `Linear` | — | `k · sf · s` (today's; no entry, `Coil`) |
-| `Leaf` | `f_c`, `beta` | `k · sf · s + F_f` (R-9; also `LeafCoil`) |
+| `Linear` | — | `k · sf · s − m_s · g` (today's, less the axle's weight; no entry, `Coil`) |
+| `Leaf` | `f_c`, `beta` | `k · sf · s − m_s · g + F_f` (R-9; also `LeafCoil`) |
 | `Air` | `p0`, `t0` | `sf · p0 + k · (s − t0)` (R-7) |
 | `Mixed` | `p0`, `t0`, `share`, `k_steel` | `k_steel · s + (1 − share) · sf · p0 + (k − k_steel) · (s − t0)` (R-10) |
 
@@ -43,7 +43,6 @@ Classic never reads these fields.
 | `tyre_deflection0` | `δ_0`, static deflection inside the file radius (R-5) |
 | `travel`, `travel_rate` | `s`, `ṡ`: the strut travel and its rate (R-2) |
 | `leaf_friction` | `F_f`, the leaf pack's friction force (R-9) |
-| `place_offset` | the shift of the unloaded place that keeps today's rest pose (R-14) |
 
 `compression` and `compression_rate` keep their meaning for the scripts and the drawing:
 under Depot they are `travel` and `travel_rate`.

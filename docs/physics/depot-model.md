@@ -2,10 +2,10 @@
 
 Project Depot Physics runs every shared rule of [common-model.md](common-model.md) for the player's
 road vehicle, with the overrides listed here. It holds only changes that **override** a behaviour of
-OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are nine overrides: `D-1`
+OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are ten overrides: `D-1`
 (the plan's decision D2), `D-2`, `D-3`, `D-4`, `D-5` to `D-7` for steerable axles, `D-8` for the
-tyres' forces from their slip (along and across the road), and `D-9` for the damper of a
-pusher's joint. The AI road vehicle is today's Depot AI, `DA-1` to `DA-6`.
+tyres' forces from their slip (along and across the road), `D-9` for the damper of a
+pusher's joint, and `D-10` for the axles' own mass on tyre springs and the suspension types. The AI road vehicle is today's Depot AI, `DA-1` to `DA-6`.
 
 How to read an entry (inputs, outputs, module, basis, status) is explained in the [README](README.md).
 Module paths are under `crates/omsi-sim/src/`. Every rule that differs between the engines is chosen
@@ -26,6 +26,7 @@ themselves are in `physics/implementation/depot/`.
 | [D-7](#d-7-scrub) | scrub of tyres that do not point at the centre of the turn | physics, tuned |
 | [D-8](#d-8-tyre-forces-from-slip-dugoff) | tyre forces from slip (Dugoff), along and across the road | physics, tuned |
 | [D-9](#d-9-the-joint-damper-of-a-pusher) | the joint damper of a pusher, hardening against jackknifing | physics, tuned |
+| [D-10](#d-10-unsprung-axles-tyre-springs-and-suspension-types) | the axles' own mass on tyre springs, and the suspension types (air, leaf, coil, mixed) | physics, estimated |
 | [DA-1](#da-1-path-follower) | path follower | tuned |
 | [DA-2](#da-2-pure-pursuit) | pure pursuit steering | tuned |
 | [DA-3](#da-3-heading) | heading | physics |
@@ -73,6 +74,9 @@ share, used to place the vehicle at rest, with a floor of 0.2 of an even split o
 changing the axles. Under Depot the axle loads follow it. A mod whose springs were sized for the
 origin rule stands differently here: this is the one visible difference between the engines on a
 vehicle at rest.
+
+**With `D-10`.** These empty rest loads, less each axle side's own weight, are also the nominal
+load `P0` an air-sprung side carries at its design travel.
 
 ## D-2. The people aboard move `[cog]` and add to the inertia
 
@@ -201,6 +205,8 @@ Heave, pitch and roll are three spring-damper systems, run in 4 substeps per fra
 
 The pose at rest is the `[ai_deltaheight]` offset plus the sag of each wheel, `min(F_i / k_sag, 0.24)`
 m, with `F_i` the load of the weight shared about `[cog]` (`D-1`).
+
+**With `D-10`.** The payload adds to the sprung body only: the axles' masses never change.
 
 ## D-3. The tyres hold axle by axle, with the turning they must start
 
@@ -642,6 +648,92 @@ and the damper takes the swing out. A pusher pulling away hard at full lock no l
 its stop: the joint keeps near the bend of its track and the bus as a whole runs wide instead. In a
 steady bend the joint does not move and the damper passes nothing: the bend is the same as without
 it.
+
+## D-10. Unsprung axles, tyre springs and suspension types
+
+- **Inputs:** `[mass]`, `[momentofintertia]`, `[cog]`; per axle `achse_feder` (`k`),
+  `achse_daempfer` (`c`), `achse_maxforce` (`F_max`), `achse_maxwidth` and `achse_minwidth` (twin
+  tyres, as `D-8`), `achse_antrieb`, whether it steers (the front axle, or `D-5`), and the optional
+  `achse_suspension` and `achse_steel_share`; the optional `[depot_design_travel]`; per side the
+  script variable `Axle_Springfactor` (`s_f`); the empty rest loads of `D-1`.
+- **Outputs:** per side the strut travel `s` (handed to the scripts as `Axle_Suspension`) and the
+  tyre's load (handed to `C-4`, `C-5`, `C-7`, `D-3` and `D-8`); per axle the script variable
+  `Axle_DesignTravel`; the forces on the body.
+- **Module:** `physics/implementation/depot/suspension.rs`, chosen in
+  `physics/implementation/engine.rs`; the file entries in `omsi-vehicle` (`vehicle.rs`).
+- **Basis:** *physics* (two-stage model, measured tyre stiffness, preloaded air spring, leaf
+  friction envelope), *estimated* (unsprung masses, tyre damping, leaf friction and its length,
+  the mixed default), *reference look* (the design travel 0.118 m).
+- **Status:** planned (spec 008). OMSI 2 and Classic keep `C-3`: the strut stands on the ground.
+
+**The axle between the road and the body.** Each side of each axle is a mass `m_s` (half the
+axle's) that moves along the body's up axis by the strut travel `s` (positive into the body). It
+stands on a tyre spring and carries the strut:
+
+```text
+N_t     = max(0, k_t · (t − s + δ_0) + c_t · (ṫ − ṡ))      capped at F_max      (tyre)
+N_strut = law(s) + c · ṡ                                    limited to [0, F_max]  (strut)
+m_s · (a_p + s̈) = N_t − N_strut − m_s · g_up
+```
+
+`t` is `C-3`'s height of the ground over the side's unloaded place, `δ_0` the tyre's static
+deflection (the side's empty rest load over `k_t`, so the file's radius stays the radius at rest),
+`a_p` the body's acceleration along its up axis at the side, from the substep before, and `g_up` the
+part of gravity along that axis. Both dampers are taken implicitly in `ṡ`, so the stiff tyre stage is
+stable at the 1/240 s substep. The travel stays within `[−0.15 m, 0.24 m]`: at either end the axle
+stops against the body and what it carried goes to the body. The tyre's force, not the strut's, is
+the tyre's load; the strut's force pushes the body. A beam axle's heave and roll are its two sides.
+
+**The sprung body.** The axles follow the body along, across and in yaw, not up and down nor in
+pitch and roll. So the body moves along its up axis with `[mass]` less the axles (the payload of
+`D-2` adds to it), and turns in pitch and roll with `[momentofintertia]` less each side's
+`m_s · d²` about the centre of gravity (at least 0.3 of the file's, reported below); yaw keeps the
+file's.
+
+**Strut laws.** By `achse_suspension` (none, `coil`: the first line):
+
+```text
+linear (none, coil)   law(s) = k · s_f · s − m_s · g
+leaf (leaf, leaf_coil) law(s) = k · s_f · s − m_s · g + F_f
+air                   law(s) = s_f · P0 + k · (s − t0)
+mixed                 law(s) = k_st · s + (1 − share) · s_f · P0 + (k − k_st) · (s − t0)
+                       k_st = min(share · P0 / t0, k)
+P0 = rest load of the side (D-1, empty) − m_s · g
+```
+
+The linear law takes the axle's own weight off the strut, so a bus without entries stands where
+`C-3` stands it, at any `s_f`. On an air side `s_f` is the spring's pressure over its nominal one:
+at 1 the empty side stands at the design travel `t0`, and the engine never levels or kneels; the
+scripts do, through `s_f`. `t0` is `[depot_design_travel]` (metres, `0 ≤ t0 < 0.24`) or 0.118 m,
+the sag of a 1.45 Hz spring under `C-3`. A mixed side's `share` is `achse_steel_share` (0.5 by
+default); `s_f` acts on its air part only.
+
+The leaves' friction follows the travel (Fancher's envelope):
+
+```text
+F_f ← F_env + (F_f − F_env) · exp(−|Δs| / β)
+F_env = +F_c while s grows, −F_c while it shrinks;   F_c = 0.10 · P0
+```
+
+| Value | Default | Basis |
+|---|---|---|
+| `k_t` single tyre / twin pair (`TYRE_K_SINGLE`, `TYRE_K_TWIN`) | 1.7 / 2.3 MN/m | *physics*: Magweba 2019, Kong et al. 2014 |
+| tyre damping ratio (`TYRE_ZETA`) | 0.05 | *estimated*: Cebon 1999 |
+| `m_axle` steered / driven / free twin / free single | 0.8 / 1.8 / 1.5 / 0.9 t, times the rated load over 7.5 / 11.5 / 10 / 7.5 t, within 0.6–1.4, within 0.2–2.5 t | *estimated* |
+| `t0` (`DESIGN_TRAVEL_REF`) | 0.118 m | *reference look* |
+| leaf friction share, length (`LEAF_FRICTION_SHARE`, `LEAF_BETA`) | 0.10, 2 mm | *estimated*: Fancher et al., SAE 800905, 1980; Hryciów et al. 2018 |
+| mixed steel share (`MIXED_STEEL_SHARE`) | 0.5 | *estimated* |
+
+The script variable `Axle_DesignTravel_<n>` reads `−t0` on an air or mixed axle and 0 on the
+others, rewritten every frame, with the sign of `Axle_Suspension`: a levelling script holds the one
+at the other by moving `Axle_Springfactor`. An entry that cannot be read keeps today's law, a share
+outside 0 to 1 is clamped, a design travel out of range falls back to 0.118 m, a steel rate above
+`k` is limited, and each is reported once.
+
+**What it means.** A bump reaches the axle first: it hops quickly in its own 8–15 Hz while the body
+rises later and more gently. The wheels move in their arches against the body. An air-suspended
+bus stands at its design height, sinks softly when people board, and its scripts level and kneel it;
+a leaf-sprung bus sinks with its load and feels stiff over small bumps and gives over large ones.
 
 ## Further `D-*`
 

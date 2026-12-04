@@ -61,11 +61,11 @@ identical.
 
 ### Model document and OMSI 2 check (ph 1)
 
-- [ ] T003 [ph 1] Write `D-10. Unsprung axles, tyre springs and suspension types` in
+- [x] T003 [ph 1] Write `D-10. Unsprung axles, tyre springs and suspension types` in
   `docs/physics/depot-model.md` as [contracts/model-doc.md](contracts/model-doc.md) lays out
   (inputs, outputs, module, basis, status *planned*; equations of research R-2, R-7 to R-10, R-13;
   constants table from [data-model.md](data-model.md); "What it means"), and add its Index row
-- [ ] T004 [P] [ph 1] Add the `C-3` note in `docs/physics/common-model.md` (under Project Depot
+- [x] T004 [P] [ph 1] Add the `C-3` note in `docs/physics/common-model.md` (under Project Depot
   Physics `D-10` replaces the strut's lower end) and the `D-1` / `D-2` notes in
   `docs/physics/depot-model.md` (nominal load `P0`; payload on the sprung body)
 - [ ] T005 [ph 1] Maintainer, in OMSI 2: copy a stock bus, add `[depot_design_travel]`,
@@ -103,7 +103,7 @@ identical.
   `domain/params.rs`, each with its basis in the doc comment (physics / estimate / tuned)
 - [ ] T013 [ph 3] Add `domain/suspension.rs` with `SuspensionLaw` (`Linear`, `Leaf`, `Air`, `Mixed`)
   and the side state fields on `RigidWheel` in `domain/wheel.rs` (`law`, `unsprung`, `tyre_k`,
-  `tyre_c`, `tyre_deflection0`, `travel`, `travel_rate`, `leaf_friction`, `place_offset`); export
+  `tyre_c`, `tyre_deflection0`, `travel`, `travel_rate`, `leaf_friction`); export
   through `domain/mod.rs`
 - [ ] T014 [ph 3] Add `sprung_mass`, `sprung_inertia`, `sprung_cog`, `design_travel` to `RigidBody` in
   `domain/body.rs`; Classic bodies set them equal to the whole body's (no effect)
@@ -153,8 +153,8 @@ strut; the body feels the road only through the strut.
   (`RigidBody::for_engine`): unsprung masses (T015), tyre stiffness single/twin and `c_t`, `δ_0`
   from the side's empty rest load (research R-5), `SuspensionLaw::Linear` for every axle in this phase
 - [ ] T024 [US1] [ph 3] Rest placement in `RigidBody::place` and `place_train` (`implementation/body.rs`,
-  `implementation/train.rs`): each side at `s_rest`, rate 0, and `place_offset` so a bus stands where
-  `D-1` stands it today (research R-14)
+  `implementation/train.rs`): each side at `s_rest`, rate 0; the linear law takes the side's own
+  weight off the strut so a bus stands where `D-1` stands it today (research R-14)
 - [ ] T025 [US1] [ph 3] Wheel in the air: tyre force 0, the side hangs on its strut and weight down
   to `−DROOP`, comes back without a bounce larger than the drop (edge case) in
   `depot/suspension.rs`
@@ -261,7 +261,7 @@ inputs; V1 with no entry (T8-8 to T8-13).
 - [ ] T042 [US4] [ph 4] Pick each side's law from `Axle::suspension` / `steel_share` and `t0` from
   `Vehicle::design_travel` (else `DESIGN_TRAVEL_REF`) in `implementation/body.rs`; a design travel on
   a vehicle without air or mixed axles changes nothing
-- [ ] T043 [US4] [ph 4] Rest placement for air and mixed sides at `t0` (no `place_offset`) in
+- [ ] T043 [US4] [ph 4] Rest placement for air and mixed sides at `t0` in
   `RigidBody::place` (research R-14)
 - [ ] T044 [US4] [ph 4] Fill `Axle_DesignTravel_{a}` with `−t0` on air and mixed axles (T009's writer)
 - [ ] T045 [US4] [ph 4] Timing after the phase with `handling --bench` against T001 in the PR
