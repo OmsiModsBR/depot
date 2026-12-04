@@ -83,6 +83,9 @@ and its stiffness about that height is low.
 - Q: What height does an air-sprung body stand at with the spring at its nominal pressure? → A: the
   sag of OMSI's reference, 11.8 cm (that of a spring of 1.45 Hz), close to how mods look in OMSI 2
   (FR-020).
+- Q: Can a vehicle set its own design travel? → A: yes: a new optional per-vehicle entry in the
+  `.bus` file sets it for every air-sprung or mixed axle of the vehicle; without the entry the
+  game uses the 11.8 cm reference (FR-024).
 
 ### Session 2026-12-03
 
@@ -222,6 +225,9 @@ as leaf springs, and with no type entry.
   on a steel spring, or an axle without a type entry, it scales the spring as today; on a mixed
   axle it acts on the air part only.
 - An air-sprung side in the air: it pushes nothing, as today; its nominal load is kept.
+- A design travel entry that is not a number, is negative, or exceeds the travel the strut's force
+  limit allows: the vehicle uses the 11.8 cm reference and the file is reported (Principle IV).
+- A design travel entry on a vehicle with no air-sprung or mixed axle: it changes nothing.
 - A type entry with an unknown value, or a mixed axle's steel share outside 0 to 1: the axle keeps
   today's law, or the share is clamped, and the file is reported (Principle IV).
 - A very light or very heavy axle in a file, or an axle whose computed unsprung mass is out of the
@@ -296,9 +302,9 @@ as leaf springs, and with no type entry.
   side's nominal load, plus the spring rate (`achse_feder`) times the travel past the design travel.
   The nominal load is the side's static load with the vehicle empty and at rest (`D-1`), worked out
   once when the vehicle appears. The damper and the force limit (`achse_maxforce`) stay as today.
-- **FR-020**: The design travel of an air-sprung side MUST be 11.8 cm, so that with the factor at 1
-  an empty air-sprung bus stands as one with a 1.45 Hz spring stood under the old law, whatever its
-  spring rate.
+- **FR-020**: The reference design travel of an air-sprung side MUST be 11.8 cm, so that with the
+  factor at 1 an empty air-sprung bus stands as one with a 1.45 Hz spring stood under the old law,
+  whatever its spring rate. It applies when the vehicle has no design travel entry (FR-024).
 - **FR-021**: The engine MUST NOT level or kneel on its own. Height, levelling and kneeling stay with
   the vehicle's scripts through `Axle_Springfactor`; on an air-sprung side the factor stands for
   the spring's pressure over its nominal value (1 = nominal).
@@ -310,6 +316,11 @@ as leaf springs, and with no type entry.
 - **FR-023**: A mixed side MUST add a steel spring, linear from zero and carrying the entry's share
   of the nominal load, to an air spring that carries the rest under the law of FR-019; the script's
   factor acts on the air part only. Without a share in the entry, the steel spring MUST carry half.
+- **FR-024**: A vehicle's design travel MUST come from a new optional per-vehicle entry in the
+  `.bus` file, which applies to every air-sprung or mixed axle in that file (each section of an
+  articulated bus has its own file). Without the entry, the game MUST use the reference of FR-020. Steel-sprung axles
+  and axles without a type entry MUST ignore it. The entry MUST be written so that OMSI 2 reads the
+  rest of the file as before, and Classic MUST ignore it.
 
 ### Key Entities
 
@@ -319,6 +330,8 @@ as leaf springs, and with no type entry.
   its force is the tyre's load.
 - **Strut**: today's `C-3` spring and damper, now between the body and the axle side.
 - **Sprung body**: today's rigid body, with `[mass]` less the axles' masses and the inertia of FR-006.
+- **Design travel**: per vehicle, from the optional `.bus` entry of FR-024 or the 11.8 cm reference;
+  shared by every air-sprung or mixed axle of the vehicle.
 - **Suspension type**: per axle, from the optional `.bus` entry: none (today's law), air, mixed (with
   its steel share), leaf, coil, leaf with coil. An air or mixed side keeps its nominal load and design
   travel; a leaf side keeps its friction state (stuck or sliding).
@@ -359,6 +372,9 @@ as leaf springs, and with no type entry.
   friction default within 10 %.
 - **SC-014**: A bus whose axles carry no type entry runs, under Project Depot Physics, exactly as it
   would with the unsprung model alone (the type entries change nothing when absent).
+- **SC-015**: With a design travel entry of 8 cm and of 15 cm, an empty test bus with air-sprung
+  axles and a factor of 1 stands with every strut at that travel ± 5 mm; without the entry it
+  stands at 11.8 cm ± 5 mm.
 
 ## Assumptions
 
@@ -388,8 +404,10 @@ as leaf springs, and with no type entry.
   of the static load (Fancher, Ervin, MacAdam and Winkler, *Measurement and representation of the
   mechanical properties of truck leaf springs*, SAE 800905, 1980; Cebon 1999); the steel share of a
   mixed axle, half by default.
-- **Design travel**: 11.8 cm is OMSI's reference look, not a measurement of any bus; a per-axle
-  design travel is a later feature if mod authors ask for it.
+- **Design travel**: 11.8 cm is OMSI's reference look, not a measurement of any bus, and is only the
+  default; a vehicle sets its own through FR-024. The entry's value is a length in metres, like the
+  file's other axle lengths; its exact keyword is settled in `/speckit-plan`. A per-axle design
+  travel is a later feature if mod authors ask for it.
 - **Lesson from the removed model**: the earlier wheel-mass model floated because of a smoothing
   tyre envelope combined with OMSI-tuned values. This feature keeps today's envelope, adds no
   smoothing of its own, and is judged by SC-005.
@@ -397,4 +415,4 @@ as leaf springs, and with no type entry.
   length), axle steer from suspension motion (roll steer), anti-dive and anti-squat geometry,
   the progressive (non-linear) stiffness of an air spring with its travel, levelling or kneeling done
   by the engine (scripts keep them), a seat or cabin suspension, and `.bus` keys beyond the type
-  entry of FR-018.
+  entry of FR-018 and the design travel entry of FR-024.
