@@ -5,8 +5,8 @@
 
 use crate::physics::domain::params::{
     CORNERING_FALL, CORNERING_LINEAR, HANDOVER_HIGH, HANDOVER_LOW, LONGITUDINAL_PER_LOAD,
-    PEAK_SCALE, SLIDING_GRIP, SLIDING_SHARE, SLIDING_SPEED, SLIP_SPEED_MIN, STEER_COMPLIANCE,
-    TWIN_WIDTH, TYRE_RELAXATION,
+    PEAK_SCALE, SLIDING_GRIP, SLIDING_SHARE, SLIDING_SPEED, SLIP_SPEED_MIN, SLOPE_STEP,
+    STEER_COMPLIANCE, TWIN_WIDTH, TYRE_RELAXATION, WHEEL_RADIUS_MIN,
 };
 
 /// What a tyre passes on: its force along it (`x`, N, forward) and across it (`y`, N, to its
@@ -45,7 +45,8 @@ pub fn kinematic_slip_angle(v_x: f32, v_y: f32) -> f32 {
 /// at any speed and step). A step of `h <= 0` changes nothing; a value that is not finite
 /// starts again from the kinematic one.
 pub fn relax(alpha_lag: f32, alpha_kin: f32, v_x: f32, h: f32) -> f32 {
-    if !(h > 0.0) {
+    // (NaN as well as a step that is not forward)
+    if h.is_nan() || h <= 0.0 {
         return alpha_lag;
     }
     let share = 1.0 - (-v_x.abs() * h / TYRE_RELAXATION).exp();
@@ -110,7 +111,7 @@ pub fn dugoff(
     c_alpha: f32,
     c_s: f32,
 ) -> TyreForce {
-    if !(load > 0.0) || !load.is_finite() || !tan_alpha.is_finite() || !mu_d.is_finite() {
+    if !load.is_finite() || load <= 0.0 || !tan_alpha.is_finite() || !mu_d.is_finite() {
         return TyreForce::default();
     }
     let kappa = if kappa.is_finite() {
@@ -120,7 +121,7 @@ pub fn dugoff(
     };
     let free = 1.0 - kappa.abs();
     let demand = ((c_s * kappa).powi(2) + (c_alpha * tan_alpha).powi(2)).sqrt();
-    if !(demand > 0.0) || !demand.is_finite() {
+    if !demand.is_finite() || demand <= 0.0 {
         return TyreForce::default();
     }
     let lambda = mu_d * load * free / (2.0 * demand);
@@ -203,51 +204,55 @@ pub struct SpinInput {
     pub h: f32,
 }
 
+/// How a wheel turns after a substep (see [`spin_step`]): at a spin (rad/s), or held still by
+/// its brake.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Spin {
+    Turning(f32),
+    Locked,
+}
+
+impl Spin {
+    /// The spin (rad/s): 0 while locked.
+    pub fn omega(self) -> f32 {
+        match self {
+            Spin::Turning(omega) => omega,
+            Spin::Locked => 0.0,
+        }
+    }
+}
+
 /// The wheel's spin after a substep, its tyre passing `force(ω)` along the road (N, forward):
 /// the drive turns it, the brake holds it like Coulomb friction (never turning it back: a wheel
-/// it stops stays at 0 while the drive and the tyre's pull do not beat it), and the tyre's force
-/// turns it back, as the axle's existing slipping wheel turns (`inertia_inv` per newton at the
-/// ground). Semi-implicit in the tyre's force (its slope in `ω` at the start of the substep),
-/// so that a light wheel stays stable at any substep.
-pub fn spin_step(s: SpinInput, force: impl Fn(f32) -> f32) -> f32 {
-    let r = s.radius.max(0.05);
+/// it stops stays locked while the drive and the tyre's pull do not beat it), and the tyre's
+/// force turns it back, as the axle's existing slipping wheel turns (`inertia_inv` per newton at
+/// the ground). Semi-implicit in the tyre's force (its slope in `ω` at the start of the
+/// substep), so that a light wheel stays stable at any substep.
+pub fn spin_step(s: SpinInput, force: impl Fn(f32) -> f32) -> Spin {
+    let r = s.radius.max(WHEEL_RADIUS_MIN);
     let a = s.h.max(0.0) * s.inertia_inv.max(0.0);
-    // (the force and its slope in `ω` at `from`, the slope one-sided over a millimetre a
-    // second of tread speed)
+    // (the force and its slope in `ω` at `from`, the slope one-sided over `SLOPE_STEP` of
+    // tread speed)
     let step = |from: f32, f0: f32, brake: f32| {
-        let d = 1e-3 / r;
+        let d = SLOPE_STEP / r;
         let slope = ((force(from + d) - f0) / d).max(0.0);
         from + a * (s.drive - brake - f0) / (1.0 + a * slope)
     };
-    let next = if s.omega != 0.0 {
-        let next = step(s.omega, force(s.omega), s.brake * s.omega.signum());
-        if next.signum() == s.omega.signum() || s.brake <= 0.0 {
-            Some(next)
-        } else {
-            None
-        }
-    } else {
-        None
-    };
+    let turning = (s.omega != 0.0)
+        .then(|| step(s.omega, force(s.omega), s.brake * s.omega.signum()))
+        .filter(|next| next.signum() == s.omega.signum() || s.brake <= 0.0);
     // standing (or stopped by the brake within the substep): it turns only when the drive and
     // the tyre's pull beat the brake, and then the brake holds against that
-    let next = next.unwrap_or_else(|| {
+    let next = turning.or_else(|| {
         let f0 = force(0.0);
         let net = s.drive - f0;
         if net.abs() <= s.brake {
-            0.0
-        } else {
-            let next = step(0.0, f0, s.brake * net.signum());
-            if next.signum() == net.signum() {
-                next
-            } else {
-                0.0
-            }
+            return None;
         }
+        Some(step(0.0, f0, s.brake * net.signum())).filter(|next| next.signum() == net.signum())
     });
-    if next.is_finite() {
-        next
-    } else {
-        0.0
+    match next {
+        Some(omega) if omega.is_finite() => Spin::Turning(omega),
+        _ => Spin::Locked,
     }
 }

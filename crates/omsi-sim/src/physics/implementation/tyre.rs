@@ -2,7 +2,7 @@
 //! standing tyres (`RigidBody::prepare`); across it OMSI's holding or sliding, solved as an
 //! impulse on each tyre (`RigidBody::lateral_start`, `lateral_pass`, `lateral_end`).
 
-use super::engine::{AcrossLoad, SlipTyre};
+use super::engine::AcrossLoad;
 use super::ground::{track_walls, tyre_line};
 use super::wheel::{sign, TyreFrame};
 use crate::physics::domain::params::{
@@ -44,6 +44,9 @@ pub struct Substep {
     pub(super) force: Vec3,
     pub(super) torque: Vec3,
     pub(super) contacts: Vec<Contact>,
+    /// How much of the tyre forces from slip act this substep (`D-8`): one weight for the
+    /// forces along (`prepare`) and across (`lateral_start`).
+    pub(super) slip_weight: f32,
 }
 
 /// The tyres' hold across over a substep, solved as a constraint on each tyre: the body's
@@ -340,8 +343,16 @@ impl RigidBody {
             }));
         }
         // (over the handover band the wheels turn by their tyres' slip and pass its force,
-        // `D-8`: `weight` of it, the rest as above)
+        // `D-8`: `weight` of it, the rest as above; under it, and a wheel in the air, the tyre
+        // starts again)
         let weight = self.rules.slip_weight(self.velocity.dot(body_fwd));
+        if weight <= 0.0 {
+            self.rules.tyres_restart(0..self.wheels.len());
+        } else {
+            let wheels = &self.wheels;
+            self.rules
+                .tyres_restart((0..wheels.len()).filter(|&i| !wheels[i].on_ground));
+        }
         // (the tyres' pull along the body, for the pitch lever below)
         let mut long_sum = 0.0f32;
         for (k, c) in contacts.iter().enumerate() {
@@ -352,7 +363,8 @@ impl RigidBody {
             let max_f = c.mu * c.grip;
             f_long = f_long.clamp(-max_f, max_f);
             if let Some(i) = c.wheel {
-                match self.rules.force_along(&mut self.wheels[i], c, weight, h) {
+                let v_y = (self.velocity + omega_world.cross(c.r)).dot(c.right);
+                match self.rules.tyre_step(&mut self.wheels[i], c, v_y, weight, h) {
                     Some(f) => f_long = weight * f + (1.0 - weight) * f_long,
                     None => self.wheels[i].advance_spin(c, f_long, h),
                 }
@@ -379,6 +391,7 @@ impl RigidBody {
             torque.x += long_sum * r;
         }
         (s.rot, s.body_fwd, s.towed, s.force, s.torque) = (rot, body_fwd, towed, force, torque);
+        s.slip_weight = weight;
     }
 
     /// The tyres' hold across (see [`Self::lateral_pass`]) set up over the substep: the
@@ -393,8 +406,8 @@ impl RigidBody {
         // the tyres' forces from their slip, over the handover band (`D-8`): they act at the
         // ground with their whole lever, and the body moves by them before the hold below
         let v_fwd = self.velocity.dot(body_fwd);
-        let weight = self.rules.slip_weight(v_fwd);
-        let sliding = self.slip_forces(s, h, weight, l);
+        let weight = s.slip_weight;
+        let sliding = self.slip_forces(s, weight, l);
         let (force, torque) = (force + l.slip_force, torque + l.slip_torque);
         let along = force.dot(body_fwd);
         let v = self.velocity + ((force - body_fwd * along) / m + body_fwd * (along / mt)) * h;
@@ -547,46 +560,29 @@ impl RigidBody {
         (l.joint_p, l.joint_l, l.jointed) = (Vec3::ZERO, Vec3::ZERO, false);
     }
 
-    /// The tyres' forces across from their slip (`D-8`), `weight` of them, into `l` (see
-    /// [`Lateral::slip_weight`]); whether any tyre slides. Under the band (and in
-    /// OMSI Classic) none, and every tyre starts its slip angle again once the band is reached.
-    fn slip_forces(&mut self, s: &Substep, h: f32, weight: f32, l: &mut Lateral) -> bool {
+    /// The tyres' forces across from their slip (`D-8`), `weight` of them, as their tyres'
+    /// step in `prepare` gave them, into `l` (see [`Lateral::slip_weight`]); whether any tyre
+    /// slides. Under the band (and in OMSI Classic) none.
+    fn slip_forces(&self, s: &Substep, weight: f32, l: &mut Lateral) -> bool {
         let (rot, contacts) = (s.rot, &s.contacts);
         l.slip_weight = weight;
         l.slip_tyres.clear();
+        l.slip_across.clear();
         (l.slip_force, l.slip_torque) = (Vec3::ZERO, Vec3::ZERO);
         if weight <= 0.0 {
-            l.slip_across.clear();
-            self.rules.tyres_restart(0..self.wheels.len());
             return false;
         }
-        // (a wheel off the ground passes nothing and starts again when it lands)
-        let wheels = &self.wheels;
-        self.rules
-            .tyres_restart((0..wheels.len()).filter(|&i| !wheels[i].on_ground));
         l.slip_tyres.extend((0..contacts.len()).filter(|&k| {
             let c = &contacts[k];
             c.lateral && c.grip > 0.0 && c.wheel.is_some()
         }));
-        let (velocity, omega) = (self.velocity, rot.mul_vec3(self.omega));
-        let sliding = self.rules.forces_across(
-            l.slip_tyres.iter().filter_map(|&k| {
-                let c = &contacts[k];
-                let at = velocity + omega.cross(c.r);
-                Some(SlipTyre {
-                    wheel: c.wheel?,
-                    load: c.grip,
-                    mu: c.mu,
-                    v_x: at.dot(c.fwd),
-                    v_y: at.dot(c.right),
-                })
-            }),
-            h,
-            &mut l.slip_across,
-        );
+        let mut sliding = false;
         let inv = rot.inverse();
-        for (&k, &f) in l.slip_tyres.iter().zip(&l.slip_across) {
+        for &k in &l.slip_tyres {
             let c = &contacts[k];
+            let (f, slides) = c.wheel.map_or((0.0, false), |i| self.rules.tyre_across(i));
+            sliding |= slides;
+            l.slip_across.push(f);
             let f_world = c.right * (weight * f);
             l.slip_force += f_world;
             l.slip_torque += inv.mul_vec3(c.r).cross(inv.mul_vec3(f_world));

@@ -2,7 +2,7 @@
 //! as OMSI keeps it.
 
 use super::tyre::Contact;
-use crate::physics::domain::params::{DROOP, SLIP_MARGIN, STANDING};
+use crate::physics::domain::params::{DROOP, SLIP_MARGIN, STANDING, WHEEL_RADIUS_MIN};
 use crate::physics::domain::RigidWheel;
 use glam::{DVec3, Quat, Vec3};
 
@@ -23,7 +23,7 @@ impl RigidWheel {
     /// slipping one turns by its drive, its brake and the sliding friction, locks when the
     /// brake stops it, and grips again when its speed crosses the ground's.
     pub(super) fn advance_spin(&mut self, c: &Contact, f_long_wanted: f32, h: f32) {
-        let r = self.radius.max(0.05);
+        let r = self.radius.max(WHEEL_RADIUS_MIN);
         let ground = c.v_long / r;
         let mu_n = c.mu * c.grip;
         if !self.slipping {

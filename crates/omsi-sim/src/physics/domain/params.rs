@@ -161,6 +161,12 @@ pub const HANDOVER_HIGH: f32 = 3.0;
 /// The least speed (m/s) a tyre's slips are measured against, so that they stay finite at a
 /// standstill (where the handover gives `D-8` no weight anyway). *tuned*
 pub const SLIP_SPEED_MIN: f32 = 1.0;
+/// The tread speed (m/s) over which a wheel's spin step measures how its tyre's force along
+/// grows with the spin (`D-8`). *tuned*
+pub const SLOPE_STEP: f32 = 1e-3;
+/// The least wheel radius (m) a wheel's turning divides by: a guard for a file without one.
+/// *fallback*
+pub const WHEEL_RADIUS_MIN: f32 = 0.05;
 
 // The ground under a tyre.
 
@@ -271,8 +277,8 @@ pub(in crate::physics) mod fallbacks {
     pub const DEFAULT_COG_HEIGHT: f32 = 1.0;
 }
 
-/// `D-9`: the damping of an articulated bus's joint against its bending rate (N m s/rad),
-/// the hydraulic damper every articulated bus has. *tuned*
+/// `D-9`: the damping of a pusher's joint against its bending rate (N m s/rad), the hydraulic
+/// damper at a pusher's turntable. *tuned*
 pub const JOINT_DAMPING: f32 = 250_000.0;
 /// `D-9`: the speeds (m/s) between which the joint's damper grows from nothing to
 /// `JOINT_DAMPING` (20 and 40 km/h): a manoeuvring bus bends freely. *tuned*
@@ -282,5 +288,5 @@ pub const JOINT_DAMPING_SPEEDS: (f32, f32) = (5.56, 11.1);
 pub const JOINT_BLOCK_DAMPING: f32 = 10_000_000.0;
 /// `D-9`: how far (rad) the bend may pass the one the track asks for before the damper hardens
 /// (3 degrees), and over how much more (rad) it hardens fully (5 degrees). *tuned*
-pub const JOINT_BLOCK_MARGIN: f32 = 0.052;
-pub const JOINT_BLOCK_RAMP: f32 = 0.087;
+pub const JOINT_BLOCK_MARGIN: f32 = 3.0_f32.to_radians();
+pub const JOINT_BLOCK_RAMP: f32 = 5.0_f32.to_radians();

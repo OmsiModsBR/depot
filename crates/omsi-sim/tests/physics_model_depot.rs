@@ -148,7 +148,7 @@ per_vehicle! {
 // ---------------------------------------------------------------------------------------------
 
 mod tyres {
-    use super::support::manoeuvre::{hold_speed, run, tail_mean};
+    use super::support::manoeuvre::{hold_speed, run, tail_mean, Abs};
     use super::support::model::{build, launch, settled, step, DT};
     use super::support::vehicles::{v1_solo_4x2, v6_coach};
     use glam::Vec3;
@@ -161,7 +161,6 @@ mod tyres {
         longitudinal_slip, relax, spin_step, tyre_cornering_stiffness, tyre_force, tyres_per_side,
         SpinInput, TyreInput,
     };
-    use omsi_sim::testing::physics::RigidBodyInternals;
     use omsi_vehicle::Vehicle;
 
     const G: f32 = 9.81;
@@ -720,52 +719,6 @@ mod tyres {
         assert!(moved < 0.01, "moved {moved} m");
     }
 
-    /// The test ABS of contract test-coach.md: each wheel's brake opens while the wheel turns
-    /// under 80 % of the road's speed and closes again above 95 %.
-    struct Abs {
-        open: Vec<Vec<bool>>,
-    }
-
-    impl Abs {
-        fn new(bodies: &[RigidBody]) -> Abs {
-            Abs {
-                open: bodies
-                    .iter()
-                    .map(|b| vec![false; b.wheels().len()])
-                    .collect(),
-            }
-        }
-
-        fn brakes(&mut self, bodies: &[RigidBody], full: &[Vec<f32>]) -> Vec<Vec<f32>> {
-            bodies
-                .iter()
-                .zip(&mut self.open)
-                .zip(full)
-                .map(|((b, open), full)| {
-                    let road = b.forward_speed().abs();
-                    b.wheels()
-                        .iter()
-                        .zip(open.iter_mut())
-                        .zip(full)
-                        .map(|((w, o), &f)| {
-                            let turning = w.spin().abs() * w.radius();
-                            if turning < 0.8 * road {
-                                *o = true;
-                            } else if turning > 0.95 * road {
-                                *o = false;
-                            }
-                            if *o {
-                                0.0
-                            } else {
-                                f
-                            }
-                        })
-                        .collect()
-                })
-                .collect()
-        }
-    }
-
     /// A coach driven at `v` m/s with the steering at `steer` (0 for straight on), held there
     /// for `settle` s, then braked with every wheel's brake at twice its static load (enough to
     /// lock it), through the test ABS or not, until it stops or `secs` s pass: each frame after
@@ -914,7 +867,8 @@ mod tyres {
                         h,
                     },
                     force,
-                );
+                )
+                .omega();
                 assert!(next.is_finite() && next >= 0.0, "{v} m/s: spin {next}");
                 let change = next - omega;
                 if change * last_change < 0.0 && change.abs() > 1e-3 {
