@@ -2,10 +2,11 @@
 //! on its strut - OMSI's spring on the ground under the wheel -, the tyres on the ground handed
 //! on as contacts.
 
+use super::depot;
 use super::tyre::Contact;
 use super::wheel::{sign, TyreFrame};
 use crate::physics::domain::params::{
-    BUMP, CLIMB, DROOP, OMSI_PROBE_HEIGHT, STEP_LOAD_MAX, WALL_C, WALL_K,
+    BUMP, CLIMB, DROOP, GRAVITY, OMSI_PROBE_HEIGHT, STEP_LOAD_MAX, WALL_C, WALL_K,
 };
 use crate::physics::domain::{GroundProbe, RigidBody};
 use glam::{DVec3, Vec3};
@@ -33,6 +34,7 @@ impl RigidBody {
         let n_wheels = self.wheels.len().max(1) as f32;
         let (position, cog) = (self.position, self.cog);
         let omega_world = rot.mul_vec3(self.omega);
+        let unsprung = self.rules.engine().unsprung_axles();
         for (i, w) in self.wheels.iter_mut().enumerate() {
             let TyreFrame {
                 fwd,
@@ -85,28 +87,46 @@ impl RigidBody {
                 w.ground_z = g;
                 w.ground_seen = true;
             }
-            let r_out = rot.mul_vec3(w.attach - self.cog + Vec3::new(w.lever, 0.0, 0.0));
-            let v_up = (self.velocity + omega_world.cross(r_out)).dot(up);
-            let mut n = 0.0f32;
-            if let Some(t) = t {
-                let spring = k * t;
-                if spring >= 0.0 {
-                    n = (spring - w.damper * v_up).min(w.max_force);
-                }
-            }
-            let travel = t.unwrap_or(-DROOP);
-            let full = if k > 1.0 { w.max_force / k } else { BUMP };
-            w.compression_rate = if w.touch.is_some() {
-                (travel.clamp(-DROOP, full) - w.compression) / h
+            let (n, tyre_f) = if unsprung {
+                // `D-10`: the strut pushes on the axle's side, which stands on its tyre
+                let r_side = rot.mul_vec3(w.attach - self.cog);
+                let v_side = (self.velocity + omega_world.cross(r_side)).dot(up);
+                let side = depot::suspension::side_step(w, t, v_side, GRAVITY * up.z, h);
+                // (the side's own weight along the body's up axis is its tyre's to carry, not
+                // the body's: the body's gravity, which acts on the whole mass at the centre,
+                // gives it back where the side is)
+                let weight = w.unsprung * GRAVITY * up.z;
+                *force += up * weight;
+                *torque += (w.attach - self.cog).cross(Vec3::Z * weight);
+                w.touch = t;
+                w.on_ground = side.tyre > 0.0;
+                w.load = side.tyre;
+                (side.strut, side.tyre)
             } else {
-                0.0
+                let r_out = rot.mul_vec3(w.attach - self.cog + Vec3::new(w.lever, 0.0, 0.0));
+                let v_up = (self.velocity + omega_world.cross(r_out)).dot(up);
+                let mut n = 0.0f32;
+                if let Some(t) = t {
+                    let spring = k * t;
+                    if spring >= 0.0 {
+                        n = (spring - w.damper * v_up).min(w.max_force);
+                    }
+                }
+                let travel = t.unwrap_or(-DROOP);
+                let full = if k > 1.0 { w.max_force / k } else { BUMP };
+                w.compression_rate = if w.touch.is_some() {
+                    (travel.clamp(-DROOP, full) - w.compression) / h
+                } else {
+                    0.0
+                };
+                w.compression = travel.clamp(-DROOP, full);
+                w.touch = t;
+                let on = t.is_some_and(|t| k * t >= 0.0);
+                w.on_ground = on;
+                w.load = n.max(0.0);
+                let tyre_f = if on { n.max(0.0) } else { 0.0 };
+                (n, tyre_f)
             };
-            w.compression = travel.clamp(-DROOP, full);
-            w.touch = t;
-            let on = t.is_some_and(|t| k * t >= 0.0);
-            w.on_ground = on;
-            w.load = n.max(0.0);
-            let tyre_f = if on { n.max(0.0) } else { 0.0 };
             // the strut's force turns the body about its length from the outer width, not
             // from where the tyre stands (see `RigidWheel::lever`): body x cross body z
             *torque += Vec3::new(0.0, -w.lever * n, 0.0);

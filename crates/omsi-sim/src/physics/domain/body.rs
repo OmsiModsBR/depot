@@ -133,6 +133,10 @@ pub struct RigidBody {
     /// two (see `RigidBody::shown_origin`), so that its motion on screen stays smooth while a
     /// frame runs one substep and the next two.
     pub(crate) unstepped: f32,
+    /// `D-10`: the axles' mass (kg) and their share of the pitch and roll inertia (kg m²), which
+    /// the body moves without along its up axis and in pitch and roll; 0 under Classic.
+    pub(crate) axle_mass: f32,
+    pub(crate) axle_inertia: Vec3,
     pub(crate) last_position: DVec3,
     pub(crate) last_orientation: Quat,
 }

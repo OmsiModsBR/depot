@@ -8,7 +8,7 @@ use super::train::step_train;
 use super::tyre::Substep;
 use crate::collision::Obb;
 use crate::physics::domain::params::{
-    BODY_DAMPING, BUMP, DRY_GRIP, GRAVITY, OMSI_FRAME, SUBSTEP_DT, TIP_OVER,
+    BODY_DAMPING, BUMP, DRY_GRIP, GRAVITY, INERTIA_FLOOR_SHARE, OMSI_FRAME, SUBSTEP_DT, TIP_OVER,
 };
 use crate::physics::domain::{
     BodyInputs, Engine, EngineState, Ground, GroundProbe, Payload, PhysicsSpec, RigidBody,
@@ -82,6 +82,11 @@ impl RigidBody {
                     walls: Vec::new(),
                     step_force: 0.0,
                     design_travel: 0.0,
+                    unsprung: 0.0,
+                    tyre_k: 0.0,
+                    tyre_c: 0.0,
+                    tyre_deflection0: 0.0,
+                    point_v_up: 0.0,
                 });
                 wheel_axle.push(ai);
             }
@@ -89,7 +94,7 @@ impl RigidBody {
         for (w, a) in wheels.iter_mut().zip(&wheel_axle) {
             w.rest_load = spec.rest_loads.get(*a).copied().unwrap_or(0.0);
         }
-        RigidBody {
+        let mut body = RigidBody {
             rules: EngineState::new(
                 engine,
                 spec.rot_pnt_long,
@@ -140,7 +145,11 @@ impl RigidBody {
             unstepped: 0.0,
             last_position: DVec3::ZERO,
             last_orientation: Quat::IDENTITY,
-        }
+            axle_mass: 0.0,
+            axle_inertia: Vec3::ZERO,
+        };
+        engine.fit_axles(&mut body, def);
+        body
     }
 
     /// The body leads its vehicle: its front axle is the driver's, so a steerable axle
@@ -180,6 +189,7 @@ impl RigidBody {
             w.compression = w.rest_compression().min(BUMP);
             w.compression_rate = 0.0;
             w.touch = None;
+            w.point_v_up = 0.0;
         }
         // standing: the ground holds the body up against gravity
         self.accel_body = Vec3::new(0.0, 0.0, GRAVITY);
@@ -243,6 +253,10 @@ impl RigidBody {
             engine.loaded_body((self.empty_cog, self.empty_mass, self.empty_inertia), load);
         self.inertia = inertia;
         self.move_cog(cog);
+        if self.axle_mass > 0.0 {
+            // (`D-10`: the axles' share of pitch and roll about the new centre)
+            self.axle_inertia = super::depot::suspension::axle_inertia(self);
+        }
     }
 
     /// Puts the centre of gravity at `cog` (body frame) with the model origin and the motion
@@ -492,16 +506,44 @@ impl RigidBody {
     pub(super) fn integrate(&mut self, s: &Substep, h: f32, accel_sum: &mut Vec3) {
         (self.last_position, self.last_orientation) = (self.position, self.orientation);
         let (rot, body_fwd, towed, force, torque) = (s.rot, s.body_fwd, s.towed, s.force, s.torque);
-        let along = force.dot(body_fwd);
-        let acc = (force - body_fwd * along) / self.mass + body_fwd * (along / (self.mass + towed));
+        let acc = if self.axle_mass > 0.0 {
+            // (`D-10`: along its up axis the body moves without its axles, whose weight the
+            // tyres carry (taken off in `wheel_contacts`); along and across the road, with them)
+            let up = rot.mul_vec3(Vec3::Z);
+            let f_up = force.dot(up);
+            let flat = force - up * f_up;
+            let along = flat.dot(body_fwd);
+            (flat - body_fwd * along) / self.mass
+                + body_fwd * (along / (self.mass + towed))
+                + up * (f_up / (self.mass - self.axle_mass))
+        } else {
+            let along = force.dot(body_fwd);
+            (force - body_fwd * along) / self.mass + body_fwd * (along / (self.mass + towed))
+        };
         *accel_sum += rot.inverse().mul_vec3(acc - Vec3::new(0.0, 0.0, -GRAVITY));
         self.velocity += acc * h;
         self.position += (self.velocity * h).as_dvec3();
-        let iw = self.inertia * self.omega;
-        let omega_dot = (torque - self.omega.cross(iw)) / self.inertia;
+        let inertia = self.sprung_inertia();
+        let iw = inertia * self.omega;
+        let omega_dot = (torque - self.omega.cross(iw)) / inertia;
         self.omega += omega_dot * h;
         let dq = Quat::from_scaled_axis(rot.mul_vec3(self.omega) * h);
         self.orientation = (dq * rot).normalize();
+    }
+
+    /// The inertia the body turns with: under `D-10` the axles' share is taken out of pitch and
+    /// roll (at least `INERTIA_FLOOR_SHARE` of it kept); yaw keeps it, the axles turn with the
+    /// body.
+    pub(crate) fn sprung_inertia(&self) -> Vec3 {
+        if self.axle_mass <= 0.0 {
+            return self.inertia;
+        }
+        let floor = self.inertia * INERTIA_FLOOR_SHARE;
+        Vec3::new(
+            (self.inertia.x - self.axle_inertia.x).max(floor.x),
+            (self.inertia.y - self.axle_inertia.y).max(floor.y),
+            self.inertia.z,
+        )
     }
 
     /// The end of a substep: OMSI's damping of pitch and roll over it, and the safety net

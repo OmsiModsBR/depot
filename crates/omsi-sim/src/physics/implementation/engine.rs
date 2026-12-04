@@ -33,6 +33,23 @@ impl Engine {
         }
     }
 
+    /// Whether each side of an axle is a mass of its own on a tyre spring under the strut
+    /// (`D-10`); OMSI Classic's strut stands on the ground (`C-3`).
+    pub(in crate::physics) fn unsprung_axles(self) -> bool {
+        match self {
+            Engine::Classic => false,
+            Engine::Depot => true,
+        }
+    }
+
+    /// Gives the axles of `body` their mass and tyre springs (`D-10`); Classic has none.
+    pub(in crate::physics) fn fit_axles(self, body: &mut RigidBody, def: &Vehicle) {
+        match self {
+            Engine::Classic => {}
+            Engine::Depot => depot::suspension::fit_axles(body, def),
+        }
+    }
+
     /// The static load on each wheel of each axle (N): the weight shared about the model's
     /// origin (`K-1`) or about `[cog]` (`D-1`).
     pub(in crate::physics) fn wheel_rest_loads(self, def: &Vehicle) -> Vec<f32> {
