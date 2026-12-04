@@ -317,8 +317,9 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
 
 - [x] T045 [ph 4] Gather the timing tables of T027a and T038a (overall: T001a against phase 3) in
   `.ai/specs/007-dugoff-tyres/` and the phase 4 pull request (SC-006)
-  - [timing.md](timing.md): the `handling --bench` table from `main` through phase 3; the in-game
-    `show_fps` columns wait for T001a, T027a and T038a in the game.
+  - [timing.md](timing.md): the `handling --bench` table from `main` through phase 3, and the
+    in-game round on the integration branch (2026-12-04: median 198 fps, 1 % low 170 fps, `player`
+    stage 0.58-0.68 ms a frame). The same round on `main` is still owed for T001a, T027a and T038a.
 - [x] T046 [P] [ph 2] Add an **Unreleased** line to `CHANGELOG.md` for phase 2 (swerve, lifted
   wheel, understeer)
 - [x] T046a [P] [ph 3] Add an **Unreleased** line to `CHANGELOG.md` for phase 3 (locked wheels,
