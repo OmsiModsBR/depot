@@ -94,7 +94,7 @@ identical.
 - [x] T010 [P] [ph 2] Test in `crates/omsi-sim/tests/suspension_scripts.rs` (as
   `steer_axle_scripts.rs` does for spec 004): a script that writes `Axle_DesignTravel_0` sees the
   game's value again on the next frame; an undeclared name changes nothing (T8-16, first half)
-- [ ] T011 [ph 2] Run `scripts/physics-trace-diff.sh` (every trace identical) and add the
+- [x] T011 [ph 2] Run `scripts/physics-trace-diff.sh` (every trace identical) and add the
   **Unreleased** line to `CHANGELOG.md` (new optional entries, no effect yet)
 
 ### Domain types and test vehicles (ph 3)
