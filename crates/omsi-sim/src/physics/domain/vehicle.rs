@@ -49,7 +49,8 @@ pub(crate) enum EngineState {
 /// twin tyres), whether its axle follows the steering wheel, its slip angle lagged over the
 /// tyre's relaxation length (rad), which starts again from the kinematic one while `fresh`, and
 /// its longitudinal slip this substep (0 while the wheel rolls with the road) and the road's speed
-/// under it the substep before (m/s; None when it starts again).
+/// under it the substep before (m/s; None when it starts again), and what the law took and gave
+/// across in the last substep it acted (`last`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct TyreState {
     pub(crate) tyres: f32,
@@ -58,6 +59,22 @@ pub(crate) struct TyreState {
     pub(crate) fresh: bool,
     pub(crate) kappa: f32,
     pub(crate) road: Option<f32>,
+    pub(crate) last: Option<TyreTrace>,
+}
+
+/// A tyre's inputs to the law of `D-8` in a substep and the force it gave (N, along forward and
+/// across to its right), as the tests read them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TyreTrace {
+    pub load: f32,
+    pub mu: f32,
+    pub tyres: f32,
+    pub steered: bool,
+    pub v_x: f32,
+    pub kappa: f32,
+    pub slip_angle: f32,
+    pub x: f32,
+    pub y: f32,
 }
 
 impl TyreState {
@@ -70,6 +87,7 @@ impl TyreState {
             fresh: true,
             kappa: 0.0,
             road: None,
+            last: None,
         }
     }
 }

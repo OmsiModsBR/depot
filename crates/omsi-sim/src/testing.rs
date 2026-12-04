@@ -190,6 +190,9 @@ pub mod physics {
             &mut self,
         ) -> &mut [(crate::physics::SteerAxle, crate::physics::SteerState)];
         fn hold_reach(&self, wheel: usize) -> f32;
+        /// What the law of `D-8` took and gave for the wheel's tyre in the last substep it
+        /// acted (None under OMSI Classic, under the band, or in the air).
+        fn tyre_trace(&self, wheel: usize) -> Option<crate::physics::domain::TyreTrace>;
     }
 
     impl RigidBodyInternals for RigidBody {
@@ -212,6 +215,14 @@ pub mod physics {
         }
         fn hold_reach(&self, wheel: usize) -> f32 {
             self.wheels[wheel].hold_reach
+        }
+        fn tyre_trace(&self, wheel: usize) -> Option<crate::physics::domain::TyreTrace> {
+            match &self.rules {
+                crate::physics::domain::EngineState::Depot { tyres, .. } => {
+                    tyres.get(wheel).and_then(|t| t.last)
+                }
+                crate::physics::domain::EngineState::Classic { .. } => None,
+            }
         }
     }
 

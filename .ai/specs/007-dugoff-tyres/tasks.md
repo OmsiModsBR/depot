@@ -254,6 +254,11 @@ budget (FR-002, FR-004, FR-009, FR-011).
 - [ ] T038a [US2] [ph 3] Run `handling --bench` and the `show_fps` drive on `main` (phase 2 merged)
   and on the finished phase 3 branch; put the before/after table and the justification in the
   phase 3 pull request; pass at +2 % frame time at most (SC-006, Principle VII)
+  - `handling --bench` on the phase 2 head (#925) and on the phase 3 branch (#930), same bench
+    file, three runs each: Depot median 112-115 → 129-131 (the spin step evaluates the law three
+    times per wheel), still under `main` before spec 007 (149); Classic 149-153 → 149-152
+    (unchanged). Table in [timing.md](timing.md). The in-game `show_fps` drive is still owed by
+    the maintainer.
 
 **Checkpoint**: US1 and US2 tests green; Classic traces identical.
 
@@ -272,8 +277,10 @@ budget (FR-002, FR-004, FR-009, FR-011).
   in 2 km/h steps: front wheels turn in 2 s to 13.5° and hold 3 s, throttle off (road-wheel values,
   [contracts/test-coach.md](contracts/test-coach.md)); first wheel lift between 50 and 70 km/h
   (SC-003)
-- [ ] T040 [P] [US3] [ph 2] In the substep a wheel lifts, the other tyres' forces change only by
+- [x] T040 [P] [US3] [ph 2] In the substep a wheel lifts, the other tyres' forces change only by
   their change of load and slip (compare with `dugoff` called on the traced inputs) (US3 scenario 1)
+  - `a_lifted_wheel_leaves_the_other_tyres_to_their_own_slip_v6_coach`: each tyre's last inputs
+    and force are kept (`TyreTrace`, read through `RigidBodyInternals::tyre_trace`).
 
 ### Implementation for User Story 3
 
@@ -308,11 +315,13 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
 
 ## Phase 7: Polish & cross-cutting concerns
 
-- [ ] T045 [ph 4] Gather the timing tables of T027a and T038a (overall: T001a against phase 3) in
+- [x] T045 [ph 4] Gather the timing tables of T027a and T038a (overall: T001a against phase 3) in
   `.ai/specs/007-dugoff-tyres/` and the phase 4 pull request (SC-006)
+  - [timing.md](timing.md): the `handling --bench` table from `main` through phase 3; the in-game
+    `show_fps` columns wait for T001a, T027a and T038a in the game.
 - [x] T046 [P] [ph 2] Add an **Unreleased** line to `CHANGELOG.md` for phase 2 (swerve, lifted
   wheel, understeer)
-- [ ] T046a [P] [ph 3] Add an **Unreleased** line to `CHANGELOG.md` for phase 3 (locked wheels,
+- [x] T046a [P] [ph 3] Add an **Unreleased** line to `CHANGELOG.md` for phase 3 (locked wheels,
   script ABS)
 - [ ] T047 [ph 2] Maintainer in game after phase 2 merges: quickstart Q1, Q4, Q5 with a steering
   wheel; tune `STEER_COMPLIANCE` only if the bus feels too loose or stiff (plan risk), before
