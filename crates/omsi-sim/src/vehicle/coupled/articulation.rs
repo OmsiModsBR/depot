@@ -21,6 +21,8 @@ pub struct PartBody {
     /// Hung on its joint since the train was last put down (see [`TrailerPart::realign`]).
     pub(in crate::vehicle) placed: bool,
     vars: Vec<PartWheelVars>,
+    /// `Axle_DesignTravel_<n>` of each of its axles, numbered over the whole vehicle (`D-10`).
+    design: Vec<Option<omsi_script::VarId>>,
     /// The scripts' variables of its steerable axles, numbered over the whole vehicle.
     steer: Vec<SteerVars>,
 }
@@ -49,10 +51,14 @@ impl PartBody {
                 .map(|v| program.var(&format!("{v}_{axle}_{side}")))
             })
             .collect();
+        let design = (0..rb.wheels.len() / 2)
+            .map(|a| program.var(&format!("Axle_DesignTravel_{}", t.first_axle + a)))
+            .collect();
         PartBody {
             rb,
             placed: false,
             vars,
+            design,
             steer: SteerVars::of(&t.ty.def, t.first_axle, |n| program.var(n)),
         }
     }
@@ -173,7 +179,7 @@ impl VehicleInstance {
         let mut meta = Vec::with_capacity(parts.len());
         for p in parts {
             bodies.push(p.rb);
-            meta.push((p.placed, p.vars, p.steer));
+            meta.push((p.placed, p.vars, p.design, p.steer));
         }
         if created || self.rest_loads_for != self.trailers.len() {
             self.rest_loads_for = self.trailers.len();
@@ -221,7 +227,7 @@ impl VehicleInstance {
             .map(|t| self.part_brakes(t).collect())
             .collect();
         let (friction, road) = (bodies[0].friction, bodies[0].road);
-        for (b, (_, vars, steer)) in bodies[1..].iter_mut().zip(&meta) {
+        for (b, (_, vars, _, steer)) in bodies[1..].iter_mut().zip(&meta) {
             for (w, v) in b.wheels.iter_mut().zip(vars) {
                 w.spring_factor = self.part_spring_factor(v);
             }
@@ -289,17 +295,19 @@ impl VehicleInstance {
         }
         let mut bodies = bodies.into_iter();
         let lead = bodies.next().unwrap();
-        for (k, (rb, (placed, vars, steer))) in bodies.zip(meta).enumerate() {
+        for (k, (rb, (placed, vars, design, steer))) in bodies.zip(meta).enumerate() {
             let t = &mut self.trailers[k];
             t.position = rb.shown_origin();
             let (heading, pitch, bank) = rb.shown_heading_pitch_bank();
             (t.heading, t.pitch, t.bank) = (heading, pitch, bank);
             self.show_part_wheels(&rb, &vars);
+            self.show_design_travel(&rb, &design);
             self.show_steer_locked(&rb, &steer);
             self.trailers[k].body = Some(PartBody {
                 rb,
                 placed,
                 vars,
+                design,
                 steer,
             });
         }

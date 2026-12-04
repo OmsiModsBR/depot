@@ -70,6 +70,18 @@ pub struct RigidWheel {
     pub(crate) walls: Vec<WallFace>,
     /// Horizontal push (N) of a step the tyre climbs or a wall it stands against.
     pub(crate) step_force: f32,
+    /// The travel (m) an air or mixed spring stands at with its nominal pressure (`D-10`); 0 on
+    /// any other side.
+    pub(crate) design_travel: f32,
+    /// `D-10` (0 under Classic, whose strut stands on the ground): the side's own mass (kg, half
+    /// the axle's), its tyre's vertical stiffness (N/m) and damping (N s/m), the tyre's static
+    /// deflection (m, inside the file's radius) and the body's speed along its up axis at the
+    /// side the substep before (m/s).
+    pub(crate) unsprung: f32,
+    pub(crate) tyre_k: f32,
+    pub(crate) tyre_c: f32,
+    pub(crate) tyre_deflection0: f32,
+    pub(crate) point_v_up: f32,
 }
 
 impl RigidWheel {
@@ -202,6 +214,22 @@ impl RigidWheel {
     /// Sets `Axle_Springfactor_*`, the spring's scale by the bellows pressure.
     pub fn set_spring_factor(&mut self, factor: f32) {
         self.spring_factor = factor;
+    }
+
+    /// The travel (m) an air or mixed spring stands at with its nominal pressure (`D-10`); 0 on
+    /// any other side.
+    pub fn design_travel(&self) -> f32 {
+        self.design_travel
+    }
+
+    /// The side's own mass (kg) under Project Depot Physics (`D-10`); 0 under Classic.
+    pub fn unsprung(&self) -> f32 {
+        self.unsprung
+    }
+
+    /// The tyre's vertical stiffness (N/m) under Project Depot Physics (`D-10`); 0 under Classic.
+    pub fn tyre_k(&self) -> f32 {
+        self.tyre_k
     }
 
     /// The faces the tyre is up against.

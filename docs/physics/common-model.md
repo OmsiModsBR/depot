@@ -101,6 +101,9 @@ found, again from 3 m over the origin plane. A wheel in the air pushes nothing a
 holding (`C-7`). The travel is handed to the scripts as `Axle_Suspension` (sign and unit conversion in
 `vehicle/physics_bridge.rs`).
 
+Under Project Depot Physics `D-10` replaces the lower end: the strut pushes on an axle of its own
+mass, which stands on a tyre spring.
+
 **The load reference.** The strut's force `N`, at the wheel, turns the body about its centre of
 gravity. Which point the weight is shared about is the one thing the two engines differ in:
 

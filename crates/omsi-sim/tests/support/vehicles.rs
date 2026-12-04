@@ -155,6 +155,26 @@ pub fn v1_solo_4x2() -> Vec<Vehicle> {
     })]
 }
 
+/// V1 with springs and dampers as the physics calculator sets them: each side's spring gives
+/// the side's share of the empty weight (about `[cog]`) a frequency of `hz`, its damper a
+/// damping ratio of `zeta` (spec 008, T016).
+pub fn v1_tuned(hz: f32, zeta: f32) -> Vec<Vehicle> {
+    let mut defs = v1_solo_4x2();
+    let def = &mut defs[0];
+    let (y_f, y_r) = (def.axles[0].long, def.axles[1].long);
+    let y_cog = def.cog.map_or(0.0, |c| c[1]);
+    let tonnes = def.mass;
+    let w2 = (2.0 * std::f32::consts::PI * hz).powi(2);
+    for a in def.axles.iter_mut() {
+        let other = if a.long == y_f { y_r } else { y_f };
+        // the side's share in kg
+        let side = 1000.0 * tonnes * (y_cog - other) / (a.long - other) / 2.0;
+        a.spring = side * w2 / 1000.0;
+        a.damper = 2.0 * zeta * (a.spring * 1000.0 * side).sqrt() / 1000.0;
+    }
+    defs
+}
+
 /// V2: a 6x2 rigid bus, 15 m; steered front axle, driven middle axle, steered tag axle.
 pub fn v2_rigid_6x2() -> Vec<Vehicle> {
     vec![conformance_section(&Section {

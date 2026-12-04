@@ -11,4 +11,7 @@ pub use cabin::PassengerCabin;
 pub use hof::Hof;
 pub use paths::VehiclePaths;
 pub use sound::{SoundCfg, SoundEntry, VolCurve};
-pub use vehicle::{Axle, AxleSteer, Camera, SteerParamError, Vehicle, VehicleKind};
+pub use vehicle::{
+    Axle, AxleSteer, Camera, SteerParamError, SuspensionType, Vehicle, VehicleKind,
+    DESIGN_TRAVEL_KEY, DESIGN_TRAVEL_MAX,
+};

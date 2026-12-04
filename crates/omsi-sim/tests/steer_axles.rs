@@ -544,7 +544,11 @@ fn v5_rear_axle_stands_straight_while_the_joint_is() {
     for _ in 0..60 {
         step(&mut bodies, &joints, &brakes, 0.0, 0.0);
     }
-    assert_eq!(bodies[1].axle_steer(2), 0.0);
+    assert!(
+        bodies[1].axle_steer(2).abs() < 1e-9,
+        "{}",
+        bodies[1].axle_steer(2)
+    );
     step(&mut bodies, &joints, &brakes, 0.0, 1.0);
     let alpha = joints[0].angles(&bodies).0;
     assert!(
