@@ -18,7 +18,8 @@ pub struct StormLight {
 
 #[derive(Clone, Copy)]
 pub struct StormCellLight {
-    /// Clouds' frame, metres, before the drift (as the layer's patterns).
+    /// Where the cell's axis stands from the camera, metres along the world's x and y (the
+    /// cloud drift already taken in; recomputed each frame from 64-bit positions).
     pub centre: [f32; 2],
     pub base_radius: f32,
     /// Height of the top, metres above the map's height zero (8000-12000; absolute, not
@@ -36,13 +37,17 @@ pub struct FlashLight {
     pub dir: [f32; 3],
     /// Irradiance at the camera, scene units (1 = 10 000 lux).
     pub irradiance: f32,
-    /// World point of the flash, render-origin relative.
+    /// The flash's point, metres from the camera (world axes).
     pub point: [f32; 3],
     pub to_ground: bool,
 }
 ```
 
 Rules:
+
+- Positions are relative to the camera (changed in p1 from "clouds' frame before the drift"):
+  the weather side holds the cells in 64 bits in the clouds' frame and the camera's world
+  position, so the renderer needs neither the render origin's modulo nor the drift for them.
 
 - `Lighting::storm == None`: no change from today in any mode.
 - Vanilla+ and DX9 read only `flash` (the burst on the scene) and treat the sky as `Overcast 1`,

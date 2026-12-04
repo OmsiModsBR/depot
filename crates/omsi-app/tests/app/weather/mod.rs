@@ -3,6 +3,7 @@
 mod condensation;
 mod puddles;
 mod rain;
+mod storm;
 mod weather_cycle;
 mod weather_model;
 mod weather_setup;

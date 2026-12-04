@@ -60,6 +60,9 @@ pub struct WeatherModel {
     pub fog: f32,
     /// Rain or snow rate (0..1).
     pub precip: f32,
+    /// How much of the cumulus has grown into shower clouds (0..0.8): over 0.5 they are
+    /// storm cells (see `storm_cover`).
+    pub showers: f32,
     /// Aerosol load relative to an ordinary day.
     pub aerosol: f32,
     /// How wet the ground is (0..1).
@@ -248,6 +251,7 @@ impl WeatherModel {
             veil: 0.0,
             fog: 0.0,
             precip: 0.0,
+            showers: 0.0,
             aerosol: 1.0,
             ground_wet: 0.0,
             snow_cover: 0.0,
@@ -377,12 +381,12 @@ impl WeatherModel {
         let frontal = ((self.rh_up - 0.95) * 6.0).clamp(0.0, 1.0) * smoothstep(0.2, 0.7, lift);
         // (a cumulus grows into a shower cloud when it is deep - a lot of it, warm moist air
         // under a moist troposphere that is not sinking)
-        let showers = smoothstep(0.45, 0.75, self.cumulus)
+        self.showers = smoothstep(0.45, 0.75, self.cumulus)
             * smoothstep(15.0, 24.0, self.temp)
             * smoothstep(0.6, 0.85, self.rh_up)
             * smoothstep(-0.4, 0.1, lift)
             * 0.8;
-        let target = frontal.max(showers);
+        let target = frontal.max(self.showers);
         self.precip += dt * (target - self.precip) / 0.5;
         self.precip = self.precip.clamp(0.0, 1.0);
         // (it falls as snow up to about 1.5 °C at the ground: the flakes melt on the way
@@ -412,6 +416,12 @@ impl WeatherModel {
         self.aerosol += dt * (source - sink - (self.aerosol - 0.8) * 0.004);
         self.aerosol = self.aerosol.clamp(0.25, 4.0);
         self.hours += dt as f64;
+    }
+
+    /// The storm the shower clouds make (spec 006, FR-003): none up to a shower term of 0.5,
+    /// then a cover rank of 1 (a lone cell) rising by one every 0.1 to 4 at its top, 0.8.
+    pub fn storm_cover(&self) -> Option<u8> {
+        (self.showers > 0.5).then(|| (1 + ((self.showers - 0.5) / 0.1) as u8).min(4))
     }
 
     /// Relative humidity at the ground (0..1).
@@ -445,7 +455,10 @@ impl WeatherModel {
         let vis = (clear / falling).min(50_000.0);
         let vis = (vis.ln() * (1.0 - self.fog) + 150f32.ln() * self.fog).exp();
         let total = self.cumulus.max(self.deck);
-        let kind = if self.deck > 0.85 {
+        let storm = self.storm_cover();
+        let kind = if storm.is_some() {
+            "Cumulonimbus"
+        } else if self.deck > 0.85 {
             "Overcast 1"
         } else if total > 0.6 {
             "Cumulus 3"
@@ -488,6 +501,7 @@ impl WeatherModel {
             snow: self.snow_cover > 0.3 || (self.precip > 0.05 && self.temp < 1.5),
             snow_on_road: (self.snow_depth > 2.0 && self.temp < 0.5)
                 || (self.precip > 0.3 && self.temp < 0.0),
+            storm_cover: storm,
             ..Default::default()
         }
     }

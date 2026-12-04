@@ -3170,6 +3170,17 @@ impl ApplicationHandler for App {
                     None => lights::lighting_from(&daylight, 50000.0),
                 };
                 lighting.wetness = omsi_cfg::flags::WETNESS.number().unwrap_or(self.wetness);
+                if let (Some(w), Some(cam)) = (self.weather.as_ref(), self.camera.as_ref()) {
+                    let c = &self.clock;
+                    lighting.storm = crate::weather::weather_setup::storm_light(
+                        &self.storm,
+                        w,
+                        crate::weather::storm::storm_time(c.year, c.day_of_year, c.time),
+                        [cam.position.x, cam.position.y],
+                        self.cloud_drift,
+                        self.settings.storm_clouds,
+                    );
+                }
                 let remote_inside: Option<&omsi_sim::VehicleInstance> = None;
                 lighting.inside = match remote_inside {
                     // (in another player's bus: its box is the one the camera is in)

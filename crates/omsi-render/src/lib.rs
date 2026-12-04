@@ -19,14 +19,15 @@ mod targets;
 pub use api::{
     atmosphere, catch, catching, clouds, fit_texture, gl_backend, note_adapter, panel_width,
     poll_gpu, prepare_mesh, prepare_meshes, prepare_texture, wait_gpu, winit_window, AlphaMode,
-    AssetMirror, Camera, Corona, FramePlan, GpuMesh, GpuTexture, GpuWaitError, Instance, LightMode,
-    Lighting, Material, MaterialDesc, MaterialExtra, MaterialId, MeshId, MirrorEvent,
-    MirrorTexture, OverlayHook, PbrMaps, PlanBatch, PlanKind, PlanSink, PointLight, PreparedMesh,
-    PreparedTexture, RenderOptions, RenderPhase, Renderer, Scene, ScreenView, ShadingPath,
-    SmokeParticle, SurfaceState, TexAddressing, TextureId, TripleScreen, Vertex,
-    ADAPTER_TEXTURE_MB, ADAPTER_VRAM_MB, AUTO_SCALE_PIXELS, DEPTH_FORMAT, LAMP_CODE_STRIDE,
-    LM_ATLAS_TILES, LM_TILE_PX, MAX_LAMPS_PER_MESH, MSAA, SHADOW_RANGE, SHADOW_RANGE_CLOSE,
-    SHADOW_RANGE_FAR, SHADOW_SIZE, SUN_GLARE_BRIGHTNESS, SUN_GLARE_DISTANCE, SUN_GLARE_SIZE,
+    AssetMirror, Camera, Corona, FlashLight, FramePlan, GpuMesh, GpuTexture, GpuWaitError,
+    Instance, LightMode, Lighting, Material, MaterialDesc, MaterialExtra, MaterialId, MeshId,
+    MirrorEvent, MirrorTexture, OverlayHook, PbrMaps, PlanBatch, PlanKind, PlanSink, PointLight,
+    PreparedMesh, PreparedTexture, RenderOptions, RenderPhase, Renderer, Scene, ScreenView,
+    ShadingPath, SmokeParticle, StormCellLight, StormLight, SurfaceState, TexAddressing, TextureId,
+    TripleScreen, Vertex, ADAPTER_TEXTURE_MB, ADAPTER_VRAM_MB, AUTO_SCALE_PIXELS, DEPTH_FORMAT,
+    LAMP_CODE_STRIDE, LM_ATLAS_TILES, LM_TILE_PX, MAX_LAMPS_PER_MESH, MSAA, SHADOW_RANGE,
+    SHADOW_RANGE_CLOSE, SHADOW_RANGE_FAR, SHADOW_SIZE, SUN_GLARE_BRIGHTNESS, SUN_GLARE_DISTANCE,
+    SUN_GLARE_SIZE,
 };
 
 #[cfg(feature = "test-support")]

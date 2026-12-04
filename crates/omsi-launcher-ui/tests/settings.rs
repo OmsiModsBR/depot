@@ -32,6 +32,7 @@ const BEFORE: &[&str] = &[
     "reflections",
     "clouds",
     "sun_glow",
+    "storm_clouds",
     "windy_trees",
     "smoke",
     "smoke_user_only",

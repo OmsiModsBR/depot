@@ -131,3 +131,27 @@ fn the_state_changes_smoothly() {
         last = Some(m.clone());
     });
 }
+
+#[test]
+fn a_sultry_afternoon_brings_storm_cells_and_the_evening_takes_them() {
+    // (spec 006, FR-003: the shower term over 0.5 makes the storm, with more cells the more
+    // it grows; the weather shows it as `Cumulonimbus`)
+    let (mut storms, mut late) = (0, 0);
+    run(2026, 170, 60, |m, h| {
+        let hod = (h + 72.0).rem_euclid(24.0);
+        let w = m.weather();
+        let storm = w.cloud_kind() == omsi_content::weather::CloudKind::Cumulonimbus;
+        assert_eq!(storm, m.showers > 0.5, "{} at {h}", m.showers);
+        assert_eq!(w.storm_cover, m.storm_cover());
+        if storm {
+            assert!((1..=4).contains(&w.storm_cover.unwrap()));
+            storms += 1;
+            // (by evening the heaps have sunk and the cells with them, none in the night)
+            if !(6.0..=21.5).contains(&hod) {
+                late += 1;
+            }
+        }
+    });
+    assert!(storms > 0, "no storm in two summer months");
+    assert_eq!(late, 0, "storm cells in the night");
+}
