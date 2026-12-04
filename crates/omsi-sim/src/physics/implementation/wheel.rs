@@ -73,6 +73,11 @@ impl RigidWheel {
                 self.spin = ground;
             }
         }
+        self.turned(h);
+    }
+
+    /// The wheel's revolutions and its turn about its axle after a substep of `h` s at its spin.
+    pub(super) fn turned(&mut self, h: f32) {
         self.rpm = self.spin * 60.0 / std::f32::consts::TAU;
         self.rotation_deg = (self.rotation_deg + self.spin.to_degrees() * h).rem_euclid(360.0);
     }

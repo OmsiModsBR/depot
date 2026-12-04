@@ -123,6 +123,45 @@ pub const RELAXATION_LENGTH: f32 = 0.6;
 /// full lock (SC-006).
 pub const SCRUB_FULL_ANGLE: f32 = 0.087_266_46;
 
+// Project Depot Physics' tyre forces from slip (`D-8`, spec 007).
+
+/// A tyre's cornering stiffness per radian is `(CORNERING_LINEAR − CORNERING_FALL · F) · F` for
+/// its load `F` (N): it grows less than the load, and stays at its largest above
+/// `CORNERING_LINEAR / (2 CORNERING_FALL)` (about 45.4 kN). Fitted through the two published
+/// points of a 16.00R20 tyre (4743 N/degree at 23 kN, 6101 N/degree at 53 kN). *physics*
+pub const CORNERING_LINEAR: f32 = 15.8;
+pub const CORNERING_FALL: f32 = 1.74e-4;
+/// An axle side whose contact band, `(achse_maxwidth − achse_minwidth) / 2`, is wider than this
+/// (m) has twin tyres, which share its load: a single 385 mm tyre is narrower. *physics*
+pub const TWIN_WIDTH: f32 = 0.40;
+/// The share of its tyres' cornering stiffness an axle turned by the steering wheel keeps: the
+/// steering's compliance (heavy vehicles lose 15 to 30 %). *tuned*
+pub const STEER_COMPLIANCE: f32 = 0.8;
+/// A tyre's longitudinal stiffness per unit slip, over its load: a common ratio for truck tyres.
+/// *physics*
+pub const LONGITUDINAL_PER_LOAD: f32 = 12.0;
+/// The share of its peak grip a tyre keeps sliding fast (0.72 sliding against 0.80 measured on
+/// a large tyre), and the sliding speed (m/s) over which it falls towards it. *physics*, *tuned*
+pub const SLIDING_SHARE: f32 = 0.9;
+pub const SLIDING_SPEED: f32 = 3.0;
+/// The scale on the road's grip that makes a fully sliding tyre pass `μ · F_z`, the force a
+/// sliding tyre passes in `C-7`: `1 / SLIDING_SHARE`. *tuned*
+pub const PEAK_SCALE: f32 = 1.0 / SLIDING_SHARE;
+/// A tyre passing this share of the road's grip or more slides (`D-8`): its force hardly grows
+/// with its slip any more. A body holds over the handover band while none of its tyres slides.
+/// *tuned*
+pub const SLIDING_GRIP: f32 = 0.95;
+/// The distance (m) a tyre rolls while its slip angle follows a change (1.22 to 1.57 m measured
+/// on a large tyre). *physics*
+pub const TYRE_RELAXATION: f32 = 1.2;
+/// The body's forward speeds (m/s) between which the tyre forces of `D-8` take over from `C-7`
+/// and `D-3`: only the old rules under the low one, only `D-8` over the high one. *tuned*
+pub const HANDOVER_LOW: f32 = 1.0;
+pub const HANDOVER_HIGH: f32 = 3.0;
+/// The least speed (m/s) a tyre's slips are measured against, so that they stay finite at a
+/// standstill (where the handover gives `D-8` no weight anyway). *tuned*
+pub const SLIP_SPEED_MIN: f32 = 1.0;
+
 // The ground under a tyre.
 
 /// Tyre samples along the envelope's length (see [`tyre_line`]). *tuned*
@@ -231,3 +270,17 @@ pub(in crate::physics) mod fallbacks {
     /// height first). *fallback*
     pub const DEFAULT_COG_HEIGHT: f32 = 1.0;
 }
+
+/// `D-9`: the damping of an articulated bus's joint against its bending rate (N m s/rad),
+/// the hydraulic damper every articulated bus has. *tuned*
+pub const JOINT_DAMPING: f32 = 250_000.0;
+/// `D-9`: the speeds (m/s) between which the joint's damper grows from nothing to
+/// `JOINT_DAMPING` (20 and 40 km/h): a manoeuvring bus bends freely. *tuned*
+pub const JOINT_DAMPING_SPEEDS: (f32, f32) = (5.56, 11.1);
+/// `D-9`: the most the joint's damper adds against bending further once the bend passes the
+/// one the track asks for (N m s/rad): the damper's hardening against jackknifing. *tuned*
+pub const JOINT_BLOCK_DAMPING: f32 = 10_000_000.0;
+/// `D-9`: how far (rad) the bend may pass the one the track asks for before the damper hardens
+/// (3 degrees), and over how much more (rad) it hardens fully (5 degrees). *tuned*
+pub const JOINT_BLOCK_MARGIN: f32 = 0.052;
+pub const JOINT_BLOCK_RAMP: f32 = 0.087;

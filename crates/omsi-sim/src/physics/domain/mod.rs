@@ -19,6 +19,6 @@ pub use kinematic::KinematicModel;
 pub use spec::{AiSpec, AiWheelSpec, AxleSpec, PhysicsSpec, SteerAxle};
 pub use steering::{SteerMode, SteerState};
 pub use train::{BodyInputs, Joint, JointKind};
-pub(crate) use vehicle::EngineState;
 pub use vehicle::{Controls, Dynamics, Engine, PhysicsState, VehicleMotion, WheelState};
+pub(crate) use vehicle::{EngineState, TyreState};
 pub use wheel::RigidWheel;

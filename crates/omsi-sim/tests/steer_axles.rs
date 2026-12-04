@@ -10,7 +10,7 @@ use omsi_sim::testing::physics::implementation::depot::steering::{
     advance, full_lock, scrub_reach, side, target_angle, turning_line,
 };
 use omsi_sim::testing::physics::RigidBodyInternals;
-use support::model::{build, launch, step};
+use support::model::{build, launch, step, walking_pace, DT};
 use support::vehicles::{
     tag_6x2_4_long, v2_front_declared, v2_rigid_6x2, v2_tag_steer, v5_articulated_8x2,
     v5_last_axle_steer, v8_rigid_6x2_twin_steer, V8_SECOND_AXLE_LOCK,
@@ -162,14 +162,15 @@ fn lock_all(body: &mut RigidBody) {
     }
 }
 
-/// A steady turn at 3 m/s with the steering at `steer`: the leading body after 10 s, and the
-/// mean drive torque (N m) of its last 2 s.
+/// A steady turn at walking pace (`D-5` to `D-7` act under the handover band of `D-8`) with
+/// the steering at `steer`: the leading body after 30 m, and the mean drive torque (N m) of its
+/// last fifth.
 fn steady(
     mut bodies: Vec<RigidBody>,
     joints: &[omsi_sim::physics::Joint],
     steer: f32,
 ) -> (RigidBody, f32) {
-    let v = 3.0_f32;
+    let v = walking_pace(Engine::Depot);
     launch(&mut bodies, v);
     let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
     let radius = bodies[0]
@@ -178,13 +179,15 @@ fn steady(
         .find(|w| w.driven())
         .map_or(0.5, |w| w.radius());
     let mut drive = 0.0;
-    for frame in 0..600 {
+    let frames = (30.0 / (v * DT)) as usize;
+    let last = frames / 5;
+    for frame in 0..frames {
         let b = &bodies[0];
         let mass: f32 = bodies.iter().map(|b| b.mass()).sum();
         let rolling: f32 = bodies.iter().map(|b| b.rolling_resistance()).sum();
         let torque = ((v - b.forward_speed()) * mass * 2.0 + rolling) * radius;
-        if frame >= 480 {
-            drive += torque / 120.0;
+        if frame >= frames - last {
+            drive += torque / last as f32;
         }
         step(&mut bodies, joints, &brakes, torque, steer);
     }
@@ -407,18 +410,18 @@ fn a_turning_line_far_behind_the_cog_does_not_rock_the_body_at_speed() {
     assert!(roll < 0.03, "roll {roll} rad/s");
 }
 
-/// V5's train after 25 s at 3 m/s with the steering at half; `lock` locks the rear section's
+/// V5's train after 75 m at walking pace with the steering at half; `lock` locks the rear section's
 /// steerable axle straight first.
 fn v5_at_half_steering(defs: &[omsi_vehicle::Vehicle], lock: bool) -> (Vec<RigidBody>, f32) {
     let (mut bodies, joints) = build(defs, Engine::Depot);
     if lock {
         lock_all(&mut bodies[1]);
     }
-    let v = 3.0_f32;
+    let v = walking_pace(Engine::Depot);
     launch(&mut bodies, v);
     let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
     let radius = bodies[1].wheels()[0].radius();
-    for _ in 0..1500 {
+    for _ in 0..(75.0 / (v * DT)) as usize {
         let mass: f32 = bodies.iter().map(|b| b.mass()).sum();
         let rolling: f32 = bodies.iter().map(|b| b.rolling_resistance()).sum();
         let torque = ((v - bodies[0].forward_speed()) * mass * 2.0 + rolling) * radius;
