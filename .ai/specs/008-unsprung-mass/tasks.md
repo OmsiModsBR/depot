@@ -282,14 +282,14 @@ inputs; V1 with no entry (T8-8 to T8-13).
 
 ## Phase 7: Polish & cross-cutting concerns (ph 5)
 
-- [ ] T046 [ph 5] Calculator (`/mnt/project-files/depot-fisica-calculadora/calculadora-fisica-depot.html`,
+- [x] T046 [ph 5] Calculator (`/mnt/project-files/depot-fisica-calculadora/calculadora-fisica-depot.html`,
   project file, not in the repo): unsprung mass per axle (research R-6), two-stage frequencies, type
   and steel share per axle written as `achse_suspension` / `achse_steel_share`, optional design travel
   field written as `[depot_design_travel]`, mixed split with it (FR-017)
-- [ ] T047 [ph 5] Maintainer in game ([quickstart.md](quickstart.md) items 2–5): Mi5 air at 1.15 Hz
+- [x] T047 [ph 5] Maintainer in game ([quickstart.md](quickstart.md) items 2–5): Mi5 air at 1.15 Hz
   stands level, kneels ~8 cm and returns; design travel 0.08 raises it ~4 cm; ride over speed table,
   kerb and braking stop no longer too firm (SC-010); Classic unchanged
-- [ ] T048 [ph 5] `docs/unsprung-mass-results`: performance table from T034a and T045, in-game results
+- [x] T048 [ph 5] `docs/unsprung-mass-results`: performance table from T034a and T045, in-game results
   from T047, `D-10` status *implemented* with what the game showed, in
   `docs/physics/depot-model.md` and this folder's `quickstart.md`
 

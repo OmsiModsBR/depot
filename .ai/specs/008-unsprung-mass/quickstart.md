@@ -23,3 +23,26 @@ as is.
 4. **Ride** (SC-010): speed table at 30 km/h, a kerb, a braking stop: the wheels move in their arches,
    the body no longer feels too firm.
 5. **Classic**: the same bus under OMSI Classic behaves exactly as before.
+
+## Results
+
+**Timing** (`handling --bench`: a Depot bus like V1 plus ten loose copies, 60 simulated seconds,
+wall time per physics step in µs, median / 99th percentile over several runs, which are noisy):
+
+| Build | Median | p99 |
+|---|---|---|
+| Before phase 3 (T001) | 110–116 | 137–234 |
+| After phase 3 (T034a) | 111–123 | 156–248 |
+| After phase 4, no entries (T045) | 117–128 | 214–287 |
+| After phase 4, `air` on every axle | 117–122 | 171–272 |
+| After phase 4, `leaf` on every axle | 122–123 | 175–220 |
+
+No change stands out of the run-to-run noise (SC-009).
+
+**In the game** (T047): the maintainer tried items 2 to 5 with the buses recalculated in the
+calculator and reported no problem. Item 1 (T005, OMSI 2 reads a file with the new entries as
+before) has not been reported yet.
+
+**Calculator** (T046): the physics calculator now gives each axle its unsprung mass and
+tyre hop, sets the spring from the two-stage frequency, and writes `achse_suspension`,
+`achse_steel_share` and `[depot_design_travel]`.
