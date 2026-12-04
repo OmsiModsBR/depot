@@ -119,7 +119,7 @@ pictures after 3 warm-up, camera 2 m up looking 5 degrees up).
 | When | Where | `Cumulus 3` | Cells in view | `drawn: false` |
 | --- | --- | --- | --- | --- |
 | Before (p1, 2026-12-03) | lavapipe | 9956 ms a picture | (from p2) | (from p2) |
-| Before | maintainer's GPU, quickstart Q6 route | asked | (from p2) | (from p2) |
+| Before (p1, 2026-12-03) | maintainer's GPU (RTX 4070 Ti, DX12, MSAA 8, shadows 4096), Grundorf at 16:00, bus parked, 17-31 AI near | 224-239 fps (4.2-4.5 ms a frame; render 1.4-1.7 ms), `OMSI_PROFILE` 30 s windows | (from p2) | (from p2) |
 
 ## Risks
 

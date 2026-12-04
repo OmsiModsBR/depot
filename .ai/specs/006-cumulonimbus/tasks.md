@@ -32,7 +32,7 @@ area, English, Depot behaviour only, "not yet in the game" where true).
 **Purpose**: the numbers every later phase is measured against.
 
 - [x] T001 [p1] Add the cost bench `crates/omsi-render/tests/storm_bench.rs` (ignored, `--nocapture`): Enhanced, 640 x 360, shadows on, 32 frames after 3 warm-up frames, camera at 2 m looking 5 degrees up; prints ms per frame for `Cumulus 3` and (from P2 on) the same with cells in view and with `drawn: false`; reuse the floor/sky setup of `tests/cloud_shade_bench.rs` through a shared helper in `crates/omsi-render/tests/common/` rather than copying it
-- [x] T002 [p1] Record the "before" numbers in `plan.md` (new "Measurements" section): lavapipe from T001, and ask the maintainer for the in-game fps with `Cumulus 3` on the quickstart Q6 route (lavapipe recorded 2026-12-03; the in-game number asked for in the p1 PR)
+- [x] T002 [p1] Record the "before" numbers in `plan.md` (new "Measurements" section): lavapipe from T001, and ask the maintainer for the in-game fps with `Cumulus 3` on the quickstart Q6 route (lavapipe recorded 2026-12-03; in game 224-239 fps with `Cumulus 3`, Grundorf parked, from the maintainer's session log 2026-12-03)
 
 ---
 
