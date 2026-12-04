@@ -212,16 +212,15 @@ pub struct SpinInput {
 pub fn spin_step(s: SpinInput, force: impl Fn(f32) -> f32) -> f32 {
     let r = s.radius.max(0.05);
     let a = s.h.max(0.0) * s.inertia_inv.max(0.0);
-    let slope = |omega: f32| {
+    // (the force and its slope in `ω` at `from`, the slope one-sided over a millimetre a
+    // second of tread speed)
+    let step = |from: f32, f0: f32, brake: f32| {
         let d = 1e-3 / r;
-        ((force(omega + d) - force(omega - d)) / (2.0 * d)).max(0.0)
-    };
-    let step = |from: f32, brake: f32| {
-        let f0 = force(from);
-        from + a * (s.drive - brake - f0) / (1.0 + a * slope(from))
+        let slope = ((force(from + d) - f0) / d).max(0.0);
+        from + a * (s.drive - brake - f0) / (1.0 + a * slope)
     };
     let next = if s.omega != 0.0 {
-        let next = step(s.omega, s.brake * s.omega.signum());
+        let next = step(s.omega, force(s.omega), s.brake * s.omega.signum());
         if next.signum() == s.omega.signum() || s.brake <= 0.0 {
             Some(next)
         } else {
@@ -233,11 +232,12 @@ pub fn spin_step(s: SpinInput, force: impl Fn(f32) -> f32) -> f32 {
     // standing (or stopped by the brake within the substep): it turns only when the drive and
     // the tyre's pull beat the brake, and then the brake holds against that
     let next = next.unwrap_or_else(|| {
-        let net = s.drive - force(0.0);
+        let f0 = force(0.0);
+        let net = s.drive - f0;
         if net.abs() <= s.brake {
             0.0
         } else {
-            let next = step(0.0, s.brake * net.signum());
+            let next = step(0.0, f0, s.brake * net.signum());
             if next.signum() == net.signum() {
                 next
             } else {
