@@ -452,7 +452,8 @@ more drive and spun its driven wheels. The line where the slip balances (`D-5`) 
   unit tests against the closed-form law and by the scenarios of the test coach V6 in
   `tests/physics_model_depot.rs` (steady bends against the single track, ramp steer, double lane
   change, ice, reverse, the band, a braked bend with and without a test ABS, a straight stop, a
-  light wheel under full brake); no claim is made here about OMSI 2. Classic keeps `C-4`,
+  light wheel under full brake, a lifted wheel leaving the other tyres to their own slip); its
+  cost per frame of physics is in `.ai/specs/007-dugoff-tyres/timing.md`; no claim is made here about OMSI 2. Classic keeps `C-4`,
   `C-5` and `C-7`.
 
 Above walking pace the tyres no longer hold or let go together. Each tyre passes on the force its

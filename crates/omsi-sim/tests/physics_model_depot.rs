@@ -161,6 +161,7 @@ mod tyres {
         longitudinal_slip, relax, spin_step, tyre_cornering_stiffness, tyre_force, tyres_per_side,
         SpinInput, TyreInput,
     };
+    use omsi_sim::testing::physics::RigidBodyInternals;
     use omsi_vehicle::Vehicle;
 
     const G: f32 = 9.81;
@@ -923,6 +924,56 @@ mod tyres {
                 omega = next;
             }
             assert!(rings == 0, "{v} m/s: the spin rang {rings} times");
+        }
+    }
+
+    /// Checks: D-8 (T040, US3 scenario 1: in the substep a wheel of V6 lifts in a ramp steer at
+    /// 70 km/h, every tyre still on the ground passes the force the law gives for its own load and
+    /// slips, and the lifted one passes none)
+    #[test]
+    fn a_lifted_wheel_leaves_the_other_tyres_to_their_own_slip_v6_coach() {
+        let defs = v6_coach();
+        let (mut bodies, joints) = build(&defs, Engine::Depot);
+        let v = 70.0 / 3.6;
+        launch(&mut bodies, v);
+        let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
+        let lifted = (0..(5.0 / DT) as usize).find(|&i| {
+            let t = i as f32 * DT;
+            step(
+                &mut bodies,
+                &joints,
+                &brakes,
+                0.0,
+                0.288 * (t / 2.0).min(1.0),
+            );
+            bodies[0].wheels().iter().any(|w| !w.on_ground())
+        });
+        assert!(lifted.is_some(), "no wheel lifted at 70 km/h");
+        let b = &bodies[0];
+        for (i, w) in b.wheels().iter().enumerate() {
+            let trace = b.tyre_trace(i);
+            if !w.on_ground() {
+                assert!(trace.is_none(), "the lifted wheel {i} still has a force");
+                continue;
+            }
+            let t = trace.expect("a tyre on the ground has a force");
+            let input = TyreInput {
+                load: t.load,
+                mu: t.mu,
+                tyres: t.tyres,
+                steered: t.steered,
+                v_x: t.v_x,
+                kappa: t.kappa,
+            };
+            let want = tyre_force(&input, t.slip_angle);
+            assert!(
+                t.load > 0.0 && t.x == want.x && t.y == want.y,
+                "wheel {i}: passed ({}, {}) N, the law ({}, {}) N",
+                t.x,
+                t.y,
+                want.x,
+                want.y
+            );
         }
     }
 }

@@ -6,7 +6,7 @@
 use super::tyre::Contact;
 use super::{classic, depot};
 use crate::physics::domain::{
-    Engine, EngineState, Joint, Payload, RigidBody, RigidWheel, SteerAxle,
+    Engine, EngineState, Joint, Payload, RigidBody, RigidWheel, SteerAxle, TyreTrace,
 };
 use glam::Vec3;
 use omsi_vehicle::Vehicle;
@@ -229,6 +229,17 @@ impl EngineState {
                 kappa: s.kappa,
             };
             let f = depot::tyre::tyre_force(&input, s.slip_angle);
+            s.last = Some(TyreTrace {
+                load: input.load,
+                mu: input.mu,
+                tyres: input.tyres,
+                steered: input.steered,
+                v_x: input.v_x,
+                kappa: input.kappa,
+                slip_angle: s.slip_angle,
+                x: f.x,
+                y: f.y,
+            });
             sliding |= f.sliding;
             out.push(f.y);
         }
@@ -309,6 +320,7 @@ impl EngineState {
                     t.fresh = true;
                     t.kappa = 0.0;
                     t.road = None;
+                    t.last = None;
                 }
             }
         }
