@@ -323,13 +323,17 @@ T044 green. No implementation task: T023's `w = 0` path is today's code.
   wheel, understeer)
 - [x] T046a [P] [ph 3] Add an **Unreleased** line to `CHANGELOG.md` for phase 3 (locked wheels,
   script ABS)
-- [ ] T047 [ph 2] Maintainer in game after phase 2 merges: quickstart Q1, Q4, Q5 with a steering
+- [x] T047 [ph 2] Maintainer in game after phase 2 merges: quickstart Q1, Q4, Q5 with a steering
   wheel; tune `STEER_COMPLIANCE` only if the bus feels too loose or stiff (plan risk), before
-  phase 3 starts
-- [ ] T048 [ph 4] Maintainer in game after phase 3 merges: quickstart Q2, Q3 (SC-007); findings go to
-  `fix/` pull requests with their failing test
-- [ ] T049 [ph 4] Update the statuses in `docs/physics/depot-model.md` (`D-8`) with the in-game results
-  of T047-T048 and the performance of T045
+  phase 3 starts. *Done 2026-12-04 on the integration branch (phases 2 and 3 with the review
+  fixes): Q4 and Q5 pass, `STEER_COMPLIANCE` kept; Q1 passes in the physics log (inner front wheel
+  off the ground at 5.4 to 6.1 m/s², 62 to 64 km/h, no tyre sliding) but the lift is too small to
+  see in game.*
+- [x] T048 [ph 4] Maintainer in game after phase 3 merges: quickstart Q2, Q3 (SC-007); findings go to
+  `fix/` pull requests with their failing test. *Done 2026-12-04: both pass, no finding.*
+- [x] T049 [ph 4] Update the statuses in `docs/physics/depot-model.md` (`D-8`) with the in-game results
+  of T047-T048 and the performance of T045. *The in-game frame rate (T001a, T027a, T038a) is
+  still open.*
 - [ ] T050 [ph 2] Before the phase 2 pull request: `cargo test --workspace`, `cargo build --release`,
   `scripts/physics-trace-diff.sh origin/main` (Classic all identical, SC-005), rustfmt 100 cols
 - [ ] T050a [ph 3] The same checks before the phase 3 pull request
