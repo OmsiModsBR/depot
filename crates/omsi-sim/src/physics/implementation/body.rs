@@ -12,7 +12,7 @@ use crate::physics::domain::params::{
 };
 use crate::physics::domain::{
     BodyInputs, Engine, EngineState, Ground, GroundProbe, Payload, PhysicsSpec, RigidBody,
-    RigidWheel, RoadWeather, SteerState, TyreState, TyreTrace,
+    RigidWheel, RoadWeather, SteerState, SuspensionLaw, TyreState, TyreTrace,
 };
 use glam::{DVec3, Quat, Vec3};
 use omsi_vehicle::Vehicle;
@@ -85,8 +85,9 @@ impl RigidBody {
                     unsprung: 0.0,
                     tyre_k: 0.0,
                     tyre_c: 0.0,
-                    tyre_deflection0: 0.0,
                     point_v_up: 0.0,
+                    law: SuspensionLaw::Linear,
+                    leaf_friction: 0.0,
                 });
                 wheel_axle.push(ai);
             }
@@ -190,6 +191,7 @@ impl RigidBody {
             w.compression_rate = 0.0;
             w.touch = None;
             w.point_v_up = 0.0;
+            w.leaf_friction = 0.0;
         }
         // standing: the ground holds the body up against gravity
         self.accel_body = Vec3::new(0.0, 0.0, GRAVITY);

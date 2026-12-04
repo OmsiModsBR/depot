@@ -319,3 +319,15 @@ pub const UNSPRUNG_BODY_MAX_SHARE: f32 = 0.9;
 /// The least share of the file's pitch and roll inertia the sprung body keeps when the axles'
 /// share is taken out. *fallback*
 pub const INERTIA_FLOOR_SHARE: f32 = 0.3;
+/// The design travel (m) an air or mixed side stands at with its nominal pressure when the file
+/// has no `[depot_design_travel]`: the sag of a 1.45 Hz spring under `C-3`, as a bus tuned for
+/// OMSI stood. *reference look*
+pub const DESIGN_TRAVEL_REF: f32 = 0.118;
+/// The leaves' friction at breakaway as a share of the side's strut load at rest, and the travel
+/// (m) over which it turns round (Fancher et al., SAE 800905, 1980; Hryciów et al. 2018).
+/// *estimate*
+pub const LEAF_FRICTION_SHARE: f32 = 0.10;
+pub const LEAF_BETA: f32 = 0.002;
+/// The steel spring's share of the load of a mixed side at rest without `achse_steel_share`.
+/// *estimate*
+pub const MIXED_STEEL_SHARE: f32 = 0.5;

@@ -582,6 +582,7 @@ pub fn step_train_with(
                 w.compression_rate = 0.0;
                 // (`D-10`: the side's last body speed may be the no number itself)
                 w.point_v_up = 0.0;
+                w.leaf_friction = 0.0;
                 w.spin = 0.0;
             }
             b.wheel_impacts.clear();

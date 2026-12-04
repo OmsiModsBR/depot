@@ -96,3 +96,27 @@ fn undeclared_scripts_run_as_before() {
     run(&mut v, 10);
     assert_eq!(v.var("Axle_DesignTravel_0"), None);
 }
+
+/// Checks: D-10 (an air or mixed axle reads minus its design travel, 0.118 m by default; a
+/// leaf axle reads 0)
+#[test]
+fn an_air_or_mixed_axle_reads_minus_its_design_travel() {
+    use omsi_vehicle::SuspensionType;
+    for (kind, travel, want) in [
+        (SuspensionType::Air, None, -0.118),
+        (SuspensionType::Mixed, Some(0.09), -0.09),
+        (SuspensionType::Leaf, Some(0.09), 0.0),
+    ] {
+        let defs = support::vehicles::v1_typed(Some(kind), 1.15, travel);
+        let mut v = instance(defs.into_iter().next().unwrap(), 2);
+        v.enable_rigid_body();
+        run(&mut v, 10);
+        for a in 0..2 {
+            let got = v.var(&format!("Axle_DesignTravel_{a}")).unwrap();
+            assert!(
+                (got - want).abs() < 1e-6,
+                "{kind:?} axle {a}: {got}, want {want}"
+            );
+        }
+    }
+}
