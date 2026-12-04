@@ -664,9 +664,11 @@ it.
 - **Basis:** *physics* (two-stage model, measured tyre stiffness, preloaded air spring, leaf
   friction envelope), *estimated* (unsprung masses, tyre damping, leaf friction and its length,
   the mixed default), *reference look* (the design travel 0.118 m).
-- **Status:** in the game, Project Depot Physics only (spec 008). Checked by
-  `tests/physics_unsprung_depot.rs` and `tests/physics_suspension_laws.rs`; the leaf friction and
-  the unsprung masses are estimates still to be checked in the game. OMSI 2 and Classic keep `C-3`: the strut stands on the ground.
+- **Status:** implemented, in the game, Project Depot Physics only (spec 008). Checked by
+  `tests/physics_unsprung_depot.rs` and `tests/physics_suspension_laws.rs`, and tried in the game by
+  the maintainer with the recalculated buses (spec 008 quickstart, items 2 to 5): no problem seen.
+  The leaf friction and the unsprung masses stay estimates. OMSI 2 and Classic keep `C-3`: the strut
+  stands on the ground.
 
 **The axle between the road and the body.** Each side of each axle is a mass `m_s` (half the
 axle's) that moves along the body's up axis by the strut travel `s` (positive into the body). It
