@@ -64,7 +64,11 @@ fn an_axle_without_a_type_reads_zero_and_the_game_rewrites_it() {
     v.enable_rigid_body();
     run(&mut v, 10);
     for a in 0..2 {
-        assert_eq!(v.var(&format!("Axle_DesignTravel_{a}")), Some(0.0), "axle {a}");
+        assert_eq!(
+            v.var(&format!("Axle_DesignTravel_{a}")),
+            Some(0.0),
+            "axle {a}"
+        );
     }
     v.set_var("Axle_DesignTravel_1", 0.3);
     run(&mut v, 1);

@@ -26,7 +26,10 @@ fn every_type_word_is_read_in_any_case() {
     ] {
         let v = axle(&format!("achse_suspension\n{word}\n"));
         assert_eq!(v.axles[0].suspension, Some(t), "{word}");
-        assert_eq!(v.axles[0].spring, 150000.0, "the axle's other parameters still read");
+        assert_eq!(
+            v.axles[0].spring, 150000.0,
+            "the axle's other parameters still read"
+        );
         assert_eq!(v.mass, 12.0);
     }
 }
@@ -84,8 +87,14 @@ fn an_entry_given_twice_keeps_the_first() {
 
 #[test]
 fn the_design_travel_is_read_in_metres() {
-    assert_eq!(load("[depot_design_travel]\n0.10\n").design_travel, Some(0.10));
-    assert_eq!(load("[depot_design_travel]\n0,08\n").design_travel, Some(0.08));
+    assert_eq!(
+        load("[depot_design_travel]\n0.10\n").design_travel,
+        Some(0.10)
+    );
+    assert_eq!(
+        load("[depot_design_travel]\n0,08\n").design_travel,
+        Some(0.08)
+    );
     assert_eq!(load("[depot_design_travel]\n0\n").design_travel, Some(0.0));
 }
 
