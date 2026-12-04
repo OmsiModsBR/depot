@@ -56,6 +56,12 @@ struct Enhanced {
     cloud_shade: vec4<f32>,
     // xy heights of the layer's base and top, zw the clouds' drift since the map was drawn
     cloud_layer: vec4<f32>,
+    // a storm's cells (sky/storm.rs), two a cell: xy the centre (m from the camera), z the
+    // base radius, w the top (m over the render origin); x the anvil's radius, yz the way it
+    // leans, w how grown the cell is
+    storm: array<vec4<f32>, 16>,
+    // x how many cells there are (0 when the storm is not drawn)
+    storm_info: vec4<f32>,
 };
 @group(0) @binding(11) var<uniform> enh: Enhanced;
 @group(0) @binding(13) var s_lin: sampler;

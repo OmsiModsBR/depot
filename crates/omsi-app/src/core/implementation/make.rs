@@ -8,7 +8,7 @@ use super::super::interface::output::Settings;
 use super::applog;
 use super::startup::{
     self, content_dir, fatal_dialog, find_root, is_omsi_root, root_memo, CLOUDS, FAIR_CLOUDS,
-    MIRROR_SIZE, SOUND_AI, SOUND_SCENERY,
+    MIRROR_SIZE, SOUND_AI, SOUND_SCENERY, STORM_CLOUDS,
 };
 use crate::frame::domain::session::Session;
 use crate::gameplay::duty_start::place_on_duty;
@@ -39,6 +39,7 @@ pub(crate) fn launcher_statics() {
         s.fair_weather_clouds(),
         std::sync::atomic::Ordering::Relaxed,
     );
+    STORM_CLOUDS.store(s.storm_clouds, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Everything before a window: the language, the session's random seed, the original
@@ -183,6 +184,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         settings.fair_weather_clouds(),
         std::sync::atomic::Ordering::Relaxed,
     );
+    STORM_CLOUDS.store(settings.storm_clouds, std::sync::atomic::Ordering::Relaxed);
     SOUND_AI.store(
         settings.vol_ai.to_bits(),
         std::sync::atomic::Ordering::Relaxed,

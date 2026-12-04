@@ -1,0 +1,110 @@
+//! A storm's cells as the Enhanced sky draws them (spec 006): packed into the sky's uniform,
+//! two `vec4` a cell (`sky_light.wgsl` `storm_cell`).
+
+use crate::lighting::{StormCellLight, StormLight};
+use glam::Vec3;
+
+/// At most this many cells reach the sky shader.
+pub const STORM_CELLS: usize = 8;
+
+/// The cells of `storm` in the sky uniform's layout, for a render origin `origin_z` m above the
+/// map's height zero: per cell `a` = centre x, y (m from the camera), base radius, top (m over
+/// the render origin) and `b` = anvil radius, lean x, y, strength; and how many there are
+/// (none when the storm is not drawn). Cells that could not be drawn (no strength, no size,
+/// a number that is not finite) are left out, so the shader never sees one.
+pub fn storm_uniform(
+    storm: Option<&StormLight>,
+    origin_z: f64,
+) -> ([[f32; 4]; 2 * STORM_CELLS], [f32; 4]) {
+    let mut cells = [[0.0; 4]; 2 * STORM_CELLS];
+    let mut n = 0;
+    for c in storm
+        .filter(|s| s.drawn)
+        .map(StormLight::cells)
+        .unwrap_or_default()
+        .iter()
+        .filter(|c| drawable(c))
+        .take(STORM_CELLS)
+    {
+        let top = (c.top as f64 - origin_z) as f32;
+        let lean = glam::Vec2::from(c.lean).normalize_or_zero();
+        cells[2 * n] = [c.centre[0], c.centre[1], c.base_radius, top];
+        cells[2 * n + 1] = [
+            c.anvil_radius.max(c.base_radius),
+            lean.x,
+            lean.y,
+            c.strength.min(1.0),
+        ];
+        n += 1;
+    }
+    (cells, [n as f32, 0.0, 0.0, 0.0])
+}
+
+/// Whether the sky can draw `c`: grown at all, a base and a top, every number finite.
+fn drawable(c: &StormCellLight) -> bool {
+    let numbers = [
+        c.centre[0],
+        c.centre[1],
+        c.base_radius,
+        c.top,
+        c.anvil_radius,
+        c.lean[0],
+        c.lean[1],
+        c.strength,
+    ];
+    numbers.iter().all(|v| v.is_finite()) && c.strength > 0.0 && c.base_radius > 1.0 && c.top > 0.0
+}
+
+/// What the sky cube shows of `storm`: whether its cells are drawn at all. The cube is drawn
+/// afresh when this changes (the setting, or a storm that begins or ends), not when the cells
+/// only move or grow.
+pub fn storm_drawn(storm: Option<&StormLight>) -> bool {
+    storm.is_some_and(|s| s.drawn)
+}
+
+/// How grown a cell of strength `s` is drawn (0..1): a young cell is lower and narrower
+/// (`sky_light.wgsl` `storm_cell`, which grows it the same way).
+fn growth(s: f32) -> f32 {
+    let t = (s / 0.7).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How much of the sun gets through a storm's cells on its way to the camera (0..1): the
+/// cells' columns as the sky draws them (`storm_uniform`'s cells, their heaps left out), for a
+/// camera `camera_z` m and a layer base `base` m over the render origin, which stands
+/// `origin_z` m above the map's height zero. The sun's glare and the exposure follow it, as
+/// they follow the heaps' shade over the camera; the anvils are left out.
+pub fn storm_sun_transmittance(
+    storm: Option<&StormLight>,
+    sun: Vec3,
+    camera_z: f32,
+    base: f32,
+    origin_z: f64,
+) -> f32 {
+    let (cells, info) = storm_uniform(storm, origin_z);
+    let s = sun.normalize_or_zero();
+    let flat = s.truncate().length_squared();
+    if s.z <= 0.0 || flat < 1e-8 {
+        return 1.0;
+    }
+    let mut through = 1.0;
+    for cell in cells.chunks(2).take(info[0] as usize) {
+        let (a, b) = (cell[0], cell[1]);
+        let g = growth(b[3]);
+        let radius = a[2] * (0.6 + 0.4 * g) * 0.85;
+        let top = base + (a[3] - base).max(0.0) * (0.35 + 0.65 * g) * 0.95;
+        // where the sun's ray passes nearest the cell's axis, kept between its base and top
+        let centre = glam::Vec2::new(a[0], a[1]);
+        let t_lo = ((base - camera_z) / s.z).max(0.0);
+        let t_hi = ((top - camera_z) / s.z).max(0.0);
+        if t_hi <= t_lo {
+            continue;
+        }
+        let t = (centre.dot(s.truncate()) / flat).clamp(t_lo, t_hi);
+        let miss = (s.truncate() * t - centre).length();
+        let edge = ((miss - 0.7 * radius) / (0.3 * radius)).clamp(0.0, 1.0);
+        let cover = (1.0 - edge * edge * (3.0 - 2.0 * edge)) * (b[3] / 0.3).clamp(0.0, 1.0);
+        through *= 1.0 - cover;
+    }
+    through
+}

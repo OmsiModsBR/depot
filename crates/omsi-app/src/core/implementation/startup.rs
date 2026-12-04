@@ -848,6 +848,10 @@ pub(crate) static CLOUDS: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 /// `Settings::fair_weather_clouds`: a clear default sky gets a few clouds.
 pub(crate) static FAIR_CLOUDS: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(true);
+/// The `storm_clouds` setting: Enhanced draws a storm's cells (off: the overcast sky of the
+/// other modes).
+pub(crate) static STORM_CLOUDS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
 
 /// macOS's allocator keeps freed large blocks for reuse, and they count as the game's
 /// memory: after loading and unloading tiles it held more than half a gigabyte of them, and

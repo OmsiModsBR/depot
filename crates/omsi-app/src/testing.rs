@@ -656,6 +656,11 @@ pub mod weather_setup {
         crate::core::startup::CLOUDS.store(clouds, Relaxed);
         crate::core::startup::FAIR_CLOUDS.store(fair, Relaxed);
     }
+
+    /// The process-wide `storm_clouds` switch, as the game sets it.
+    pub fn set_storm_clouds(on: bool) {
+        crate::core::startup::STORM_CLOUDS.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 pub mod world_load {
     pub use crate::world::world_load::*;

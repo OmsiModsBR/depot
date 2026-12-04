@@ -3178,7 +3178,7 @@ impl ApplicationHandler for App {
                         crate::weather::storm::storm_time(c.year, c.day_of_year, c.time),
                         [cam.position.x, cam.position.y],
                         self.cloud_drift,
-                        self.settings.storm_clouds,
+                        self.graphics,
                     );
                 }
                 let remote_inside: Option<&omsi_sim::VehicleInstance> = None;

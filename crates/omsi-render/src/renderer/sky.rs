@@ -4,8 +4,9 @@ use crate::lighting::{debug_view, tone_contrast, Lighting, CABIN_E, LAMP_E, WIND
 use crate::renderer::Renderer;
 use crate::sky::{
     atmosphere, closed_cover, cloud_layer_of, cloud_sun_transmittance, enhanced_sky_input,
-    enhanced_weather_fog, sky_input_differs, EnhancedUniform, ShadeInputs, CLOUD_SHADE_ADAPT,
-    FOG_FALLOFF, MOON_RADIUS, PROBE_MIPS, SUN_RADIUS,
+    enhanced_weather_fog, sky_input_differs, storm_drawn, storm_sun_transmittance, storm_uniform,
+    EnhancedUniform, ShadeInputs, CLOUD_SHADE_ADAPT, FOG_FALLOFF, MOON_RADIUS, PROBE_MIPS,
+    SUN_RADIUS,
 };
 use glam::{DVec3, Vec2, Vec3};
 
@@ -101,6 +102,15 @@ impl Renderer {
             } else {
                 1.0
             };
+            // (and a storm's cells, where one stands between the camera and the sun)
+            let now = now
+                * storm_sun_transmittance(
+                    lighting.storm.as_ref(),
+                    lighting.sun_dir,
+                    cam_rel.z,
+                    cloud_layer_of(lighting.cloud_height, ro.z).0,
+                    ro.z,
+                );
             let k = if self.instant_exposure || dt <= 0.0 {
                 1.0
             } else {
@@ -134,8 +144,13 @@ impl Renderer {
         // the clouds over the camera as before (`cloud_t`)
         let (layer_base, layer_top) = cloud_layer_of(lighting.cloud_height, ro.z);
         // (the sky cube holds clouds drawn at the old height: a new base draws it afresh)
-        if !((self.sky.cloud_base_drawn - layer_base).abs() <= 1.0) {
+        // (and so does a storm whose cells come or go: the setting, a storm that begins)
+        let storm_drawn = storm_drawn(lighting.storm.as_ref());
+        if !((self.sky.cloud_base_drawn - layer_base).abs() <= 1.0)
+            || storm_drawn != self.sky.storm_drawn
+        {
             self.sky.cloud_base_drawn = layer_base;
+            self.sky.storm_drawn = storm_drawn;
             if let Some(p) = self.sky.probe.as_mut() {
                 p.cube_filled = false;
             }
@@ -299,6 +314,7 @@ impl Renderer {
             }
             None => Vec3::ZERO,
         };
+        let (storm, storm_info) = storm_uniform(lighting.storm.as_ref(), ro.z);
         let u = EnhancedUniform {
             // (self-lit surfaces at their own brightness after the metering, see ExposureLog)
             exposure: [
@@ -363,6 +379,8 @@ impl Renderer {
                 .to_array(),
             cloud_shade,
             cloud_layer,
+            storm,
+            storm_info,
             moon_light: (if shade_map {
                 st.moon_light
             } else {

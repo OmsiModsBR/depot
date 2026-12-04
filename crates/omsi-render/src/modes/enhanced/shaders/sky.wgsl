@@ -19,10 +19,13 @@ fn enhanced_sky(in: VsOut) -> vec4<f32> {
     // of its base (a low ceiling, a hill top) the clouds are close, the correction fails
     // and the picture smears from the zenith as the camera moves. There the clouds are
     // marched for the pixel, the way the cube is drawn, with a fixed noise for the start.
+    // (A storm's cells stand on the same base: under one, or inside it, they are marched
+    // for the pixel as well.)
     let pix = max(length(dpdx(d)), length(dpdy(d)));
     var col: vec3<f32>;
     var cloud_cover: f32;
-    if (camera.clouds.x > 0.001 && camera.cam_pos.z > cloud_bottom() - CLOUD_LIVE_MARGIN) {
+    let clouds = camera.clouds.x > 0.001 || enh.storm_info.x >= 1.0;
+    if (clouds && camera.cam_pos.z > cloud_bottom() - CLOUD_LIVE_MARGIN) {
         cloud_jitter = fract(52.9829189 * fract(dot(in.clip.xy, vec2<f32>(0.06711056, 0.00583715))));
         let c = cloud_layer(d, sky_table(d), pix);
         let h0 = camera.cam_pos.z - enh.fog.z;
