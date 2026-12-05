@@ -234,6 +234,22 @@ impl App {
         self.settings.metar_sync && !self.is_lan_client()
     }
 
+    /// A session is starting: the METAR sync runs only when it starts with the real weather,
+    /// so the weather chosen for it (the launcher's for a new session, the saved one for a
+    /// situation) is not replaced by the report of an earlier session's sync. The setting
+    /// itself is kept as the player left it.
+    pub(crate) fn metar_sync_for_start(&mut self) {
+        let choice = self.args.weather.as_deref();
+        let on = crate::weather::metar_sync::sync_at_start(self.settings.metar_sync, choice);
+        if self.settings.metar_sync && !on {
+            log::info!("weather: METAR sync off in this session, it starts with {choice:?}");
+        }
+        self.settings.metar_sync = on;
+        self.metar_rx = None;
+        self.metar_once = false;
+        self.metar_next = 0.0;
+    }
+
     /// The airport whose report the sync follows: the one chosen, else the one of the weather
     /// in force, else the one nearest the map.
     pub(crate) fn metar_station(&self) -> String {
