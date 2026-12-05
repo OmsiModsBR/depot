@@ -362,6 +362,16 @@ impl StormLight {
 pub const STORM_REACH: f32 = 60_000.0;
 /// From this distance (m) a storm's cells sink into the haze (`storm_visibility`).
 pub const STORM_HAZE_FROM: f32 = 45_000.0;
+/// A cell's rain shaft: its radius against the cell's base radius (`sky_light.wgsl`
+/// `SHAFT_RADIUS`; the game rains inside it).
+pub const STORM_SHAFT_RADIUS: f32 = 0.6;
+/// How far downwind a rain shaft's foot stands from under its base, per metre the base is
+/// over the ground (`SHAFT_LEAN`): the drops fall about four times as fast as a storm's wind
+/// carries them.
+pub const STORM_SHAFT_LEAN: f32 = 0.25;
+/// A shaft's rain fades out over the outer quarter of its radius, but over no less than this
+/// (m, `SHAFT_EDGE`): never more than 5 % of its full strength per 50 m.
+pub const STORM_SHAFT_EDGE: f32 = 1600.0;
 
 /// How much of a storm's cell standing `distance` m from the camera stands out of the haze
 /// (1 near, 0 at `STORM_REACH`): far off it takes on the colour of the air in front of it,

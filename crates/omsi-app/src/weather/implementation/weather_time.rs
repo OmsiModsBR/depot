@@ -201,6 +201,16 @@ impl App {
             let c = &self.clock;
             let time = crate::weather::storm::storm_time(c.year, c.day_of_year, c.time);
             self.storm.advance(w, time, secs);
+            let here = self
+                .camera
+                .as_ref()
+                .map(|cam| crate::weather::weather_setup::StormHere {
+                    storm: &self.storm,
+                    time,
+                    camera: [cam.position.x, cam.position.y],
+                    drift: self.cloud_drift,
+                });
+            self.precip = crate::weather::weather_setup::precip_here(w, here);
         }
         let follows = self.is_lan_client();
         if follows || self.weather_blend.is_some() {

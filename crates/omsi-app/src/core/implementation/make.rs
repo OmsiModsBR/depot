@@ -383,6 +383,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         // (a server counts its players by their own games, not itself)
         log_state: Default::default(),
         wetness: 0.0,
+        precip: (0, 0.0),
         cloud_drift: [0.0; 2],
         storm: Default::default(),
         menu_edit: None,

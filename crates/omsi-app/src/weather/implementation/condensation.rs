@@ -237,17 +237,19 @@ pub fn open_doors(doors: &[(glam::Vec3, glam::DVec3, f32, bool)]) -> usize {
     seen.len()
 }
 
-/// The inputs for the player's vehicle `v` under weather `w`: the street's temperature and
+/// The inputs for the player's vehicle `v` under weather `w` and the precipitation `precip`
+/// where it is (`precip_here`): the street's temperature and
 /// dew point, the speed, the engine, the people aboard (the driver and `riders`), the open
 /// doors and the cabin (its `[boundingbox]`: the volume less the seats and the walls, the
 /// skin around it).
 pub fn inputs_for(
     v: &omsi_sim::VehicleInstance,
     w: &omsi_content::weather::Weather,
+    precip: (i32, f32),
     riders: usize,
     doors_open: usize,
 ) -> CabinInputs {
-    let (kind, rate) = crate::weather::weather_setup::precip_of(w);
+    let (kind, rate) = precip;
     let [x, y, z] =
         v.ty.def
             .bounding_box

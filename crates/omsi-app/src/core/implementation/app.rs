@@ -15,7 +15,7 @@ use crate::output::{vanilla_cannot_open, Backend};
 use crate::settings;
 use crate::core::situation::start_clock;
 use crate::weather::ambience;
-use crate::weather::weather_setup::{initial_wetness, load_weather, setup_sky};
+use crate::weather::weather_setup::{initial_wetness, load_weather, precip_here, setup_sky};
 use crate::world::scene::World;
 use crate::world::tiles;
 use crate::world::world_load::{load_world, open_world, spawn_point};
@@ -329,7 +329,15 @@ impl App {
         self.weather = Some(load_weather(&self.args));
         // the roads start in the state this weather has already left them in, as they do
         // offscreen: a session begun in the rain used to open on a bone-dry street
-        self.wetness = self.weather.as_ref().map(initial_wetness).unwrap_or(0.0);
+        // (under a storm no camera stands anywhere yet: the weather's own rain, map-wide)
+        self.precip = self
+            .weather
+            .as_ref()
+            .map_or((0, 0.0), |w| precip_here(w, None));
+        self.wetness = self
+            .weather
+            .as_ref()
+            .map_or(0.0, |w| initial_wetness(w, self.precip));
         self.clock = start_clock(&self.args);
         setup_sky(
             &self.args,

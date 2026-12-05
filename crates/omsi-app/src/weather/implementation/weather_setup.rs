@@ -487,9 +487,7 @@ pub fn storm_light(
     }
     let mut near = [NearCell::default(); MAX_CELLS];
     let n = storm.cells_near(time, camera, cloud_drift, NEAR, &mut near);
-    // (the clouds drift against the wind's "from": downwind)
-    let dir = w.wind.0.to_radians();
-    let lean = [-dir.sin(), -dir.cos()];
+    let lean = downwind(w).map(|v| v as f32);
     let mut light = omsi_render::StormLight {
         count: n as u8,
         drawn: storm_drawn(graphics),
@@ -508,6 +506,44 @@ pub fn storm_light(
     Some(light)
 }
 
+/// Where the wind blows to, a unit vector in world x and y (zero in no wind): the clouds
+/// drift against the wind's "from", the anvils and the rain shafts lean that way.
+pub fn downwind(w: &omsi_content::weather::Weather) -> [f64; 2] {
+    if w.wind.1 < 0.5 {
+        return [0.0; 2];
+    }
+    let dir = (w.wind.0 as f64).to_radians();
+    [-dir.sin(), -dir.cos()]
+}
+
+/// Where the camera stands under a storm, for `precip_here`.
+#[derive(Clone, Copy, Debug)]
+pub struct StormHere<'a> {
+    pub storm: &'a Storm,
+    /// The storm's time (`storm::storm_time`).
+    pub time: f64,
+    /// The camera's world position (m, x and y).
+    pub camera: [f64; 2],
+    /// The clouds' drift (`cloud_drift_step`).
+    pub drift: [f64; 2],
+}
+
+/// The precipitation where the camera is: its kind (0 none, 1 rain, 2 snow) and rate (0..1).
+/// Under a storm (`Cumulonimbus`) it falls only from the cells' rain shafts (FR-017,
+/// `Storm::precip_share`); every other weather keeps it map-wide (FR-019), as does a storm
+/// where nobody stands under it (`here` None: a session not begun, a picture, the AI).
+/// Every reader of the precipitation takes it from here (FR-018, FR-020).
+pub fn precip_here(w: &omsi_content::weather::Weather, here: Option<StormHere>) -> (i32, f32) {
+    let (kind, rate) = precip_of(w);
+    match here {
+        Some(h) if w.cloud_kind() == CloudKind::Cumulonimbus => (
+            kind,
+            rate * h.storm.precip_share(h.time, h.camera, h.drift, downwind(w)),
+        ),
+        _ => (kind, rate),
+    }
+}
+
 /// How wet the roads are: rain soaks them in a few minutes, sunshine dries them in about
 /// twenty. `secs` is how long this weather has been running.
 pub(crate) fn road_wetness(rate: f32, secs: f64, start: f32) -> f32 {
@@ -523,6 +559,7 @@ pub(crate) fn road_wetness(rate: f32, secs: f64, start: f32) -> f32 {
 pub fn weather_lighting(
     daylight: &omsi_sim::Daylight,
     w: &omsi_content::weather::Weather,
+    precip: (i32, f32),
     cloud_drift: [f64; 2],
     wetness: f32,
     shadows: bool,
@@ -542,7 +579,7 @@ pub fn weather_lighting(
     let model_sky = *crate::weather::weather_model::CURRENT
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let (kind, rate) = precip_of(w);
+    let (kind, rate) = precip;
     lights::apply_weather(
         &mut lighting,
         density,
@@ -594,8 +631,8 @@ pub fn weather_lighting(
     lighting
 }
 
-/// Push the weather into a vehicle's script host.
-pub(crate) fn precip_of(w: &omsi_content::weather::Weather) -> (i32, f32) {
+/// The weather's own precipitation, map-wide: read only through `precip_here`.
+fn precip_of(w: &omsi_content::weather::Weather) -> (i32, f32) {
     let kind = w.precip.first().copied().unwrap_or(0.0) as i32;
     let rate = if kind == 0 {
         0.0
@@ -605,15 +642,18 @@ pub(crate) fn precip_of(w: &omsi_content::weather::Weather) -> (i32, f32) {
     (kind, rate)
 }
 
+/// Push the weather into a vehicle's script host, with the precipitation where the camera
+/// is (`precip_here`).
 pub(crate) fn apply_weather(
     v: &mut omsi_sim::VehicleInstance,
     w: &omsi_content::weather::Weather,
+    precip: (i32, f32),
     wetness: f32,
 ) {
-    let (kind, rate) = precip_of(w);
+    let (kind, rate) = precip;
     v.host.precip_type = kind as f32;
     v.host.precip_rate = rate;
-    v.host.street_cond = street_condition(w, wetness);
+    v.host.street_cond = street_condition(w, precip, wetness);
     v.set_var("PrecipType", kind as f32);
     v.set_var("PrecipRate", rate);
     v.host.temperature = w.temp.0;
@@ -635,9 +675,13 @@ pub(crate) fn debug_sound_every() -> Option<f32> {
 /// The road under the wheels as the scripts and the sound configurations read it
 /// (`StreetCond`): 0 dry, 1 wet, 2 covered in snow. A snowfall (or a weather with
 /// `[snowOnRoad]`) puts it into the upper half, everything else follows the water film.
-pub(crate) fn street_condition(w: &omsi_content::weather::Weather, wetness: f32) -> f32 {
+pub(crate) fn street_condition(
+    w: &omsi_content::weather::Weather,
+    precip: (i32, f32),
+    wetness: f32,
+) -> f32 {
     let wet = wetness.clamp(0.0, 1.0);
-    if w.snow_on_road || precip_of(w).0 == 2 {
+    if w.snow_on_road || precip.0 == 2 {
         1.0 + wet
     } else {
         wet
@@ -645,9 +689,10 @@ pub(crate) fn street_condition(w: &omsi_content::weather::Weather, wetness: f32)
 }
 
 /// How wet the roads are when a session starts: what this weather has already left on them
-/// (`[groundwet]`, 0 … 255), and at least what the rain falling now would soak them to.
-pub(crate) fn initial_wetness(w: &omsi_content::weather::Weather) -> f32 {
-    let rate = precip_of(w).1;
+/// (`[groundwet]`, 0 … 255), and at least what the rain falling now (`precip`) would soak
+/// them to.
+pub(crate) fn initial_wetness(w: &omsi_content::weather::Weather, precip: (i32, f32)) -> f32 {
+    let rate = precip.1;
     let falling = if rate > 0.0 {
         (0.4 + rate).min(1.0)
     } else {

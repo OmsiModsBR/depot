@@ -14,7 +14,7 @@ use crate::gameplay::traffic::Traffic;
 use crate::gameplay::traffic_link::own_outlines;
 use crate::settings::Settings;
 use crate::core::situation::{start_clock, ticket_key_name};
-use crate::weather::weather_setup::precip_of;
+use crate::weather::weather_setup::precip_here;
 use crate::world::scene::World;
 use omsi_render::{Renderer, Scene};
 
@@ -132,9 +132,10 @@ pub(crate) fn new_humans(
 /// The difference is kept on purpose until it is changed deliberately (see the test
 /// `window_and_offscreen_differ_in_the_rail_given_to_signal_aspects`).
 /// Whether the sky is gloomy enough for the AI's lights: fog under 600 m, rain or snow, or an
-/// overcast sky. Drivers switch their lights on in these, as in the day.
+/// overcast sky (a storm's rain taken map-wide: its dark sky reaches past its showers).
+/// Drivers switch their lights on in these, as in the day.
 pub(crate) fn gloomy(w: &omsi_content::weather::Weather) -> bool {
-    let (kind, rate) = precip_of(w);
+    let (kind, rate) = precip_here(w, None);
     w.fog.0 < 600.0 || (kind != 0 && rate > 0.05) || w.cloud_kind().is_overcast()
 }
 
