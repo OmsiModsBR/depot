@@ -92,11 +92,16 @@ fn snow_flakes_are_sprites_only_when_asked_for() {
     assert_eq!(scene.coronas.len(), 3000);
     assert!(scene.coronas.iter().all(|c| c.cone_cos == -3.0));
 
-    // a light fall has fewer flakes than a heavy one
+    // a light fall has fewer flakes than a heavy one, and none falls at no rate (the edge of
+    // a storm's shaft: the first flakes come one by one)
+    scene.coronas.clear();
+    rain.set(2, 0.05, true);
+    rain.tick(0.1, DVec3::ZERO, Vec3::ZERO, &mut scene, &[]);
+    assert!((520..=540).contains(&scene.coronas.len()));
     scene.coronas.clear();
     rain.set(2, 0.0, true);
     rain.tick(0.1, DVec3::ZERO, Vec3::ZERO, &mut scene, &[]);
-    assert_eq!(scene.coronas.len(), 400);
+    assert_eq!(scene.coronas.len(), 0);
 
     // none of them falls in a bus: a box that holds the whole field takes them all
     scene.coronas.clear();
