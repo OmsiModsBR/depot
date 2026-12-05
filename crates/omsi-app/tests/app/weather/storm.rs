@@ -280,7 +280,8 @@ fn the_weathers_own_precipitation_is_read_only_through_precip_here() {
             } else if p.extension().is_some_and(|x| x == "rs") {
                 out.push((
                     p.display().to_string(),
-                    std::fs::read_to_string(&p).unwrap(),
+                    // (a Windows checkout has CRLF line ends)
+                    std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n"),
                 ));
             }
         }
