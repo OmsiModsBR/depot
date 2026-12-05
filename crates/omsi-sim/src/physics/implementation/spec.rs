@@ -216,18 +216,29 @@ pub fn split(points: &[(f32, f32)], total: f32, centre: f32) -> (f32, f32) {
 }
 
 /// [`wheel_rest_loads`] for a part that also rests on its front joint at `support_long` (an
-/// articulated bus's rear section, a semitrailer): the static load on each wheel of each axle
-/// (N), and what the joint carries (N; negative when the part's weight is behind its axles, so
-/// the joint pulls the part in front up), which the part in front takes on its axles (see
-/// [`super::point_load_shares`]).
-pub fn wheel_rest_loads_supported(def: &Vehicle, support_long: f32) -> (Vec<f32>, f32) {
-    let mass = mass_kg(def);
-    let weight = mass * 9.81;
+/// articulated bus's rear section, a semitrailer) and carries the joints of the parts behind
+/// it, `carried` as `(long, load N)` (a middle section of a bi-articulated bus): the static
+/// load on each wheel of each axle (N), and what the joint carries (N; negative when the
+/// part's weight is behind its axles, so the joint pulls the part in front up), which the part
+/// in front takes on its axles (see [`super::point_load_shares`]).
+pub fn wheel_rest_loads_supported(
+    def: &Vehicle,
+    support_long: f32,
+    carried: &[(f32, f32)],
+) -> (Vec<f32>, f32) {
+    let own = mass_kg(def) * 9.81;
     let cog_y = def.cog.map(|c| c[1]).unwrap_or(0.0);
+    let total = own + carried.iter().map(|c| c.1).sum::<f32>();
+    let moment = own * cog_y + carried.iter().map(|c| c.0 * c.1).sum::<f32>();
+    let centre = if total.abs() > 1e-3 {
+        moment / total
+    } else {
+        cog_y
+    };
     let mut points: Vec<(f32, f32)> = def.axles.iter().map(|a| (a.long, 2.0)).collect();
     points.push((support_long, 1.0));
-    let (a, b) = split(&points, weight, cog_y);
-    let joint = (a + b * support_long).clamp(-weight, weight);
+    let (a, b) = split(&points, total, centre);
+    let joint = (a + b * support_long).clamp(-total.abs(), total.abs());
     (
         def.axles
             .iter()

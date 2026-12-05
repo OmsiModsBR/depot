@@ -758,23 +758,36 @@ pub fn point_load_shares(def: &Vehicle, long: f32, load: f32) -> Vec<f32> {
 }
 
 /// The static loads of the train's wheels with the joints carrying their share
-/// (`defs[i]`: body `i`'s file): each follower rests on its joint as well as on its axles,
-/// and the lead takes what the joint carries on its own (joints in order from the front).
+/// (`defs[i]`: body `i`'s file): each follower rests on its joint as well as on its axles and
+/// carries the joints of the parts behind it, and the lead takes what its joint carries
+/// (joints in order from the front, worked from the back so that a middle section's front joint
+/// knows the load of the section behind it).
 pub fn support_rest_loads(bodies: &mut [RigidBody], joints: &[Joint], defs: &[&Vehicle]) {
-    for j in joints {
+    // what each part carries of the parts behind it: (long, load N) at each rear joint
+    let mut carried: Vec<Vec<(f32, f32)>> = vec![Vec::new(); bodies.len()];
+    for j in joints.iter().rev() {
         // the joint carries its load where it pitches: a puller's ball, a pusher's hinge
         // ahead of it on a link that is the follower's (`[coupling_pitch_offset]`)
         let hinge = j.hinge();
         let follow_at = j.anchor_follow.y + (hinge.y - j.anchor_lead.y);
-        let (loads, joint) = wheel_rest_loads_supported(defs[j.follow], follow_at);
+        let (loads, joint) =
+            wheel_rest_loads_supported(defs[j.follow], follow_at, &carried[j.follow]);
         let f = &mut bodies[j.follow];
         for (w, a) in f.wheels.iter_mut().zip(f.wheel_axle.iter()) {
             w.rest_load = loads.get(*a).copied().unwrap_or(w.rest_load);
         }
-        let shares = point_load_shares(defs[j.lead], hinge.y, joint);
-        let l = &mut bodies[j.lead];
-        for (w, a) in l.wheels.iter_mut().zip(l.wheel_axle.iter()) {
-            w.rest_load = (w.rest_load + shares.get(*a).copied().unwrap_or(0.0)).max(0.0);
+        carried[j.lead].push((hinge.y, joint));
+    }
+    // a part no joint holds up (the lead) keeps its own loads and takes its joints' on top
+    for (i, l) in bodies.iter_mut().enumerate() {
+        if joints.iter().any(|j| j.follow == i) {
+            continue;
+        }
+        for &(long, load) in &carried[i] {
+            let shares = point_load_shares(defs[i], long, load);
+            for (w, a) in l.wheels.iter_mut().zip(l.wheel_axle.iter()) {
+                w.rest_load = (w.rest_load + shares.get(*a).copied().unwrap_or(0.0)).max(0.0);
+            }
         }
     }
 }
