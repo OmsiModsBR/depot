@@ -30,7 +30,13 @@
 //! * `WalkingToBusstop` (6): back to a waiting place of the stop, then waiting again.
 //!
 //! People do not avoid each other: somebody within 0.6 m in front stops them,
-//! a person facing them makes them turn aside once, and that is all.
+//! a person facing them makes them turn aside once, and that is all. Inside a bus only the
+//! people walking its paths count: the riders at their places are walked past.
+//!
+//! A rider moves between their place and the paths only at the path point nearest the
+//! place; the rest of the way in and out is walked. One who wants to get off while that
+//! point is taken by somebody walking stays at their place until it is free (the queue to
+//! the exit does not grow past what the paths hold).
 
 use super::{
     debug_pax, doorways_taken, places_taken, BusId, BusNow, Cabin, DoorWants, Humans, Leg, PedWalk,
@@ -104,6 +110,7 @@ impl Pax {
             stop_request_random,
             stop_request_at: None,
             seat: None,
+            holds_place: false,
             ticket: TICKET_NONE,
             ticket_id: 0,
             price: 0.0,
@@ -969,7 +976,7 @@ impl Humans {
             .people
             .iter()
             .filter_map(|p| match &p.state {
-                State::Pax(x) if x.task == Task::SittingInBus => Some((x.inside?, x.seat?)),
+                State::Pax(x) if x.at_place() => Some((x.inside?, x.seat?)),
                 _ => None,
             })
             .collect();
@@ -1385,7 +1392,7 @@ impl Humans {
     }
 
     /// Whether somebody within 0.6 m stands in the way.
-    pub(super) fn pax_blockers(
+    pub(crate) fn pax_blockers(
         &self,
         i: usize,
         buses: &[BusNow],
@@ -1407,6 +1414,10 @@ impl Humans {
             // who counts: the passengers of the same bus or stop, and the people on foot
             // when this one has no bus yet
             let (o_task, o_st, o_bus, o_stop, o_sub, o_block) = match &o.state {
+                // inside a bus, only who walks its paths is in the way: the riders at
+                // their places - seated, standing, or waiting there to get off - are
+                // walked past (somebody standing by the aisle stopped the boarders)
+                State::Pax(x) if x.inside.is_some() && !x.on_the_path() => continue,
                 State::Pax(x) => (Some(x.task), x.st, x.bus, x.stop, x.sub, x.block),
                 // a pedestrian on a path: state 8 with a path, no bus, no stop
                 State::Strolling(_) => (None, 8, None, None, 0, 0),
@@ -1482,6 +1493,7 @@ impl Humans {
             );
         }
         let seatheight = self.people[i].ty.def.seat_height;
+        let prev = self.pax(i).unwrap().task;
         self.pax_mut(i).unwrap().task = t;
         match t {
             Task::WaitingForBus => {
@@ -1602,40 +1614,37 @@ impl Humans {
                 };
                 // the stop button
                 self.press_stop_button(bn.id);
-                let seat = self.pax(i).unwrap().seat;
                 let all = bn.cabin.all_points();
-                let from = seat
-                    .and_then(|k| bn.cabin.seats.get(k))
-                    .map(|s| s.pos)
-                    .unwrap_or(self.pax(i).unwrap().pos.as_vec3());
-                let start = bn.cabin.omsi_nearest(from, &all, false, true, None, None);
-                let exits = bn.cabin.exit_points();
-                let p = self.pax_mut(i).unwrap();
-                p.pax_state = 1.0;
-                p.pt = start;
-                if let Some(q) = start.and_then(|k| bn.cabin.graph.points.get(k)) {
-                    p.pos = q.as_dvec3();
-                }
-                let here = p.pos.as_vec3();
-                // the nearest exit, of the sections they are in
-                let exits = bn.cabin.in_group(exits, bn.cabin.group_at(start));
-                p.pt_target = bn
-                    .cabin
-                    .omsi_nearest(here, &exits, false, false, None, None);
-                p.door = p
-                    .pt_target
-                    .and_then(|t| exits.iter().position(|e| *e == Some(t)));
-                if let Some(d) = p.door {
-                    if let Some((_, x)) = self.pax_req.get_mut(&bn.id) {
-                        if let Some(r) = x.get_mut(d) {
-                            *r = true;
-                        }
+                if prev == Task::SittingInBus {
+                    // from their place: onto the path at the point nearest it once that has
+                    // room, until then seated (or standing) where they are
+                    let seat = self.pax(i).unwrap().seat;
+                    let from = seat
+                        .and_then(|k| bn.cabin.seats.get(k))
+                        .map(|s| s.pos)
+                        .unwrap_or(self.pax(i).unwrap().pos.as_vec3());
+                    let start = bn.cabin.omsi_nearest(from, &all, false, true, None, None);
+                    let p = self.pax_mut(i).unwrap();
+                    p.pt = start;
+                    p.holds_place = true;
+                    p.st = 0;
+                    self.aim_at_exit(i, bn);
+                    self.leave_place(i, bn);
+                } else {
+                    // already walking (to their place, the validator, the desk): on from
+                    // where they are, along the paths - not put back by their place
+                    let p = self.pax_mut(i).unwrap();
+                    let here = p.pos.as_vec3();
+                    if p.pt.is_none() {
+                        p.pt = bn.cabin.omsi_nearest(here, &all, false, false, None, None);
                     }
-                }
-                let p = self.pax_mut(i).unwrap();
-                p.st = 5;
-                if let Some(k) = p.seat.take() {
-                    self.free_seat(bn.id, k);
+                    p.pax_state = 1.0;
+                    p.reach = false;
+                    p.st = 5;
+                    if let Some(k) = p.seat.take() {
+                        self.free_seat(bn.id, k);
+                    }
+                    self.aim_at_exit(i, bn);
                 }
             }
             Task::WalkingToBusstop => {
@@ -1727,6 +1736,77 @@ impl Humans {
             }
             Task::Nothing => {}
         }
+    }
+
+    /// The exit a rider on the way out heads for from their path point `pt`: the nearest of
+    /// the sections they are in, asked for at once.
+    pub(super) fn aim_at_exit(&mut self, i: usize, bn: &BusNow) {
+        let exits = bn.cabin.exit_points();
+        let p = self.pax_mut(i).unwrap();
+        let here =
+            p.pt.and_then(|k| bn.cabin.graph.points.get(k).copied())
+                .unwrap_or(p.pos.as_vec3());
+        let exits = bn.cabin.in_group(exits, bn.cabin.group_at(p.pt));
+        p.pt_target = bn
+            .cabin
+            .omsi_nearest(here, &exits, false, false, None, None);
+        p.door = p
+            .pt_target
+            .and_then(|t| exits.iter().position(|e| *e == Some(t)));
+        let door = p.door;
+        self.ask_exit_door(bn.id, door);
+    }
+
+    /// Exit `door` of `bus` is asked for (`PAX_Exit<n>_Req`) this frame.
+    fn ask_exit_door(&mut self, bus: BusId, door: Option<usize>) {
+        if let Some(r) = door
+            .zip(self.pax_req.get_mut(&bus))
+            .and_then(|(d, (_, x))| x.get_mut(d))
+        {
+            *r = true;
+        }
+    }
+
+    /// A rider waiting at their place to get off steps onto the path at the point nearest
+    /// it (`pt`), if nobody walking stands there: the place is given up and they walk on to
+    /// the exit. Whether they did.
+    pub(crate) fn leave_place(&mut self, i: usize, bn: &BusNow) -> bool {
+        // (a cabin without paths: straight on, as before)
+        let q = self
+            .pax(i)
+            .unwrap()
+            .pt
+            .and_then(|k| bn.cabin.graph.points.get(k).copied());
+        let riders = self
+            .people
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .filter_map(|(_, o)| match &o.state {
+                State::Pax(x) => Some(&**x),
+                _ => None,
+            });
+        if q.is_some_and(|q| !path_point_free(q, bn.id, riders)) {
+            return false;
+        }
+        let p = self.pax_mut(i).unwrap();
+        p.holds_place = false;
+        p.pax_state = 1.0;
+        if let Some(q) = q {
+            p.pos = q.as_dvec3();
+        }
+        p.st = 5;
+        if let Some(k) = p.seat.take() {
+            self.free_seat(bn.id, k);
+        }
+        if debug_pax() {
+            log::info!(
+                "t={:.1} pax {} leaves their place for the exit",
+                self.time,
+                self.people[i].label()
+            );
+        }
+        true
     }
 
     /// The entry to walk to, every frame on the way (the nearest open one or
@@ -2270,6 +2350,14 @@ impl Humans {
             return;
         };
         let reg = at_stops.get(&b).cloned().unwrap_or_default();
+        // still at their place: onto the path once it has room by it
+        if p.holds_place {
+            if !self.leave_place(i, bn) {
+                self.press_stop_button(bn.id);
+                self.ask_exit_door(b, p.door);
+            }
+            return;
+        }
         if bn.speed.abs() >= 1.0 {
             self.pax_mut(i).unwrap().timer = 1.0;
         }
@@ -2332,13 +2420,8 @@ impl Humans {
                     .and_then(|t| exits.iter().position(|e| *e == Some(t)));
             }
             self.press_stop_button(bn.id);
-            if let Some(d) = self.pax(i).unwrap().door {
-                if let Some((_, x)) = self.pax_req.get_mut(&b) {
-                    if let Some(r) = x.get_mut(d) {
-                        *r = true;
-                    }
-                }
-            }
+            let door = self.pax(i).unwrap().door;
+            self.ask_exit_door(b, door);
             return;
         }
         // out of the bus: into the world, on along the pavement (task 8)

@@ -81,6 +81,9 @@ pub struct Pax {
     pub stop_request_at: Option<(i64, f64)>,
     /// The place reserved in the bus.
     pub seat: Option<usize>,
+    /// On the way out (`InBusToExit`) but still at their place: the path had no room at
+    /// the point nearest it, so they stay seated (or standing) there until it has.
+    pub holds_place: bool,
     /// The ticket kind, the ticket (1-based) and its price, what was paid,
     /// whether the change was wrong, whether the cash desk was free, and the ticket sale
     /// step.
@@ -132,6 +135,38 @@ pub struct Pax {
     pub bad_at: [f32; 3],
     /// Distance moved this frame (`LastMovedDist`).
     pub moved: f32,
+}
+
+/// How close (m, across the floor) somebody on a path point stands to be in the way of a
+/// rider stepping onto it: the distance at which walkers stop for each other.
+pub const PATH_POINT_TAKEN: f64 = 0.6;
+
+impl Pax {
+    /// Walking the bus's paths: to their place or to an exit, and no longer at their place.
+    /// Only these people are in the way of the other riders walking inside the bus.
+    pub fn on_the_path(&self) -> bool {
+        self.inside.is_some()
+            && matches!(self.task, Task::InBusToPlace | Task::InBusToExit)
+            && !self.holds_place
+    }
+
+    /// At their place in the bus: riding, or waiting there for room on the way out.
+    pub fn at_place(&self) -> bool {
+        self.inside.is_some()
+            && (self.task == Task::SittingInBus
+                || (self.task == Task::InBusToExit && self.holds_place))
+    }
+}
+
+/// Whether path point `q` of bus `bus` (its frame) has room for one more rider: nobody of
+/// `riders` walking that bus's paths stands within `PATH_POINT_TAKEN` of it.
+pub fn path_point_free<'a>(q: Vec3, bus: BusId, riders: impl IntoIterator<Item = &'a Pax>) -> bool {
+    !riders.into_iter().any(|x| {
+        x.inside == Some(bus) && x.on_the_path() && {
+            let d = x.pos - q.as_dvec3();
+            d.z.abs() < 2.0 && d.truncate().length() < PATH_POINT_TAKEN
+        }
+    })
 }
 
 /// The next stop of the route, independently of the local boarding range. A planned
