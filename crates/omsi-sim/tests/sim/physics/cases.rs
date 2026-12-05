@@ -1142,6 +1142,7 @@ fn a_wheel_far_from_the_weight_carries_nothing() {
             ..bus()
         },
         6.0,
+        &[],
     );
     assert_eq!(loads[0], 0.0, "{loads:?}");
     // the kinematic model's parts keep their least share
