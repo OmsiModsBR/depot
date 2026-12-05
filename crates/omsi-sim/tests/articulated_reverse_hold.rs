@@ -140,3 +140,63 @@ fn an_articulated_bus_without_brakes_stands_still_on_its_springs() {
         );
     }
 }
+
+/// A pusher on air springs whose rear section has `[cog]` behind its axle: the joint pulls the
+/// front section's tail up, and carries its load at the hinge ahead of the ball. Every side
+/// must stand at the design travel once settled (the front axle sank when the rest loads put
+/// the joint's load on the ball and never let it pull).
+#[test]
+fn an_air_pusher_with_its_rear_weight_behind_the_axle_stands_level() {
+    let (front, rear) = pusher();
+    let air = |mut v: Vehicle| {
+        for a in v.axles.iter_mut() {
+            a.suspension = Some(omsi_vehicle::SuspensionType::Air);
+        }
+        v
+    };
+    let (front, rear) = (
+        air(front),
+        Vehicle {
+            cog: Some([0.0, -1.2, 1.3]),
+            ..air(rear)
+        },
+    );
+    let mut bodies = vec![
+        RigidBody::for_engine(&front, &[], Engine::Depot),
+        RigidBody::for_engine(&rear, &[], Engine::Depot),
+    ];
+    let back = Vec3::from(front.coupling_back.as_ref().unwrap().pos);
+    let at = Vec3::from(rear.coupling_front.as_ref().unwrap().pos);
+    let joints = vec![Joint::new(0, 1, &rear, back, at)];
+    support_rest_loads(&mut bodies, &joints, &[&front, &rear]);
+    place_train(&mut bodies, &joints, DVec3::ZERO, &[0.0, 0.0]);
+    for _ in 0..900 {
+        let brakes = [
+            vec![5000.0; bodies[0].wheels().len()],
+            vec![5000.0; bodies[1].wheels().len()],
+        ];
+        let inputs = [
+            BodyInputs {
+                brake: &brakes[0],
+                steer: Some(0.0),
+                air: true,
+            },
+            BodyInputs {
+                brake: &brakes[1],
+                steer: None,
+                air: false,
+            },
+        ];
+        step_train(&mut bodies, &joints, 1.0 / 60.0, 0.0, &inputs, &flat);
+    }
+    for (i, b) in bodies.iter().enumerate() {
+        for w in b.wheels() {
+            let s = w.compression();
+            assert!(
+                (s - 0.118).abs() < 0.003,
+                "section {i} axle at {}: travel {s}",
+                w.attach().y
+            );
+        }
+    }
+}

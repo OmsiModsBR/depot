@@ -762,12 +762,16 @@ pub fn point_load_shares(def: &Vehicle, long: f32, load: f32) -> Vec<f32> {
 /// and the lead takes what the joint carries on its own (joints in order from the front).
 pub fn support_rest_loads(bodies: &mut [RigidBody], joints: &[Joint], defs: &[&Vehicle]) {
     for j in joints {
-        let (loads, joint) = wheel_rest_loads_supported(defs[j.follow], j.anchor_follow.y);
+        // the joint carries its load where it pitches: a puller's ball, a pusher's hinge
+        // ahead of it on a link that is the follower's (`[coupling_pitch_offset]`)
+        let hinge = j.hinge();
+        let follow_at = j.anchor_follow.y + (hinge.y - j.anchor_lead.y);
+        let (loads, joint) = wheel_rest_loads_supported(defs[j.follow], follow_at);
         let f = &mut bodies[j.follow];
         for (w, a) in f.wheels.iter_mut().zip(f.wheel_axle.iter()) {
             w.rest_load = loads.get(*a).copied().unwrap_or(w.rest_load);
         }
-        let shares = point_load_shares(defs[j.lead], j.anchor_lead.y, joint);
+        let shares = point_load_shares(defs[j.lead], hinge.y, joint);
         let l = &mut bodies[j.lead];
         for (w, a) in l.wheels.iter_mut().zip(l.wheel_axle.iter()) {
             w.rest_load = (w.rest_load + shares.get(*a).copied().unwrap_or(0.0)).max(0.0);
