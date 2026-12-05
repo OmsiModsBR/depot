@@ -134,7 +134,8 @@ impl Engine {
                     j.anchor_lead.y - l.rot_pnt_long,
                     j.anchor_follow.y - f.rot_pnt_long,
                 );
-                depot::joint::damping(alpha, steady, l.forward_speed())
+                let (either, further) = depot::joint::damping(alpha, steady, l.forward_speed());
+                (either * j.damping_scale, further * j.damping_scale)
             }
         }
     }

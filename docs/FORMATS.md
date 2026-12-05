@@ -923,7 +923,8 @@ rear section's `.bus` has `[coupling_pitch_offset]` (Project Depot, see MODDING.
 joint, which pitches about a hinge that far ahead of the ball along the front section. The
 rear section's slope then runs from the hinge, and the ball rides the link between them: it
 swings up or down off the coupling point by about `offset · sin(beta)`. Without the key, or
-with 0, everything is as before.
+with 0, everything is as before. An optional second line under the offset scales the
+pusher joint's damper of Project Depot Physics (`D-9`; 1 without it, 0 for none).
 
 Behind the player's vehicle every road part - the rear section of an articulated bus, a
 lorry's trailer - is a body of its own on the same wheel physics as the front, as OMSI 2
