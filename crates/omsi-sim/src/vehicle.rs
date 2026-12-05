@@ -171,6 +171,8 @@ pub struct VehicleInstance {
     v_accel: [Option<omsi_script::VarId>; 3],
     v_wheels: Vec<[[Option<omsi_script::VarId>; 6]; 2]>,
     v_springfactor: Vec<[Option<omsi_script::VarId>; 2]>,
+    /// `Axle_DesignTravel_<n>` of each axle (`D-10`), rewritten every frame.
+    v_design_travel: Vec<Option<omsi_script::VarId>>,
     /// The scripts' variables of each steerable axle (spec 004, see [`SteerVars`]).
     v_steer: Vec<SteerVars>,
     /// A script has handed a steerable axle a mode or an angle it does not know (logged once).
@@ -474,6 +476,9 @@ impl VehicleInstance {
                 ]
             })
             .collect();
+        let v_design_travel = (0..motion.wheels.len())
+            .map(|a| v(&format!("Axle_DesignTravel_{a}")))
+            .collect();
         let v_steer = SteerVars::of(&ty.def, 0, &v);
         let rest_sag = crate::physics::kinematic_rest_sag(
             &ty.def,
@@ -489,6 +494,7 @@ impl VehicleInstance {
             ),
             light_fade: Vec::new(),
             v_springfactor,
+            v_design_travel,
             v_steer,
             steer_input_noted: false,
             rest_sag,

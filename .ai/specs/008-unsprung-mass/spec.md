@@ -368,8 +368,11 @@ as leaf springs, and with no type entry.
 - **SC-002**: On the test bus with calculator values, the axles' hop frequency lies between 8 and
   15 Hz and the body's bounce between 1.0 and 1.5 Hz; the body's pitch and roll frequencies match
   the two-stage closed form within 10 %.
-- **SC-003**: Over a 5 cm step at 30 km/h, the body's peak vertical acceleration at the driver's
-  seat is lower than today's on the same bus, and the axle's hop decays to a tenth within 0.5 s.
+- **SC-003**: Over a 5 cm step at 30 km/h the axle's hop decays to a tenth within 0.5 s, and the
+  body swings at the two-stage closed form's frequencies (SC-002). (Changed 2026-12-04 by the
+  maintainer: the damper works between axle and body, as in a real bus, so a sharp step is felt
+  harder than under today's damper, which damped the body against the world; the peak is no longer
+  compared with today's.)
 - **SC-004**: At rest on a level road, every bus of the test set whose axles have no type entry
   stands within 5 mm and 0.05° of today's rest pose under Project Depot Physics.
 - **SC-005**: On a flat road at a constant 50 km/h, and after any of the scenarios above, the body's

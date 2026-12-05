@@ -25,6 +25,10 @@ use omsi_geometry::util::wrap_deg;
 use omsi_vehicle::Vehicle;
 use std::borrow::Cow;
 
+/// The pitch and roll rate (rad/s) under which a body standing on its brakes counts as no
+/// longer rocking on its springs, so the rule that puts it to rest may take its last drift.
+const ROCKING: f32 = 0.0005;
+
 impl Joint {
     /// The joint of `follow` behind `lead`, `back` and `front` where they meet (see
     /// [`Joint::anchor_lead`]). `[coupling_front_character]`'s angles as the file gives them;
@@ -211,6 +215,9 @@ struct Scalar {
     row: Row,
     target: f32,
     inv_k: f32,
+    /// How far the row gives under its impulse (s/(kg m²) for an angular row): 0 for a hard
+    /// constraint, `1 / (c h)` for a damper of `c` (`D-9`).
+    softness: f32,
     unilateral: bool,
     acc: f32,
 }
@@ -284,13 +291,14 @@ impl JointRows {
         };
         let point_target = Vec3::new(bias(err.x, h), bias(err.y, h), bias(err.z, h));
         let mut scalars = Vec::new();
-        let mut push = |row: Row, target: f32, unilateral: bool| {
+        let mut push = |row: Row, target: f32, unilateral: bool, softness: f32| {
             let k = row.coupling(&row, sa, sb);
             if k > 1e-9 {
                 scalars.push(Scalar {
                     row,
                     target,
-                    inv_k: 1.0 / k,
+                    inv_k: 1.0 / (k + softness),
+                    softness,
                     unilateral,
                     acc: 0.0,
                 });
@@ -313,11 +321,36 @@ impl JointRows {
                 },
                 bias(p.dot(q), h),
                 false,
+                0.0,
             );
+        }
+        // the damper of an articulation (`D-9`): a torque against the bending rate, and a
+        // harder one against bending further past the bend the track asks for - each solved
+        // implicitly as a soft row, stable at any damping and step
+        let (alpha, beta) = j.angles(bodies);
+        if j.kind == JointKind::Articulation {
+            let (either, further) = lead.engine().joint_damping(j, bodies, alpha);
+            if either > 0.0 {
+                let row = Row {
+                    a_ang: yaw_axis,
+                    b_ang: -yaw_axis,
+                    ..Default::default()
+                };
+                push(row, 0.0, false, 1.0 / (either * h));
+            }
+            if further > 0.0 {
+                // (d alpha / dt = -row velocity: the row only pushes against the bend growing)
+                let towards = yaw_axis * alpha.signum();
+                let row = Row {
+                    a_ang: towards,
+                    b_ang: -towards,
+                    ..Default::default()
+                };
+                push(row, 0.0, true, 1.0 / (further * h));
+            }
         }
         // the limits: alpha grows as the follower turns left of the lead, beta as it pitches
         // down against it (d alpha / dt = (w_f - w_l) . yaw, d beta / dt = (w_l - w_f) . pitch)
-        let (alpha, beta) = j.angles(bodies);
         let mut limit = |gap: f32, a_ang: Vec3| {
             if gap < LIMIT_WINDOW {
                 let target = if gap > 0.0 {
@@ -333,6 +366,7 @@ impl JointRows {
                     },
                     target,
                     true,
+                    0.0,
                 );
             }
         };
@@ -363,7 +397,7 @@ impl JointRows {
         for s in self.scalars.iter_mut() {
             let v = s.row.velocity(&sa, la, &sb, lb);
             let before = s.acc;
-            s.acc += (s.target - v) * s.inv_k;
+            s.acc += (s.target - v - s.softness * s.acc) * s.inv_k;
             if s.unilateral {
                 s.acc = s.acc.max(0.0);
             }
@@ -550,6 +584,9 @@ pub fn step_train_with(
             for (w, (c, t)) in b.wheels.iter_mut().zip(wheels) {
                 (w.compression, w.touch) = (c, t);
                 w.compression_rate = 0.0;
+                // (`D-10`: the side's last body speed may be the no number itself)
+                w.point_v_up = 0.0;
+                w.leaf_friction = 0.0;
                 w.spin = 0.0;
             }
             b.wheel_impacts.clear();
@@ -701,10 +738,13 @@ fn slice(
         // brakes bear keeps the bus asleep: an automatic gearbox in reverse pushes against
         // the brakes at a stop, and awake the sections of an articulated bus rocked against
         // each other at the joint for as long as the gear stayed in.
-        if bodies
-            .iter()
-            .all(|b| Vec3::new(b.velocity.x, b.velocity.y, 0.0).length() < 0.03)
-            && drive_force <= braked
+        // Only once the body has stopped rocking on its springs, though: pitching or rolling, its
+        // centre swings over the tyres it stands on, and taking that swing away stopped a bus
+        // braked to a stop after its first swing, whatever its dampers.
+        if bodies.iter().all(|b| {
+            Vec3::new(b.velocity.x, b.velocity.y, 0.0).length() < 0.03
+                && Vec3::new(b.omega.x, b.omega.y, 0.0).length() < ROCKING
+        }) && drive_force <= braked
             && braked > 0.02 * mass * 9.81
         {
             for b in bodies.iter_mut() {
@@ -725,19 +765,36 @@ pub fn point_load_shares(def: &Vehicle, long: f32, load: f32) -> Vec<f32> {
 }
 
 /// The static loads of the train's wheels with the joints carrying their share
-/// (`defs[i]`: body `i`'s file): each follower rests on its joint as well as on its axles,
-/// and the lead takes what the joint carries on its own (joints in order from the front).
+/// (`defs[i]`: body `i`'s file): each follower rests on its joint as well as on its axles and
+/// carries the joints of the parts behind it, and the lead takes what its joint carries
+/// (joints in order from the front, worked from the back so that a middle section's front joint
+/// knows the load of the section behind it).
 pub fn support_rest_loads(bodies: &mut [RigidBody], joints: &[Joint], defs: &[&Vehicle]) {
-    for j in joints {
-        let (loads, joint) = wheel_rest_loads_supported(defs[j.follow], j.anchor_follow.y);
+    // what each part carries of the parts behind it: (long, load N) at each rear joint
+    let mut carried: Vec<Vec<(f32, f32)>> = vec![Vec::new(); bodies.len()];
+    for j in joints.iter().rev() {
+        // the joint carries its load where it pitches: a puller's ball, a pusher's hinge
+        // ahead of it on a link that is the follower's (`[coupling_pitch_offset]`)
+        let hinge = j.hinge();
+        let follow_at = j.anchor_follow.y + (hinge.y - j.anchor_lead.y);
+        let (loads, joint) =
+            wheel_rest_loads_supported(defs[j.follow], follow_at, &carried[j.follow]);
         let f = &mut bodies[j.follow];
         for (w, a) in f.wheels.iter_mut().zip(f.wheel_axle.iter()) {
             w.rest_load = loads.get(*a).copied().unwrap_or(w.rest_load);
         }
-        let shares = point_load_shares(defs[j.lead], j.anchor_lead.y, joint);
-        let l = &mut bodies[j.lead];
-        for (w, a) in l.wheels.iter_mut().zip(l.wheel_axle.iter()) {
-            w.rest_load = (w.rest_load + shares.get(*a).copied().unwrap_or(0.0)).max(0.0);
+        carried[j.lead].push((hinge.y, joint));
+    }
+    // a part no joint holds up (the lead) keeps its own loads and takes its joints' on top
+    for (i, l) in bodies.iter_mut().enumerate() {
+        if joints.iter().any(|j| j.follow == i) {
+            continue;
+        }
+        for &(long, load) in &carried[i] {
+            let shares = point_load_shares(defs[i], long, load);
+            for (w, a) in l.wheels.iter_mut().zip(l.wheel_axle.iter()) {
+                w.rest_load = (w.rest_load + shares.get(*a).copied().unwrap_or(0.0)).max(0.0);
+            }
         }
     }
 }

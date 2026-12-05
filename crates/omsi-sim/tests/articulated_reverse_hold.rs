@@ -13,10 +13,9 @@ use glam::{DVec3, Vec3};
 use omsi_sim::physics::{
     place_train, step_train, support_rest_loads, BodyInputs, Engine, Joint, RigidBody,
 };
-use omsi_vehicle::vehicle::Coupling;
-use omsi_vehicle::{Axle, Vehicle};
+use omsi_vehicle::Vehicle;
 use support::ground::flat;
-use support::vehicles::gn92;
+use support::vehicles::{gn92, light_pusher};
 
 /// The pusher (rear section driven) settled on its brakes, then `secs` seconds of `torque`
 /// (N m at the driven wheels) against `brake` (N on every wheel): the spread (max - min) of
@@ -33,60 +32,6 @@ fn pusher() -> (Vehicle, Vehicle) {
     let rear = Vehicle {
         coupling_pitch_offset: Some(0.8),
         ..rear
-    };
-    (front, rear)
-}
-
-/// A pusher with the weight and inertia of a modern 18 m low-floor bus: heavy on soft springs
-/// for a light pitch inertia, its joint 0.5 m up, the hinge 0.785 m behind the ball.
-fn light_pusher() -> (Vehicle, Vehicle) {
-    let axle =
-        |long: f32, max_width: f32, min_width: f32, spring: f32, max_force: f32, damper: f32| {
-            Axle {
-                long,
-                max_width,
-                min_width,
-                wheel_diameter: 1.04,
-                spring,
-                max_force,
-                damper,
-                inertia_inv: 0.034,
-                ..Default::default()
-            }
-        };
-    let front = Vehicle {
-        mass: 11.3,
-        moment_of_inertia: [119.0, 23.0, 113.0],
-        cog: Some([0.0, 0.77, 1.38]),
-        cog_height: 1.38,
-        rolling_resistance: 950.0,
-        rot_pnt_long: -2.67,
-        inv_min_turn_radius: 0.11,
-        axles: vec![
-            axle(3.35, 2.39, 1.8, 171.0, 68.7, 14.2),
-            axle(-1.9, 2.43, 1.22, 144.5, 98.1, 12.0),
-        ],
-        coupling_back: Some(Coupling {
-            pos: [0.0, -4.43, 0.5],
-        }),
-        ..Default::default()
-    };
-    let rear = Vehicle {
-        mass: 9.1,
-        moment_of_inertia: [50.0, 15.5, 45.0],
-        cog: Some([0.0, -0.74, 1.35]),
-        cog_height: 1.35,
-        rolling_resistance: 860.0,
-        axles: vec![Axle {
-            driven: true,
-            ..axle(0.0, 2.43, 1.22, 286.0, 120.6, 23.8)
-        }],
-        coupling_front: Some(Coupling {
-            pos: [0.0, 4.17, 0.5],
-        }),
-        coupling_pitch_offset: Some(0.785),
-        coupling_front_character: Some([62.0, -20.0, 20.0, 1.0]),
-        ..Default::default()
     };
     (front, rear)
 }
@@ -192,6 +137,138 @@ fn an_articulated_bus_without_brakes_stands_still_on_its_springs() {
         assert!(
             axle < 0.05 && speed < 0.001 && went < 0.01,
             "{engine:?}: middle axle {axle} mm, speed {speed} m/s, went {went} m"
+        );
+    }
+}
+
+/// A pusher on air springs whose rear section has `[cog]` behind its axle: the joint pulls the
+/// front section's tail up, and carries its load at the hinge ahead of the ball. Every side
+/// must stand at the design travel once settled (the front axle sank when the rest loads put
+/// the joint's load on the ball and never let it pull).
+#[test]
+fn an_air_pusher_with_its_rear_weight_behind_the_axle_stands_level() {
+    let (front, rear) = pusher();
+    let air = |mut v: Vehicle| {
+        for a in v.axles.iter_mut() {
+            a.suspension = Some(omsi_vehicle::SuspensionType::Air);
+        }
+        v
+    };
+    let (front, rear) = (
+        air(front),
+        Vehicle {
+            cog: Some([0.0, -1.2, 1.3]),
+            ..air(rear)
+        },
+    );
+    let mut bodies = vec![
+        RigidBody::for_engine(&front, &[], Engine::Depot),
+        RigidBody::for_engine(&rear, &[], Engine::Depot),
+    ];
+    let back = Vec3::from(front.coupling_back.as_ref().unwrap().pos);
+    let at = Vec3::from(rear.coupling_front.as_ref().unwrap().pos);
+    let joints = vec![Joint::new(0, 1, &rear, back, at)];
+    support_rest_loads(&mut bodies, &joints, &[&front, &rear]);
+    place_train(&mut bodies, &joints, DVec3::ZERO, &[0.0, 0.0]);
+    for _ in 0..900 {
+        let brakes = [
+            vec![5000.0; bodies[0].wheels().len()],
+            vec![5000.0; bodies[1].wheels().len()],
+        ];
+        let inputs = [
+            BodyInputs {
+                brake: &brakes[0],
+                steer: Some(0.0),
+                air: true,
+            },
+            BodyInputs {
+                brake: &brakes[1],
+                steer: None,
+                air: false,
+            },
+        ];
+        step_train(&mut bodies, &joints, 1.0 / 60.0, 0.0, &inputs, &flat);
+    }
+    for (i, b) in bodies.iter().enumerate() {
+        for w in b.wheels() {
+            let s = w.compression();
+            assert!(
+                (s - 0.118).abs() < 0.003,
+                "section {i} axle at {}: travel {s}",
+                w.attach().y
+            );
+        }
+    }
+}
+
+/// A bus braked to a stop rocks on its springs as its dampers let it, and only then stands
+/// still. It used to fail: the rule that puts a braked bus to rest took the centre of
+/// gravity's horizontal speed away every step, which the body's pitch on its springs swings
+/// over the standing tyres, so it stopped after one swing whatever its dampers.
+#[test]
+fn a_braked_bus_rocks_on_its_springs_before_it_stands_still() {
+    for engine in [Engine::Classic, Engine::Depot] {
+        // (soft dampers, about a fifth of critical: three swings or more)
+        let (mut front, mut rear) = pusher();
+        for a in front.axles.iter_mut().chain(rear.axles.iter_mut()) {
+            a.damper = 10.0;
+        }
+        let mut bodies = vec![
+            RigidBody::for_engine(&front, &[], engine),
+            RigidBody::for_engine(&rear, &[], engine),
+        ];
+        let back = Vec3::from(front.coupling_back.as_ref().unwrap().pos);
+        let at = Vec3::from(rear.coupling_front.as_ref().unwrap().pos);
+        let joints = vec![Joint::new(0, 1, &rear, back, at)];
+        support_rest_loads(&mut bodies, &joints, &[&front, &rear]);
+        place_train(&mut bodies, &joints, DVec3::ZERO, &[0.0, 0.0]);
+        let frame = |bodies: &mut Vec<RigidBody>| {
+            let brakes = [
+                vec![5000.0; bodies[0].wheels().len()],
+                vec![5000.0; bodies[1].wheels().len()],
+            ];
+            let inputs = [
+                BodyInputs {
+                    brake: &brakes[0],
+                    steer: Some(0.0),
+                    air: true,
+                },
+                BodyInputs {
+                    brake: &brakes[1],
+                    steer: None,
+                    air: false,
+                },
+            ];
+            step_train(bodies, &joints, 1.0 / 60.0, 0.0, &inputs, &flat);
+        };
+        for _ in 0..600 {
+            frame(&mut bodies);
+        }
+        let w = bodies[0].omega();
+        bodies[0].set_omega(w + Vec3::new(0.03, 0.0, 0.0));
+        let pitch: Vec<f32> = (0..360)
+            .map(|_| {
+                frame(&mut bodies);
+                bodies[0].heading_pitch_bank().1
+            })
+            .collect();
+        let rest = pitch[pitch.len() - 20..].iter().sum::<f32>() / 20.0;
+        let swing: Vec<f32> = pitch.iter().map(|p| p - rest).collect();
+        let first = swing.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        let turns = swing
+            .windows(3)
+            .filter(|w| (w[1] - w[0]) * (w[2] - w[1]) < 0.0 && w[1].abs() > 0.1 * first)
+            .count();
+        assert!(
+            turns >= 3,
+            "{engine:?}: {turns} swings over a tenth of the first"
+        );
+        let end = &pitch[pitch.len() - 60..];
+        let still = end.iter().fold(f32::MIN, |m, p| m.max(*p))
+            - end.iter().fold(f32::MAX, |m, p| m.min(*p));
+        assert!(
+            still < 1e-3,
+            "{engine:?}: still rocks {still} deg after 5 s"
         );
     }
 }

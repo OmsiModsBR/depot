@@ -111,8 +111,9 @@ The spec's assumption is corrected to these values.
 | Free, twin tyres (tag, rear section) | 1.5 t | 10 t |
 | Free, single tyres | 0.9 t | 7.5 t |
 
-`m_axle = base · clamp(F_rated / F_ref, 0.6, 1.4)`, where `F_rated` is the axle's two sides'
-`achse_maxforce` over `g`. Each side carries half. Outside `[0.2 t, 2.5 t]` the value is clamped
+`m_axle = base · clamp(F_rated / F_ref, 0.6, 1.4)`, where `F_rated` is one side's `achse_maxforce`
+over `g`: the physics calculator writes each side's limit as the whole axle's rated weight, so a
+strut may carry the axle's full load alone (a wheel on a kerb). Each side carries half. Outside `[0.2 t, 2.5 t]` the value is clamped
 and reported (FR-004 edge case).
 
 **Rationale**: the bases are the calculator's estimates (wheels, tyres, hubs, brakes, beam, half the
@@ -258,15 +259,15 @@ frequencies).
 **Decision**: when a body is placed (`RigidBody::place`, `place_train`), each side starts at its rest
 travel and rate 0:
 
-- no type, steel: `s_rest = (P0) / (k · sf)` with `P0` as R-7 (the strut's share), so with the axle's
-  own weight on the tyre the body stands where today's `D-1` stands it (the tyre deflection `δ_0`
-  is inside the file radius);
+- no type, steel: `s_rest = rest_load / (k · sf)`, today's (the tyre deflection `δ_0` is inside
+  the file radius);
 - air: `s_rest = t0`; mixed: `s_rest = t0` too (both parts balance there by construction).
 
-Today's `D-1` body height is `t = rest_load / (k · sf)`; with the axle mass taken out the strut
-carries less, so `s_rest` is a little shorter. To keep SC-004 (5 mm), the side's unloaded place is
-moved down by `m_s · g / (k · sf)` for axles without a type entry and steel axles: the body then
-stands where it stands today. (For air and mixed, the height is `t0` by definition.)
+Today's `D-1` body height is `t = rest_load / (k · sf)`; with the axle's weight on the tyre the
+strut carries less, so the linear and leaf laws take the side's own weight off the strut:
+`k · sf · s − m_s · g`. At rest the strut then stands at `rest_load / (k · sf)` as today, at any
+`sf`, and the body stands where it stands today (SC-004). The stiffness about rest is still
+`k · sf`. (For air and mixed, the height is `t0` by definition.)
 
 **Rationale**: no bus changes its rest pose when the feature lands, except the air ones, which move to
 their design travel on purpose.

@@ -191,6 +191,22 @@ impl VehicleInstance {
         }
     }
 
+    /// `Axle_DesignTravel_<n>` of each of the body's axles (`ids`: one per axle, from its
+    /// first): minus the travel its air or mixed springs stand at with their nominal pressure,
+    /// the sign of `Axle_Suspension`, or 0 (`D-10`). Written every frame, so a script's own
+    /// value lasts until the next one.
+    pub(super) fn show_design_travel(
+        &mut self,
+        rb: &crate::physics::RigidBody,
+        ids: &[Option<omsi_script::VarId>],
+    ) {
+        for (axle, id) in ids.iter().enumerate() {
+            let Some(id) = id else { continue };
+            let travel = rb.wheels.get(axle * 2).map_or(0.0, |w| w.design_travel());
+            self.state.vars[*id as usize] = -travel;
+        }
+    }
+
     /// The wheels' variables of a coupled part's own body (`vars`: each wheel's).
     pub(super) fn show_part_wheels(
         &mut self,

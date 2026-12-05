@@ -35,13 +35,77 @@ impl From<Engine> for PhysicsMode {
 
 /// The engine a body follows and what only that engine keeps of it between steps: the rules
 /// themselves are in `implementation/engine.rs`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum EngineState {
     /// OMSI Classic, with the file's own `[rot_pnt_long]` (m, not counted from `[cog]`): where
     /// it measures the lead's arm to a joint when it bends the section behind (`K-4`).
     Classic { file_rot_pnt_long: f32 },
-    /// Project Depot Physics, with the yaw its tyres were asked for (`D-3`).
-    Depot { yaw: YawLag },
+    /// Project Depot Physics, with the yaw its tyres were asked for (`D-3`) and each wheel's
+    /// tyre (`D-8`, indexed like the body's wheels).
+    Depot { yaw: YawLag, tyres: Vec<TyreState> },
+}
+
+/// A wheel's tyre under Project Depot Physics (`D-8`): how many tyres its axle side has (2 for
+/// twin tyres), whether its axle follows the steering wheel, and where it is in its rolling.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TyreState {
+    pub(crate) tyres: f32,
+    pub(crate) steered: bool,
+    pub(crate) contact: TyreContact,
+}
+
+/// Where a tyre of `D-8` is in its rolling.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum TyreContact {
+    /// Starting again (new, put down, landed, or the body back under the handover band): its
+    /// slip angle starts from the kinematic one and a wheel that gripped rolls with the road.
+    Fresh,
+    /// Rolling over the band: what its last substep took and gave, and the road's speed under
+    /// it then (m/s), which the wheel keeps up with.
+    Rolling { trace: TyreTrace, road: f32 },
+}
+
+/// A tyre's inputs to the law of `D-8` in a substep and what it gave: its load (N), the road's
+/// grip, its tyre count and steering, its speed along it (m/s), its longitudinal slip, its
+/// slip angle lagged over the relaxation length (rad), its force along (`x`, N, forward) and
+/// across (`y`, N, to its right), and whether it slides.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TyreTrace {
+    pub load: f32,
+    pub mu: f32,
+    pub tyres: f32,
+    pub steered: bool,
+    pub v_x: f32,
+    pub kappa: f32,
+    pub slip_angle: f32,
+    pub x: f32,
+    pub y: f32,
+    pub sliding: bool,
+}
+
+impl TyreState {
+    /// A tyre of `tyres` tyres on an axle side that does (or does not) follow the steering wheel.
+    pub(crate) fn new(tyres: f32, steered: bool) -> TyreState {
+        TyreState {
+            tyres,
+            steered,
+            contact: TyreContact::Fresh,
+        }
+    }
+
+    /// Starts the tyre again (see [`TyreContact::Fresh`]).
+    pub(crate) fn restart(&mut self) {
+        self.contact = TyreContact::Fresh;
+    }
+
+    /// What the tyre took and gave in its last substep over the band (None while it starts
+    /// again).
+    pub(crate) fn trace(&self) -> Option<TyreTrace> {
+        match self.contact {
+            TyreContact::Rolling { trace, .. } => Some(trace),
+            TyreContact::Fresh => None,
+        }
+    }
 }
 
 /// The yaw acceleration the body's turning asked of the tyres (rad/s², body z), smoothed over
@@ -54,12 +118,17 @@ pub(crate) struct YawLag {
 
 impl EngineState {
     /// The state a new body of `engine` starts with; `file_rot_pnt_long` the `.bus` file's
-    /// `[rot_pnt_long]` (m).
-    pub(crate) fn new(engine: Engine, file_rot_pnt_long: f32) -> EngineState {
+    /// `[rot_pnt_long]` (m); `tyres` each wheel's tyre, which only Project Depot Physics keeps.
+    pub(crate) fn new(
+        engine: Engine,
+        file_rot_pnt_long: f32,
+        tyres: impl Iterator<Item = TyreState>,
+    ) -> EngineState {
         match engine {
             Engine::Classic => EngineState::Classic { file_rot_pnt_long },
             Engine::Depot => EngineState::Depot {
                 yaw: YawLag::default(),
+                tyres: tyres.collect(),
             },
         }
     }
@@ -74,8 +143,9 @@ impl EngineState {
 
     /// Forgets what the body's motion left behind (the body was put down anew).
     pub(crate) fn reset(&mut self) {
-        if let EngineState::Depot { yaw } = self {
+        if let EngineState::Depot { yaw, tyres } = self {
             *yaw = YawLag::default();
+            tyres.iter_mut().for_each(TyreState::restart);
         }
     }
 }

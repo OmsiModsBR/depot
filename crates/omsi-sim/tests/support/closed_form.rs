@@ -49,3 +49,19 @@ pub fn section_residual(
         - up_back * (back_y - cog_y);
     (force, moment)
 }
+
+/// `D-10`: a strut of stiffness `k` on a tyre of stiffness `k_t`, in series (N/m).
+pub fn in_series(k: f64, k_t: f64) -> f64 {
+    k * k_t / (k + k_t)
+}
+
+/// `D-10`: the hop frequency (Hz) of a side of mass `m` (kg) between its strut `k` and its tyre
+/// `k_t`, the body held still.
+pub fn hop_hz(k: f64, k_t: f64, m: f64) -> f64 {
+    ((k + k_t) / m).sqrt() / std::f64::consts::TAU
+}
+
+/// The frequency (Hz) of a stiffness `k` on an inertia `m`.
+pub fn natural_hz(k: f64, m: f64) -> f64 {
+    (k / m).sqrt() / std::f64::consts::TAU
+}

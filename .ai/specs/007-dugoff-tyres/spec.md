@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Clarified (`/speckit-clarify` session 2026-12-02)
+**Status**: Implemented on the integration branch `feat/dugoff-tyres` (phases 1 to 4, 2026-12-04); tried in the game by the maintainer (quickstart Q1 to Q5, frame rate against `main`). It merges into `main` together with spec 008.
 
 **Input**: User description (maintainer, 2026-12-02): "Implement the Dugoff tyre model in the Depot
 physics." Background from the maintainer's in-game test: a highway coach driven with Project Depot
@@ -76,13 +76,21 @@ track tests of motorcoaches with and without electronic stability control (DOT H
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - A quick swerve makes the rear of the bus swing out (Priority: P1)
+### User Story 1 - A quick swerve at the limit: the bus runs wide, leans and lifts a wheel (Priority: P1)
 
 The player drives a two-axle coach in Project Depot Physics at about 60 km/h and makes a quick
-double lane change with a steering wheel. On the way back into the lane, the rear tyres reach their
-limit before the front ones: the rear of the bus swings out progressively (the bus turns more than
-the steering asks), the body leans hard, and with a high centre of gravity an inner wheel lifts. A
-gentle bend at the same speed still follows the steering as it does today.
+double lane change with a steering wheel. The yaw follows the steering with the lag of the tyres'
+slip angles; past the grip the front tyres reach their limit first and the bus runs wide of the
+steering (it turns less than the steering asks), the body leans hard, and with a high centre of
+gravity (a high-floor coach) an inner wheel lifts before any tyre slides on a dry road. A gentle bend
+at the same speed still follows the steering as it does today.
+
+Decided on 2026-12-03 after the phase 2 runs: with the steering alone (`κ = 0`) the rear of the
+coach does not swing out, at any grip or centre of gravity tried (a rear-engined high-floor coach
+with its centre of gravity 1.64 to 2.05 m high and a quarter to a third of its weight on the front
+axle): the front tyres saturate first. The rear swings out when its tyres also spend grip along the
+road (braking, a retarder on the driven axle, drive on a wet road), which phase 3 adds (`κ`) and
+User Story 2 checks.
 
 **Why this priority**: it is the behaviour the maintainer could not reproduce, and the core of the
 model: the side force of each tyre follows its slip angle instead of an imposed yaw rate.
@@ -90,14 +98,13 @@ model: the side force of each tyre follows its slip angle instead of an imposed 
 **Independent Test**: on a synthetic two-axle coach (mass, centre-of-gravity height and springs of
 a typical 13 m highway coach), run a scripted double lane change at 60 km/h whose steering amplitude asks, by the steering
 geometry alone, for 0.8 g (`v² · κ`, beyond the road's grip), reached in 0.5 s; measure the yaw
-rate against `v · κ` and the sideslip at the rear axle. Run the same manoeuvre at an amplitude that
-asks for 0.1 g.
+rate against `v · κ`. Run the same manoeuvre at an amplitude that asks for 0.1 g.
 
 **Acceptance Scenarios**:
 
 1. **Given** the test coach at 60 km/h on a dry road, **When** the steering swings to one side and
-   back within 2 s with a large amplitude, **Then** during the return the yaw rate exceeds `v · κ`
-   and the rear axle slides outwards by more than it would in a steady bend.
+   back within 2 s with a large amplitude, **Then** the yaw lags the steering and its peak per unit
+   of steering on the return stays under 90 % of the gentle run's (the bus runs wide).
 2. **Given** the same coach, **When** the swerve asks for only 0.1 g, **Then** the path
    stays within the limits of a steady bend (no tyre reaches its peak force).
 3. **Given** a steady bend under 0.3 g, **When** the bus keeps its steering and speed, **Then** its
@@ -146,7 +153,7 @@ the first wheel leaves the ground and whether the other tyres keep their forces 
 
 **Acceptance Scenarios**:
 
-1. **Given** a ramp steer (the front wheels turn at 4° per second to 8°, then hold, with the
+1. **Given** a ramp steer (the front wheels turn in 2 s to 13.5°, then hold, with the
    throttle off from a constant entry speed; road-wheel values, since the test coach has no steering
    ratio), **When** an inner wheel lifts, **Then** in that step the forces of the other tyres
    change only by their change of load and slip, not by a switch of state.
@@ -260,9 +267,9 @@ parked buses tremble and creep.
 
 ### Measurable Outcomes
 
-- **SC-001**: In the double lane change of User Story 1 (amplitude asking for 0.8 g), the yaw rate
-  exceeds the steering's `v · κ` by at least 10 % during the return swing, and the run asking for
-  0.1 g stays within 2 % of the same model's steady state at that steering angle.
+- **SC-001**: In the double lane change of User Story 1, the run asking for 0.1 g keeps every tyre
+  under its peak, and the run asking for 0.8 g peaks on the return at less than 90 % of the 0.1 g
+  run's yaw per unit of steering (it runs wide; it does not swing out).
 - **SC-002**: In User Story 2, locked wheels keep less than 30 % of the commanded curvature and the
   test ABS keeps at least 70 %.
 - **SC-003**: In the ramp steer of User Story 3, the first wheel lift happens between 50 and 70 km/h
@@ -277,7 +284,8 @@ parked buses tremble and creep.
   machine and scenario, rises by no more than 2 % (measured before and after in each pull request
   that changes the physics step, Principle VII).
 - **SC-007**: The maintainer drives a highway coach with a steering wheel in the game and confirms
-  (a) the rear swinging out in a quick double lane change at 50 to 60 km/h, (b) locked wheels
+  (a) the yaw lagging the steering and the bus running wide in a quick double lane change at 50 to
+  60 km/h, and the rear swinging out when braking in it (phase 3), (b) locked wheels
   sliding wide in a braked bend, (c) a script ABS keeping the steering.
 
 ## Assumptions

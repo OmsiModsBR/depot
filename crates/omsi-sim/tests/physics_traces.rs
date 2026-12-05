@@ -218,6 +218,10 @@ scenarios!(
     t15_spring_factor_varies,
     t16_wheels_of_two_sizes,
     t17_cog_ahead_parks_pulls_away_and_brakes,
+    t18_coach_double_lane_change,
+    t19_coach_speed_sweep_through_the_band,
+    t20_coach_braked_bend,
+    t21_coach_braked_bend_with_abs,
     b1_vehicle_with_script_variables,
     b2_articulated_vehicle,
     b3_vehicle_crash,
@@ -457,6 +461,84 @@ mod scenarios {
 
     pub fn t07_full_lock_at_60() -> String {
         steering_step(60.0, 1.0, 240)
+    }
+
+    /// The coach of spec 007 (V6) in a double lane change at 60 km/h, 0.5 Hz, the steering
+    /// asking 0.8 g: in Depot the tyres' slip angles carry it (`D-8`).
+    pub fn t18_coach_double_lane_change() -> String {
+        let mut t = Trace::default();
+        let def = &super::support::vehicles::v6_coach()[0];
+        let mut rb = placed(def);
+        let v = 60.0 / 3.6;
+        let amplitude = 0.8 * 9.81 / (v * v * def.inv_min_turn_radius);
+        run(&mut t, &mut rb, 120, 1.0 / 60.0, &flat, |_| (0.0, 0.0, 0.0));
+        launch(&mut rb, v);
+        let mut frame = 0;
+        run(&mut t, &mut rb, 360, 1.0 / 60.0, &flat, |rb| {
+            let time = frame as f32 / 60.0;
+            frame += 1;
+            let steer = if time < 2.0 {
+                amplitude * (std::f32::consts::PI * time).sin()
+            } else {
+                0.0
+            };
+            (hold(rb, v), 0.0, steer)
+        });
+        t.text
+    }
+
+    /// V6 at a quarter of the lock, its speed swept from 0.5 to 4 m/s: through the band where
+    /// the tyre forces of `D-8` take over from `C-7` and `D-3`.
+    pub fn t19_coach_speed_sweep_through_the_band() -> String {
+        let mut t = Trace::default();
+        let mut rb = placed(&super::support::vehicles::v6_coach()[0]);
+        run(&mut t, &mut rb, 120, 1.0 / 60.0, &flat, |_| (0.0, 0.0, 0.0));
+        launch(&mut rb, 0.5);
+        let mut frame = 0;
+        run(&mut t, &mut rb, 1200, 1.0 / 60.0, &flat, |rb| {
+            let v = 0.5 + 3.5 * (frame as f32 / 1200.0);
+            frame += 1;
+            (hold(rb, v), 0.0, 0.25)
+        });
+        t.text
+    }
+
+    /// V6 in a bend of 0.2 g at 50 km/h, then every brake at twice its wheel's static load:
+    /// the wheels lock and the coach loses the steering (`D-8`).
+    pub fn t20_coach_braked_bend() -> String {
+        braked_bend(false)
+    }
+
+    /// The same bend braked through a test ABS that opens a wheel's brake while it turns under
+    /// 80 % of the road's speed and closes it above 95 %: the coach keeps the steering.
+    pub fn t21_coach_braked_bend_with_abs() -> String {
+        braked_bend(true)
+    }
+
+    fn braked_bend(abs: bool) -> String {
+        let mut t = Trace::default();
+        let def = &super::support::vehicles::v6_coach()[0];
+        let mut rb = placed(def);
+        let v = 50.0 / 3.6;
+        let steer = 0.2 * 9.81 / (v * v * def.inv_min_turn_radius);
+        run(&mut t, &mut rb, 120, 1.0 / 60.0, &flat, |_| (0.0, 0.0, 0.0));
+        launch(&mut rb, v);
+        run(&mut t, &mut rb, 240, 1.0 / 60.0, &flat, |rb| {
+            (hold(rb, v), 0.0, steer)
+        });
+        let full: Vec<f32> = rb.wheels().iter().map(|w| 2.0 * w.rest_load()).collect();
+        let mut open = vec![false; full.len()];
+        for _ in 0..240 {
+            let brakes = if abs {
+                super::support::manoeuvre::abs_brakes(&rb, &mut open, &full)
+            } else {
+                full.clone()
+            };
+            t.frame(1.0 / 60.0, &inputs(0.0, &brakes, steer));
+            rb.step(1.0 / 60.0, 0.0, &brakes, steer, &flat);
+            t.body(0, &rb);
+        }
+        t.text
     }
 
     pub fn t08a_humps() -> String {

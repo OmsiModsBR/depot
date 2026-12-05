@@ -2,8 +2,8 @@
 //! as OMSI keeps it.
 
 use super::tyre::Contact;
-use crate::physics::domain::params::{DROOP, SLIP_MARGIN, STANDING};
-use crate::physics::domain::RigidWheel;
+use crate::physics::domain::params::{DROOP, GRAVITY, SLIP_MARGIN, STANDING, WHEEL_RADIUS_MIN};
+use crate::physics::domain::{RigidWheel, SuspensionLaw};
 use glam::{DVec3, Quat, Vec3};
 
 pub(super) fn sign(x: f32) -> f32 {
@@ -23,7 +23,7 @@ impl RigidWheel {
     /// slipping one turns by its drive, its brake and the sliding friction, locks when the
     /// brake stops it, and grips again when its speed crosses the ground's.
     pub(super) fn advance_spin(&mut self, c: &Contact, f_long_wanted: f32, h: f32) {
-        let r = self.radius.max(0.05);
+        let r = self.radius.max(WHEEL_RADIUS_MIN);
         let ground = c.v_long / r;
         let mu_n = c.mu * c.grip;
         if !self.slipping {
@@ -73,13 +73,51 @@ impl RigidWheel {
                 self.spin = ground;
             }
         }
+        self.turned(h);
+    }
+
+    /// The wheel's revolutions and its turn about its axle after a substep of `h` s at its spin.
+    pub(super) fn turned(&mut self, h: f32) {
         self.rpm = self.spin * 60.0 / std::f32::consts::TAU;
         self.rotation_deg = (self.rotation_deg + self.spin.to_degrees() * h).rem_euclid(360.0);
     }
 
-    /// Compression the static load gives with the current spring factor.
+    /// Compression the static load gives with the current spring factor: under `D-10`, where
+    /// the side's law carries its share of the body (an air side at its design travel at the
+    /// nominal pressure).
     pub fn rest_compression(&self) -> f32 {
-        self.rest_load / (self.spring * self.spring_factor.max(0.05))
+        let sf = self.spring_factor.max(0.05);
+        let (t0, k) = (self.design_travel, self.spring.max(1.0));
+        let p0 = self.strut_rest_load();
+        match self.law {
+            SuspensionLaw::Linear | SuspensionLaw::Leaf => self.rest_load / (self.spring * sf),
+            // sf P0 + k (s - t0) = P0
+            SuspensionLaw::Air => t0 + (1.0 - sf) * p0 / k,
+            // steel s + sf air + (k - steel) (s - t0) = P0
+            SuspensionLaw::Mixed { steel_share } => {
+                let (steel, air) = self.mixed_split(steel_share);
+                (p0 - sf * air + (k - steel) * t0) / k
+            }
+        }
+    }
+
+    /// `D-10`: the strut's load at rest (N), the side's share of the empty vehicle less its own
+    /// weight.
+    pub(crate) fn strut_rest_load(&self) -> f32 {
+        (self.rest_load - self.unsprung * GRAVITY).max(0.0)
+    }
+
+    /// `D-10`: a mixed side's steel stiffness (N/m), which carries `steel_share` of the strut's
+    /// load at the design travel (at most `achse_feder`), and the load (N) its air spring carries
+    /// there at the nominal pressure.
+    pub(crate) fn mixed_split(&self, steel_share: f32) -> (f32, f32) {
+        let p0 = self.strut_rest_load();
+        let wanted = if self.design_travel > 0.0 {
+            steel_share * p0 / self.design_travel
+        } else {
+            self.spring
+        };
+        (wanted.min(self.spring), (1.0 - steel_share) * p0)
     }
 }
 

@@ -232,6 +232,9 @@ pub mod physics {
             pub mod steering {
                 pub use crate::physics::implementation::depot::steering::*;
             }
+            pub mod tyre {
+                pub use crate::physics::implementation::depot::tyre::*;
+            }
         }
         pub mod ground {
             pub use crate::physics::implementation::ground::*;

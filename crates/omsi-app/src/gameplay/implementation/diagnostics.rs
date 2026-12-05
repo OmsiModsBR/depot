@@ -49,6 +49,8 @@ pub(crate) fn log_physics(v: &omsi_sim::VehicleInstance, t: f32) {
             format!(" slip {d:+.2}")
         })
         .unwrap_or_default();
+    // the steering as the driver gives it, and how the body turns and whether its tyres hold
+    let turn = format!(" steer {:+.3}{}", v.controls().steering, turning(v.rigid()));
     let joints = (0..2)
         .filter_map(|i| {
             v.var(&format!("articulation_{i}_alpha"))
@@ -57,7 +59,7 @@ pub(crate) fn log_physics(v: &omsi_sim::VehicleInstance, t: f32) {
         .collect::<String>();
     let parts = coupled_parts(v);
     log::info!(
-        "physics t={t:5.2} pos ({:.2}, {:.2}, {:.3}) hdg {:.1}{slip}{joints}{parts} pitch {:+.2} bank {:+.2} v {:+.2} km/h wheels [{wheels}] crashes {} last {:.1} kJ gear {:?} n {:?} M_Wheel {:?} brake {:?} pedal {:?} abs {:?} rpm {:?}",
+        "physics t={t:5.2} pos ({:.2}, {:.2}, {:.3}) hdg {:.1}{slip}{turn}{joints}{parts} pitch {:+.2} bank {:+.2} v {:+.2} km/h wheels [{wheels}] crashes {} last {:.1} kJ gear {:?} n {:?} M_Wheel {:?} brake {:?} pedal {:?} abs {:?} rpm {:?}",
         v.position.x,
         v.position.y,
         v.position.z,
@@ -114,9 +116,39 @@ fn coupled_parts(v: &omsi_sim::VehicleInstance) -> String {
             })
             .unwrap_or((f32::NAN, f32::NAN));
         out += &format!(
-            " part{i} (alpha {alpha:+.2} beta {beta:+.2} roll {roll:+.2} gap {gap:.3} pitch {pitch:+.2} bank {bank:+.2})"
+            " part{i} (alpha {alpha:+.2} beta {beta:+.2} roll {roll:+.2} gap {gap:.3} pitch {pitch:+.2} bank {bank:+.2}{})",
+            turning(t.rigid())
         );
         lead = (rot, t.heading, t.position);
     }
     out
+}
+
+/// How a body turns for the physics log: its yaw rate (deg/s, positive to the left), whether
+/// its tyres hold (`C-7`) or slide and, over the handover band of `D-8`, each tyre's
+/// longitudinal slip, slip angle (deg) and forces along and across (kN; `*` when it slides).
+fn turning(rb: Option<&omsi_sim::physics::RigidBody>) -> String {
+    rb.map(|rb| {
+        let yaw = rb.orientation().mul_vec3(rb.omega()).z.to_degrees();
+        let hold = if rb.holding() { "hold" } else { "slide" };
+        let tyres: Vec<String> = (0..rb.wheels().len())
+            .filter_map(|i| rb.tyre_trace(i))
+            .map(|t| {
+                format!(
+                    "k{:+.2} a{:+.1} {:+.1}/{:+.1}{}",
+                    t.kappa,
+                    t.slip_angle.to_degrees(),
+                    t.x / 1000.0,
+                    t.y / 1000.0,
+                    if t.sliding { "*" } else { "" }
+                )
+            })
+            .collect();
+        if tyres.is_empty() {
+            format!(" yaw {yaw:+.1} {hold}")
+        } else {
+            format!(" yaw {yaw:+.1} {hold} tyres [{}]", tyres.join(", "))
+        }
+    })
+    .unwrap_or_default()
 }
