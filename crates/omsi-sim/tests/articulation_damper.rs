@@ -140,3 +140,23 @@ fn a_puller_joint_has_no_damper() {
         "the puller's joint swings back only {back:.1} deg after {peak:.1} deg: damped"
     );
 }
+
+/// Checks: D-9 (no hardening in reverse)
+#[test]
+fn a_pusher_reversing_at_full_lock_bends_to_its_stop() {
+    // reversing at full lock the joint bends past the track's bend up to its stop at 62
+    // degrees, as without the damper (Classic): the hardening acts going forward only
+    let reverse = |b: &[RigidBody]| {
+        let m: f32 = b.iter().map(|x| x.mass()).sum();
+        ((-1.5 - b[0].forward_speed()) * m * 2.0 - 4000.0) * 0.52
+    };
+    let most = |engine| {
+        let bends = drive(&sections(), engine, 0.0, 30.0, |_| 1.0, reverse);
+        bends.iter().fold(0.0f32, |m, a| m.max(a.abs()))
+    };
+    let (classic, depot) = (most(Engine::Classic), most(Engine::Depot));
+    assert!(
+        depot > 61.0 && (classic - depot).abs() < 1.0,
+        "Classic {classic:.1} deg, Depot {depot:.1} deg"
+    );
+}

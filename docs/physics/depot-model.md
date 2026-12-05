@@ -618,12 +618,14 @@ Electronic Stability Control Systems* (NHTSA DOT HS 811 633, 2013; validation ta
   bend directly (`K-2`).
 
 The joint resists its bending rate with a viscous torque that grows with the speed, and hardens
-against bending further once the bend passes the one the track asks for, at any speed:
+against bending further once the bend passes the one the track asks for, at any forward speed
+(going forward only: reversing, the driver bends the joint past the track's bend on purpose, up
+to its stop at `[coupling_front_character]`):
 
 ```text
 T = −c · s · α̇ − c_block · w · max(0, α̇ · sign α) · sign α
 s = clamp((|v| − v_0) / (v_1 − v_0), 0, 1)
-w = clamp((|α| − α_track − m) / r, 0, 1)
+w = clamp((|α| − α_track − m) / r, 0, 1)   (v > 0; w = 0 reversing)
 α_track = asin( b · |κ| / √(1 + a² κ²) ) − atan(a · |κ|)
 ```
 

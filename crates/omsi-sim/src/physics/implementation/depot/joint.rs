@@ -29,11 +29,17 @@ pub(in crate::physics) fn steady_alpha(kappa: f32, lead_arm: f32, follow_arm: f3
 /// `JOINT_DAMPING`, growing with the speed between `JOINT_DAMPING_SPEEDS` (a manoeuvring bus
 /// bends freely), and on top of it, against bending further, up to `JOINT_BLOCK_DAMPING` as the
 /// bend passes `steady` by more than `JOINT_BLOCK_MARGIN` - the section behind folding in on
-/// its own, as a pusher's does when it pushes its front section round (jackknifing).
+/// its own, as a pusher's does when it pushes its front section round (jackknifing). The
+/// hardening acts only going forward (`speed` above 0): reversing, the driver bends the joint
+/// past the track's bend on purpose, up to its stop.
 pub(in crate::physics) fn damping(alpha: f32, steady: f32, speed: f32) -> (f32, f32) {
     let (low, high) = JOINT_DAMPING_SPEEDS;
     let either = JOINT_DAMPING * ((speed.abs() - low) / (high - low)).clamp(0.0, 1.0);
     let excess = alpha.abs() - steady - JOINT_BLOCK_MARGIN;
-    let further = JOINT_BLOCK_DAMPING * (excess / JOINT_BLOCK_RAMP).clamp(0.0, 1.0);
+    let further = if speed > 0.0 {
+        JOINT_BLOCK_DAMPING * (excess / JOINT_BLOCK_RAMP).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     (either, further)
 }
