@@ -2830,6 +2830,7 @@ pub(crate) fn sync_vehicle_transforms(
             &p.slot_uv,
         );
         renderer.set_mirror_only(scene, *inst, mirror);
+        renderer.set_player(scene, *inst, true);
         renderer.set_slot_light(scene, *inst, &p.slot_light);
         renderer.set_slot_night(scene, *inst, &p.slot_night);
         renderer.set_interior(scene, *inst, p.interior);
@@ -2862,6 +2863,7 @@ pub(crate) fn sync_vehicle_transforms(
                 &p.slot_uv,
             );
             renderer.set_mirror_only(scene, *inst, mirror);
+            renderer.set_player(scene, *inst, true);
             renderer.set_slot_light(scene, *inst, &p.slot_light);
             renderer.set_slot_night(scene, *inst, &p.slot_night);
             renderer.set_interior(scene, *inst, p.interior);

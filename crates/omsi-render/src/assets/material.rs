@@ -142,6 +142,12 @@ impl Material {
             || self.bump.map(|b| b.0) == Some(id)
     }
 
+    /// The film of water on a window (`MaterialExtra::rain_film`, the uniform's
+    /// `emissive.w` 2).
+    pub fn is_rain_film(&self) -> bool {
+        self.uniform.emissive[3] > 1.5
+    }
+
     /// A terrain material (the uniform's `extra.x`): the ground of a tile.
     pub fn is_terrain(&self) -> bool {
         self.uniform.extra[0] > 0.5
