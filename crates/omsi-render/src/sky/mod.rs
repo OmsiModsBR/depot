@@ -23,5 +23,5 @@ pub use cloud_shade::{
 };
 pub use probe::{PROBE_MIPS, SKY_CUBE_EVERY, SKY_CUBE_HISTORY, SKY_CUBE_ROUNDS};
 pub use resources::SkyResources;
-pub use storm::{storm_drawn, storm_sun_transmittance, storm_uniform, STORM_CELLS};
+pub use storm::{storm_drawn, storm_sky_light, DrawnCell, StormCells, STORM_CELLS, STORM_SKY_DIM};
 pub use update::EnhancedUniform;

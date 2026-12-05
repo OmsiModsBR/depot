@@ -43,7 +43,7 @@ pub struct EnhancedUniform {
     /// x, y the heights of the cloud layer's base and top, zw how far the clouds have
     /// drifted since the map was drawn (m)
     pub cloud_layer: [f32; 4],
-    /// A storm's cells, two a cell (`sky/storm.rs` `storm_uniform`)
+    /// A storm's cells, two a cell (`sky/storm.rs` `StormCells::uniform`)
     pub storm: [[f32; 4]; 2 * crate::sky::STORM_CELLS],
     /// x how many cells there are (0 when the storm is not drawn)
     pub storm_info: [f32; 4],

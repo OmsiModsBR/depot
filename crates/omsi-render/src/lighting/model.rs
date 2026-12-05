@@ -335,8 +335,9 @@ pub struct Lighting {
 }
 
 /// What the renderer gets of a storm each frame (spec 006, `contracts/storm.md`): the cells
-/// near the camera, whether Enhanced draws them, how much of the sky they cover and the
-/// flash. The weather side makes it; the renderer knows nothing of METARs or settings.
+/// near the camera, whether Enhanced draws them and the flash (how much of the sky they
+/// cover the renderer works out itself, `sky::StormCells::sky_cover`). The weather side makes it;
+/// the renderer knows nothing of METARs or settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StormLight {
     /// Up to 8 cells within `STORM_REACH`, nearest first (`count` of them used).
@@ -345,8 +346,6 @@ pub struct StormLight {
     /// Whether Enhanced draws the cells' volume (the `storm_clouds` setting); off, it shows
     /// the overcast sky as the other modes do.
     pub drawn: bool,
-    /// Share of the upper hemisphere the cells' bases cover from the camera (0..1).
-    pub sky_cover: f32,
     /// The lightning flash of this frame, if any.
     pub flash: Option<FlashLight>,
 }

@@ -60,15 +60,24 @@ struct Enhanced {
     // base radius, w the top (m over the render origin); x the anvil's radius, yz the way it
     // leans, w how grown the cell is
     storm: array<vec4<f32>, 16>,
-    // x how many cells there are (0 when the storm is not drawn)
+    // x how many cells there are (0 when the storm is not drawn), y how much of the sky's
+    // light on the scene the cells' bases take away (`sh_irradiance`)
     storm_info: vec4<f32>,
 };
 @group(0) @binding(11) var<uniform> enh: Enhanced;
 @group(0) @binding(13) var s_lin: sampler;
 @group(0) @binding(14) var t_sky_lut: texture_2d<f32>;
 
-// Irradiance from the sky and the ground on a surface facing n.
+// Irradiance from the sky and the ground on a surface facing n, on the scene: under a storm's
+// cell its base, dark and spread over much of the sky, takes the sky's light away (the table's
+// sky is the open one, which the clouds the sky draws do not dim).
 fn sh_irradiance(n: vec3<f32>) -> vec3<f32> {
+    return sh_open(n) * (1.0 - enh.storm_info.y);
+}
+
+// Irradiance from the open sky (the table's, without the clouds) and the ground on a surface
+// facing n: what the clouds themselves are lit by.
+fn sh_open(n: vec3<f32>) -> vec3<f32> {
     let c = enh.sh;
     let e = c[0].rgb * 0.282095
         + c[1].rgb * (0.488603 * n.y) + c[2].rgb * (0.488603 * n.z) + c[3].rgb * (0.488603 * n.x)

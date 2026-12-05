@@ -4,9 +4,8 @@ use crate::lighting::{debug_view, tone_contrast, Lighting, CABIN_E, LAMP_E, WIND
 use crate::renderer::Renderer;
 use crate::sky::{
     atmosphere, closed_cover, cloud_layer_of, cloud_sun_transmittance, enhanced_sky_input,
-    enhanced_weather_fog, sky_input_differs, storm_drawn, storm_sun_transmittance, storm_uniform,
-    EnhancedUniform, ShadeInputs, CLOUD_SHADE_ADAPT, FOG_FALLOFF, MOON_RADIUS, PROBE_MIPS,
-    SUN_RADIUS,
+    enhanced_weather_fog, sky_input_differs, storm_drawn, EnhancedUniform, ShadeInputs, StormCells,
+    CLOUD_SHADE_ADAPT, FOG_FALLOFF, MOON_RADIUS, PROBE_MIPS, SUN_RADIUS,
 };
 use glam::{DVec3, Vec2, Vec3};
 
@@ -95,6 +94,8 @@ impl Renderer {
         // the cumulus over the street: how much of the sun gets through them along the sun's
         // way from here, a little blurred (a cloud's shadow has a soft edge tens of metres
         // wide) and followed over a moment as the clouds drift
+        // the storm's cells the sky draws this frame
+        let storm_cells = StormCells::of(lighting.storm.as_ref(), ro.z);
         let cloud_t = {
             let closed = closed_cover(lighting);
             let now = if lighting.hdr() && (lighting.cloud_density > 0.0 || closed > 0.0) {
@@ -104,12 +105,10 @@ impl Renderer {
             };
             // (and a storm's cells, where one stands between the camera and the sun)
             let now = now
-                * storm_sun_transmittance(
-                    lighting.storm.as_ref(),
+                * storm_cells.sun_transmittance(
                     lighting.sun_dir,
                     cam_rel.z,
                     cloud_layer_of(lighting.cloud_height, ro.z).0,
-                    ro.z,
                 );
             let k = if self.instant_exposure || dt <= 0.0 {
                 1.0
@@ -185,6 +184,7 @@ impl Renderer {
                 top: layer_top,
                 camera: ro + cam_rel.as_dvec3(),
                 camera_z: cam_rel.z,
+                cell_strengths: storm_cells.strengths(),
             };
             if self.sky.cloud_shade.state.due(&inputs) {
                 // (the map's border blends to the light the clouds let through on average:
@@ -234,11 +234,18 @@ impl Renderer {
             Some(v) => (st.e_rest - st.e_artificial + v.max(district)).max(1e-6),
             None => st.e_rest,
         };
+        // under a storm's cells the sky's light on the scene drops with the sky their bases
+        // cover (the sky table's light is the open sky's), and the exposure takes it as it
+        // takes a cloud's shade
+        let sky_light = storm_cells.sky_light(cam_rel.z, layer_base);
+        let e_sky_lost =
+            atmosphere::sh_irradiance(&st.sh, Vec3::Z).dot(atmosphere::LUM) * (1.0 - sky_light);
         let full = atmosphere::exposure_for(st.e_sun + e_rest).max(1e-6).ln();
-        let shaded =
-            atmosphere::exposure_for(st.e_sun * cloud_t + e_rest - st.e_moon * (1.0 - moon_t))
-                .max(1e-6)
-                .ln();
+        let shaded = atmosphere::exposure_for(
+            st.e_sun * cloud_t + e_rest - st.e_moon * (1.0 - moon_t) - e_sky_lost,
+        )
+        .max(1e-6)
+        .ln();
         let target = full + (shaded - full) * CLOUD_SHADE_ADAPT;
         let log_exposure = match self.adaptation.exposure {
             // (a screenshot of the window: as adapted)
@@ -260,7 +267,7 @@ impl Renderer {
             .map(|a| atmosphere::sh_irradiance(&st.sh, *a))
             .fold(Vec3::ZERO, |a, b| a + b)
             / 6.0;
-        let fog_rgb = avg * 0.9 / std::f32::consts::PI;
+        let fog_rgb = avg * sky_light * 0.9 / std::f32::consts::PI;
         let weather_fog = enhanced_weather_fog(lighting);
         // (the air near the ground: the Rayleigh part and more than the sky model's
         // average aerosol - a city's air near the ground holds its dust and exhaust, which is what gives a street its depth - the houses a few
@@ -314,7 +321,7 @@ impl Renderer {
             }
             None => Vec3::ZERO,
         };
-        let (storm, storm_info) = storm_uniform(lighting.storm.as_ref(), ro.z);
+        let (storm, storm_info) = storm_cells.uniform(sky_light);
         let u = EnhancedUniform {
             // (self-lit surfaces at their own brightness after the metering, see ExposureLog)
             exposure: [

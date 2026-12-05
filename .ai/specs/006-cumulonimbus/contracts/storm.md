@@ -10,8 +10,8 @@ pub struct StormLight {
     pub count: u8,
     /// Whether Enhanced draws the cells' volume (the storm setting, FR-021).
     pub drawn: bool,
-    /// Share of the upper hemisphere the cells' bases cover from the camera (0..1, R-4).
-    pub sky_cover: f32,
+    // (the share of the sky the cells' bases cover, R-4, is worked out by the renderer from
+    // the cells, the camera's height and the cloud base: `sky::StormCells::sky_cover`, p3)
     /// The flash of this frame, if any.
     pub flash: Option<FlashLight>,
 }
