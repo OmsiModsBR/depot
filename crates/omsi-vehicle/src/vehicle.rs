@@ -273,6 +273,10 @@ pub struct Vehicle {
     /// pusher's joint (JOST, Hübner) turns about the vertical through the ball but pitches
     /// about a hinge on the front section; without it the two are the same point, as before.
     pub coupling_pitch_offset: Option<f32>,
+    /// `[coupling_pitch_offset]`'s optional second line (this game's): how strong the joint
+    /// damper of Project Depot Physics is on this pusher, as a factor of its default (`D-9`;
+    /// 1 = the default, 0 = no damper). `None` without the line: the default.
+    pub coupling_damping: Option<f32>,
     pub control_cable_front: Vec<ControlCable>,
     pub control_cable_back: Vec<ControlCable>,
     pub rowdy_factor: Option<(f32, f32)>,
@@ -509,6 +513,17 @@ fn strict_number(line: &str) -> Option<f32> {
         .filter(|v| v.is_finite())
 }
 
+/// The next line as a number when it is one (an optional value line after a block's fixed
+/// ones); otherwise nothing is read. A blank line, a keyword or a comment ends the block.
+fn optional_number(r: &mut omsi_cfg::CfgReader) -> Option<f32> {
+    let save = r.pos();
+    let value = strict_number(r.param_line());
+    if value.is_none() {
+        r.seek(save);
+    }
+    value
+}
+
 impl Vehicle {
     pub fn load(path: &Path) -> Result<Vehicle, omsi_cfg::CfgError> {
         let f = CfgFile::read(path)?;
@@ -547,6 +562,14 @@ impl Vehicle {
         self.coupling_pitch_offset
             .filter(|d| d.is_finite() && *d > 0.0)
             .unwrap_or(0.0)
+    }
+
+    /// How strong a pusher's joint damper is under Project Depot Physics, as a factor of its
+    /// default (`D-9`): `[coupling_pitch_offset]`'s second line, 1 without it (every file
+    /// written before it). A negative or non-finite value counts as 0, no damper.
+    pub fn joint_damping_scale(&self) -> f32 {
+        self.coupling_damping
+            .map_or(1.0, |s| if s.is_finite() { s.max(0.0) } else { 0.0 })
     }
 
     /// A rail vehicle: a car of a `.zug` runs on rails, which OMSI stands end to end by
@@ -695,7 +718,10 @@ impl Vehicle {
                 }
                 "couple_front_open_for_sound" => v.couple_front_open_for_sound = true,
                 "coupling_front_character" => v.coupling_front_character = Some(r.f32s::<4>()),
-                "coupling_pitch_offset" => v.coupling_pitch_offset = Some(r.f32()),
+                "coupling_pitch_offset" => {
+                    v.coupling_pitch_offset = Some(r.f32());
+                    v.coupling_damping = optional_number(&mut r);
+                }
                 "control_cable_front" => v.control_cable_front.push(ControlCable {
                     lines: (0..5).map(|_| r.str().to_string()).collect(),
                 }),

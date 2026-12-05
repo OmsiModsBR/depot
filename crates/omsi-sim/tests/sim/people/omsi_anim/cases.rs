@@ -144,3 +144,41 @@ fn sitting_bends_hips_and_knees() {
     assert!(an.angles[0] >= 60.0 && an.angles[4] >= 90.0);
     assert_eq!(an.angles[9], -20.0);
 }
+
+#[test]
+fn walking_under_a_low_room_height_bends_the_head_below_it() {
+    // a 1.77 m person on links of `[next_roomheight]` 1.6 m (an upper deck): bent forward at
+    // the hips and the waist so the top of the head stays under the ceiling all the stride
+    let r = rig();
+    let room = 1.6;
+    let top = Vec3::new(0.0, r.height, 0.0);
+    let mut an = OmsiAnim::default();
+    for _ in 0..120 {
+        an.advance(
+            &r,
+            &AnimInput {
+                kind: 1,
+                speed: 1.2,
+                moved: 1.2 * 0.016,
+                room_height: room,
+                dt_ms: 16.0,
+                ..Default::default()
+            },
+        );
+        let head = an.bones_d3d(&r)[10].point(top);
+        assert!(head.y <= room + 0.01, "the head at {head:?} under {room} m");
+        assert!(head.z > 0.1, "bent forward, not back: {head:?}");
+    }
+    // under a room height above the person nobody bends
+    let mut an = OmsiAnim::default();
+    an.advance(
+        &r,
+        &AnimInput {
+            kind: 0,
+            room_height: 2.0,
+            dt_ms: 16.0,
+            ..Default::default()
+        },
+    );
+    assert_eq!((an.angles[11], an.angles[12]), (0.0, 0.0));
+}

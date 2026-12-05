@@ -140,3 +140,48 @@ fn a_puller_joint_has_no_damper() {
         "the puller's joint swings back only {back:.1} deg after {peak:.1} deg: damped"
     );
 }
+
+/// The pusher's sections with the damper's strength set by the file (`[coupling_pitch_offset]`'s
+/// second line).
+fn with_strength(scale: f32) -> Vec<Vehicle> {
+    let mut defs = sections();
+    defs[1].coupling_damping = Some(scale);
+    defs
+}
+
+/// Checks: D-9 (strength from the file: 1 is the default)
+#[test]
+fn a_strength_of_one_is_the_default_damper() {
+    let pull = |defs: &[Vehicle]| drive(defs, Engine::Depot, 0.0, 6.0, |_| 1.0, |_| 20_000.0);
+    assert_eq!(pull(&sections()), pull(&with_strength(1.0)));
+    assert_eq!(
+        flick_response(&sections()),
+        flick_response(&with_strength(1.0))
+    );
+}
+
+/// Checks: D-9 (strength from the file: 0 turns the damper off)
+#[test]
+fn a_strength_of_zero_takes_the_damper_away() {
+    // without its damper the pusher's joint swings back after the flick, as a puller's does
+    let (peak, back) = flick_response(&with_strength(0.0));
+    assert!(
+        back > 0.3 * peak,
+        "the joint swings back only {back:.1} deg after {peak:.1} deg: still damped"
+    );
+}
+
+/// Checks: D-9 (strength from the file: a weaker damper lets the joint bend further)
+#[test]
+fn a_weaker_damper_lets_the_joint_fold_further() {
+    let most = |defs: &[Vehicle]| {
+        drive(defs, Engine::Depot, 0.0, 10.0, |_| 1.0, |_| 20_000.0)
+            .iter()
+            .fold(0.0f32, |m, a| m.max(a.abs()))
+    };
+    let (full, weak) = (most(&sections()), most(&with_strength(0.05)));
+    assert!(
+        weak > full + 1.0,
+        "default {full:.1} deg, weak {weak:.1} deg"
+    );
+}

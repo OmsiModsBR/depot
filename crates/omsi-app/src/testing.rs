@@ -205,6 +205,23 @@ pub mod humans {
 
     pub mod pax {
         pub use crate::gameplay::humans::pax::*;
+        use crate::gameplay::humans::{BusId, BusNow, Humans};
+        use hashbrown::HashMap;
+
+        fn index(buses: &[BusNow]) -> HashMap<BusId, usize> {
+            buses.iter().enumerate().map(|(k, b)| (b.id, k)).collect()
+        }
+
+        /// Who stands in the way of person `i` (`Humans::pax_blockers`).
+        pub fn blockers(h: &Humans, i: usize, buses: &[BusNow]) -> (u8, bool, bool) {
+            h.pax_blockers(i, buses, &index(buses))
+        }
+
+        /// Rider `i`, waiting at their place to get off, steps onto the path if it has
+        /// room (`Humans::leave_place`).
+        pub fn leave_place(h: &mut Humans, i: usize, bus: &BusNow) -> bool {
+            h.leave_place(i, bus)
+        }
     }
 }
 pub mod input {

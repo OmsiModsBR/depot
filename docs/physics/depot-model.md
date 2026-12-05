@@ -606,7 +606,9 @@ Electronic Stability Control Systems* (NHTSA DOT HS 811 633, 2013; validation ta
 
 - **Inputs:** the joint's bend `α` and its rate `α̇`; the speed `v` and curvature `κ` of the section
   in front; the distances `a` from that section's turning line to the joint (negative behind it)
-  and `b` from the joint to the turning line of the section behind (its `[rot_pnt_long]`).
+  and `b` from the joint to the turning line of the section behind (its `[rot_pnt_long]`); the
+  strength `k` from the rear section's file (`[coupling_pitch_offset]`'s optional second line,
+  1 without it).
 - **Outputs:** a torque between the two sections about the joint's vertical axis.
 - **Module:** `physics/implementation/depot/joint.rs` (`steady_alpha`, `damping`), solved in
   `physics/implementation/train.rs` with the joint's other constraints.
@@ -621,7 +623,7 @@ The joint resists its bending rate with a viscous torque that grows with the spe
 against bending further once the bend passes the one the track asks for, at any speed:
 
 ```text
-T = −c · s · α̇ − c_block · w · max(0, α̇ · sign α) · sign α
+T = −k · (c · s · α̇ + c_block · w · max(0, α̇ · sign α) · sign α)
 s = clamp((|v| − v_0) / (v_1 − v_0), 0, 1)
 w = clamp((|α| − α_track − m) / r, 0, 1)
 α_track = asin( b · |κ| / √(1 + a² κ²) ) − atan(a · |κ|)
@@ -640,6 +642,26 @@ damping and substep.
 | `c_block` (`JOINT_BLOCK_DAMPING`) | 10 MN m s/rad | *tuned*: a pusher pulling away at full lock does not fold in to its stop |
 | `m` (`JOINT_BLOCK_MARGIN`) | 3° | *tuned* |
 | `r` (`JOINT_BLOCK_RAMP`) | 5° | *tuned* |
+| `k` (`[coupling_pitch_offset]`, second line) | 1 | *the file's*: scales both parts; 0 (or below) takes the damper away |
+
+**The strength in the file.** A pusher's joint damper is not the same on every bus, so the rear
+section's `.bus` may set how strong it is, as a factor of the defaults above, on a second line of
+`[coupling_pitch_offset]`:
+
+```text
+[coupling_pitch_offset]
+0.785
+0.3
+```
+
+Without the line the damper is as the table says (`k = 1`), so a file written before it is
+unchanged. A weaker damper lets the joint fold further on its own (pulling away at full lock, and
+reversing, where it reaches the stop of `[coupling_front_character]` sooner) and leaves more swing
+after a flick of the wheel. With the Caio Millennium V O500UA E5 Voith's sections, synthetically
+(no game): pulling away hard at full lock the joint reaches 50.6° at `k = 1`, 53.1° at 0.3 and
+59.3° at 0.1 (its stop is 62°); reversing slowly at full lock it reaches 56.5° at 1 and the stop at
+0.3; after a flick at 30 km/h it swings back 0.0° at 1, 0.4° at 0.3 and 3.3° at 0. Steady bends
+are the same at any strength. OMSI 2 skips the whole section, the extra line included.
 
 **What it means.** A pusher whose rear section carries its engine in the tail (its
 centre of gravity behind its axle) no longer swings from side to side at the joint after a quick

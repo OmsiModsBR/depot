@@ -1,3 +1,4 @@
+mod cabin_path;
 mod pax;
 mod population_limit;
 mod standing_walk;
