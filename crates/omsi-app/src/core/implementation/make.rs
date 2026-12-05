@@ -409,6 +409,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         cpu_mark: None,
         touch: touch::Touch::new(),
     };
+    app.metar_sync_for_start();
     // mouse steering as the player left it (the wheel eases to the cursor for a second)
     if app.settings.mouse_steering {
         app.mouse_drive = true;
