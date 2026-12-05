@@ -23,7 +23,6 @@ use glam::{DVec2, DVec3, Vec2, Vec3};
 /// 1400-2800 m, the cumulus layer of a fair day.
 pub const CLOUD_LAYER_BASE: f32 = 1400.0;
 pub const CLOUD_LAYER_DEPTH: f32 = 1400.0;
-pub const CLOUD_LAYER_TOP: f32 = CLOUD_LAYER_BASE + CLOUD_LAYER_DEPTH;
 
 /// The highest base (m) the layer is put at: above it the cumulus is no longer one.
 const MAX_BASE: f32 = 6000.0;

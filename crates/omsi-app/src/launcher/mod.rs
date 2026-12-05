@@ -133,9 +133,6 @@ impl Clipboard {
     }
 }
 
-/// Width of the sidebar (points).
-pub const RAIL_W: f32 = omsi_launcher_ui::look::SIDEBAR_W;
-
 /// How often the launcher made its device again after losing it (see `recover_device`).
 static LAUNCHER_RECOVERIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 

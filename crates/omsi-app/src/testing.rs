@@ -63,7 +63,7 @@ pub mod actions {
     pub use crate::input::actions::*;
 }
 pub mod app_events {
-    pub use crate::frame::app_events::*;
+    pub use crate::frame::implementation::app_events::*;
 }
 pub mod bus_service {
     pub use crate::gameplay::bus_service::*;
@@ -129,7 +129,6 @@ pub mod describe {
 }
 pub mod diagnostics {
     pub use crate::gameplay::domain::diagnostics::*;
-    pub use crate::gameplay::implementation::diagnostics::*;
 }
 pub mod driver {
     pub use crate::gameplay::driver::lever_grade;
@@ -201,6 +200,7 @@ pub mod hud {
     }
 }
 pub mod humans {
+    pub use crate::gameplay::domain::humans::*;
     pub use crate::gameplay::humans::*;
 
     pub mod pax {
@@ -340,6 +340,7 @@ pub mod rain {
     pub use crate::weather::rain::*;
 }
 pub mod scene {
+    pub use crate::world::domain::scene::*;
     pub use crate::world::scene::*;
 
     pub mod ground_query {
@@ -357,11 +358,14 @@ pub mod screenshot_name {
     pub use crate::core::implementation::screenshot_name::*;
 }
 pub mod services {
-    pub use crate::core::domain::services::*;
     pub use crate::core::implementation::services::*;
 }
 pub mod settings {
     pub use crate::settings::*;
+
+    /// Version of the settings file (`version=`) the game reads today; files without it are
+    /// version 1.
+    pub const SETTINGS_VERSION: u32 = 3;
 
     /// The settings as a test writes them.
     pub trait SettingsInternals {
@@ -375,7 +379,7 @@ pub mod settings {
         fn to_text(&self) -> String {
             let mut text = format!(
                 "# Project Depot settings\nversion={}\nmsaa={}\nanisotropy={}\nssao={}\nshadows={}\nshadow_size={}\nshadow_blobs={}\nnavigator={}\nui_opacity={}\nnavigator_corner={}\nboarding={}\ndetail_textures={}\nexact_fare={}\ngraphics={}\nvr={}\nvr_scale={}\nfullscreen={}\nvsync={}\nvolume={}\ndrive_keys={}\npost_aa={}\nrender_scale={}\nlanguage={}\ntexture_compression={}\ntexture_memory={}\nauto_clutch={}\nmomentary_gears={}\nmin_obj_size={}\nmax_obj_dist={}\nmax_fps={}\nchat={}\ntooltips={}\nname_tags={}\nshow_fps={}\nclouds={}\npax_density={}\nvol_ai={}\nvol_scenery={}\nmirror_size={}\nmirror_hud={}\nmirror_refresh={}\ndoppler={}\ndriver={}\ndriverview_smooth={}\n",
-                crate::settings::SETTINGS_VERSION, self.msaa, self.anisotropy, self.ssao as u8, self.shadows as u8, self.shadow_size, self.shadow_blobs as u8, self.navigator as u8, self.ui_opacity, self.navigator_corner, self.boarding, self.detail_textures as u8, self.exact_fare as u8, self.graphics.as_str(), self.vr as u8, self.vr_scale, self.fullscreen as u8, self.vsync as u8, self.volume, self.drive_keys, self.post_aa, self.render_scale_text(), self.language, self.texture_compression as u8, self.texture_memory, self.auto_clutch as u8, self.momentary_gears as u8, self.min_obj_size, if self.max_obj_dist < 0.0 { "auto".to_string() } else { self.max_obj_dist.to_string() }, self.max_fps, self.chat as u8, self.tooltips as u8, self.name_tags as u8, self.show_fps as u8, self.clouds as u8, self.pax_density, self.vol_ai, self.vol_scenery, self.mirror_size, self.mirror_hud, self.mirror_refresh, self.doppler as u8, self.driver as u8, self.driverview_smooth as u8
+                SETTINGS_VERSION, self.msaa, self.anisotropy, self.ssao as u8, self.shadows as u8, self.shadow_size, self.shadow_blobs as u8, self.navigator as u8, self.ui_opacity, self.navigator_corner, self.boarding, self.detail_textures as u8, self.exact_fare as u8, self.graphics.as_str(), self.vr as u8, self.vr_scale, self.fullscreen as u8, self.vsync as u8, self.volume, self.drive_keys, self.post_aa, self.render_scale_text(), self.language, self.texture_compression as u8, self.texture_memory, self.auto_clutch as u8, self.momentary_gears as u8, self.min_obj_size, if self.max_obj_dist < 0.0 { "auto".to_string() } else { self.max_obj_dist.to_string() }, self.max_fps, self.chat as u8, self.tooltips as u8, self.name_tags as u8, self.show_fps as u8, self.clouds as u8, self.pax_density, self.vol_ai, self.vol_scenery, self.mirror_size, self.mirror_hud, self.mirror_refresh, self.doppler as u8, self.driver as u8, self.driverview_smooth as u8
             );
             text.push_str(&format!(
                 "vr_head_smoothing_ms={}\nvr_mirror_rate={}\nvr_desktop_mirror={}\nled_glow={}\nled_mips={}\nnight_brightness={}\nui_scale={}\nui_scale_window={}\nchat_size={}\nnotes={}\nff_road_vib={}\nff_engine_vib={}\nff_fade={}\n",
@@ -502,6 +506,7 @@ pub mod tr_fill {
     }
 }
 pub mod traffic {
+    pub use crate::gameplay::domain::traffic::*;
     pub use crate::gameplay::traffic::*;
 }
 pub mod traffic_density {

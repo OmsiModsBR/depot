@@ -28,6 +28,7 @@ mod sim;
 mod typist;
 mod unit;
 
+#[cfg(feature = "test-support")]
 pub(crate) use typist::layouts;
 pub use typist::Typist;
 

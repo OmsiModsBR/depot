@@ -31,7 +31,6 @@ pub(crate) mod tutorial {
 /// The people on foot: their types (`domain/humans.rs`) and their procedures
 /// (`implementation/humans.rs`, with the passengers in `humans/pax.rs`).
 pub(crate) mod humans {
-    pub use crate::gameplay::domain::humans::*;
     pub use crate::gameplay::implementation::humans::*;
 
     /// The passengers: their types and their procedures.
@@ -53,7 +52,6 @@ pub(crate) mod schedule {
 /// The traffic: its types (`domain/traffic.rs`) and its procedures
 /// (`implementation/traffic.rs`).
 pub(crate) mod traffic {
-    pub use crate::gameplay::domain::traffic::*;
     pub use crate::gameplay::implementation::traffic::*;
 }
 

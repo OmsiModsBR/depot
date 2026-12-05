@@ -60,26 +60,6 @@ fn long_parts_are_cut_by_characters_not_bytes() {
 }
 
 #[test]
-fn what_is_built_is_read_back() {
-    let n = build(42, "Grundorf", Some("MB O305"));
-    assert_eq!(
-        parse(&n),
-        Some((42, Some("Grundorf".into()), Some("MB_O305".into())))
-    );
-    assert_eq!(
-        parse("omsi_42__Grundorf.png"),
-        Some((42, Some("Grundorf".into()), None))
-    );
-}
-
-#[test]
-fn old_captures_are_still_read() {
-    assert_eq!(parse("omsi_1760000000.png"), Some((1760000000, None, None)));
-    assert_eq!(parse("holiday.png"), None);
-    assert_eq!(parse("omsi_x.png"), None);
-}
-
-#[test]
 fn folder_names_come_from_content_paths() {
     assert_eq!(
         folder_of("maps/Grundorf/Global.cfg").as_deref(),

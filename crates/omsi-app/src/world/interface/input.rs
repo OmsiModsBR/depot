@@ -18,6 +18,5 @@ pub(crate) mod route_arrows {
 }
 
 pub(crate) mod scene {
-    pub use crate::world::domain::scene::*;
     pub use crate::world::implementation::scene::*;
 }

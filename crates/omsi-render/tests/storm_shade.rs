@@ -9,7 +9,8 @@
 mod storm_field;
 
 use glam::Vec3;
-use omsi_render::testing::internals::{storm_sky_light, StormCells, STORM_SKY_DIM};
+use omsi_render::testing::internals::sky::storm::{storm_sky_light, STORM_SKY_DIM};
+use omsi_render::testing::internals::StormCells;
 use omsi_render::{Lighting, StormLight};
 use storm_field::*;
 

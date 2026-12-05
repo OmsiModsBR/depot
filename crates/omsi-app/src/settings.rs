@@ -11,9 +11,6 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
     omsi_cfg::paths::data_dir()
 }
 
-/// Version of the settings file (`version=`); files without it are version 1.
-pub const SETTINGS_VERSION: u32 = 3;
-
 /// Map lamps a spot of the ground keeps with "Fewer night lights" (the grid holds up to 32).
 pub const NIGHT_LIGHT_CAP: u32 = 8;
 

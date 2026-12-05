@@ -21,7 +21,9 @@ pub(crate) mod radio;
 pub(crate) mod scripts;
 mod skin;
 pub(crate) mod trolley;
-pub(crate) use coupled::{articulation, trailer};
+#[cfg(feature = "test-support")]
+pub(crate) use coupled::articulation;
+pub(crate) use coupled::trailer;
 pub(crate) mod vehicle_type;
 pub(crate) mod visuals;
 pub(crate) mod weather;
