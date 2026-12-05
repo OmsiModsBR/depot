@@ -266,7 +266,7 @@ fn no_render() -> VehicleRender {
 }
 
 /// A `Traffic` over a synthetic network, with no tiles, no map and no cars of its own.
-fn traffic_over(net: Network, lights: Vec<TrafficLightController>) -> Traffic {
+pub(super) fn traffic_over(net: Network, lights: Vec<TrafficLightController>) -> Traffic {
     let light_prev = lights.iter().map(|c| vec![-100; c.lights.len()]).collect();
     Traffic {
         net,
