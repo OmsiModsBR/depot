@@ -5,6 +5,7 @@ mod group_density;
 mod junction;
 mod junction_arrival;
 mod junction_scenarios;
+mod junction_throughput;
 mod lane_permission;
 mod oncoming_curve;
 mod parked_lane;
