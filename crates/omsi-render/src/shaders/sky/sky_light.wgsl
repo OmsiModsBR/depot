@@ -397,26 +397,27 @@ fn cell_span(k: Cell, d: vec3<f32>) -> vec2<f32> {
     if (hs.x < 0.0 || hs.y <= hs.x || k.a.z <= 1.0 || k.a.w <= cloud_bottom() + 100.0) {
         return vec2<f32>(1.0, 0.0);
     }
-    // the cylinder round the axis
-    let o = eye_off.xy - k.a.xy;
+    let round = cell_cylinder(k, eye_off.xy, d.xy);
+    return vec2<f32>(max(max(round.x, hs.x), 0.0), min(min(round.y, hs.y), CLOUD_MAX_DIST + 6000.0));
+}
+
+// Where along a way from o (xy, m from the camera) along d the cylinder that bounds cell k
+// round its axis is (x >= y: nowhere; d's height left out).
+fn cell_cylinder(k: Cell, o: vec2<f32>, d: vec2<f32>) -> vec2<f32> {
+    let q = o - k.a.xy;
     let rb = cell_bound(k);
-    let a = dot(d.xy, d.xy);
-    let b = dot(d.xy, o);
-    let c = dot(o, o) - rb * rb;
-    var t0 = 0.0;
-    var t1 = 1e9;
+    let a = dot(d, d);
+    let b = dot(d, q);
+    let c = dot(q, q) - rb * rb;
     if (a > 1e-8) {
         let disc = b * b - a * c;
         if (disc <= 0.0) {
             return vec2<f32>(1.0, 0.0);
         }
         let s = sqrt(disc);
-        t0 = (-b - s) / a;
-        t1 = (-b + s) / a;
-    } else if (c > 0.0) {
-        return vec2<f32>(1.0, 0.0);
+        return vec2<f32>((-b - s) / a, (-b + s) / a);
     }
-    return vec2<f32>(max(max(t0, hs.x), 0.0), min(min(t1, hs.y), CLOUD_MAX_DIST + 6000.0));
+    return select(vec2<f32>(0.0, 1e9), vec2<f32>(1.0, 0.0), c > 0.0);
 }
 
 // Cell k marched along d from t0 to t1 into acc (what is in front of it already in there).
@@ -561,8 +562,8 @@ fn cloud_layer(d: vec3<f32>, below: vec3<f32>, pix: f32) -> vec4<f32> {
     let closed = max(smoothstep(0.85, 1.0, camera.clouds.x), enh.weather.w);
     // (the sun before the clouds - at their own height, through the air from up there:
     // how much of it the cover lets through, lights.w, is what this march works out itself)
-    let sky_top = sh_irradiance(vec3<f32>(0.0, 0.0, 1.0)) / PI;
-    let ground = sh_irradiance(vec3<f32>(0.0, 0.0, -1.0)) / PI;
+    let sky_top = sh_open(vec3<f32>(0.0, 0.0, 1.0)) / PI;
+    let ground = sh_open(vec3<f32>(0.0, 0.0, -1.0)) / PI;
     let cos_sun = dot(d, sd);
     // the storm's cells first: the layer behind one that hides everything is not marched
     let cells = storm_cells(d, pix, sd, cos_sun, sky_top, ground);
@@ -771,8 +772,8 @@ fn fs_sky_cube(in: FsIn) -> @location(0) vec4<f32> {
 }
 
 // --- the clouds' shade map (sky/cloud_shade.rs): for each texel of a square laid on the base
-// of the cloud layer, how much of the sun's light gets through the layer along the way to the
-// sun. The same heaps the sky draws (`cloud_sigma`, their cover cut by the weather's own
+// of the cloud layer, how much of the sun's light gets through the layer, and through a
+// storm's cells, along the way to the sun. The same heaps the sky draws (`cloud_sigma`, their cover cut by the weather's own
 // picture, with their billows), 24 steps through the layer. (The billows only take away;
 // left out and made up for by a cover cut by 0.15 everywhere, every heap thinner than that
 // cut lost its shadow: Cumulus 1 shaded nothing, Cumulus 2 a twentieth of the ground, while
@@ -782,25 +783,66 @@ fn fs_sky_cube(in: FsIn) -> @location(0) vec4<f32> {
 const SHADE_TEXELS: f32 = 1024.0;
 const SHADE_SIZE: f32 = 12000.0;
 const SHADE_STEPS: i32 = 24;
-// The light the map is drawn for: the sun, or the moon by night (xyz, towards it).
-@group(0) @binding(18) var<uniform> shade_light: vec4<f32>;
+// The light the map is drawn for: the sun, or the moon by night (xyz, towards it); and the
+// way from the camera to the square's centre (xy, m), which a storm's cells are placed from.
+struct ShadeLight {
+    dir: vec4<f32>,
+    shift: vec4<f32>,
+};
+@group(0) @binding(18) var<uniform> shade_light: ShadeLight;
+// Steps along the light through a storm's cell: they are kilometres deep and nearly opaque
+// in their core, their heaps alone matter for the shade.
+const CELL_SHADE_STEPS: i32 = 12;
+
+// The optical depth of the storm's cells along s from o (xy m from the camera, z the cloud
+// base): the cells as the sky draws them, their heaps without the billows.
+fn cells_depth(o: vec3<f32>, s: vec3<f32>) -> f32 {
+    var od = 0.0;
+    let n = min(i32(enh.storm_info.x), 8);
+    for (var i = 0; i < n; i = i + 1) {
+        let k = storm_cell(i);
+        let round = cell_cylinder(k, o.xy, s.xy);
+        let t0 = max(round.x, 0.0);
+        let t1 = min(round.y, (k.a.w - o.z) / s.z);
+        if (t1 <= t0) {
+            continue;
+        }
+        let ds = (t1 - t0) / f32(CELL_SHADE_STEPS);
+        let steps = trips(CELL_SHADE_STEPS);
+        for (var j = 0; j < steps; j = j + 1) {
+            let p = o + s * (t0 + (f32(j) + 0.5) * ds);
+            od = od + cell_sigma(k, p, 0.0, false, 0.0) * ds;
+        }
+        if (od > 12.0) {
+            break;
+        }
+    }
+    return od;
+}
 
 @fragment
 fn fs_cloud_shade(in: FsIn) -> @location(0) vec4<f32> {
-    let s = normalize(shade_light.xyz);
-    if (s.z <= 0.02 || camera.clouds.x <= 0.001) {
+    let s = normalize(shade_light.dir.xyz);
+    let storm = enh.storm_info.x >= 1.0;
+    if (s.z <= 0.02 || (camera.clouds.x <= 0.001 && !storm)) {
         return vec4<f32>(1.0);
     }
     let base = probe.p.z;
     let thick = probe.p.w - base;
-    let xy = probe.p.xy + (in.clip.xy / SHADE_TEXELS - vec2<f32>(0.5)) * SHADE_SIZE;
-    let steps = trips(SHADE_STEPS);
-    let ds = min(thick / s.z, 12000.0) / f32(steps);
+    let from_centre = (in.clip.xy / SHADE_TEXELS - vec2<f32>(0.5)) * SHADE_SIZE;
+    let xy = probe.p.xy + from_centre;
     var od = 0.0;
-    for (var k = 0; k < steps; k = k + 1) {
-        let t = (f32(k) + 0.5) * ds;
-        let p = vec3<f32>(xy + s.xy * t, base + s.z * t);
-        od = od + cloud_sigma(p, s.z * t / thick, cloud_coverage(p.xy), 0.0, true) * ds;
+    if (camera.clouds.x > 0.001) {
+        let steps = trips(SHADE_STEPS);
+        let ds = min(thick / s.z, 12000.0) / f32(steps);
+        for (var k = 0; k < steps; k = k + 1) {
+            let t = (f32(k) + 0.5) * ds;
+            let p = vec3<f32>(xy + s.xy * t, base + s.z * t);
+            od = od + cloud_sigma(p, s.z * t / thick, cloud_coverage(p.xy), 0.0, true) * ds;
+        }
+    }
+    if (storm) {
+        od = od + cells_depth(vec3<f32>(shade_light.shift.xy + from_centre, base), s);
     }
     return vec4<f32>(exp(-od), 0.0, 0.0, 1.0);
 }

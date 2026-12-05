@@ -240,14 +240,16 @@ fn the_reduced_sky_shader_leaves_the_cells_out() {
 /// storm not drawn sends none, and a cell the shader could not draw is left out.
 #[test]
 fn the_cells_are_packed_for_the_sky_and_bad_ones_left_out() {
-    use omsi_render::testing::internals::storm_uniform;
+    use omsi_render::testing::internals::StormCells;
+    let uniform =
+        |storm: Option<&StormLight>, origin_z| StormCells::of(storm, origin_z).uniform(0.75);
     let mut storm = one_cell(true, 1.0);
-    let (cells, info) = storm_uniform(Some(&storm), 500.0);
-    assert_eq!(info[0], 1.0);
+    let (cells, info) = uniform(Some(&storm), 500.0);
+    assert_eq!(info, [1.0, 0.25, 0.0, 0.0]);
     assert_eq!(cells[0], [0.0, 25_000.0, 4000.0, 10_500.0]);
     assert_eq!(cells[1], [9000.0, 1.0, 0.0, 1.0]);
-    assert_eq!(storm_uniform(None, 0.0).1[0], 0.0);
-    assert_eq!(storm_uniform(Some(&one_cell(false, 1.0)), 0.0).1[0], 0.0);
+    assert_eq!(uniform(None, 0.0).1[0], 0.0);
+    assert_eq!(uniform(Some(&one_cell(false, 1.0)), 0.0).1[0], 0.0);
     // (no strength, no size, a number that is not finite: none of them)
     storm.count = 4;
     storm.cells[1] = StormCellLight {
@@ -262,7 +264,7 @@ fn the_cells_are_packed_for_the_sky_and_bad_ones_left_out() {
         top: f32::NAN,
         ..storm.cells[0]
     };
-    let (cells, info) = storm_uniform(Some(&storm), 0.0);
+    let (cells, info) = uniform(Some(&storm), 0.0);
     assert_eq!(info[0], 1.0);
     assert!(cells.iter().flatten().all(|v| v.is_finite()));
 }
@@ -271,18 +273,16 @@ fn the_cells_are_packed_for_the_sky_and_bad_ones_left_out() {
 /// a sun on the other side is not.
 #[test]
 fn a_cell_in_front_of_the_sun_hides_it() {
-    use omsi_render::testing::internals::storm_sun_transmittance;
+    use omsi_render::testing::internals::StormCells;
     let storm = one_cell(true, 1.0);
+    let through = |storm: Option<&StormLight>, sun| {
+        StormCells::of(storm, 0.0).sun_transmittance(sun, 2.0, 1400.0)
+    };
     let behind = Vec3::new(0.0, 0.97, 0.24);
-    let through = storm_sun_transmittance(Some(&storm), behind, 2.0, 1400.0, 0.0);
-    assert!(through < 0.01, "behind the cell: {through}");
-    let away = storm_sun_transmittance(Some(&storm), sun(), 2.0, 1400.0, 0.0);
-    assert_eq!(away, 1.0);
-    assert_eq!(storm_sun_transmittance(None, behind, 2.0, 1400.0, 0.0), 1.0);
+    let hidden = through(Some(&storm), behind);
+    assert!(hidden < 0.01, "behind the cell: {hidden}");
+    assert_eq!(through(Some(&storm), sun()), 1.0);
+    assert_eq!(through(None, behind), 1.0);
     // (over the top of the cell, high up, the sun shines)
-    let high = Vec3::new(0.0, 0.3, 0.95);
-    assert_eq!(
-        storm_sun_transmittance(Some(&storm), high, 2.0, 1400.0, 0.0),
-        1.0
-    );
+    assert_eq!(through(Some(&storm), Vec3::new(0.0, 0.3, 0.95)), 1.0);
 }
