@@ -638,6 +638,9 @@ pub mod ui {
         pub use crate::ui::domain::windows::*;
     }
 }
+pub mod metar_sync {
+    pub use crate::weather::metar_sync::*;
+}
 pub mod weather_cycle {
     pub use crate::weather::weather_cycle::*;
 }

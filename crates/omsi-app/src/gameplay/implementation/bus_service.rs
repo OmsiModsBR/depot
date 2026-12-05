@@ -441,9 +441,9 @@ impl BusService {
                 .map(|w| (w.1 - st.front - 1.0).max(4.0));
             let len = (lat.abs() * 8.0)
                 .clamp(8.0, 30.0)
-                .min(junction.unwrap_or(f32::MAX));
+                .min(junction.map_or(f32::MAX, |j| (j - st.ramp_lead).max(4.0)));
             st.lateral_target = 0.0;
-            st.lateral_ramp = (lat, 0.0, st.odometer, len);
+            st.start_lateral_ramp(0.0, len, 0.0);
         }
         if ctx.debug {
             log::info!(
@@ -609,9 +609,12 @@ impl BusService {
                     .filter(|&&(l, dl)| dl < d && !ctx.net.crossings[l].is_empty())
                     .map(|&(l, dl)| dl + ctx.net.lanes[l].length())
                     .reduce(f32::max);
-                let ramp = ((stop.bay - st.lateral).abs() * 8.0).clamp(8.0, 30.0);
+                // (the S-curve begins `ramp_lead` metres ahead of the bus: see
+                // `AiState::ramp_lead`)
+                let ramp = ((stop.bay - st.lateral).abs() * 8.0).clamp(8.0, 30.0) + st.ramp_lead;
                 let junction_first = junction_end.is_some_and(|e| d - e >= ramp);
-                st.lateral_target = if d < BAY_REACH && d > -25.0 && !junction_first {
+                st.lateral_target = if d < BAY_REACH + st.ramp_lead && d > -25.0 && !junction_first
+                {
                     stop.bay
                 } else {
                     ctx.kerb_swerve.unwrap_or(0.0)

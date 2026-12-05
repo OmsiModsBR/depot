@@ -41,8 +41,33 @@ impl AiState {
 
     /// The sideways offset of the way when the odometer reads `x`.
     fn lateral_at(&self, x: f32) -> f32 {
-        let (from, to, x0, len) = self.lateral_ramp;
+        let ramp = match self.lateral_before {
+            Some((before, at)) if at == self.lateral_ramp.2 && x < at => before,
+            _ => self.lateral_ramp,
+        };
+        let (from, to, x0, len) = ramp;
         from + (to - from) * smoothstep(0.0, 1.0, (x - x0) / len.max(0.1))
+    }
+
+    /// Start an S-curve `len` metres long over to `to` (m, + = right) from where the way is
+    /// now, `ramp_lead` metres ahead of the car (see [`AiState::ramp_lead`]): the way up to
+    /// there stays as it was. `back` moves the start that many metres back (the distance
+    /// just driven, for a target set during the step).
+    pub fn start_lateral_ramp(&mut self, to: f32, len: f32, back: f32) {
+        let at = self.odometer - back + self.ramp_lead;
+        let from = self.lateral_at(at);
+        if self.ramp_lead > 0.0 {
+            // (a second S-curve set before the car got to the first one's start replaces it,
+            // and keeps what came before it)
+            let keep = match self.lateral_before {
+                Some((before, start)) if start == self.lateral_ramp.2 && at <= start => before,
+                _ => self.lateral_ramp,
+            };
+            self.lateral_before = Some((keep, at));
+        } else {
+            self.lateral_before = None;
+        }
+        self.lateral_ramp = (from, to, at, len);
     }
 
     /// The first turn (1 left, 2 right) on the way within `within` metres, with the
@@ -266,9 +291,9 @@ impl AiState {
     /// is now, eight metres long for every metre sideways (at least 8, at most 30).
     fn follow_bay_offset(&mut self, ds: f32) {
         if (self.lateral_target - self.lateral_ramp.1).abs() > 1e-3 {
-            let from = self.lateral_at(self.odometer - ds);
+            let from = self.lateral_at(self.odometer - ds + self.ramp_lead);
             let len = ((self.lateral_target - from).abs() * 8.0).clamp(8.0, 30.0);
-            self.lateral_ramp = (from, self.lateral_target, self.odometer - ds, len);
+            self.start_lateral_ramp(self.lateral_target, len, ds);
         }
         self.lateral = self.lateral_at(self.odometer);
     }

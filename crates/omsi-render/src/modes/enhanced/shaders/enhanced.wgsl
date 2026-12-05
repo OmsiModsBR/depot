@@ -1054,13 +1054,6 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
     let refl_rough = select(rough, max(rough, mix(0.35, 0.16, puddle)), wet_only);
     let wet_share = select(1.0, mix(0.35, 0.6, puddle), wet_only);
     let lod = refl_rough * (enh.lights.x - 1.0);
-    var env = textureSampleLevel(t_probe, s_lin, to_cube(r), lod).rgb * enh.fog_color.w;
-    // the probe holds only the sky: in a street the low sky is hidden behind houses and
-    // trees, which reflect about as much light as a quarter-white wall (without this every
-    // surface wore a milky sheen of the bright horizon, strongest against a low sun)
-    let surround = enh.fog_color.rgb * (0.25 / 0.9);
-    let open = smoothstep(-0.05, 0.35, r.z);
-    env = mix(surround, env, mix(open, 1.0, select(0.25, 0.5, reflective_env)));
     // (An envmapped surface the cab classification counts as cab - a face up under a
     // vehicle's roof - reflects the same as anywhere else, as the vanilla picture lays its
     // sphere map by the material alone. Its reflection used to be swapped for the cab's
@@ -1072,9 +1065,18 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
     // the sky, the doors (seen at a grazing angle from the driver's seat) went a milky
     // grey sheet in fog and snow, when the probe is bright all round.
     let own_pane = select(0.0, near_player_vehicle(in.world) * inside_vehicle(camera.cam_pos.xyz), glass);
+    var env = vec3<f32>(0.0);
     if (reflective_env) {
-        // OMSI's photographed environment gives the reflection its structure (trees,
-        // houses, the street), the probe its light
+        // A [matl_envmap] material mirrors its photographed environment, as the vanilla
+        // picture lays it: the photo's own brightness is how bright the reflection is. A
+        // value of 1 in it is the screen's white, a white surface in the day's light, so
+        // here the photo is lit by that light - the sun on a level surface and the sky's
+        // and the moon's - and grows dark with the dusk, an overcast sky and the night.
+        // (Taken as a mere tint of the sky probe, its brightness was thrown away: a model's
+        // dark photo - a black window band's `envmap_escuro` at 0.4, a quarter as bright as
+        // the usual ones - mirrored the bright sky like any other, the black band nearly as
+        // light as the white paint beside it, where the vanilla picture and a real bus show
+        // it dark.)
         // Looked up by the reflection's direction in the world, not in the camera's frame
         // as Direct3D's sphere map does: taken from the camera, what a standing bus
         // mirrored changed whenever the view turned - one picture from one angle,
@@ -1091,25 +1093,33 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         // paint takes it as blurred as the vanilla path does)
         let photo = textureSampleBias(t_env, s_diffuse, env_uv, max(rough * 16.0, select(2.0, 0.0, glass))).rgb;
         let photo_avg = textureSampleLevel(t_env, s_diffuse, vec2<f32>(0.5, 0.5), 12.0).rgb;
-        let lum_avg = max(dot(photo_avg, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.02);
-        // (a tint, not a picture: an unbounded ratio drew the photo's trees as bands)
-        // (the photo's own contrast, as the vanilla picture shows it, held only off black
-        // and off a blinding white; clamped to 0.35 .. 2 and laid on at two thirds, the
-        // windows mirrored a flat grey where the vanilla ones mirror trees and sky)
-        let ratio = clamp(photo / lum_avg, vec3<f32>(0.12), vec3<f32>(3.5));
         // (at every height the reflection points to, as the vanilla picture lays its sphere
         // map over the whole surface: kept to a band round the horizon, a tilted pane seen
         // from above - a destination display's glass - showed the photo inside an ellipse,
         // the cone where the reflection is near level, and plain probe sky round it)
-        // Only a smooth surface mirrors the photo; a satin one a quarter of its contrast.
-        // (A car's bonnet is a handful of triangles: the photo's mip level by its footprint
-        // above keeps its trees from turning into contour lines across it close up.)
+        // Only a smooth surface mirrors the photo's picture; a satin one a quarter of its
+        // contrast, round its mean. (A car's bonnet is a handful of triangles: the photo's
+        // mip level by its footprint above keeps its trees from turning into contour lines
+        // across it close up.)
         let sharpness = 1.0 - smoothstep(0.05, 0.25, rough);
         // ... and not in a fog: there is nothing sharp out there to mirror. The photo's
         // trees stood as flat grey silhouettes on every pane in fog, in front of the real
         // (fogged) trees behind the glass - outlines of trees that are not there
         let clear_air = exp(-enh.fog.x * 150.0);
-        env = env * mix(vec3<f32>(1.0), ratio, mix(0.25, 1.0, sharpness) * clear_air * enh.debug.z);
+        let shown = mix(photo_avg, photo, mix(0.25, 1.0, sharpness) * clear_air * enh.debug.z);
+        let day_white = (sh_irradiance(vec3<f32>(0.0, 0.0, 1.0))
+            + enh.sun.rgb * max(camera.sun_dir.z, 0.0)
+            + enh.moon_light.rgb * max(enh.moon.z, 0.0)) / PI;
+        env = shown * day_white;
+    } else {
+        env = textureSampleLevel(t_probe, s_lin, to_cube(r), lod).rgb * enh.fog_color.w;
+        // in a street the low sky is hidden behind houses and trees, which reflect about as
+        // much light as a quarter-white wall (without this every surface wore a milky sheen
+        // of the bright horizon, strongest against a low sun); below the horizon the probe
+        // holds the ground itself
+        let surround = enh.fog_color.rgb * (0.25 / 0.9);
+        let open = smoothstep(-0.05, 0.35, r.z);
+        env = mix(surround, env, mix(open, 1.0, 0.25));
     }
     // what the SSAO darkens, it also keeps reflections out of
     let spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
