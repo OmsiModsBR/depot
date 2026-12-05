@@ -166,7 +166,7 @@ pub const CLOUD_FIELD_TILE: f32 = 14000.0;
 /// a mode with none).
 pub fn sky_shader_source(mode: &str) -> String {
     let cloud_tile = format!("const CLOUD_FIELD_TILE: f32 = {CLOUD_FIELD_TILE:?};");
-    [
+    let src = [
         cloud_tile.as_str(),
         include_str!("common/camera.wgsl"),
         include_str!("common/math.wgsl"),
@@ -178,7 +178,24 @@ pub fn sky_shader_source(mode: &str) -> String {
         include_str!("sky/sky_light.wgsl"),
         mode,
     ]
-    .join("\n")
+    .join("\n");
+    if crate::gpu::basic_pipelines() {
+        lean_sky(src)
+    } else {
+        src
+    }
+}
+
+/// The sky module without a storm's cells, for the reduced shader set of phones
+/// (`basic_pipelines`): their march is one more loop a phone's compiler can fail on, and
+/// the sky there keeps its fair-weather layer alone.
+pub fn lean_sky(src: String) -> String {
+    let out = src.replace(
+        "let cells = storm_cells(d, pix, sd, cos_sun, sky_top, ground);",
+        "let cells = no_cloud();",
+    );
+    debug_assert!(!out.contains("= storm_cells("));
+    out
 }
 
 /// The snowfall (snow.wgsl) and `mode`, the mode's own fragment shader for it, with the lamps

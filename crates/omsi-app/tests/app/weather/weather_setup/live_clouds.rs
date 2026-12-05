@@ -104,4 +104,27 @@ fn the_cloud_cover_follows_the_setting_in_both_directions() {
     assert_eq!(w.clouds.0, "-1", "no fair-weather clouds in Vanilla");
     set_clouds(true, true);
     enhanced_light_follows_the_closed_cover_only();
+    a_drawn_storm_shows_heaps_between_its_cells();
+}
+
+/// Where Enhanced draws a storm's cells, the sky between them is `Cumulus 2`'s heaps with the
+/// sun; with the storm setting off, and in the other modes, the storm's sky is the closed
+/// deck of `Overcast 1` (spec 006, FR-006, FR-011, FR-021).
+fn a_drawn_storm_shows_heaps_between_its_cells() {
+    use omsi_cfg::GraphicsMode::{Enhanced, VanillaPlus};
+    let storm = weather("Cumulonimbus");
+    let cumulus = lighting(&weather("Cumulus 2"), Enhanced);
+    let overcast = lighting(&weather("Overcast 1"), Enhanced);
+    set_storm_clouds(true);
+    let drawn = lighting(&storm, Enhanced);
+    assert_eq!(drawn.cloud_density, cumulus.cloud_density);
+    assert_eq!(drawn.overcast, 0.0);
+    assert_eq!(drawn.sky_color, cumulus.sky_color);
+    let vanilla = lighting(&storm, VanillaPlus);
+    assert_eq!(vanilla.cloud_density, 1.0, "Vanilla+ draws no cells");
+    set_storm_clouds(false);
+    let off = lighting(&storm, Enhanced);
+    assert_eq!(off.cloud_density, overcast.cloud_density);
+    assert_eq!(off.overcast, overcast.overcast);
+    set_storm_clouds(true);
 }

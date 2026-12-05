@@ -22,6 +22,8 @@ pub struct SkyResources {
     pub cloud_sun: Option<f32>,
     /// The layer base (render-frame metres) the sky cube was drawn for.
     pub cloud_base_drawn: f32,
+    /// Whether the sky cube was drawn with a storm's cells (`sky::storm_drawn`).
+    pub storm_drawn: bool,
     pub sky_mesh: (wgpu::Buffer, wgpu::Buffer, u32),
     pub sky_lut: wgpu::Texture,
     pub sky_lut_view: wgpu::TextureView,
@@ -424,6 +426,7 @@ impl SkyResources {
             cloud_shape_cpu,
             cloud_sun: None,
             cloud_base_drawn: f32::NAN,
+            storm_drawn: false,
             sky_mesh,
         }
     }

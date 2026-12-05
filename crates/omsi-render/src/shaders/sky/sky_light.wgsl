@@ -17,7 +17,9 @@
 //   extinction and a flatter phase), a two-lobe Henyey-Greenstein phase (a silver lining
 //   towards the sun, a little back-scatter away from it), the sky's light from above and
 //   the ground's from below by height, integrated per step the energy-conserving
-//   Frostbite way; far clouds take on the air's colour.
+//   Frostbite way; far clouds take on the air's colour;
+// * a storm's cells (spec 006) stand on the layer's base and rise far above it, marched in
+//   their own bounds and put in front of or behind the layer by distance (`storm_cells`).
 // The sky cube keeps the result in a fixed world frame (lib.rs `SKY_CUBE_SIZE`): each
 // redraw starts the steps at another random point and is blended into what is there, so
 // the grain of a few dozen steps averages out over the frames.
@@ -139,53 +141,82 @@ fn cloud_sigma(p: vec3<f32>, h: f32, coverage: f32, lod: f32, detail: bool) -> f
     return m * CLOUD_SIGMA;
 }
 
-// The clouds towards d in front of `below` (the sky behind them): rgb the picture, a how
-// much the clouds cover.
-fn cloud_layer(d: vec3<f32>, below: vec3<f32>, pix: f32) -> vec4<f32> {
+// The way a ray towards d spends between heights lo and hi: from lo up to hi (camera under
+// lo), from the camera to where it leaves (between them), or from hi down to lo (over hi);
+// x < 0 or y <= x when it never does.
+fn span_between(d: vec3<f32>, lo: f32, hi: f32) -> vec2<f32> {
     let cz = camera.cam_pos.z + eye_off.z;
-    let bottom = cloud_bottom();
-    let top = cloud_top();
-    // (from above the base the layer is seen from inside or from over it, and the clouds
-    // lie below the horizon too)
-    if (camera.clouds.x <= 0.001 || (d.z <= -0.01 && cz <= bottom)) {
-        return vec4<f32>(below, 0.0);
+    let tb = cloud_shell(d, lo);
+    let tt = cloud_shell(d, hi);
+    if (cz <= lo) {
+        return vec2<f32>(tb, tt);
+    } else if (cz < hi) {
+        return vec2<f32>(0.0, select(tt, tb, d.z < 0.0 && tb > 0.0));
     }
-    let sd = normalize(camera.sun_dir.xyz);
-    // a closed cover (or a sky that rain or snow falls from) is the grey deck of the table
-    let closed = max(smoothstep(0.85, 1.0, camera.clouds.x), enh.weather.w);
-    // the ray's way through the layer: from the base up to the top (camera under it), from
-    // the camera to where it leaves (inside it), or from the top down to the base (over it)
-    let tb = cloud_shell(d, bottom);
-    let tt = cloud_shell(d, top);
-    var t0 = 0.0;
-    var t1 = 0.0;
-    if (cz <= bottom) {
-        t0 = tb;
-        t1 = tt;
-    } else if (cz < top) {
-        t0 = 0.0;
-        t1 = select(tt, tb, d.z < 0.0 && tb > 0.0);
-    } else {
-        t0 = tt;
-        t1 = select(t0 + 12000.0, tb, tb > 0.0);
+    return vec2<f32>(tt, select(tt + 12000.0, tb, tb > 0.0));
+}
+
+// What a march through cloud has gathered: the light it sends towards the camera (before the
+// air in front of it), how much of what is behind it shows, and where it is (the distances
+// weighted by what each step shows; `front` where it first shows anything, -1 nowhere).
+struct CloudHit {
+    col: vec3<f32>,
+    trans: f32,
+    hit: f32,
+    hit_w: f32,
+    front: f32,
+};
+
+fn no_cloud() -> CloudHit {
+    return CloudHit(vec3<f32>(0.0), 1.0, 0.0, 0.0, -1.0);
+}
+
+// The light a cloud scatters at a point towards the camera: the sun through the optical
+// depth `od` towards it with Hillaire's (2016) octaves of multiple scattering (weaker
+// extinction, weaker light, a flatter phase), and the sky's and the ground's light `amb`.
+fn cloud_light(sun: vec3<f32>, od: f32, cos_sun: f32, amb: vec3<f32>) -> vec3<f32> {
+    var direct = vec3<f32>(0.0);
+    var a = 1.0;
+    var b = 1.0;
+    var c = 1.0;
+    let octaves = trips(3);
+    for (var o = 0; o < octaves; o = o + 1) {
+        let phase = mix(hg_phase(cos_sun, 0.8 * c), hg_phase(cos_sun, -0.2 * c), 0.5);
+        direct = direct + sun * a * phase * exp(-od * b);
+        a = a * 0.5;
+        b = b * 0.4;
+        c = c * 0.5;
     }
-    if (t0 < 0.0 || t1 <= t0 || t0 > CLOUD_MAX_DIST) {
-        return vec4<f32>(below, 0.0);
+    // (single scattering and three octaves hold only part of the light a cloud scatters on
+    // inside it; a cumulus's sunlit side is about as bright as white paper in the sun, E/π,
+    // which this factor brings it to)
+    return direct * CLOUD_MS_GAIN + amb;
+}
+
+// Frostbite: the light scattered over a step of extinction sigma and length ds at distance
+// t, dimmed by the cloud before it.
+fn cloud_step(acc: ptr<function, CloudHit>, light: vec3<f32>, sigma: f32, ds: f32, t: f32) {
+    let dt = exp(-sigma * ds);
+    let w = (*acc).trans * (1.0 - dt);
+    (*acc).col = (*acc).col + light * w;
+    (*acc).hit = (*acc).hit + t * w;
+    (*acc).hit_w = (*acc).hit_w + w;
+    if ((*acc).front < 0.0) {
+        (*acc).front = t;
     }
-    t1 = min(t1, min(t0 + 12000.0, CLOUD_MAX_DIST + 6000.0));
+    (*acc).trans = (*acc).trans * dt;
+}
+
+// The fair-weather layer along d, from t0 to t1.
+fn layer_march(d: vec3<f32>, t0: f32, t1: f32, pix: f32, sd: vec3<f32>, cos_sun: f32, sky_top: vec3<f32>, ground: vec3<f32>) -> CloudHit {
+    var acc = no_cloud();
+    if (camera.clouds.x <= 0.001 || t0 < 0.0 || t1 <= t0 || t0 > CLOUD_MAX_DIST) {
+        return acc;
+    }
     let ds = (t1 - t0) / f32(CLOUD_STEPS);
     // how many texels of the shape map a pixel spans where the ray meets the clouds
     let lod = log2(max(t0 * pix * f32(textureDimensions(t_cloud_shape).x) / CLOUD_SHAPE_PERIOD, 1.0));
-    // (the sun before the clouds - at their own height, through the air from up there:
-    // how much of it the cover lets through, lights.w, is what this march works out itself)
-    let sky_top = sh_irradiance(vec3<f32>(0.0, 0.0, 1.0)) / PI;
-    let ground = sh_irradiance(vec3<f32>(0.0, 0.0, -1.0)) / PI;
-    let cos_sun = dot(d, sd);
     let coverage = cloud_coverage(cloud_ground(d, t0));
-    var trans = 1.0;
-    var acc = vec3<f32>(0.0);
-    var hit = 0.0;
-    var hit_w = 0.0;
     var t = t0 + ds * cloud_jitter;
     let steps = trips(CLOUD_STEPS);
     for (var i = 0; i < steps; i = i + 1) {
@@ -208,46 +239,356 @@ fn cloud_layer(d: vec3<f32>, below: vec3<f32>, pix: f32) -> vec4<f32> {
                 ls = ls * 1.7;
                 lt = lt + ls;
             }
-            // multiple scattering (Hillaire 2016): octaves of weaker extinction, weaker
-            // light and a flatter phase
-            let sun = cloud_sun_at(p.z);
-            var direct = vec3<f32>(0.0);
-            var a = 1.0;
-            var b = 1.0;
-            var c = 1.0;
-            let octaves = trips(3);
-            for (var o = 0; o < octaves; o = o + 1) {
-                let phase = mix(hg_phase(cos_sun, 0.8 * c), hg_phase(cos_sun, -0.2 * c), 0.5);
-                direct = direct + sun * a * phase * exp(-od * b);
-                a = a * 0.5;
-                b = b * 0.4;
-                c = c * 0.5;
-            }
-            // (single scattering and three octaves hold only part of the light a cloud
-            // scatters on inside it; a cumulus's sunlit side is about as bright as white
-            // paper in the sun, E/π, which this factor brings it to)
             let amb = mix(ground * 0.45 + sky_top * 0.55, sky_top * 1.1, clamp(h * 1.4, 0.0, 1.0));
-            let light = direct * CLOUD_MS_GAIN + amb;
-            // Frostbite: the light scattered over the step, dimmed by the cloud before it
-            let dt = exp(-sigma * ds);
-            acc = acc + trans * light * (1.0 - dt);
-            hit = hit + t * trans * (1.0 - dt);
-            hit_w = hit_w + trans * (1.0 - dt);
-            trans = trans * dt;
-            if (trans < 0.01) {
+            cloud_step(&acc, cloud_light(cloud_sun_at(p.z), od, cos_sun, amb), sigma, ds, t);
+            if (acc.trans < 0.01) {
                 break;
             }
         }
         t = t + ds;
     }
-    // far clouds take on the colour of the air in front of them, and beyond 40 km fade out
-    let dist = select(t0, hit / max(hit_w, 1e-4), hit_w > 1e-4);
-    let aerial = 1.0 - exp(-dist / 22000.0);
-    let fade = 1.0 - smoothstep(40000.0, CLOUD_MAX_DIST, dist);
+    return acc;
+}
+
+// --- a storm's cells (spec 006; `enh.storm`, sky/storm.rs): each a column of cloud from the
+// layer's base up to its top, as wide as its base radius low down and narrowing to three
+// quarters of it towards the top, where the anvil spreads out to its own radius, drawn out
+// downwind, with the tower's crown rising a little above its flat top. The towers' heaps
+// are the detail volume taken large (two sizes) and small (their edges), riding with the
+// cell. A ray marches the two nearest cells it meets, each across the cylinder that bounds
+// it (32 steps), with the sun four steps towards it (about 6 km) and the sky's light dimmed
+// by the cloud above the point or beside it: under kilometres of cloud the base of a storm
+// gets little of either and is dark (research R-2). As the layer's heaps, the light a cell
+// scatters falls off towards its base (Schneider 2015: light that reaches the lower part has
+// crossed more of the cloud; in a storm, of a cloud ten kilometres deep).
+const CELL_STEPS: i32 = 32;
+// The steps across the cell's bounds are long (a kilometre or so): a core of the cell goes
+// opaque within a couple of hundred metres, so where one step met it or the next pixel's
+// did not, it showed as a speckle over the whole cell. From the first cloud met the march
+// goes on in steps of CELL_CLEAR_STEP (m) through clear air and, in the cloud, of
+// CELL_FINE_STEP, each this much longer than the one before.
+const CELL_CLEAR_STEP: f32 = 60.0;
+const CELL_FINE_STEP: f32 = 25.0;
+const CELL_FINE_GROWTH: f32 = 1.2;
+const CELL_LIGHT_STEPS: i32 = 4;
+// Extinction per metre of a cell's core.
+const CELL_SIGMA: f32 = 0.02;
+// The towers' heaps: their size, and how far (m) they push the cell's edge in or out.
+const CELL_HEAP_PERIOD: f32 = 6500.0;
+const CELL_HEAP_DEPTH: f32 = 1100.0;
+const CELL_BILLOW_PERIOD: f32 = 2000.0;
+const CELL_BILLOW_DEPTH: f32 = 450.0;
+// The cell's lobes: its outline as a whole pushed in and out by up to about this share of
+// its radius, in pieces of about a third of its size (the shape map's `b`, which lies about
+// 0.31 +- 0.12), so that its base seen from under it is no disc.
+const CELL_LOBE_PERIOD: f32 = 36000.0;
+const CELL_LOBE_DEPTH: f32 = 0.3;
+// How soft the cell's edge is (m).
+const CELL_EDGE: f32 = 350.0;
+// From how far off (m) a cell sinks into the haze, and where it is gone (`STORM_HAZE_FROM`
+// and `STORM_REACH` of the renderer's storm, which drops the cells beyond).
+const CELL_HAZE_FROM: f32 = 45000.0;
+const CELL_REACH: f32 = 60000.0;
+// How far the sky's light gets into a cell (m): it dims by e over this much cloud between the
+// point and the top, or the cell's side, whichever is nearer (R-2).
+const CELL_AMBIENT_DEPTH: f32 = 2500.0;
+
+// One cell, grown by its strength: a young cell is lower and narrower, its anvil not yet
+// out.
+struct Cell {
+    // xy the axis (m from the camera), z the base radius, w the top (m over the render origin)
+    a: vec4<f32>,
+    // x the anvil's radius, yz the way it leans, w how grown the cell is
+    b: vec4<f32>,
+    // its own offset into the billows
+    key: vec3<f32>,
+    // how much of it stands out of the haze (1 near .. 0 at CELL_REACH)
+    vis: f32,
+};
+
+fn storm_cell(i: i32) -> Cell {
+    let a = enh.storm[2 * i];
+    let b = enh.storm[2 * i + 1];
+    let g = smoothstep(0.0, 0.7, b.w);
+    let bottom = cloud_bottom();
+    let r = a.z * mix(0.6, 1.0, g);
+    let top = bottom + max(a.w - bottom, 0.0) * mix(0.35, 1.0, g);
+    let anvil = mix(r * 0.75, max(b.x, r * 0.75), g);
+    let key = vec3<f32>(f32(i) * 0.37, f32(i) * 0.61, f32(i) * 0.23);
+    let vis = 1.0 - smoothstep(CELL_HAZE_FROM, CELL_REACH, length(a.xy));
+    return Cell(vec4<f32>(a.xy, r, top), vec4<f32>(anvil, b.yz, b.w), key, vis);
+}
+
+// How far up the anvil spreads (0 below it .. 1 at its full radius) at height fraction h.
+fn cell_anvil(h: f32) -> f32 {
+    return smoothstep(0.8, 0.92, h);
+}
+
+// The radius of the cell's column at height fraction h, and of the cloud there (its anvil's,
+// higher up), and where that cloud's centre stands (m from the camera): the anvil's overhang
+// is downwind, its upwind edge near the column's.
+fn cell_radius(k: Cell, h: f32) -> vec2<f32> {
+    let rc = k.a.z * mix(1.0, 0.75, smoothstep(0.25, 0.75, h));
+    return vec2<f32>(rc, mix(rc, k.b.x, cell_anvil(h)));
+}
+
+fn cell_centre(k: Cell, r: vec2<f32>) -> vec2<f32> {
+    return k.a.xy + k.b.yz * (r.y - r.x) * 0.8;
+}
+
+// How far out from its axis the cell can reach (m).
+fn cell_bound(k: Cell) -> f32 {
+    return max(k.a.z, k.b.x + (k.b.x - k.a.z * 0.75) * 0.8) * (1.0 + CELL_LOBE_DEPTH) + CELL_HEAP_DEPTH + CELL_BILLOW_DEPTH;
+}
+
+// Extinction (1/m) of cell k at p (xy m from the camera, z the height); `detail` false for
+// the light towards the sun far from the point; `grow` how far (m) its edge and its base are
+// pushed out (a long step looking for it, which must not step over it).
+fn cell_sigma(k: Cell, p: vec3<f32>, lod: f32, detail: bool, grow: f32) -> f32 {
+    let bottom = cloud_bottom();
+    if (p.z + grow <= bottom || p.z >= k.a.w) {
+        return 0.0;
+    }
+    let h = max(p.z - bottom, 0.0) / (k.a.w - bottom);
+    let r = cell_radius(k, h);
+    let from_axis = length(p.xy - cell_centre(k, r));
+    if (from_axis > r.y * (1.0 + CELL_LOBE_DEPTH) + CELL_HEAP_DEPTH + CELL_BILLOW_DEPTH + grow) {
+        return 0.0;
+    }
+    let anvil = cell_anvil(h);
+    // the anvil's flat top, and the tower's crown over it near the axis
+    let crown = 1.0 - smoothstep(0.25, 0.6, length(p.xy - k.a.xy) / k.a.z);
+    let top = mix(0.95, 1.0, crown);
+    if (h >= top) {
+        return 0.0;
+    }
+    // the towers' heaps: the larger push the edge out and in, the anvil is smoother (spread
+    // out by the wind at the top); the detail volume's values lie about 0.3 +- 0.1
+    let w = vec3<f32>(p.xy - k.a.xy, p.z) + k.key * CELL_HEAP_PERIOD;
+    let heap = textureSampleLevel(t_cloud_detail, s_cloud, w / CELL_HEAP_PERIOD, lod).r;
+    let lobe = textureSampleLevel(t_cloud_shape, s_cloud, w.xy / CELL_LOBE_PERIOD, 0.0).b;
+    var edge = r.y * (1.0 + (lobe - 0.31) * 2.5 * CELL_LOBE_DEPTH) - from_axis
+        + (heap - 0.3) * 10.0 * CELL_HEAP_DEPTH * (1.0 - 0.7 * anvil);
+    if (detail) {
+        let billow = textureSampleLevel(t_cloud_detail, s_cloud, w / CELL_BILLOW_PERIOD, max(lod - 1.5, 0.0)).r;
+        let small = textureSampleLevel(t_cloud_detail, s_cloud, w / CLOUD_DETAIL_PERIOD, max(lod - 3.0, 0.0)).r;
+        edge = edge + ((billow - 0.3) * 10.0 * CELL_BILLOW_DEPTH - small * 250.0) * (1.0 - 0.6 * anvil);
+    }
+    var m = smoothstep(0.0, CELL_EDGE, edge + grow);
+    // a flat base, a soft top, and an anvil of thin ice over its overhang
+    m = m * linearstep(0.0, 150.0, p.z - bottom + grow) * (1.0 - linearstep(top - 0.03, top, h));
+    m = m * (1.0 - 0.8 * anvil * clamp((from_axis - r.x) / max(r.y - r.x, 1.0), 0.0, 1.0));
+    // (and far off, once the haze has nearly taken its colour, it thins away: `cell_march`)
+    return m * CELL_SIGMA * smoothstep(0.0, 0.3, k.b.w) * clamp(k.vis / 0.3, 0.0, 1.0);
+}
+
+// The sun's irradiance at height z in a cell: the layer's, then towards the high layer's.
+fn cell_sun_at(z: f32) -> vec3<f32> {
+    let top = cloud_top();
+    if (z <= top) {
+        return cloud_sun_at(z);
+    }
+    return mix(enh.cloud_sun[2].rgb, enh.cloud_sun[3].rgb, clamp((z - top) / max(7000.0 - top, 1.0), 0.0, 1.0));
+}
+
+// Where along d the ray is inside cell k's bounds (x >= y: nowhere).
+fn cell_span(k: Cell, d: vec3<f32>) -> vec2<f32> {
+    let hs = span_between(d, cloud_bottom(), k.a.w);
+    if (hs.x < 0.0 || hs.y <= hs.x || k.a.z <= 1.0 || k.a.w <= cloud_bottom() + 100.0) {
+        return vec2<f32>(1.0, 0.0);
+    }
+    // the cylinder round the axis
+    let o = eye_off.xy - k.a.xy;
+    let rb = cell_bound(k);
+    let a = dot(d.xy, d.xy);
+    let b = dot(d.xy, o);
+    let c = dot(o, o) - rb * rb;
+    var t0 = 0.0;
+    var t1 = 1e9;
+    if (a > 1e-8) {
+        let disc = b * b - a * c;
+        if (disc <= 0.0) {
+            return vec2<f32>(1.0, 0.0);
+        }
+        let s = sqrt(disc);
+        t0 = (-b - s) / a;
+        t1 = (-b + s) / a;
+    } else if (c > 0.0) {
+        return vec2<f32>(1.0, 0.0);
+    }
+    return vec2<f32>(max(max(t0, hs.x), 0.0), min(min(t1, hs.y), CLOUD_MAX_DIST + 6000.0));
+}
+
+// Cell k marched along d from t0 to t1 into acc (what is in front of it already in there).
+// `air` is the haze's light, which a far cell takes on (as a far mountain does: it does not
+// thin into a pale sheet).
+fn cell_march(acc: ptr<function, CloudHit>, k: Cell, d: vec3<f32>, t0: f32, t1: f32, pix: f32, sd: vec3<f32>, cos_sun: f32, sky_top: vec3<f32>, ground: vec3<f32>, air: vec3<f32>) {
+    let bottom = cloud_bottom();
+    var ds = (t1 - t0) / f32(CELL_STEPS);
+    let texels = f32(textureDimensions(t_cloud_detail).x);
+    var t = t0 + ds * cloud_jitter;
+    var coarse = ds > CELL_CLEAR_STEP;
+    var in_ds = CELL_FINE_STEP;
+    let steps = trips(CELL_STEPS);
+    for (var i = 0; i < steps; i = i + 1) {
+        if (t > t1) {
+            break;
+        }
+        let p = vec3<f32>(eye_off.xy + d.xy * t, cloud_height(d, t));
+        let lod = log2(max(t * pix * texels / CELL_HEAP_PERIOD, 1.0));
+        // (the long steps look for the cell's heaps alone, grown by a step: thinner than a
+        // step, they were met by one pixel's steps and missed by the next one's)
+        let sigma = cell_sigma(k, p, lod, !coarse, select(0.0, ds * 0.6, coarse));
+        if (sigma > 1e-6 && coarse) {
+            // the cell is within a step: on from here in short steps, as many as the march
+            // has (the long ones spent finding it took them from the cloud's)
+            coarse = false;
+            ds = CELL_CLEAR_STEP;
+            t = t + ds * (cloud_jitter - 1.0);
+            i = -1 - CELL_STEPS / 2;
+            continue;
+        }
+        if (sigma > 1e-6) {
+            // the sunlight reaching p through the cell towards the sun
+            var od = 0.0;
+            var ls = 250.0;
+            var lt = ls * 0.5;
+            let light_steps = trips(CELL_LIGHT_STEPS);
+            for (var j = 0; j < light_steps; j = j + 1) {
+                od = od + cell_sigma(k, p + sd * lt, lod + 1.0, j < 1, 0.0) * ls;
+                ls = ls * 2.4;
+                lt = lt + ls;
+            }
+            // the sky's light, through the cloud above the point or beside it
+            let h = (p.z - bottom) / (k.a.w - bottom);
+            let r = cell_radius(k, h);
+            let side = max(r.y - length(p.xy - cell_centre(k, r)), 0.0) * 1.5;
+            let amb = mix(ground * 0.45 + sky_top * 0.55, sky_top * 1.1, clamp(h * 1.4, 0.0, 1.0))
+                * exp(-min(k.a.w - p.z, side) / CELL_AMBIENT_DEPTH);
+            let low = mix(0.3, 1.0, smoothstep(0.0, 0.5, h));
+            let lit = cloud_light(cell_sun_at(p.z), od, cos_sun, amb) * low;
+            cloud_step(acc, mix(air, lit, k.vis), sigma, ds, t);
+            if ((*acc).trans < 0.01) {
+                // (kilometres of cloud lie behind: nothing gets through, the sun's disc
+                // included, of which a hundredth still shone white)
+                (*acc).trans = 0.0;
+                break;
+            }
+        }
+        t = t + ds;
+        if (!coarse) {
+            // (short steps in the cloud, longer the deeper they go, and steps of
+            // CELL_CLEAR_STEP through the clear air before it or between its heaps)
+            ds = select(CELL_CLEAR_STEP, in_ds, sigma > 1e-6);
+            in_ds = select(in_ds, in_ds * CELL_FINE_GROWTH, sigma > 1e-6);
+        }
+    }
+}
+
+// The storm's cells along d: the two nearest the ray meets, the nearer first.
+fn storm_cells(d: vec3<f32>, pix: f32, sd: vec3<f32>, cos_sun: f32, sky_top: vec3<f32>, ground: vec3<f32>) -> CloudHit {
+    var acc = no_cloud();
+    var first = -1;
+    var second = -1;
+    var s_first = vec2<f32>(1.0, 0.0);
+    var s_second = vec2<f32>(1.0, 0.0);
+    let n = min(i32(enh.storm_info.x), 8);
+    let air = cell_air(d);
+    for (var i = 0; i < n; i = i + 1) {
+        let s = cell_span(storm_cell(i), d);
+        if (s.y <= s.x) {
+            continue;
+        }
+        if (first < 0 || s.x < s_first.x) {
+            second = first;
+            s_second = s_first;
+            first = i;
+            s_first = s;
+        } else if (second < 0 || s.x < s_second.x) {
+            second = i;
+            s_second = s;
+        }
+    }
+    if (first >= 0) {
+        cell_march(&acc, storm_cell(first), d, s_first.x, s_first.y, pix, sd, cos_sun, sky_top, ground, air);
+    }
+    if (second >= 0 && acc.trans >= 0.01) {
+        cell_march(&acc, storm_cell(second), d, s_second.x, s_second.y, pix, sd, cos_sun, sky_top, ground, air);
+    }
+    return acc;
+}
+
+// The light of the air in front of a far cell along d: the sky's near the horizon in that
+// direction, as `air_of` takes it (towards the sun the sky behind a tall cell is the bright
+// glow round the sun, which no 20 km of air in front of it gives off).
+fn cell_air(d: vec3<f32>) -> vec3<f32> {
+    return sky_table(normalize(vec3<f32>(d.x, d.y, max(d.z, 0.0) * 0.3 + 0.03)));
+}
+
+// What the air in front of a cloud along d makes of it, seen in front of `below`: rgb its
+// light (pre-multiplied), a how much it covers. Far clouds take on the colour of the air in
+// front of them; the `layer`'s fade out beyond 40 km (a storm's cells are faded by the
+// weather side).
+fn cloud_in_air(c: CloudHit, d: vec3<f32>, below: vec3<f32>, fallback: f32, layer: bool, horizon_fade: f32) -> vec4<f32> {
+    let dist = select(fallback, c.hit / max(c.hit_w, 1e-4), c.hit_w > 1e-4);
+    // (a storm's towers rise out of the haze: the air in front of them thins with height,
+    // 2.5 km a factor of e, as the haze near the ground does)
+    let cz = camera.cam_pos.z + eye_off.z;
+    let tau = select(layer_depth(1.0 / 16000.0, 1.0 / 2500.0, cz, cloud_height(d, dist), dist), dist / 22000.0, layer);
+    let aerial = 1.0 - exp(-tau);
+    let fade = select(1.0, 1.0 - smoothstep(40000.0, CLOUD_MAX_DIST, dist), layer) * horizon_fade;
+    let a = (1.0 - c.trans) * fade;
+    // (the air's own light is the sky's near the horizon in that direction for a cell:
+    // the glow round the sun washed it out)
+    let haze = select(cell_air(d), below, layer);
+    return vec4<f32>(mix(c.col, haze * (1.0 - c.trans), aerial) * fade, a);
+}
+
+// The clouds towards d in front of `below` (the sky behind them): rgb the picture, a how
+// much the clouds cover.
+fn cloud_layer(d: vec3<f32>, below: vec3<f32>, pix: f32) -> vec4<f32> {
+    let cz = camera.cam_pos.z + eye_off.z;
+    let bottom = cloud_bottom();
+    let top = cloud_top();
+    let storm = enh.storm_info.x >= 1.0;
+    // (from above the base the layer is seen from inside or from over it, and the clouds
+    // lie below the horizon too)
+    if ((camera.clouds.x <= 0.001 && !storm) || (d.z <= -0.01 && cz <= bottom)) {
+        return vec4<f32>(below, 0.0);
+    }
+    let sd = normalize(camera.sun_dir.xyz);
+    // a closed cover (or a sky that rain or snow falls from) is the grey deck of the table
+    let closed = max(smoothstep(0.85, 1.0, camera.clouds.x), enh.weather.w);
+    // (the sun before the clouds - at their own height, through the air from up there:
+    // how much of it the cover lets through, lights.w, is what this march works out itself)
+    let sky_top = sh_irradiance(vec3<f32>(0.0, 0.0, 1.0)) / PI;
+    let ground = sh_irradiance(vec3<f32>(0.0, 0.0, -1.0)) / PI;
+    let cos_sun = dot(d, sd);
+    // the storm's cells first: the layer behind one that hides everything is not marched
+    let cells = storm_cells(d, pix, sd, cos_sun, sky_top, ground);
+    let span = span_between(d, bottom, top);
+    let t0 = span.x;
+    if (cells.hit_w <= 0.0 && (t0 < 0.0 || span.y <= t0 || t0 > CLOUD_MAX_DIST)) {
+        return vec4<f32>(below, 0.0);
+    }
+    var t1 = min(span.y, min(t0 + 12000.0, CLOUD_MAX_DIST + 6000.0));
+    if (cells.trans < 0.01) {
+        t1 = min(t1, cells.front + 1500.0);
+    }
+    let layer = layer_march(d, t0, t1, pix, sd, cos_sun, sky_top, ground);
     let horizon_fade = select(smoothstep(-0.01, 0.02, d.z), 1.0, cz > bottom);
-    let a = (1.0 - trans) * fade * horizon_fade;
-    acc = mix(acc, below * (1.0 - trans), aerial) * fade * horizon_fade;
-    var col = acc + (1.0 - a) * below;
+    let l = cloud_in_air(layer, d, below, t0, true, horizon_fade);
+    let c = cloud_in_air(cells, d, below, cells.front, false, horizon_fade);
+    // the nearer in front of the farther
+    let layer_dist = select(t0, layer.hit / max(layer.hit_w, 1e-4), layer.hit_w > 1e-4);
+    let cell_dist = select(1e9, cells.hit / max(cells.hit_w, 1e-4), cells.hit_w > 1e-4);
+    // (heaps of the layer reach into a cell: within a kilometre or two of each other the
+    // two orders are blended, which went from one to the other pixel by pixel as the
+    // steps' start points told the distances apart, a speckle round every such heap)
+    let layer_first = smoothstep(-1500.0, 1500.0, cell_dist - layer_dist);
+    let a = 1.0 - (1.0 - l.a) * (1.0 - c.a);
+    let over = mix(c.rgb + (1.0 - c.a) * l.rgb, l.rgb + (1.0 - l.a) * c.rgb, layer_first);
+    var col = over + (1.0 - a) * below;
     let deck = below * (0.75 + 0.35 * cloud_cover_at(cloud_ground(d, max(t0, 1.0)), 4.0).x);
     col = mix(col, deck, closed);
     // the high, thin layer

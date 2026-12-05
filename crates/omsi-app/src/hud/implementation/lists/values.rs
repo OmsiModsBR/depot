@@ -793,6 +793,7 @@ pub(in crate::hud) fn toggle_set(
         }
         "storm_clouds" => {
             app.settings.storm_clouds = on;
+            crate::core::startup::STORM_CLOUDS.store(on, std::sync::atomic::Ordering::Relaxed);
             Some(("storm_clouds", bit))
         }
         "rain_reflections" => {

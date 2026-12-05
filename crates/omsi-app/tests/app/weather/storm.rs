@@ -2,6 +2,7 @@
 //! cover says, within the sizes of the data model, and never popping up or away.
 
 use omsi_content::weather::Weather;
+use omsi_render::storm_visibility;
 use openomsi_game::testing::storm::*;
 
 fn storm_weather(cover: Option<u8>) -> Weather {
@@ -124,7 +125,11 @@ fn no_cell_near_the_camera_jumps_from_one_frame_to_the_next() {
         for pair in near[..n].windows(2) {
             assert!(pair[0].distance <= pair[1].distance);
         }
-        let now: Vec<(StormCell, f32)> = near[..n].iter().map(|c| (c.cell, c.strength)).collect();
+        // (as the sky shows them: a far cell sinks into the haze)
+        let now: Vec<(StormCell, f32)> = near[..n]
+            .iter()
+            .map(|c| (c.cell, c.strength * storm_visibility(c.distance as f32)))
+            .collect();
         // every cell seen now was there before with nearly the same strength, or comes in
         // from (nearly) nothing, and every cell gone left at (nearly) nothing
         if frame == 0 {

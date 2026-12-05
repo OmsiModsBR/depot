@@ -28,6 +28,9 @@ pub struct StormCellLight {
     pub anvil_radius: f32,
     /// Downwind lean of the anvil (unit xy).
     pub lean: [f32; 2],
+    /// How grown the cell is, faded by its slot's presence (0..1); its distance does not
+    /// fade it: the renderer sinks a cell into the haze from `STORM_HAZE_FROM` (45 km) to
+    /// `STORM_REACH` (60 km, `storm_visibility`), as a far mountain, rather than thinning it.
     pub strength: f32,
 }
 
@@ -53,6 +56,8 @@ Rules:
 - Vanilla+ and DX9 read only `flash` (the burst on the scene) and treat the sky as `Overcast 1`,
   which the weather side already set (FR-011).
 - Enhanced with `drawn == false`: as Vanilla+ for the sky (FR-021).
+- Enhanced with `drawn == true`: the weather side gives the sky between the cells as
+  `Cumulus 2` (its cover, no closed deck; set in p2), and the renderer draws the cells in it.
 - The flash is added after the exposure is metered (R-7).
 - Precipitation is not part of this contract: the weather side passes the rain at the camera
   through today's `Lighting` rain fields and the particle/glass/sound inputs (FR-018).

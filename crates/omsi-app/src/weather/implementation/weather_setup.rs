@@ -1,7 +1,7 @@
 //! The weather of a session: its `.owt` file, the sky and clouds it makes, and how wet the streets are.
 
 use crate::core::cli::Args;
-use crate::core::startup::{CLOUDS, FAIR_CLOUDS};
+use crate::core::startup::{CLOUDS, FAIR_CLOUDS, STORM_CLOUDS};
 use crate::weather::storm::{NearCell, Storm, MAX_CELLS, NEAR};
 use crate::world::lights;
 use crate::world::scene;
@@ -424,13 +424,30 @@ fn cloud_picture(cover: &omsi_texture::Image) -> omsi_texture::Image {
 
 /// Cloud cover of a weather file (`[clouds]` type, see `CloudKind::cover`: Cumulus 1..3
 /// scattered to broken, Overcast and the storm closed) - 0..1; the cover drifts with the
-/// wind.
-pub(crate) fn clouds_of(w: &omsi_content::weather::Weather, drift: [f64; 2]) -> (f32, [f32; 2]) {
+/// wind. Where Enhanced draws a storm's cells (the `storm_clouds` setting), the sky between
+/// them is not the closed deck but `Cumulus 2`'s heaps (spec 006, FR-006): the cells take
+/// the sun where they stand.
+pub(crate) fn clouds_of(
+    w: &omsi_content::weather::Weather,
+    drift: [f64; 2],
+    graphics: omsi_cfg::GraphicsMode,
+) -> (f32, [f32; 2]) {
     let kind = w.cloud_kind();
     if kind == CloudKind::Clear || !CLOUDS.load(std::sync::atomic::Ordering::Relaxed) {
         return (0.0, [0.0; 2]);
     }
-    (kind.cover(), [drift[0] as f32, drift[1] as f32])
+    let cover = if kind == CloudKind::Cumulonimbus && storm_drawn(graphics) {
+        CloudKind::Cumulus(2).cover()
+    } else {
+        kind.cover()
+    };
+    (cover, [drift[0] as f32, drift[1] as f32])
+}
+
+/// Whether `graphics` draws a storm's cells: Enhanced, with the `storm_clouds` setting on.
+pub fn storm_drawn(graphics: omsi_cfg::GraphicsMode) -> bool {
+    graphics == omsi_cfg::GraphicsMode::Enhanced
+        && STORM_CLOUDS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The clouds' drift after `time` seconds of a steady wind (see `cloud_drift_step`).
@@ -455,15 +472,15 @@ pub fn cloud_drift_step(d: &mut [f64; 2], w: &omsi_content::weather::Weather, se
 
 /// What the renderer gets of the storm this frame (`Lighting::storm`): its cells within 60
 /// km of the camera (world position, m), nearest first, their anvils leaning downwind;
-/// whether Enhanced draws them (the `storm_clouds` setting). `None` when the weather is no
-/// storm or the clouds are off.
+/// whether `graphics` draws them (`storm_drawn`). `None` when the weather is no storm or the
+/// clouds are off.
 pub fn storm_light(
     storm: &Storm,
     w: &omsi_content::weather::Weather,
     time: f64,
     camera: [f64; 2],
     cloud_drift: [f64; 2],
-    drawn: bool,
+    graphics: omsi_cfg::GraphicsMode,
 ) -> Option<omsi_render::StormLight> {
     if storm.cover == 0 || !CLOUDS.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
@@ -475,7 +492,7 @@ pub fn storm_light(
     let lean = [-dir.sin(), -dir.cos()];
     let mut light = omsi_render::StormLight {
         count: n as u8,
-        drawn,
+        drawn: storm_drawn(graphics),
         ..Default::default()
     };
     for (out, c) in light.cells.iter_mut().zip(&near[..n]) {
@@ -518,7 +535,7 @@ pub fn weather_lighting(
     } else {
         omsi_render::ShadingPath::Linear
     };
-    let (density, offset) = clouds_of(w, cloud_drift);
+    let (density, offset) = clouds_of(w, cloud_drift, graphics);
     lighting.cloud_density = density;
     lighting.cloud_offset = offset;
     lighting.cloud_height = w.clouds.1;
