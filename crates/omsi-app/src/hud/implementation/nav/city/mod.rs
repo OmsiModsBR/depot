@@ -8,7 +8,7 @@ use glam::{DVec2, DVec3, Vec2};
 use omsi_sim::traffic::Network;
 use omsi_ui::paint::Align;
 use omsi_ui::theme::v5;
-use omsi_ui::{tr, Atlas, Color, Fonts, Painter, Rect, Weight};
+use omsi_ui::{tr, Color, Painter, Rect, Weight};
 
 mod lines_panel;
 mod picture;
@@ -612,44 +612,6 @@ fn chip(ui: &mut Painter, r: Rect, radius: f32, on: bool) {
     if on {
         ui.rounded_border(r, radius, 1.0, omsi_ui::theme::accent());
     }
-}
-
-/// Small letter-spaced capitals (an eyebrow) from `x`, centred on `cy`, written as `text` is
-/// (the caller translates it). Returns their width.
-#[allow(clippy::too_many_arguments)]
-fn spaced(
-    ui: &mut Painter,
-    atlas: &mut Atlas,
-    fonts: &Fonts,
-    text: &str,
-    px: f32,
-    x: f32,
-    cy: f32,
-    c: Color,
-    tracking: f32,
-) -> f32 {
-    let base = cy + fonts.cap_height(px, Weight::Bold) * 0.5;
-    let mut at = x;
-    for (k, ch) in text.chars().enumerate() {
-        if k > 0 {
-            at += tracking;
-        }
-        let one = ch.to_string();
-        if !ch.is_whitespace() {
-            ui.text_as_is(
-                atlas,
-                fonts,
-                &one,
-                px,
-                Weight::Bold,
-                Vec2::new(at, base),
-                Align::Left,
-                c,
-            );
-        }
-        at += fonts.width_as_is(&one, px, Weight::Bold);
-    }
-    at - x
 }
 
 impl Navigator {

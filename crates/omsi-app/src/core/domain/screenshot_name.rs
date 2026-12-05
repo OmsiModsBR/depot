@@ -62,20 +62,6 @@ pub fn build(secs: u64, map: &str, vehicle: Option<&str>) -> String {
     name
 }
 
-/// What a capture's file name says: (secs, map, vehicle). `None` when it is not one of ours.
-/// Old names give a map of `None`; a name with one part gives only the map.
-pub fn parse(file_name: &str) -> Option<(u64, Option<String>, Option<String>)> {
-    let stem = file_name
-        .strip_suffix(".png")
-        .or_else(|| file_name.strip_suffix(".PNG"))?;
-    let rest = stem.strip_prefix("omsi_")?;
-    let mut parts = rest.split(SEP);
-    let secs = parts.next()?.parse().ok()?;
-    let map = parts.next().filter(|s| !s.is_empty()).map(str::to_string);
-    let vehicle = parts.next().filter(|s| !s.is_empty()).map(str::to_string);
-    Some((secs, map, vehicle))
-}
-
 /// The last folder of a content path (`maps/Grundorf/Global.cfg` -> `Grundorf`).
 pub fn folder_of(path: &str) -> Option<String> {
     let p = path.replace('\\', "/");

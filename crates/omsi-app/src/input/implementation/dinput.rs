@@ -198,7 +198,7 @@ pub struct DirectInput {
     ff: bool,
     /// A foreground FFB device must not be reacquired while the window is away.
     focused: bool,
-    pub devices: Vec<Device>,
+    pub(crate) devices: Vec<Device>,
     found: Arc<Mutex<Option<ScanResult>>>,
     scan: mpsc::Sender<()>,
     /// Retry only failed opens; do not enumerate every healthy wheel on a timer.

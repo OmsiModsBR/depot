@@ -4,10 +4,10 @@
 
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use omsi_geometry::MeshData;
-use omsi_render::testing::internals::sky::cloud_shade::{ShadeInputs, ShadeState};
-use omsi_render::testing::internals::sky::{
-    cloud_base, cloud_layer_of, CLOUD_LAYER_BASE, CLOUD_LAYER_DEPTH, CLOUD_LAYER_TOP,
+use omsi_render::testing::internals::sky::cloud_shade::{
+    ShadeInputs, ShadeState, CLOUD_LAYER_BASE, CLOUD_LAYER_DEPTH,
 };
+use omsi_render::testing::internals::sky::{cloud_base, cloud_layer_of};
 use omsi_render::{AlphaMode, Camera, Lighting, RenderOptions, Renderer, Scene, ShadingPath};
 use omsi_texture::Image;
 
@@ -17,7 +17,7 @@ fn inputs() -> ShadeInputs {
         cover: 0.55,
         offset: Vec2::ZERO,
         base: CLOUD_LAYER_BASE,
-        top: CLOUD_LAYER_TOP,
+        top: CLOUD_LAYER_BASE + CLOUD_LAYER_DEPTH,
         camera: DVec3::new(12_000.0, 34_000.0, 5.0),
         camera_z: 5.0,
         cell_strengths: [0.0; 8],
@@ -71,7 +71,10 @@ fn the_map_slides_with_the_drift_between_two_draws() {
     let (shade, layer) = state.uniform(&now);
     assert_eq!(shade[3], 1.0);
     assert!((shade[2] - 0.6).abs() < 1e-6, "the border's mean");
-    assert_eq!((layer[0], layer[1]), (CLOUD_LAYER_BASE, CLOUD_LAYER_TOP));
+    assert_eq!(
+        (layer[0], layer[1]),
+        (CLOUD_LAYER_BASE, CLOUD_LAYER_BASE + CLOUD_LAYER_DEPTH)
+    );
     assert_eq!((layer[2], layer[3]), (0.0, 0.0));
     let mut later = now;
     later.offset = Vec2::new(0.1, -0.2);
@@ -351,9 +354,8 @@ fn the_map_is_drawn_again_when_the_layer_moves() {
 
 #[test]
 fn a_closed_deck_leaves_the_street_a_few_percent_of_the_sun() {
-    use omsi_render::testing::internals::sky::{
-        closed_cover, cloud_sun_transmittance, wet_cover, CLOSED_DECK_LIGHT,
-    };
+    use omsi_render::testing::internals::sky::air::{wet_cover, CLOSED_DECK_LIGHT};
+    use omsi_render::testing::internals::sky::{closed_cover, cloud_sun_transmittance};
     let at = |l: &Lighting| cloud_sun_transmittance(&[], l, Vec3::ZERO, DVec3::ZERO);
     // (an empty shape map: no heaps at all, the open sky)
     let open = Lighting {

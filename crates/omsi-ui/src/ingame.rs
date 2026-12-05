@@ -1703,7 +1703,7 @@ mod tests {
             live: true,
             physics: None,
         };
-        let mut frame = |ui: &mut Ui, view: &AddVehicle| {
+        let frame = |ui: &mut Ui, view: &AddVehicle| {
             ui.begin(size, 1.0, 0.016);
             let e = add_vehicle(ui, size, view);
             ui.finish();
