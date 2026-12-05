@@ -9,7 +9,8 @@ use glam::DVec3;
 use omsi_sim::physics::{Engine, Payload, RigidBody, RigidWheel};
 use omsi_vehicle::{SuspensionType, Vehicle};
 use support::ground::flat;
-use support::vehicles::v1_typed;
+use support::model;
+use support::vehicles::{v1_typed, v4_biarticulated};
 
 const DT: f32 = 1.0 / 60.0;
 const G: f32 = 9.81;
@@ -209,5 +210,28 @@ fn a_mixed_bus_kneels_on_its_air_part_only() {
             (got - want).abs() < 0.05 * want,
             "dropped {got} m, want {want} m"
         );
+    }
+}
+
+/// T8-8 (SC-011) for a bi-articulated air bus: the middle section rests on its front joint and
+/// carries the rear section's joint behind its only axle, so its axle and the front section's
+/// rear axle bear what that joint's load turns about the middle axle. Every strut of the three
+/// sections stands at the design travel, the second joint as high as the first.
+#[test]
+fn a_biarticulated_air_bus_stands_at_the_design_travel() {
+    let mut defs = v4_biarticulated();
+    for a in defs.iter_mut().flat_map(|d| d.axles.iter_mut()) {
+        a.suspension = Some(SuspensionType::Air);
+    }
+    let bodies = model::settled(&defs, Engine::Depot);
+    for (i, body) in bodies.iter().enumerate() {
+        for w in body.wheels() {
+            assert!(
+                (w.compression() - 0.118).abs() < 0.005,
+                "section {i}: strut at y {} at {} m",
+                w.attach().y,
+                w.compression()
+            );
+        }
     }
 }
