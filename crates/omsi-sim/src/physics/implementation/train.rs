@@ -45,6 +45,7 @@ impl Joint {
             anchor_lead: back,
             anchor_follow: front,
             pitch_offset: follow_def.pitch_offset(),
+            damping_scale: follow_def.joint_damping_scale(),
             alpha_max: alpha.to_radians(),
             beta_min: beta_min.to_radians(),
             beta_max: beta_max.to_radians(),

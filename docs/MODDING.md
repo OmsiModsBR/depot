@@ -121,7 +121,20 @@ metres, along the front section:
 ```
 
 With it the joint is a pusher's; without it (or with 0) it is a puller's, exactly as before,
-so nothing changes for a bus that does not declare it. `articulation_<n>_alpha` and
+so nothing changes for a bus that does not declare it.
+
+Under Project Depot Physics a pusher's joint has a damper (`D-9` in
+[docs/physics/depot-model.md](physics/depot-model.md)). An optional second line sets how strong
+it is, as a factor of the default: 1 (the default, also without the line), less for a softer
+damper that lets the joint bend further on its own, 0 for none.
+
+```
+[coupling_pitch_offset]
+0.785
+0.3
+```
+
+OMSI 2 and OMSI Classic ignore the line. `articulation_<n>_alpha` and
 `articulation_<n>_beta` keep their meaning and sign; what changes is where the rear section
 hangs: its slope runs from the hinge, and the ball swings up or down off the coupling point by
 about `offset · sin(beta)` (7 cm at 5° for 0.785 m).

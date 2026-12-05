@@ -27,6 +27,9 @@ pub struct Joint {
     /// `[coupling_pitch_offset]`; 0: a puller's, pitching at the ball). The ball then rides a
     /// link that turns with the lead and pitches with the follower (`TrailerPart::pitch_hinge`).
     pub pitch_offset: f32,
+    /// How strong a pusher's joint damper is, as a factor of its default (`D-9`;
+    /// `[coupling_pitch_offset]`'s second line, 1 without it).
+    pub damping_scale: f32,
     /// `[coupling_front_character]`: the most the joint turns either way about the vertical
     /// axis, and its range about the transverse one (rad).
     pub alpha_max: f32,
