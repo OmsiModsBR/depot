@@ -20,6 +20,7 @@ fn inputs() -> ShadeInputs {
         top: CLOUD_LAYER_TOP,
         camera: DVec3::new(12_000.0, 34_000.0, 5.0),
         camera_z: 5.0,
+        cells: [0.0; 8],
     }
 }
 

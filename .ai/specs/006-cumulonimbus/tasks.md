@@ -107,12 +107,12 @@ flows to the renderer; no picture changes for the existing types.
 
 **Independent test**: SC-003 on lavapipe; quickstart Q2.
 
-- [ ] T025 [P] [US2] [p3] GPU test in `crates/omsi-render/tests/storm.rs`: a 0 m field under a cell gets at most a fifth of the light of the same field in the sun (exposure fixed) and less than under `Overcast 1`; 10 km away in the sun it is lit as under a clear sky (SC-003)
-- [ ] T026 [P] [US2] [p3] Unit test in `crates/omsi-render/tests/sky_atmosphere.rs`: the sky cover share of one cell overhead with base radius 4 km at 1 km is above 0.9 and of the same cell 20 km away below 0.05; the SH irradiance scales by it (research R-4)
-- [ ] T027 [US2] [p3] Add the cells' optical depth along the light (analytic chord, no texture fetch) to `fs_cloud_shade` in `sky_light.wgsl`, and redraw the shade map when a cell's strength changes by more than 0.05 in `crates/omsi-render/src/sky/cloud_shade.rs` (`ShadeState::due`)
-- [ ] T028 [US2] [p3] Compute `StormLight::sky_cover` in `crates/omsi-app/src/weather/domain/storm.rs` and scale the sky SH and the probe strength by it in `crates/omsi-render/src/sky/air.rs` / `atmosphere.rs` input
+- [x] T025 [P] [US2] [p3] GPU test in `crates/omsi-render/tests/storm.rs`: a 0 m field under a cell gets at most a fifth of the light of the same field in the sun (exposure fixed) and less than under `Overcast 1`; 10 km away in the sun it is lit as under a clear sky (SC-003) (in `tests/storm_shade.rs`, field shared with T029 in `tests/common/storm_field.rs`; lavapipe 2026-12-05: clear 0.457, under the cell 0.016, `Overcast 1` 0.162, 10 km off 0.457, linear)
+- [x] T026 [P] [US2] [p3] Unit test in `crates/omsi-render/tests/sky_atmosphere.rs`: the sky cover share of one cell overhead with base radius 4 km at 1 km is above 0.9 and of the same cell 20 km away below 0.05; the SH irradiance scales by it (research R-4) (in `tests/storm_shade.rs`; the share is the view factor of each base disc, the light a horizontal surface gets from it: the plain solid angle of that disc is 0.76 of the hemisphere, below the 0.9 asked)
+- [x] T027 [US2] [p3] Add the cells' optical depth along the light (analytic chord, no texture fetch) to `fs_cloud_shade` in `sky_light.wgsl`, and redraw the shade map when a cell's strength changes by more than 0.05 in `crates/omsi-render/src/sky/cloud_shade.rs` (`ShadeState::due`) (12 steps through each cell the light's way meets, with `cell_sigma`'s heaps and lobes but no billows, so the shade has the outline the sky draws: two texture fetches a step, the map being drawn only when it changes; the pass binds the enhanced uniform for the cells and gets the way from the camera to the map's centre with the light)
+- [x] T028 [US2] [p3] Compute `StormLight::sky_cover` in `crates/omsi-app/src/weather/domain/storm.rs` and scale the sky SH and the probe strength by it in `crates/omsi-render/src/sky/air.rs` / `atmosphere.rs` input (done in the renderer instead, `sky::storm_sky_cover`, which knows the camera's height and grows the cells as the sky does; `StormLight::sky_cover` removed. The scene's SH is scaled by `1 - 0.75 x cover` (`storm_info.y`, `sh_irradiance`), and the fog's light and the exposure with it; the sky's own clouds keep the open SH (`sh_open`). The probe is not scaled: it is drawn from the sky with the cells in it, their dark bases included)
 
-- [ ] T029 [US2] [p3] Without the shade map's texture slot (spec 005's fallback): a cell over the camera darkens the whole scene's sun by its transmittance at the camera, in `crates/omsi-render/src/sky/air.rs` (`cloud_sun_transmittance` adds the cells' chord); GPU test in `tests/storm.rs` with the slot left out
+- [x] T029 [US2] [p3] Without the shade map's texture slot (spec 005's fallback): a cell over the camera darkens the whole scene's sun by its transmittance at the camera, in `crates/omsi-render/src/sky/air.rs` (`cloud_sun_transmittance` adds the cells' chord); GPU test in `tests/storm.rs` with the slot left out (the chord is p2's `storm_sun_transmittance`, already in the scene's sun when there is no map; the test is `tests/storm_shade_fallback.rs`, its own binary since the switch is read once)
 
 **Checkpoint (PR p3)**.
 
@@ -122,7 +122,7 @@ flows to the renderer; no picture changes for the existing types.
 
 **Goal**: long cell shadows at low sun; the cells block the moonlight (FR-009, spec 005 US5).
 
-- [ ] T030 [P] [US4] [p3] GPU test in `crates/omsi-render/tests/storm.rs`: sun 10 degrees up, a cell 20 km towards the sun shades a field round the camera; at night with the moon as the shade map's light, the same cell takes the moonlight (fold into the p3 PR)
+- [x] T030 [P] [US4] [p3] GPU test in `crates/omsi-render/tests/storm.rs`: sun 10 degrees up, a cell 20 km towards the sun shades a field round the camera; at night with the moon as the shade map's light, the same cell takes the moonlight (fold into the p3 PR) (in `tests/storm_shade.rs`: at 10 degrees the sky lights the field more than the sun, so the cell 20 km off is checked against one 8.5 km off that takes all the sun: 0.2465 against 0.2464, open 0.3035; moonlight 0.0118 open, 0.00014 under the cell)
 
 ---
 

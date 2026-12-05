@@ -1,5 +1,5 @@
-//! The clouds' shade map: the sun's light (the moon's by night) through the cloud layer, for the
-//! whole scene.
+//! The clouds' shade map: the sun's light (the moon's by night) through the cloud layer and a
+//! storm's cells, for the whole scene.
 //!
 //! The Enhanced scene used to scale its sun by one number, the light the clouds let through
 //! over the camera, so a cloud overhead took the sun - and every shadow - from the whole
@@ -16,7 +16,7 @@
 //! clouds' drift in between, so that a frame costs one fetch per lit pixel and nothing else.
 
 use crate::gpu::{buffer_init, fullscreen_pipeline, sampler_entry, target_2d, uniform_entry};
-use crate::sky::CLOUD_ORIGIN_PERIOD;
+use crate::sky::{CLOUD_ORIGIN_PERIOD, STORM_CELLS};
 use glam::{DVec2, DVec3, Vec2, Vec3};
 
 /// The cloud layer's base (m over the ground) when the weather names none, and its depth:
@@ -67,6 +67,9 @@ pub const DRIFT_SCALE: f32 = 2500.0;
 /// low over the horizon would put it out of reach, and the map's border takes over there.
 const MAX_SHIFT: f64 = 30_000.0;
 
+/// The map is drawn again once a storm's cell has grown or dissolved by this much.
+const CELL_REDRAW: f32 = 0.05;
+
 /// What the map is drawn from: the light, the clouds and where the camera stands.
 #[derive(Clone, Copy, Debug)]
 pub struct ShadeInputs {
@@ -82,22 +85,33 @@ pub struct ShadeInputs {
     /// The camera in the world, and its height over the render origin.
     pub camera: DVec3,
     pub camera_z: f32,
+    /// How grown each of a drawn storm's cells is, nearest first (0 for none: `storm_uniform`'s
+    /// cells), which the map shades with the layer.
+    pub cells: [f32; STORM_CELLS],
 }
 
 impl ShadeInputs {
-    /// Whether there is anything for the map to say: the light over the horizon and clouds.
+    /// Whether there is anything for the map to say: the light over the horizon and clouds,
+    /// the layer's or a storm's.
     pub fn active(&self) -> bool {
-        self.light.z > 0.02 && self.cover > 0.001 && self.top > self.base
+        let storm = self.cells.iter().any(|s| *s > 0.0);
+        self.light.z > 0.02 && (self.cover > 0.001 || storm) && self.top > self.base
+    }
+
+    /// The way (m, world x and y) from the camera to the map's centre.
+    fn shift(&self) -> DVec2 {
+        let way = ((self.base - self.camera_z) as f64 / self.light.z.max(0.02) as f64)
+            .clamp(-MAX_SHIFT, MAX_SHIFT);
+        DVec2::new(self.light.x as f64 * way, self.light.y as f64 * way)
     }
 
     /// The map's centre in the clouds' frame (world modulo `CLOUD_ORIGIN_PERIOD`): the light's
     /// way from the camera to the layer's base.
     fn centre(&self) -> DVec2 {
-        let way = ((self.base - self.camera_z) as f64 / self.light.z.max(0.02) as f64)
-            .clamp(-MAX_SHIFT, MAX_SHIFT);
+        let shift = self.shift();
         DVec2::new(
-            (self.camera.x + self.light.x as f64 * way).rem_euclid(CLOUD_ORIGIN_PERIOD),
-            (self.camera.y + self.light.y as f64 * way).rem_euclid(CLOUD_ORIGIN_PERIOD),
+            (self.camera.x + shift.x).rem_euclid(CLOUD_ORIGIN_PERIOD),
+            (self.camera.y + shift.y).rem_euclid(CLOUD_ORIGIN_PERIOD),
         )
     }
 
@@ -125,7 +139,8 @@ struct Drawn {
 impl ShadeState {
     /// Whether the map is to be drawn again for `now`: the light has moved on by a quarter of
     /// a degree, the cover by half a per cent, the base by a metre, the centre by an eighth of
-    /// the map, or the clouds have drifted a kilometre.
+    /// the map, the clouds have drifted a kilometre or a storm's cell has grown or dissolved
+    /// by `CELL_REDRAW`.
     pub fn due(&self, now: &ShadeInputs) -> bool {
         if !now.active() {
             return false;
@@ -140,6 +155,11 @@ impl ShadeState {
             || (d.inputs.top - now.top).abs() > 1.0
             || (d.centre - now.centre()).length() > CLOUD_SHADE_SIZE / 8.0
             || ((now.offset - d.inputs.offset) * DRIFT_SCALE).length() > DRIFT_REDRAW
+            || d.inputs
+                .cells
+                .iter()
+                .zip(&now.cells)
+                .any(|(a, b)| (a - b).abs() > CELL_REDRAW)
     }
 
     /// Note the map drawn for `now`; `mean` is the share of the light the clouds let through
@@ -199,6 +219,7 @@ impl CloudShade {
         sky_layout: &wgpu::BindGroupLayout,
         sky_shader: &wgpu::ShaderModule,
         camera_buf: &wgpu::Buffer,
+        enh_buf: &wgpu::Buffer,
         lin_sampler: &wgpu::Sampler,
     ) -> Self {
         let size = wgpu::Extent3d {
@@ -213,11 +234,13 @@ impl CloudShade {
         let mid_view = mid.create_view(&Default::default());
         // (the map is read before the first draw as all light: nothing is shaded until a
         // redraw says so, and `cloud_shade.w` keeps the shader from reading it till then)
-        // the depth pass: the sky module's clouds, with the camera and its own parameters
+        // the depth pass: the sky module's clouds, with the camera, the enhanced uniform (the
+        // storm's cells) and its own parameters
         let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cloud shade"),
             entries: &[
                 uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                uniform_entry(11, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 uniform_entry(15, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 uniform_entry(18, wgpu::ShaderStages::VERTEX_FRAGMENT),
             ],
@@ -226,7 +249,7 @@ impl CloudShade {
             device,
             queue,
             Some("cloud shade light"),
-            bytemuck::cast_slice(&[0.0f32, 0.0, 1.0, 0.0]),
+            bytemuck::cast_slice(&[0.0f32, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
             wgpu::BufferUsages::UNIFORM,
         );
         let depth_params = buffer_init(
@@ -243,6 +266,10 @@ impl CloudShade {
                 wgpu::BindGroupEntry {
                     binding: 0,
                     resource: camera_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: enh_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 15,
@@ -368,7 +395,11 @@ impl CloudShade {
         queue.write_buffer(
             &self.depth_light,
             0,
-            bytemuck::cast_slice(&[inputs.light.x, inputs.light.y, inputs.light.z, 0.0]),
+            bytemuck::cast_slice(&{
+                let shift = inputs.shift();
+                let l = inputs.light;
+                [l.x, l.y, l.z, 0.0, shift.x as f32, shift.y as f32, 0.0, 0.0]
+            }),
         );
         let sigma = inputs.blur_sigma();
         let taps = (sigma * 3.0).ceil().min(24.0);

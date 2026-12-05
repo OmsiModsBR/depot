@@ -537,7 +537,7 @@ pub fn sh_irradiance(sh: &[Vec3; 9], n: Vec3) -> Vec3 {
         .fold(Vec3::ZERO, |a, b| a + b)
 }
 
-const LUM: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+pub(crate) const LUM: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 
 /// The camera's white: the colour of the noon daylight on a white sheet (sun at 60° and
 /// a clear sky), which the whole model is divided by - a camera set to daylight.

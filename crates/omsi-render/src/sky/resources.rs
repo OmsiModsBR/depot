@@ -409,6 +409,7 @@ impl SkyResources {
             sky_layout,
             sky_shader,
             camera_buf,
+            enh_buf,
             lin_sampler,
         );
         Self {
