@@ -189,10 +189,12 @@ impl Rain {
         self.flakes = flakes;
         // (snow is otherwise drawn by the renderer itself, from the weather: render snow.wgsl,
         // `Lighting::snowfall`)
+        // (from none at no rate: walking into a storm's shaft the first drops come one by
+        // one, not four hundred at once)
         let n = if kind == 0 || (kind == 2 && !flakes) {
             0
         } else {
-            (400.0 + 2600.0 * self.rate) as usize
+            ((400.0 + 2600.0 * self.rate) * (self.rate / 0.05).min(1.0)) as usize
         };
         while self.particles.len() < n {
             let p = Vec3::new(

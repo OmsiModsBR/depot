@@ -1,7 +1,8 @@
 //! A storm's cells in the Enhanced sky (spec 006, p2): a cell 25 km away rises above 20
 //! degrees with a base darker than a `Cumulus 3` heap's and a sunlit side brighter than its
 //! shaded one (T017, SC-001, SC-002); a storm that is not drawn leaves the sky as it was
-//! (T018, FR-021); the phones' reduced shaders leave the cells out (T023).
+//! (T018, FR-021); the phones' reduced shaders leave the cells out (T023); under its base a
+//! cell's rain shaft stands grey against the sky beside it (T034, FR-008).
 
 #[path = "common/cloud_floor.rs"]
 mod cloud_floor;
@@ -221,6 +222,84 @@ fn a_storm_not_drawn_leaves_the_sky_as_it_was() {
     assert!(differs(&today, &grown) > 1.0, "a grown cell is drawn");
 }
 
+/// T034 (FR-008): under the base of a cell 12 km away its rain shaft stands to the ground,
+/// darker and greyer than the sky beside it, at the same exposure; with no storm the column
+/// is the sky's.
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn a_cells_rain_shaft_is_greyer_than_the_sky_beside_it() {
+    let (mut renderer, mut scene) = cloud_floor::cloud_floor();
+    let cam = camera();
+    let clear_sky = |storm| Lighting {
+        cloud_density: 0.0,
+        ..cumulus_3(storm)
+    };
+    let clear = renderer
+        .render_to_image(&mut scene, W, H, &cam, &clear_sky(None))
+        .unwrap();
+    let mut cell = one_cell(true, 1.0);
+    cell.cells[0].centre = [0.0, 12_000.0];
+    let storm = renderer
+        .render_image_with(&mut scene, W, H, &cam, &clear_sky(Some(cell)), None, false)
+        .unwrap();
+    // (the base, 1400 m up, stands 6.7 degrees over the horizon 12 km off; the shaft is
+    // 2.4 km wide each side of its axis, 11 degrees)
+    let low = |el: f32| (0.5..5.5).contains(&el);
+    let column = |az: f32| az.abs() < 4.0;
+    let beside = |az: f32| (25.0..32.0).contains(&az.abs());
+    let mean = |img: &[u8], at: &dyn Fn(f32) -> bool| {
+        mean_where(img, |_, _, az, el| at(az) && low(el)).unwrap()
+    };
+    // how blue (blue against red) the column is
+    let blue = |img: &[u8]| {
+        let (mut r, mut b) = (0.0, 0.0);
+        for y in 0..H {
+            for x in 0..W {
+                let (az, el) = look(x, y);
+                if column(az) && low(el) {
+                    r += pixel(img, x, y)[0] as f32;
+                    b += pixel(img, x, y)[2] as f32;
+                }
+            }
+        }
+        b / r.max(1.0)
+    };
+    let (shaft, side) = (mean(&storm, &column), mean(&storm, &beside));
+    let (sky, sky_side) = (mean(&clear, &column), mean(&clear, &beside));
+    let (grey, open) = (blue(&storm), blue(&clear));
+    eprintln!(
+        "shaft {shaft:.4} (blue/red {grey:.3}), beside {side:.4}; \
+         no storm {sky:.4} (blue/red {open:.3}), beside {sky_side:.4}"
+    );
+    assert!(
+        (sky - sky_side).abs() < 0.1 * sky,
+        "the clear sky is even: {sky} {sky_side}"
+    );
+    assert!(
+        shaft < 0.8 * side,
+        "the shaft {shaft} against the sky beside it {side}"
+    );
+    assert!(
+        grey < open - 0.05,
+        "the shaft is grey: blue/red {grey} against the sky's {open}"
+    );
+}
+
+/// The rain shafts the sky draws are those the game rains in: the shader's constants are
+/// the renderer's.
+#[test]
+fn the_sky_draws_the_shafts_the_game_rains_in() {
+    let src = omsi_render::testing::sky_shader_source();
+    for (name, v) in [
+        ("SHAFT_RADIUS", omsi_render::STORM_SHAFT_RADIUS),
+        ("SHAFT_LEAN", omsi_render::STORM_SHAFT_LEAN),
+        ("SHAFT_EDGE", omsi_render::STORM_SHAFT_EDGE),
+    ] {
+        let line = format!("const {name}: f32 = {v:?};");
+        assert!(src.contains(&line), "{line}");
+    }
+}
+
 /// T023: the phones' reduced sky shader leaves the cells out and still validates.
 #[test]
 fn the_reduced_sky_shader_leaves_the_cells_out() {
@@ -269,14 +348,14 @@ fn the_cells_are_packed_for_the_sky_and_bad_ones_left_out() {
     assert!(cells.iter().flatten().all(|v| v.is_finite()));
 }
 
-/// The sun behind a cell is hidden from the camera (its glare and the exposure follow), and
-/// a sun on the other side is not.
+/// The sun behind a cell is hidden from the camera (its glare and the exposure follow),
+/// behind its edge and its anvil too, and a sun on the other side is not.
 #[test]
 fn a_cell_in_front_of_the_sun_hides_it() {
     use omsi_render::testing::internals::StormCells;
     let storm = one_cell(true, 1.0);
     let through = |storm: Option<&StormLight>, sun| {
-        StormCells::of(storm, 0.0).sun_transmittance(sun, 2.0, 1400.0)
+        StormCells::of(storm, 0.0).sun_transmittance(sun, 2.0, 1400.0, &[])
     };
     let behind = Vec3::new(0.0, 0.97, 0.24);
     let hidden = through(Some(&storm), behind);
@@ -285,4 +364,16 @@ fn a_cell_in_front_of_the_sun_hides_it() {
     assert_eq!(through(None, behind), 1.0);
     // (over the top of the cell, high up, the sun shines)
     assert_eq!(through(Some(&storm), Vec3::new(0.0, 0.3, 0.95)), 1.0);
+    // the sky draws the cell out to its edge and its anvil out downwind: a sun behind either
+    // is hidden as well (its glare came back over a cell drawn in front of it)
+    let edge = Vec3::new(0.144, 1.0, 0.12).normalize();
+    let hidden = through(Some(&storm), edge);
+    assert!(hidden < 0.05, "behind the column's edge: {hidden}");
+    let anvil = Vec3::new(0.36, 1.0, 0.392).normalize();
+    let hidden = through(Some(&storm), anvil);
+    assert!(hidden < 0.05, "behind the anvil: {hidden}");
+    // (and the anvil leans one way only: the same sun on the upwind side shines)
+    let upwind = Vec3::new(-0.36, 1.0, 0.392).normalize();
+    let open = through(Some(&storm), upwind);
+    assert!(open > 0.95, "upwind of the anvil: {open}");
 }

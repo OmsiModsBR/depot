@@ -20,6 +20,7 @@ fn density(w: &Weather) -> f32 {
     weather_lighting(
         &daylight,
         w,
+        precip_here(w, None),
         [0.0; 2],
         0.0,
         false,
@@ -31,7 +32,15 @@ fn density(w: &Weather) -> f32 {
 fn lighting(w: &Weather, graphics: omsi_cfg::GraphicsMode) -> omsi_render::Lighting {
     let clock = omsi_sim::SimClock::default();
     let daylight = omsi_sim::Daylight::compute(&clock, None);
-    weather_lighting(&daylight, w, [0.0; 2], 0.0, true, graphics)
+    weather_lighting(
+        &daylight,
+        w,
+        precip_here(w, None),
+        [0.0; 2],
+        0.0,
+        true,
+        graphics,
+    )
 }
 
 /// Enhanced: only a closed deck and the rain grey the light and take the shadows; the
@@ -62,9 +71,7 @@ fn enhanced_light_follows_the_closed_cover_only() {
         lighting(&dry, Enhanced).sun_intensity
     );
     assert!(lighting(&rain, Enhanced).rain > 0.5);
-    assert!(
-        lighting(&rain, VanillaPlus).sun_intensity < lighting(&dry, VanillaPlus).sun_intensity
-    );
+    assert!(lighting(&rain, VanillaPlus).sun_intensity < lighting(&dry, VanillaPlus).sun_intensity);
     // Vanilla+ keeps today's dimming under cloud
     assert!(
         lighting(&weather("Cumulus 3"), VanillaPlus).sun_intensity

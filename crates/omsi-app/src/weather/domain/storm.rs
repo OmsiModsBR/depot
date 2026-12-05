@@ -27,6 +27,11 @@ const SLOT_SECS: f64 = 3600.0;
 const PRESENCE_SECS: f32 = 120.0;
 /// The cover rank of a storm whose weather does not say it (a broken one).
 const DEFAULT_COVER: u8 = 3;
+/// A cell's rain shaft, as the renderer draws it: its radius against the cell's base
+/// radius, how far its foot leans downwind per metre of height, the width of its edge (m).
+pub const SHAFT_RADIUS: f32 = omsi_render::STORM_SHAFT_RADIUS;
+pub const SHAFT_LEAN: f64 = omsi_render::STORM_SHAFT_LEAN as f64;
+pub const SHAFT_EDGE: f32 = omsi_render::STORM_SHAFT_EDGE;
 
 /// One storm cell.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -55,6 +60,11 @@ impl StormCell {
             return 0.0;
         }
         smoothstep(0.0, 0.2, age) * (1.0 - smoothstep(0.75, 1.0, age))
+    }
+
+    /// Its rain shaft's radius (m).
+    pub fn shaft_radius(&self) -> f32 {
+        self.base_radius * SHAFT_RADIUS
     }
 }
 
@@ -169,6 +179,40 @@ impl Storm {
         }
         n
     }
+
+    /// How much of its weather's precipitation falls at the camera (world position, m) at
+    /// `time` (0..1): the most any cell's rain shaft gives there (`shaft_rain`), by how grown
+    /// the cell is. The shafts' feet stand `SHAFT_LEAN` x the cloud base along `downwind` (a
+    /// unit vector, zero in no wind) from under their cells.
+    pub fn precip_share(
+        &self,
+        time: f64,
+        camera: [f64; 2],
+        drift: [f64; 2],
+        downwind: [f64; 2],
+    ) -> f32 {
+        let mut near = [NearCell::default(); MAX_CELLS];
+        let n = self.cells_near(time, camera, drift, NEAR, &mut near);
+        let lean = self.base as f64 * SHAFT_LEAN;
+        near[..n]
+            .iter()
+            .map(|c| {
+                let off = [
+                    c.offset[0] + downwind[0] * lean,
+                    c.offset[1] + downwind[1] * lean,
+                ];
+                shaft_rain(c.cell.shaft_radius(), off[0].hypot(off[1]) as f32) * c.strength
+            })
+            .fold(0.0, f32::max)
+    }
+}
+
+/// How much of the rain of a shaft of radius `radius` falls `distance` m from its axis
+/// (0..1): all of it in the core, none beyond the edge, smoothly between over the outer
+/// quarter of the radius but no less than `SHAFT_EDGE` (all of a narrow shaft).
+pub fn shaft_rain(radius: f32, distance: f32) -> f32 {
+    let edge = (radius * 0.25).max(SHAFT_EDGE).min(radius);
+    1.0 - smoothstep(radius - edge, radius, distance)
 }
 
 /// The clouds' drift in metres: `Lighting::cloud_offset` counts it in units of 2500 m.

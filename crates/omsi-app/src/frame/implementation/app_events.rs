@@ -46,7 +46,7 @@ use crate::world::lights;
 use crate::output::{render_mirrors, Backend, ORBIT_DEFAULT, ORBIT_MAX, ORBIT_MIN};
 use crate::weather::puddles;
 use crate::weather::weather_setup::{
-    apply_weather, debug_sound_every, precip_of, road_wetness, street_condition, weather_lighting,
+    apply_weather, debug_sound_every, road_wetness, street_condition, weather_lighting,
 };
 use glam::{DVec3, Vec3};
 use omsi_render::Camera;
@@ -701,7 +701,7 @@ impl ApplicationHandler for App {
                         let street = self
                             .weather
                             .as_ref()
-                            .map(|w| street_condition(w, self.wetness))
+                            .map(|w| street_condition(w, self.precip, self.wetness))
                             .unwrap_or(0.0);
                         let muffled = self.in_cab;
                         // heard round the camera (the ear), not round the player's bus: a
@@ -2386,13 +2386,13 @@ impl ApplicationHandler for App {
                         .set_var("Envir_Brightness", daylight.envir_brightness(lm));
                     p.vehicle.host.sun_alt = daylight.altitude_deg;
                     if let Some(w) = &self.weather {
-                        apply_weather(&mut p.vehicle, w, self.wetness);
+                        apply_weather(&mut p.vehicle, w, self.precip, self.wetness);
                     }
                 }
                 let __t = Instant::now();
                 // the lamps' cones in fog and falling rain or snow, and new light pictures
                 if let Some(wt) = &self.weather {
-                    lights::set_cone_strength(wt.fog.0, precip_of(wt).1, daylight.night);
+                    lights::set_cone_strength(wt.fog.0, self.precip.1, daylight.night);
                 }
                 if let Some(r) = self.renderer.as_mut() {
                     lights::upload_corona_textures(r);
@@ -2450,7 +2450,7 @@ impl ApplicationHandler for App {
                         }
                     }
                     if let Some(wt) = &self.weather {
-                        let (kind, rate) = precip_of(wt);
+                        let (kind, rate) = self.precip;
                         self.rain.set(kind, rate, self.settings.dx9_snowfall());
                         // [wind] direction (deg) speed (m/s)
                         let wind = Vec3::new(
@@ -2507,7 +2507,11 @@ impl ApplicationHandler for App {
                                 })
                                 .unwrap_or((0, 0));
                             let ci = crate::weather::condensation::inputs_for(
-                                &p.vehicle, wt, riders, doors,
+                                &p.vehicle,
+                                wt,
+                                self.precip,
+                                riders,
+                                doors,
                             );
                             self.cabin_air.step(if self.paused { 0.0 } else { dt }, &ci);
                         }
@@ -2584,7 +2588,7 @@ impl ApplicationHandler for App {
                                 dt,
                                 (kind, rate),
                                 inside,
-                                street_condition(wt, self.wetness),
+                                street_condition(wt, self.precip, self.wetness),
                                 cam.position,
                                 &steps,
                             );
@@ -2596,7 +2600,7 @@ impl ApplicationHandler for App {
                                 let bucket = (self.clock.time / every as f64) as u32;
                                 if LAST.swap(bucket, std::sync::atomic::Ordering::Relaxed) != bucket
                                 {
-                                    log::info!("sound: environment - {} (precip {kind} {rate:.2}, StreetCond {:.2}, {} voices)", amb.last, street_condition(wt, self.wetness), a.voice_count());
+                                    log::info!("sound: environment - {} (precip {kind} {rate:.2}, StreetCond {:.2}, {} voices)", amb.last, street_condition(wt, self.precip, self.wetness), a.voice_count());
                                 }
                             }
                         }
@@ -3157,10 +3161,11 @@ impl ApplicationHandler for App {
 
                 let mut lighting = match self.weather.as_ref() {
                     Some(w) => {
-                        self.wetness = road_wetness(precip_of(w).1, dt as f64, self.wetness);
+                        self.wetness = road_wetness(self.precip.1, dt as f64, self.wetness);
                         weather_lighting(
                             &daylight,
                             w,
+                            self.precip,
                             self.cloud_drift,
                             self.wetness,
                             self.settings.shadows,

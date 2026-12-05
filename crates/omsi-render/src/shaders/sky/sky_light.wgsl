@@ -486,7 +486,88 @@ fn cell_march(acc: ptr<function, CloudHit>, k: Cell, d: vec3<f32>, t0: f32, t1: 
     }
 }
 
-// The storm's cells along d: the two nearest the ray meets, the nearer first.
+// --- a storm's rain shafts (spec 006, p4): under each cell's base a curtain of rain down to
+// the ground, grey with the light under the storm, as wide as the shaft the game rains in
+// (`STORM_SHAFT_RADIUS` of the base radius, fading out over its edge as `shaft_rain` there
+// does) and leaning downwind, its foot `STORM_SHAFT_LEAN` x the base's height from under
+// the cell. Each is a vertical cylinder taken at the height the ray passes it, crossed in
+// one step: the rain's density along the ray from the chords through four rings across its
+// edge, streaked (the rain falls in bands, denser and thinner, side by side). A few
+// kilometres of a grown cell's rain hide what lies behind.
+const SHAFT_RADIUS: f32 = 0.6;
+const SHAFT_LEAN: f32 = 0.25;
+const SHAFT_EDGE: f32 = 1600.0;
+const SHAFT_SIGMA: f32 = 0.0005;
+// how much of the sky's and the ground's light the rain under a storm's dark base gives off
+const SHAFT_LIGHT: f32 = 0.45;
+
+// Where along d the ray is under the cells' base (x >= y: nowhere): from the camera up to
+// the base, or from where it comes down through it (the camera above the base).
+fn shaft_span(d: vec3<f32>) -> vec2<f32> {
+    let cz = camera.cam_pos.z + eye_off.z;
+    let far = CLOUD_MAX_DIST + 6000.0;
+    let tb = cloud_shell(d, cloud_bottom());
+    if (cz < cloud_bottom()) {
+        return vec2<f32>(0.0, select(far, min(tb, far), tb > 0.0));
+    }
+    return select(vec2<f32>(1.0, 0.0), vec2<f32>(tb, far), tb > 0.0 && d.z < 0.0);
+}
+
+// Where along d (between span.x and span.y) the ray is within `r` of the axis at `c` (m
+// from the camera; x >= y: nowhere).
+fn shaft_chord(c: vec2<f32>, r: f32, d: vec3<f32>, span: vec2<f32>) -> vec2<f32> {
+    let q = eye_off.xy - c;
+    let a = max(dot(d.xy, d.xy), 1e-8);
+    let b = dot(d.xy, q);
+    let disc = b * b - a * (dot(q, q) - r * r);
+    if (disc <= 0.0) {
+        return vec2<f32>(1.0, 0.0);
+    }
+    let s = sqrt(disc);
+    return vec2<f32>(max((-b - s) / a, span.x), min((-b + s) / a, span.y));
+}
+
+// The rain shafts of the storm's cells along d, within `span` (`shaft_span`), into acc, the
+// nearer cells first.
+fn rain_shafts(acc: ptr<function, CloudHit>, d: vec3<f32>, span: vec2<f32>, sky_top: vec3<f32>, ground: vec3<f32>, air: vec3<f32>) {
+    let n = min(i32(enh.storm_info.x), 8);
+    let bottom = cloud_bottom();
+    let amb = ground * 0.45 + sky_top * 0.55;
+    let grey = vec3<f32>(dot(amb, vec3<f32>(0.2126, 0.7152, 0.0722))) * SHAFT_LIGHT;
+    for (var i = 0; i < n; i = i + 1) {
+        let a = enh.storm[2 * i];
+        let b = enh.storm[2 * i + 1];
+        let r = a.z * SHAFT_RADIUS;
+        if (r <= 1.0 || b.w <= 0.0) {
+            continue;
+        }
+        let core = r - min(max(r * 0.25, SHAFT_EDGE), r);
+        // the height the ray passes the shaft at, and the shaft's axis there
+        let whole = shaft_chord(a.xy, r, d, span);
+        if (whole.y <= whole.x) {
+            continue;
+        }
+        let z = cloud_height(d, 0.5 * (whole.x + whole.y));
+        let axis = a.xy + b.yz * max(bottom - z, 0.0) * SHAFT_LEAN;
+        let outer = shaft_chord(axis, r, d, span);
+        if (outer.y <= outer.x) {
+            continue;
+        }
+        // (the rain fading out across the edge: the chords through the rings it fades over)
+        var len = 0.0;
+        for (var j = 0; j < 4; j = j + 1) {
+            let c = shaft_chord(axis, core + (r - core) * (f32(j) + 0.5) * 0.25, d, span);
+            len = len + max(c.y - c.x, 0.0) * 0.25;
+        }
+        let t = 0.5 * (outer.x + outer.y);
+        let streak = 0.55 + cloud_fbm((eye_off.xy + d.xy * t - axis) / 600.0 + vec2<f32>(f32(i) * 7.3));
+        let vis = 1.0 - smoothstep(CELL_HAZE_FROM, CELL_REACH, length(a.xy));
+        cloud_step(acc, mix(air, grey, vis), SHAFT_SIGMA * min(b.w, 1.0) * streak, len, t);
+    }
+}
+
+// The storm's cells along d: the two nearest the ray meets, the nearer first, and their
+// rain shafts.
 fn storm_cells(d: vec3<f32>, pix: f32, sd: vec3<f32>, cos_sun: f32, sky_top: vec3<f32>, ground: vec3<f32>) -> CloudHit {
     var acc = no_cloud();
     var first = -1;
@@ -495,6 +576,12 @@ fn storm_cells(d: vec3<f32>, pix: f32, sd: vec3<f32>, cos_sun: f32, sky_top: vec
     var s_second = vec2<f32>(1.0, 0.0);
     let n = min(i32(enh.storm_info.x), 8);
     let air = cell_air(d);
+    // (under the base the shafts stand in front of the cells; over it, behind them)
+    let shafts = shaft_span(d);
+    let under = camera.cam_pos.z + eye_off.z < cloud_bottom();
+    if (under && shafts.y > shafts.x) {
+        rain_shafts(&acc, d, shafts, sky_top, ground, air);
+    }
     for (var i = 0; i < n; i = i + 1) {
         let s = cell_span(storm_cell(i), d);
         if (s.y <= s.x) {
@@ -515,6 +602,9 @@ fn storm_cells(d: vec3<f32>, pix: f32, sd: vec3<f32>, cos_sun: f32, sky_top: vec
     }
     if (second >= 0 && acc.trans >= 0.01) {
         cell_march(&acc, storm_cell(second), d, s_second.x, s_second.y, pix, sd, cos_sun, sky_top, ground, air);
+    }
+    if (!under && shafts.y > shafts.x && acc.trans >= 0.01) {
+        rain_shafts(&acc, d, shafts, sky_top, ground, air);
     }
     return acc;
 }

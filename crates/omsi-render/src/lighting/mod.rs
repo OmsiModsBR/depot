@@ -11,7 +11,7 @@ pub mod model;
 pub use model::{
     storm_visibility, Corona, FlashLight, LightMode, Lighting, PointLight, ShadingPath,
     SmokeParticle, StormCellLight, StormLight, LM_ATLAS_TILES, LM_TILE_PX, STORM_HAZE_FROM,
-    STORM_REACH,
+    STORM_REACH, STORM_SHAFT_EDGE, STORM_SHAFT_LEAN, STORM_SHAFT_RADIUS,
 };
 
 #[cfg(feature = "test-support")]

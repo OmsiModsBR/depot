@@ -27,7 +27,7 @@ use crate::core::situation::{build_situation, start_clock};
 use crate::weather::puddles;
 use crate::weather::rain;
 use crate::weather::weather_setup::{
-    apply_weather, cloud_drift_at, initial_wetness, load_weather, precip_of, setup_sky,
+    apply_weather, cloud_drift_at, initial_wetness, load_weather, precip_here, setup_sky,
     weather_lighting,
 };
 use crate::world::scene::{self, World};
@@ -62,7 +62,11 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
     ))?;
     log::info!("adapter: {}", renderer.adapter_name);
     crate::world::lights::load_smoke_texture(&mut renderer, &args.root);
-    crate::world::lights::set_smoke_options(settings.smoke, settings.smoke_user_only, settings.smoke_max);
+    crate::world::lights::set_smoke_options(
+        settings.smoke,
+        settings.smoke_user_only,
+        settings.smoke_max,
+    );
     crate::world::lights::set_corona_root(&args.root);
     let mut scene = renderer.new_scene();
     let (world, mut camera) = load_world(args, &renderer, &mut scene)?;
@@ -190,8 +194,15 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
     let envir = omsi_content::Envir::load(&args.root.join("envir.cfg")).ok();
     let weather = load_weather(args);
     setup_sky(args, &renderer, &mut scene, envir.as_ref(), Some(&weather));
+    // (a picture has no storm moving over it: the weather's precipitation, map-wide)
+    let precip = precip_here(&weather, None);
     if let Some(p) = player.as_mut() {
-        apply_weather(&mut p.vehicle, &weather, initial_wetness(&weather));
+        apply_weather(
+            &mut p.vehicle,
+            &weather,
+            precip,
+            initial_wetness(&weather, precip),
+        );
     }
     // the workshop's waiting time moves the clock on, so the sky has to follow it
     let mut service_seconds = 0.0f64;
@@ -370,7 +381,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
     // the tyres' spray (see `puddles`): the roads as wet as the picture draws them, the air
     // moving with the weather's wind ([wind] direction (deg) speed (m/s))
     let mut spray = puddles::Spray::new();
-    let spray_wet = puddles::road_wetness(initial_wetness(&weather), weather.snow);
+    let spray_wet = puddles::road_wetness(initial_wetness(&weather, precip), weather.snow);
     let spray_wind = Vec3::new(
         weather.wind.0.to_radians().sin(),
         weather.wind.0.to_radians().cos(),
@@ -460,6 +471,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                     let lighting = weather_lighting(
                         &daylight,
                         &weather,
+                        precip,
                         cloud_drift_at(&weather, run_clock.time),
                         0.0,
                         settings.shadows,
@@ -1065,7 +1077,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                     if let Some(t) = traffic.as_ref() {
                         vehicles.extend(t.cars.iter().map(|c| &c.vehicle));
                     }
-                    lights::set_cone_strength(weather.fog.0, precip_of(&weather).1, daylight.night);
+                    lights::set_cone_strength(weather.fog.0, precip.1, daylight.night);
                     lights::upload_corona_textures(&mut renderer);
                     world.update_light_map_atlas(&renderer, cam.position);
                     lights::collect(
@@ -1080,10 +1092,11 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 if lights::smoke_active() {
                     spray.sprites(cam.position, graphics, &mut scene.smoke);
                 }
-                let rate = precip_of(&weather).1;
+                let rate = precip.1;
                 let mut lighting = weather_lighting(
                     &daylight,
                     &weather,
+                    precip,
                     cloud_drift_at(&weather, snap_clock.time),
                     if rate > 0.0 {
                         (0.4 + rate).min(1.0)
@@ -2469,13 +2482,15 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
     // (the physical model at the map's own place and the picture's moment)
     let weather = crate::weather::weather_model::refresh(&clock).unwrap_or(weather);
     // a run starts with the roads already in the state this weather would leave them
-    let mut wetness = initial_wetness(&weather);
+    let precip = precip_here(&weather, None);
+    let mut wetness = initial_wetness(&weather, precip);
     if let Some(v) = omsi_cfg::flags::WETNESS.number() {
         wetness = v;
     }
     let mut lighting = weather_lighting(
         &daylight,
         &weather,
+        precip,
         cloud_drift_at(&weather, clock.time),
         wetness,
         settings.shadows,
@@ -2527,7 +2542,8 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             it.next().unwrap_or(30.0) as usize,
             it.next().unwrap_or(1.0) > 0.5,
         );
-        let mut ci = crate::weather::condensation::inputs_for(&p.vehicle, &weather, people, 0);
+        let mut ci =
+            crate::weather::condensation::inputs_for(&p.vehicle, &weather, precip, people, 0);
         ci.engine = engine;
         let mut cabin = crate::weather::condensation::CabinAir::new();
         for _ in 0..(minutes * 60.0) as usize {
@@ -2597,7 +2613,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         if let Some(t) = traffic.as_ref() {
             vehicles.extend(t.cars.iter().map(|c| &c.vehicle));
         }
-        lights::set_cone_strength(weather.fog.0, precip_of(&weather).1, daylight.night);
+        lights::set_cone_strength(weather.fog.0, precip.1, daylight.night);
         lights::upload_corona_textures(&mut renderer);
         world.update_light_map_atlas(&renderer, camera.position);
         lights::collect(
@@ -2608,7 +2624,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             &vehicles,
             usize::from(player_ref.is_some()),
         );
-        let (kind, rate) = precip_of(&weather);
+        let (kind, rate) = precip;
         let mut rn = rain::Rain::new();
         // (the offscreen picture is the default renderer's, which draws its own snowfall)
         rn.set(kind, rate, false);

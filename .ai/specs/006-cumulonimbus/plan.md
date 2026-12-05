@@ -121,6 +121,7 @@ pictures after 3 warm-up, camera 2 m up looking 5 degrees up).
 | Before (p1, 2026-12-03) | lavapipe | 9956 ms a picture | (from p2) | (from p2) |
 | After (p2, 2026-12-04) | lavapipe (same run for all three) | 10 395 ms a picture | 9484 ms a picture (two cells, 25 and 40 km, `Cumulus 2` between them): -9 % | 8208 ms a picture (`Overcast 1`) |
 | After the first in-game look (p2, 2026-12-04: short steps from the first cloud met, lobes, far cells sunk in the haze) | lavapipe (same run for all three) | 7413 ms a picture | 7782 ms a picture: +5.0 %, at the gate | 5868 ms a picture |
+| After the rain shafts (p4, 2026-12-05) | lavapipe (same run for all three) | 8965 ms a picture | 9134 ms a picture: +1.9 % | 6889 ms a picture |
 | Before (p1, 2026-12-03) | maintainer's GPU (RTX 4070 Ti, DX12, MSAA 8, shadows 4096), Grundorf at 16:00, bus parked, 17-31 AI near | 224-239 fps (4.2-4.5 ms a frame; render 1.4-1.7 ms), `OMSI_PROFILE` 30 s windows | (in the game, after p2) | (in the game, after p2) |
 
 The storm's sky costs less than `Cumulus 3` on lavapipe: the heaps between the cells are

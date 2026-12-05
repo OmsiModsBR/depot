@@ -109,6 +109,7 @@ impl Renderer {
                     lighting.sun_dir,
                     cam_rel.z,
                     cloud_layer_of(lighting.cloud_height, ro.z).0,
+                    &self.sky.cloud_shape_cpu,
                 );
             let k = if self.instant_exposure || dt <= 0.0 {
                 1.0
