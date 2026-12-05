@@ -348,14 +348,14 @@ fn the_cells_are_packed_for_the_sky_and_bad_ones_left_out() {
     assert!(cells.iter().flatten().all(|v| v.is_finite()));
 }
 
-/// The sun behind a cell is hidden from the camera (its glare and the exposure follow), and
-/// a sun on the other side is not.
+/// The sun behind a cell is hidden from the camera (its glare and the exposure follow),
+/// behind its edge and its anvil too, and a sun on the other side is not.
 #[test]
 fn a_cell_in_front_of_the_sun_hides_it() {
     use omsi_render::testing::internals::StormCells;
     let storm = one_cell(true, 1.0);
     let through = |storm: Option<&StormLight>, sun| {
-        StormCells::of(storm, 0.0).sun_transmittance(sun, 2.0, 1400.0)
+        StormCells::of(storm, 0.0).sun_transmittance(sun, 2.0, 1400.0, &[])
     };
     let behind = Vec3::new(0.0, 0.97, 0.24);
     let hidden = through(Some(&storm), behind);
@@ -364,4 +364,16 @@ fn a_cell_in_front_of_the_sun_hides_it() {
     assert_eq!(through(None, behind), 1.0);
     // (over the top of the cell, high up, the sun shines)
     assert_eq!(through(Some(&storm), Vec3::new(0.0, 0.3, 0.95)), 1.0);
+    // the sky draws the cell out to its edge and its anvil out downwind: a sun behind either
+    // is hidden as well (its glare came back over a cell drawn in front of it)
+    let edge = Vec3::new(0.144, 1.0, 0.12).normalize();
+    let hidden = through(Some(&storm), edge);
+    assert!(hidden < 0.05, "behind the column's edge: {hidden}");
+    let anvil = Vec3::new(0.36, 1.0, 0.392).normalize();
+    let hidden = through(Some(&storm), anvil);
+    assert!(hidden < 0.05, "behind the anvil: {hidden}");
+    // (and the anvil leans one way only: the same sun on the upwind side shines)
+    let upwind = Vec3::new(-0.36, 1.0, 0.392).normalize();
+    let open = through(Some(&storm), upwind);
+    assert!(open > 0.95, "upwind of the anvil: {open}");
 }

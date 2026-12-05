@@ -35,18 +35,14 @@ pub fn closed_cover(lighting: &Lighting) -> f32 {
     lighting.overcast.clamp(0.0, 1.0).max(wet_cover(lighting))
 }
 
-fn heaps_transmittance(shape: &[u8], lighting: &Lighting, cam_rel: Vec3, ro: DVec3) -> f32 {
-    let (bottom, top) = super::cloud_layer_of(lighting.cloud_height, ro.z);
-    const PERIOD: f32 = 13000.0;
-    const SIGMA: f32 = 0.035;
-    let s = lighting.sun_dir.normalize_or_zero();
-    if s.z <= 0.02 || shape.is_empty() {
-        return 1.0;
-    }
-    let size = (clouds::SHAPE_SIZE / 2) as usize;
-    if shape.len() < size * size * 4 {
-        return 1.0;
-    }
+/// The side of the shape map's copy on the CPU (texels): half the GPU's.
+pub(crate) const SHAPE_CPU: usize = (clouds::SHAPE_SIZE / 2) as usize;
+
+/// The CPU copy of the clouds' shape map (`SHAPE_CPU` square, RGBA) at `u`, `v` (one
+/// period per unit, repeating), filtered as the GPU's sampler does: its red, green and
+/// blue. The copy must hold the whole map.
+pub(crate) fn shape_sample(shape: &[u8], u: f32, v: f32) -> [f32; 3] {
+    let size = SHAPE_CPU;
     let texel = |x: i64, y: i64| {
         let (x, y) = (
             x.rem_euclid(size as i64) as usize,
@@ -59,22 +55,33 @@ fn heaps_transmittance(shape: &[u8], lighting: &Lighting, cam_rel: Vec3, ro: DVe
             shape[i + 2] as f32 / 255.0,
         ]
     };
-    let sample = |u: f32, v: f32| {
-        let (x, y) = (u * size as f32 - 0.5, v * size as f32 - 0.5);
-        let (x0, y0) = (x.floor(), y.floor());
-        let (fx, fy) = (x - x0, y - y0);
-        let (x0, y0) = (x0 as i64, y0 as i64);
-        let a = texel(x0, y0);
-        let b = texel(x0 + 1, y0);
-        let c = texel(x0, y0 + 1);
-        let d = texel(x0 + 1, y0 + 1);
-        let mut o = [0.0f32; 3];
-        for k in 0..3 {
-            o[k] =
-                (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy;
-        }
-        o
-    };
+    let (x, y) = (u * size as f32 - 0.5, v * size as f32 - 0.5);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let (x0, y0) = (x0 as i64, y0 as i64);
+    let a = texel(x0, y0);
+    let b = texel(x0 + 1, y0);
+    let c = texel(x0, y0 + 1);
+    let d = texel(x0 + 1, y0 + 1);
+    let mut o = [0.0f32; 3];
+    for k in 0..3 {
+        o[k] = (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy;
+    }
+    o
+}
+
+fn heaps_transmittance(shape: &[u8], lighting: &Lighting, cam_rel: Vec3, ro: DVec3) -> f32 {
+    let (bottom, top) = super::cloud_layer_of(lighting.cloud_height, ro.z);
+    const PERIOD: f32 = 13000.0;
+    const SIGMA: f32 = 0.035;
+    let s = lighting.sun_dir.normalize_or_zero();
+    if s.z <= 0.02 || shape.is_empty() {
+        return 1.0;
+    }
+    if shape.len() < SHAPE_CPU * SHAPE_CPU * 4 {
+        return 1.0;
+    }
+    let sample = |u: f32, v: f32| shape_sample(shape, u, v);
     let lin = |a: f32, b: f32, v: f32| ((v - a) / (b - a)).clamp(0.0, 1.0);
     let cover = lighting.cloud_density.clamp(0.0, 1.0);
     // (less the billows' erosion, which the sky shader takes off the heaps' edges and this

@@ -3,6 +3,7 @@
 //! (`sky_light.wgsl` `storm_cell`), and what they do to the light over the camera.
 
 use crate::lighting::{storm_visibility, StormCellLight, StormLight};
+use crate::sky::air::{shape_sample, SHAPE_CPU};
 use glam::{Vec2, Vec3};
 
 /// At most this many cells reach the sky shader.
@@ -148,34 +149,134 @@ impl StormCells {
         storm_sky_light(self.sky_cover(camera_z, base))
     }
 
-    /// How much of the sun gets through the cells on its way to the camera (0..1): their
-    /// columns as the sky draws them (their heaps left out), for a camera `camera_z` m and a
-    /// layer base `base` m over the render origin. The sun's glare and the exposure follow
-    /// it, as they follow the heaps' shade over the camera; the anvils are left out.
-    pub fn sun_transmittance(&self, sun: Vec3, camera_z: f32, base: f32) -> f32 {
+    /// How much of the sun gets through the cells on its way to the camera (0..1): the cells
+    /// as the sky draws them (`cell_sigma`: the column narrowing upwards, the anvil spread
+    /// out downwind, the lobed outline from the shape map's copy `shape`), their heaps and
+    /// billows taken at their mean, so an edge is softened by as much as they push it, for a
+    /// camera `camera_z` m and a layer base `base` m over the render origin. The sun's glare
+    /// and the exposure follow it, as they follow the heaps' shade over the camera: the sun
+    /// is hidden where the sky shows a cell in front of it, its anvil and its lobes included.
+    pub fn sun_transmittance(&self, sun: Vec3, camera_z: f32, base: f32, shape: &[u8]) -> f32 {
         let s = sun.normalize_or_zero();
-        let flat = s.truncate().length_squared();
-        if s.z <= 0.0 || flat < 1e-8 {
+        let flat = s.truncate();
+        if s.z <= 0.0 || flat.length_squared() < 1e-8 {
             return 1.0;
         }
+        let shape = (shape.len() >= SHAPE_CPU * SHAPE_CPU * 4).then_some(shape);
         let mut through = 1.0;
-        for c in self.as_slice() {
-            let radius = c.grown_radius() * 0.85;
-            let top = base + (c.top - base).max(0.0) * (0.35 + 0.65 * c.growth()) * 0.95;
-            // where the sun's ray passes nearest the cell's axis, kept between its base and top
-            let t_lo = ((base - camera_z) / s.z).max(0.0);
-            let t_hi = ((top - camera_z) / s.z).max(0.0);
-            if t_hi <= t_lo {
-                continue;
+        for (i, c) in self.as_slice().iter().enumerate() {
+            through *= (-c.depth_along(i, s, camera_z, base, shape)).exp();
+            if through < 1e-4 {
+                return 0.0;
             }
-            let t = (c.centre.dot(s.truncate()) / flat).clamp(t_lo, t_hi);
-            let miss = (s.truncate() * t - c.centre).length();
-            let edge = ((miss - 0.7 * radius) / (0.3 * radius)).clamp(0.0, 1.0);
-            let cover = (1.0 - edge * edge * (3.0 - 2.0 * edge)) * c.opacity();
-            through *= 1.0 - cover;
         }
         through
     }
+}
+
+/// The sky shader's cell (sky_light.wgsl): its extinction (1/m), its lobes' period and
+/// depth, its heaps' period and how far they and the billows push its edge, the width of
+/// its soft edge (all m).
+const CELL_SIGMA: f32 = 0.02;
+const CELL_LOBE_PERIOD: f32 = 36_000.0;
+const CELL_LOBE_DEPTH: f32 = 0.3;
+const CELL_HEAP_PERIOD: f32 = 6500.0;
+const CELL_HEAPS: f32 = 1100.0 + 450.0;
+const CELL_EDGE: f32 = 350.0;
+/// Steps along the sun's way through one cell.
+const SUN_STEPS: usize = 32;
+
+impl DrawnCell {
+    /// Its top as drawn (m over the render origin, over a base `base`).
+    fn drawn_top(&self, base: f32) -> f32 {
+        base + (self.top - base).max(0.0) * (0.35 + 0.65 * self.growth())
+    }
+
+    /// The radius of its column and of its cloud (the anvil's, higher up) at height fraction
+    /// `h`, and where that cloud's centre stands (`cell_radius`, `cell_centre`).
+    fn outline(&self, h: f32) -> (f32, f32, Vec2) {
+        let r = self.grown_radius();
+        let anvil_r = r * 0.75 + (self.anvil_radius.max(r * 0.75) - r * 0.75) * self.growth();
+        let rc = r * (1.0 - 0.25 * smooth(0.25, 0.75, h));
+        let ry = rc + (anvil_r - rc) * smooth(0.8, 0.92, h);
+        (rc, ry, self.centre + self.lean * (ry - rc) * 0.8)
+    }
+
+    /// The optical depth of cell `i` (its place, which keys its lobes) along the sun's way
+    /// `s` from a camera `camera_z` m up, under a layer base `base`.
+    fn depth_along(
+        &self,
+        i: usize,
+        s: Vec3,
+        camera_z: f32,
+        base: f32,
+        shape: Option<&[u8]>,
+    ) -> f32 {
+        let top = self.drawn_top(base);
+        if top <= base + 100.0 {
+            return 0.0;
+        }
+        let t_lo = ((base - camera_z) / s.z).max(0.0);
+        let t_hi = ((top - camera_z) / s.z).max(0.0);
+        // (and only where the way passes within the cell's reach of its axis)
+        let reach = self.outline(1.0).1.max(self.grown_radius()) * (1.0 + CELL_LOBE_DEPTH)
+            + CELL_HEAPS
+            + self.lean.length() * self.anvil_radius;
+        let flat = s.truncate();
+        let a = flat.length_squared();
+        let b = flat.dot(-self.centre);
+        let disc = b * b - a * (self.centre.length_squared() - reach * reach);
+        if disc <= 0.0 {
+            return 0.0;
+        }
+        let root = disc.sqrt();
+        let (t0, t1) = (((-b - root) / a).max(t_lo), ((-b + root) / a).min(t_hi));
+        if t1 <= t0 {
+            return 0.0;
+        }
+        let key = Vec2::new(i as f32 * 0.37, i as f32 * 0.61) * CELL_HEAP_PERIOD;
+        let fade = smooth(0.0, 0.3, self.strength) * self.opacity_haze();
+        let ds = (t1 - t0) / SUN_STEPS as f32;
+        let mut od = 0.0;
+        for k in 0..SUN_STEPS {
+            let t = t0 + (k as f32 + 0.5) * ds;
+            let p = flat * t;
+            let z = camera_z + s.z * t;
+            let h = (z - base) / (top - base);
+            let (rc, ry, centre) = self.outline(h);
+            let from_axis = (p - centre).length();
+            let anvil = smooth(0.8, 0.92, h);
+            let crown = 1.0 - smooth(0.25, 0.6, (p - self.centre).length() / self.grown_radius());
+            let cap = 0.95 + 0.05 * crown;
+            if h >= cap {
+                continue;
+            }
+            let lobe = shape.map_or(0.31, |m| {
+                let w = (p - self.centre + key) / CELL_LOBE_PERIOD;
+                shape_sample(m, w.x, w.y)[2]
+            });
+            let edge = ry * (1.0 + (lobe - 0.31) * 2.5 * CELL_LOBE_DEPTH) - from_axis;
+            // (the heaps and billows push the edge out and in by up to `CELL_HEAPS`: their
+            // mean edge, softened by that much)
+            let soft = CELL_EDGE + CELL_HEAPS * (1.0 - 0.7 * anvil);
+            let mut m = smooth(-0.5 * soft, 0.5 * soft, edge);
+            m *= ((z - base) / 150.0).clamp(0.0, 1.0)
+                * (1.0 - ((h - cap + 0.03) / 0.03).clamp(0.0, 1.0));
+            m *= 1.0 - 0.8 * anvil * ((from_axis - rc) / (ry - rc).max(1.0)).clamp(0.0, 1.0);
+            od += m * CELL_SIGMA * fade * ds;
+        }
+        od
+    }
+
+    /// How much of it stands out of the haze (`cell_sigma`'s `vis` term).
+    fn opacity_haze(&self) -> f32 {
+        (storm_visibility(self.centre.length()) / 0.3).clamp(0.0, 1.0)
+    }
+}
+
+fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// What the sky cube shows of `storm`: whether its cells are drawn at all. The cube is drawn
