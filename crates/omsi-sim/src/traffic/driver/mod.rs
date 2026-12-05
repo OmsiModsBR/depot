@@ -71,6 +71,15 @@ pub struct AiState {
     pub lateral_target: f32,
     /// The S-curve in progress: (from, to, odometer at its start, its length in m).
     pub lateral_ramp: (f32, f32, f32, f32),
+    /// How far ahead of the origin (m) the body holds itself to the way: a new S-curve
+    /// begins there, so that the stretch the body stands on does not jump sideways. 0 for a
+    /// body that steers after the way (Project Depot Physics); the front axle and the
+    /// stretch its heading is measured over for OMSI Classic's, which puts that axle on the
+    /// way.
+    pub ramp_lead: f32,
+    /// The S-curve `lateral_ramp` took over from, and the odometer reading where it did: the
+    /// way still follows it before that reading.
+    pub lateral_before: Option<((f32, f32, f32, f32), f32)>,
     /// A turn the car has taken a turn lane for (1 left, 2 right): the way out of the
     /// junction is chosen to match.
     pub turn_wish: i32,
@@ -157,6 +166,8 @@ impl AiState {
             lateral: 0.0,
             lateral_target: 0.0,
             lateral_ramp: (0.0, 0.0, 0.0, 1.0),
+            ramp_lead: 0.0,
+            lateral_before: None,
             turn_wish: 0,
             signal: 0,
             signal_time: 0.0,

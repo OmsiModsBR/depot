@@ -269,6 +269,7 @@ impl App {
                             log::error!("{e:#}");
                         }
                     }
+                    self.metar_sync_for_start();
                     self.menu = None;
                     self.hud = None;
                     self.load_world_now(event_loop);

@@ -1,6 +1,7 @@
 //! Tests of the weather package (`src/weather/`).
 
 mod condensation;
+mod metar_sync;
 mod puddles;
 mod rain;
 mod storm;

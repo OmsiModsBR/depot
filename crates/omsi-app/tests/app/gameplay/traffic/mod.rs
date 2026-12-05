@@ -6,6 +6,7 @@ mod junction;
 mod junction_arrival;
 mod junction_scenarios;
 mod lane_permission;
+mod oncoming_curve;
 mod parked_lane;
 mod signal_entry;
 mod spawn_density;
