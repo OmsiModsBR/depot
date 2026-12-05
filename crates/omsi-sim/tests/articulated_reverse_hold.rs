@@ -200,3 +200,75 @@ fn an_air_pusher_with_its_rear_weight_behind_the_axle_stands_level() {
         }
     }
 }
+
+/// A bus braked to a stop rocks on its springs as its dampers let it, and only then stands
+/// still. It used to fail: the rule that puts a braked bus to rest took the centre of
+/// gravity's horizontal speed away every step, which the body's pitch on its springs swings
+/// over the standing tyres, so it stopped after one swing whatever its dampers.
+#[test]
+fn a_braked_bus_rocks_on_its_springs_before_it_stands_still() {
+    for engine in [Engine::Classic, Engine::Depot] {
+        // (soft dampers, about a fifth of critical: three swings or more)
+        let (mut front, mut rear) = pusher();
+        for a in front.axles.iter_mut().chain(rear.axles.iter_mut()) {
+            a.damper = 10.0;
+        }
+        let mut bodies = vec![
+            RigidBody::for_engine(&front, &[], engine),
+            RigidBody::for_engine(&rear, &[], engine),
+        ];
+        let back = Vec3::from(front.coupling_back.as_ref().unwrap().pos);
+        let at = Vec3::from(rear.coupling_front.as_ref().unwrap().pos);
+        let joints = vec![Joint::new(0, 1, &rear, back, at)];
+        support_rest_loads(&mut bodies, &joints, &[&front, &rear]);
+        place_train(&mut bodies, &joints, DVec3::ZERO, &[0.0, 0.0]);
+        let frame = |bodies: &mut Vec<RigidBody>| {
+            let brakes = [
+                vec![5000.0; bodies[0].wheels().len()],
+                vec![5000.0; bodies[1].wheels().len()],
+            ];
+            let inputs = [
+                BodyInputs {
+                    brake: &brakes[0],
+                    steer: Some(0.0),
+                    air: true,
+                },
+                BodyInputs {
+                    brake: &brakes[1],
+                    steer: None,
+                    air: false,
+                },
+            ];
+            step_train(bodies, &joints, 1.0 / 60.0, 0.0, &inputs, &flat);
+        };
+        for _ in 0..600 {
+            frame(&mut bodies);
+        }
+        let w = bodies[0].omega();
+        bodies[0].set_omega(w + Vec3::new(0.03, 0.0, 0.0));
+        let pitch: Vec<f32> = (0..360)
+            .map(|_| {
+                frame(&mut bodies);
+                bodies[0].heading_pitch_bank().1
+            })
+            .collect();
+        let rest = pitch[pitch.len() - 20..].iter().sum::<f32>() / 20.0;
+        let swing: Vec<f32> = pitch.iter().map(|p| p - rest).collect();
+        let first = swing.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        let turns = swing
+            .windows(3)
+            .filter(|w| (w[1] - w[0]) * (w[2] - w[1]) < 0.0 && w[1].abs() > 0.1 * first)
+            .count();
+        assert!(
+            turns >= 3,
+            "{engine:?}: {turns} swings over a tenth of the first"
+        );
+        let end = &pitch[pitch.len() - 60..];
+        let still = end.iter().fold(f32::MIN, |m, p| m.max(*p))
+            - end.iter().fold(f32::MAX, |m, p| m.min(*p));
+        assert!(
+            still < 1e-3,
+            "{engine:?}: still rocks {still} deg after 5 s"
+        );
+    }
+}

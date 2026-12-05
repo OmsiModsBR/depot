@@ -25,6 +25,10 @@ use omsi_geometry::util::wrap_deg;
 use omsi_vehicle::Vehicle;
 use std::borrow::Cow;
 
+/// The pitch and roll rate (rad/s) under which a body standing on its brakes counts as no
+/// longer rocking on its springs, so the rule that puts it to rest may take its last drift.
+const ROCKING: f32 = 0.0005;
+
 impl Joint {
     /// The joint of `follow` behind `lead`, `back` and `front` where they meet (see
     /// [`Joint::anchor_lead`]). `[coupling_front_character]`'s angles as the file gives them;
@@ -734,10 +738,13 @@ fn slice(
         // brakes bear keeps the bus asleep: an automatic gearbox in reverse pushes against
         // the brakes at a stop, and awake the sections of an articulated bus rocked against
         // each other at the joint for as long as the gear stayed in.
-        if bodies
-            .iter()
-            .all(|b| Vec3::new(b.velocity.x, b.velocity.y, 0.0).length() < 0.03)
-            && drive_force <= braked
+        // Only once the body has stopped rocking on its springs, though: pitching or rolling, its
+        // centre swings over the tyres it stands on, and taking that swing away stopped a bus
+        // braked to a stop after its first swing, whatever its dampers.
+        if bodies.iter().all(|b| {
+            Vec3::new(b.velocity.x, b.velocity.y, 0.0).length() < 0.03
+                && Vec3::new(b.omega.x, b.omega.y, 0.0).length() < ROCKING
+        }) && drive_force <= braked
             && braked > 0.02 * mass * 9.81
         {
             for b in bodies.iter_mut() {
