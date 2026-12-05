@@ -1241,6 +1241,9 @@ struct RainGlass {
     out: vec3<f32>,
     // the fine mist of droplets (0..1)
     mist: f32,
+    // the drops too small or too far to draw one by one, as their share of the glass (0..1):
+    // seen from a distance or along the pane they still grey it, as `regen.tga` does
+    haze: f32,
 };
 
 // One drop of radius `r` (metres) centred `d` (metres, across / down the glass) away:
@@ -1283,6 +1286,7 @@ fn rain_glass(world: vec3<f32>, uv: vec2<f32>, n: vec3<f32>, wet: f32, t: f32, o
     g.out = n;
     g.cover = 0.0;
     g.mist = 0.0;
+    g.haze = 0.0;
     // (the derivatives first, while every pixel of the quad still takes part)
     let dpx = dpdx(world);
     let dpy = dpdy(world);
@@ -1341,6 +1345,12 @@ fn rain_glass(world: vec3<f32>, uv: vec2<f32>, n: vec3<f32>, wet: f32, t: f32, o
 
     var best = 0.0;
     var slope = vec2<f32>(0.0);
+    // Drops a few pixels across are a pane's sparkle close up; further off each darker rim
+    // was a black fleck, and a bus seen from the pavement in the rain wore windows peppered
+    // black. So the drops are drawn one by one over the first fifteen metres only; beyond,
+    // and wherever they shrink below a pixel (a pane seen along its face), their average
+    // stands in for them (`haze`), and the pane stays wet at any distance and angle.
+    let near = 1.0 - smoothstep(5.0, 15.0, distance(camera.cam_pos.xyz, world));
 
     // --- the airstream: the glass moves through the air with the bus, and a drop's drag
     // grows with the speed squared - at about 40 km/h it matches the drop's weight. Along
@@ -1374,6 +1384,9 @@ fn rain_glass(world: vec3<f32>, uv: vec2<f32>, n: vec3<f32>, wet: f32, t: f32, o
     let seg0 = floor(qr.y / seg_h);
     var track = 0.0;
     for (var k = 0; k < 2; k = k + 1) {
+        if (near <= 0.0) {
+            break;
+        }
         let seg = seg0 - f32(k);
         let h1 = rain_hash(vec2<f32>(lane * 1.7 + 3.0, seg * 2.3 + 11.0));
         if (h1.x >= wet * 0.22 * (1.0 + blow)) {
@@ -1437,7 +1450,13 @@ fn rain_glass(world: vec3<f32>, uv: vec2<f32>, n: vec3<f32>, wet: f32, t: f32, o
         // landed, grown, drying: a drop comes and goes; more of them the wetter the pane,
         // and the big ones only on a wet pane
         let dens = wet * wetter * select(select(select(0.45, 0.36, layer == 2), 0.42 * smoothstep(0.15, 0.6, wet), layer == 0), 0.1 * smoothstep(0.3, 0.8, wet), layer == 3);
-        let present = step(h.x, dens) * smoothstep(0.0, 0.04, ph) * (1.0 - smoothstep(0.85, 1.0, ph)) * (1.0 - track);
+        // the layer's share of the glass on average (a drop's mean area in its cell over its
+        // life, about 0.067 of the cell, 0.108 for the big ones), for the part of the layer
+        // not drawn drop by drop: too far, or a drop of mean size smaller than a pixel
+        let r_mean = select(0.18, 0.22, layer == 3) * mix(0.8, 1.1, wet) * cellsz;
+        let drawn = smoothstep(0.3, 0.9, r_mean / px) * near;
+        g.haze = g.haze + dens * select(0.067, 0.108, layer == 3) * (1.0 - drawn);
+        let present = step(h.x, dens) * smoothstep(0.0, 0.04, ph) * (1.0 - smoothstep(0.85, 1.0, ph)) * (1.0 - track) * near;
         if (present <= 0.0) {
             continue;
         }
@@ -1494,6 +1513,7 @@ fn rain_glass(world: vec3<f32>, uv: vec2<f32>, n: vec3<f32>, wet: f32, t: f32, o
     let mist = mix(wet * wetter * 0.35 * 0.12, grain, smoothstep(0.0015, 0.0006, px));
     g.mist = mist * (1.0 - track) * clamp(wet * 1.4, 0.0, 1.0);
 
+    g.haze = clamp(g.haze, 0.0, 1.0) * (1.0 - track);
     g.cover = best;
     let nz = sqrt(max(1.0 - dot(slope, slope), 0.02));
     g.n = normalize(out * nz + side_w * slope.x + down_w * slope.y);
@@ -1564,9 +1584,12 @@ fn rain_light(g: RainGlass, v: vec3<f32>, d_thru: vec3<f32>, refl: vec3<f32>, th
         c = c + sun * pow(max(dot(normalize(d_thru), s), 0.0), 60.0) * 1.5;
     }
     let a_drop = g.cover * 0.94;
-    let a_mist = g.mist * 0.2 * (1.0 - a_drop);
-    let a = a_drop + a_mist;
-    let col = (c * a_drop + mist_col * a_mist) / max(a, 1e-4);
+    // (the drops too small to draw: each mirrors the sky and shows the street upside down,
+    // and together they scatter the sky's light as the mist does, only more of the glass)
+    let a_haze = g.haze * (1.0 - a_drop);
+    let a_mist = g.mist * 0.2 * (1.0 - a_drop - a_haze);
+    let a = a_drop + a_haze + a_mist;
+    let col = (c * a_drop + mist_col * (a_haze + a_mist)) / max(a, 1e-4);
     return vec4<f32>(col, a);
 }
 
@@ -1609,9 +1632,7 @@ fn shade_vanilla(in: FsIn, puddle_weight: ptr<function, f32>, eye: vec3<f32>) ->
         let through = rain_through(g, v);
         let seen = select(rain_behind(in.world, through, rain_env_vanilla(normalize(through)), 1.0), vec3<f32>(0.0), dot(through, through) < 1e-4);
         let d = rain_light(g, v, through, rain_env_vanilla(reflect(-v, g.n)), seen, rain_env_vanilla(vec3<f32>(0.0, 0.0, 0.5)) * 0.9, camera.sun_color.rgb * camera.sun_dir.w);
-        // (fading out with the distance: see enhanced.wgsl)
-        let near = 1.0 - smoothstep(5.0, 15.0, distance(in.world, camera.cam_pos.xyz));
-        return vec4<f32>(min(d.rgb, vec3<f32>(1.5)), d.a * near);
+        return vec4<f32>(min(d.rgb, vec3<f32>(1.5)), d.a);
     }
     var duv = tex_address(in.uv);
     if (material.extra.x > 0.5) {

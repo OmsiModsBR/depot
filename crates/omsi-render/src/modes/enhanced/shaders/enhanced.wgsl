@@ -546,12 +546,8 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let mirrored = rain_env_enhanced(reflect(-vn, g.n), 1.0);
         let d = rain_light(g, vn, through, mirrored, seen, sh_irradiance(g.out) / PI * 0.9, enh.sun.rgb / PI);
         let aer = air(-normalize(v), fog_distance(in.world), camera.cam_pos.z - enh.fog.z, in.world.z - enh.fog.z);
-        // Drops a few pixels across are a pane's sparkle close up; further off each
-        // darker rim was a black fleck, and a bus seen from the pavement in the rain wore
-        // windows peppered black. Drops smaller than a pixel give way to the mist now
-        // (`rain_dome`), and the rest fade out over the first fifteen metres.
-        let near = 1.0 - smoothstep(5.0, 15.0, length(v));
-        return vec4<f32>(d.rgb * enh.exposure.x * aer.a, d.a * near);
+        // (the drops give way to their average further off: see `rain_glass`)
+        return vec4<f32>(d.rgb * enh.exposure.x * aer.a, d.a);
     }
     // --- the surface's texture and alpha, exactly as the vanilla pass reads them
     let terrain = material.extra.x > 0.5;
