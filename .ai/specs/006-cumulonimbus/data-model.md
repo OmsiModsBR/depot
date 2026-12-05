@@ -34,7 +34,7 @@ gives `Cumulonimbus` with the group's base and its cover rank (FEW 1, SCT 2, BKN
 Derived each frame: `precip_at(position)` (FR-017: peak strength x a radial profile, full in the
 core, smoothstep to 0 over the outer quarter of the shaft radius 0.6 x `base_radius`), the cells
 within 60 km for the renderer. (The sky-light cover share, R-4, is derived by the renderer, which
-knows the camera's height and grows the cells: `sky::storm_sky_cover`.)
+knows the camera's height and grows the cells: `sky::StormCells::sky_cover`.)
 
 ## Flash (CPU, `Copy`)
 

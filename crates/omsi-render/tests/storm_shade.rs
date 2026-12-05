@@ -9,7 +9,7 @@
 mod storm_field;
 
 use glam::Vec3;
-use omsi_render::testing::internals::{storm_sky_cover, storm_sky_light, STORM_SKY_DIM};
+use omsi_render::testing::internals::{storm_sky_light, StormCells, STORM_SKY_DIM};
 use omsi_render::{Lighting, StormLight};
 use storm_field::*;
 
@@ -75,21 +75,24 @@ fn the_sky_light_under_a_cell_drops_with_the_sky_its_base_covers() {
     let mut four = overhead;
     four.cells[0].base_radius = 4000.0;
     // (the base 1 km over the camera)
-    let cover = storm_sky_cover(Some(&four), 400.0, 1400.0);
+    let cover = StormCells::of(Some(&four), 0.0).sky_cover(400.0, 1400.0);
     assert!(cover > 0.9, "overhead: {cover}");
     four.cells[0].centre = [20_000.0, 0.0];
-    let far = storm_sky_cover(Some(&four), 400.0, 1400.0);
+    let far = StormCells::of(Some(&four), 0.0).sky_cover(400.0, 1400.0);
     assert!(far < 0.05, "20 km off: {far}");
-    assert_eq!(storm_sky_cover(None, 400.0, 1400.0), 0.0);
+    assert_eq!(StormCells::of(None, 0.0).sky_cover(400.0, 1400.0), 0.0);
     let not_drawn = StormLight {
         drawn: false,
         ..overhead
     };
-    assert_eq!(storm_sky_cover(Some(&not_drawn), 400.0, 1400.0), 0.0);
+    assert_eq!(
+        StormCells::of(Some(&not_drawn), 0.0).sky_cover(400.0, 1400.0),
+        0.0
+    );
     // (a young cell covers less than a grown one)
     let mut young = overhead;
     young.cells[0].strength = 0.1;
-    assert!(storm_sky_cover(Some(&young), 400.0, 1400.0) < cover);
+    assert!(StormCells::of(Some(&young), 0.0).sky_cover(400.0, 1400.0) < cover);
     assert_eq!(storm_sky_light(0.0), 1.0);
     assert!((storm_sky_light(cover) - (1.0 - STORM_SKY_DIM * cover)).abs() < 1e-6);
     assert!((storm_sky_light(2.0) - (1.0 - STORM_SKY_DIM)).abs() < 1e-6);

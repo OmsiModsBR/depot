@@ -336,7 +336,7 @@ pub struct Lighting {
 
 /// What the renderer gets of a storm each frame (spec 006, `contracts/storm.md`): the cells
 /// near the camera, whether Enhanced draws them and the flash (how much of the sky they
-/// cover the renderer works out itself, `sky::storm_sky_cover`). The weather side makes it;
+/// cover the renderer works out itself, `sky::StormCells::sky_cover`). The weather side makes it;
 /// the renderer knows nothing of METARs or settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StormLight {

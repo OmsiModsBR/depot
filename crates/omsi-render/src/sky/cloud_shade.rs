@@ -70,6 +70,17 @@ const MAX_SHIFT: f64 = 30_000.0;
 /// The map is drawn again once a storm's cell has grown or dissolved by this much.
 const CELL_REDRAW: f32 = 0.05;
 
+/// The light the map is drawn for (sky_light.wgsl `ShadeLight`).
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct ShadeLight {
+    /// Towards the light (xyz).
+    dir: [f32; 4],
+    /// The way from the camera to the map's centre (xy, m), which a storm's cells are
+    /// placed from.
+    shift: [f32; 4],
+}
+
 /// What the map is drawn from: the light, the clouds and where the camera stands.
 #[derive(Clone, Copy, Debug)]
 pub struct ShadeInputs {
@@ -85,16 +96,16 @@ pub struct ShadeInputs {
     /// The camera in the world, and its height over the render origin.
     pub camera: DVec3,
     pub camera_z: f32,
-    /// How grown each of a drawn storm's cells is, nearest first (0 for none: `storm_uniform`'s
-    /// cells), which the map shades with the layer.
-    pub cells: [f32; STORM_CELLS],
+    /// How grown each of a drawn storm's cells is, nearest first (0 for none:
+    /// `StormCells::strengths`), which the map shades with the layer.
+    pub cell_strengths: [f32; STORM_CELLS],
 }
 
 impl ShadeInputs {
     /// Whether there is anything for the map to say: the light over the horizon and clouds,
     /// the layer's or a storm's.
     pub fn active(&self) -> bool {
-        let storm = self.cells.iter().any(|s| *s > 0.0);
+        let storm = self.cell_strengths.iter().any(|s| *s > 0.0);
         self.light.z > 0.02 && (self.cover > 0.001 || storm) && self.top > self.base
     }
 
@@ -156,9 +167,9 @@ impl ShadeState {
             || (d.centre - now.centre()).length() > CLOUD_SHADE_SIZE / 8.0
             || ((now.offset - d.inputs.offset) * DRIFT_SCALE).length() > DRIFT_REDRAW
             || d.inputs
-                .cells
+                .cell_strengths
                 .iter()
-                .zip(&now.cells)
+                .zip(&now.cell_strengths)
                 .any(|(a, b)| (a - b).abs() > CELL_REDRAW)
     }
 
@@ -249,7 +260,10 @@ impl CloudShade {
             device,
             queue,
             Some("cloud shade light"),
-            bytemuck::cast_slice(&[0.0f32, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            bytemuck::bytes_of(&ShadeLight {
+                dir: [0.0, 0.0, 1.0, 0.0],
+                shift: [0.0; 4],
+            }),
             wgpu::BufferUsages::UNIFORM,
         );
         let depth_params = buffer_init(
@@ -395,10 +409,12 @@ impl CloudShade {
         queue.write_buffer(
             &self.depth_light,
             0,
-            bytemuck::cast_slice(&{
-                let shift = inputs.shift();
-                let l = inputs.light;
-                [l.x, l.y, l.z, 0.0, shift.x as f32, shift.y as f32, 0.0, 0.0]
+            bytemuck::bytes_of(&ShadeLight {
+                dir: inputs.light.extend(0.0).to_array(),
+                shift: {
+                    let shift = inputs.shift();
+                    [shift.x as f32, shift.y as f32, 0.0, 0.0]
+                },
             }),
         );
         let sigma = inputs.blur_sigma();
