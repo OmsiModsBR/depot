@@ -595,6 +595,30 @@ impl Cabin {
     }
 }
 
+/// The exit of bus `bn` a rider at `here` (its frame) in section group `group` heads for:
+/// its path point and its place in the exits' list. The nearest one that is open (OMSI
+/// passes the exits' open states: a shut door is skipped; without them people walked on to a
+/// shut front door with the others open, #493); with every exit still shut - the bus rolling
+/// in - the nearest one, not the first of the list (the people of the whole saloon gathered
+/// at one door while the others stood empty, #1149).
+pub fn exit_for(bn: &BusNow, here: Vec3, group: Option<usize>) -> (Option<usize>, Option<usize>) {
+    let exits = bn.cabin.in_group(bn.cabin.exit_points(), group);
+    let open: Vec<bool> = (0..exits.len())
+        .map(|k| bn.exit_open.get(k).copied().unwrap_or(false))
+        .collect();
+    let any_open = open.iter().zip(&exits).any(|(o, e)| *o && e.is_some());
+    let target = bn.cabin.omsi_nearest(
+        here,
+        &exits,
+        false,
+        false,
+        None,
+        any_open.then_some(open.as_slice()),
+    );
+    let door = target.and_then(|t| exits.iter().position(|e| *e == Some(t)));
+    (target, door)
+}
+
 /// A heading difference wrapped to -pi .. pi.
 fn wrap(a: f64) -> f64 {
     let mut a = a;
@@ -1741,18 +1765,11 @@ impl Humans {
     /// The exit a rider on the way out heads for from their path point `pt`: the nearest of
     /// the sections they are in, asked for at once.
     pub(super) fn aim_at_exit(&mut self, i: usize, bn: &BusNow) {
-        let exits = bn.cabin.exit_points();
         let p = self.pax_mut(i).unwrap();
         let here =
             p.pt.and_then(|k| bn.cabin.graph.points.get(k).copied())
                 .unwrap_or(p.pos.as_vec3());
-        let exits = bn.cabin.in_group(exits, bn.cabin.group_at(p.pt));
-        p.pt_target = bn
-            .cabin
-            .omsi_nearest(here, &exits, false, false, None, None);
-        p.door = p
-            .pt_target
-            .and_then(|t| exits.iter().position(|e| *e == Some(t)));
+        (p.pt_target, p.door) = exit_for(bn, here, bn.cabin.group_at(p.pt));
         let door = p.door;
         self.ask_exit_door(bn.id, door);
     }
@@ -2335,7 +2352,7 @@ impl Humans {
     }
 
     /// Task 5 (case 5): to the exit, out.
-    pub(super) fn task_to_exit(
+    pub(crate) fn task_to_exit(
         &mut self,
         i: usize,
         buses: &[BusNow],
@@ -2373,11 +2390,11 @@ impl Humans {
                 self.press_stop_button(bn.id);
                 return;
             }
-            if p.timer < 0.0 {
-                // the bus stands: the nearest exit that is open now (OMSI passes the
-                // exits' open states: a shut door is skipped, none open gives the
-                // first). Without them the nearest door was taken again, open or shut, and
-                // people walked on to a shut front door with the others open (#493).
+            // (a timer never set is run out too: the riders who left their place at a
+            // standing bus, or got up there, had 0 and never looked again, waiting for good
+            // at a shut door with another one open)
+            if p.timer <= 0.0 {
+                // the bus stands: the nearest exit that is open now (`exit_for`).
                 // Once a second: with the timer left run out, the way was found afresh every
                 // frame from the nearest point, and whoever had left a point was pulled back
                 // to it - the people coming down from the upper deck never got off the stairs.
@@ -2390,22 +2407,7 @@ impl Humans {
                     pp.pt
                         .or_else(|| bn.cabin.omsi_nearest(here, &all, false, false, None, None)),
                 );
-                let exits = bn.cabin.in_group(bn.cabin.exit_points(), group);
-                let open: Vec<bool> = (0..exits.len())
-                    .map(|k| bn.exit_open.get(k).copied().unwrap_or(false))
-                    .collect();
-                // (with every exit still shut - the bus rolling in - the nearest exit, not the
-                // first of the list: the people of the whole saloon gathered at one door while
-                // the others stood empty, #1149)
-                let any_open = open.iter().zip(&exits).any(|(o, e)| *o && e.is_some());
-                let target = bn.cabin.omsi_nearest(
-                    here,
-                    &exits,
-                    false,
-                    false,
-                    None,
-                    any_open.then_some(open.as_slice()),
-                );
+                let (target, door) = exit_for(bn, here, group);
                 if pp.st == 5 {
                     // walking: on from the point walked to, towards the new door (OMSI
                     // changes only the target and the door)
@@ -2415,9 +2417,7 @@ impl Humans {
                     pp.pt_target = target;
                     pp.st = 5;
                 }
-                pp.door = pp
-                    .pt_target
-                    .and_then(|t| exits.iter().position(|e| *e == Some(t)));
+                pp.door = door;
             }
             self.press_stop_button(bn.id);
             let door = self.pax(i).unwrap().door;

@@ -222,6 +222,16 @@ pub mod humans {
         pub fn leave_place(h: &mut Humans, i: usize, bus: &BusNow) -> bool {
             h.leave_place(i, bus)
         }
+
+        /// One frame of rider `i`'s way out (`Humans::task_to_exit`).
+        pub fn exit_step(
+            h: &mut Humans,
+            i: usize,
+            buses: &[BusNow],
+            at_stops: &HashMap<BusId, BusAtStops>,
+        ) {
+            h.task_to_exit(i, buses, &index(buses), at_stops, None, &mut Vec::new());
+        }
     }
 }
 pub mod input {
