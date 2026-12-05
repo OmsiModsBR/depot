@@ -124,6 +124,16 @@ impl AiMotion {
         }
     }
 
+    /// How far ahead of the origin (m) the body is held to its way, so that the way there
+    /// must not jump (`traffic::AiState::ramp_lead`): OMSI Classic's front axle; 0 for the
+    /// Depot body, which steers after its way.
+    pub fn way_reach(&self) -> f32 {
+        match self {
+            AiMotion::Depot(_) => 0.0,
+            AiMotion::Classic(b) => b.way_reach(),
+        }
+    }
+
     /// Put the body onto its way, standing still and straight (see [`AiBody::place`]).
     pub fn place(
         &mut self,

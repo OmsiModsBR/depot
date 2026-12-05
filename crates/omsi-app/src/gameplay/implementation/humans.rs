@@ -3851,7 +3851,7 @@ impl Humans {
             let Place::Bus(bus, local) = p.place else {
                 continue;
             };
-            if matches!(&p.state, State::Pax(x) if x.task == Task::SittingInBus || x.st == 9) {
+            if matches!(&p.state, State::Pax(x) if x.at_place() || x.st == 9) {
                 continue;
             }
             let Some(bn) = self.last_buses.iter().find(|b| b.id == bus) else {
@@ -3960,9 +3960,7 @@ impl Humans {
             return Vec::new();
         };
         let sitting = self.people.iter().filter_map(|p| match &p.state {
-            State::Pax(x) if x.inside == Some(BusId::Player) && x.task == Task::SittingInBus => {
-                x.seat
-            }
+            State::Pax(x) if x.inside == Some(BusId::Player) && x.at_place() => x.seat,
             _ => None,
         });
         seat_numbers(&cabin.seats, sitting)
