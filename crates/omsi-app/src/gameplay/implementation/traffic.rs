@@ -118,6 +118,9 @@ fn pass_time(dist: f32, creep: f32, st: &AiState, v_cap: f32) -> f32 {
 const ONCOMING_ROOM: f32 = 1.15;
 /// The player's box as `player_in_way` sees it is this much longer at each end (m).
 const PLAYER_BOX_MARGIN: f32 = 0.5;
+/// A car's way within this angle of straight towards the player's vehicle (cos 60°) is
+/// head-on to it: the stretch where the vehicle will be soon does not hold the car there.
+const HEAD_ON_COS: f64 = 0.5;
 /// Somebody on foot more than this far above or below a car's way is not in it (m).
 const PEOPLE_LEVEL: f64 = 2.5;
 /// A car that gave up and has stood this long (s) held by nothing anybody can see goes even
@@ -5584,15 +5587,29 @@ impl Traffic {
         let behind = half_len as f64 + ((-speed).max(0.0) * horizon) as f64;
         let wide = (half_w + half_width + 0.35) as f64;
         let margin = PLAYER_BOX_MARGIN as f64;
-        let inside =
-            |p: DVec3| in_player_box(p, centre, fwd, right, wide, ahead + margin, behind + margin);
+        // The stretch ahead of the vehicle (where it will be in `horizon` seconds) lies along
+        // its heading, a straight line: in a bend it runs over the oncoming lane, and the car
+        // there braked hard for a bus that only came round the bend the other way. It counts
+        // where the car's way crosses the vehicle's path, not where the car drives towards it
+        // (head-on there, the vehicle's own box still holds the car).
+        let core = half_len as f64 + margin;
+        let inside = |d: f32| {
+            let p = st.way_point(&self.net, d);
+            if !in_player_box(p, centre, fwd, right, wide, ahead + margin, behind + margin) {
+                return false;
+            }
+            if (p.truncate() - centre.truncate()).dot(fwd) <= core {
+                return true;
+            }
+            let dir = (st.way_point(&self.net, d + 1.0) - p).truncate();
+            dir.length() < 1e-6 || dir.normalize().dot(fwd) > -HEAD_ON_COS
+        };
         let look = (st.speed * st.speed / (2.0 * st.decel) + st.speed * 2.0 + 15.0)
             .clamp(15.0, look_ahead(st.speed));
         let mut d = 0.0f32;
         let mut step = 1.5f32;
         while d <= st.front + look {
-            let p = st.way_point(&self.net, d.max(0.0));
-            if inside(p) {
+            if inside(d.max(0.0)) {
                 // where between the samples the way enters the box: the gap to a standing bus
                 // used to come in steps of a metre and a half (and up to that much too long,
                 // so that cars stopped closer than they meant to)
@@ -5600,7 +5617,7 @@ impl Traffic {
                 if d > 0.0 {
                     for _ in 0..5 {
                         let mid = 0.5 * (lo + hi);
-                        if inside(st.way_point(&self.net, mid)) {
+                        if inside(mid) {
                             hi = mid;
                         } else {
                             lo = mid;
