@@ -56,6 +56,7 @@ Releases are published manually after review; see [docs/VERSIONING.md](docs/VERS
 
 ### Timetable and AI traffic
 
+- **Changed.** AI cars at a busy junction without lights sort out who goes faster: a driver standing at the line now insists on his turn after 10 s instead of 45 s (the cars still on their way hold back for him), and accepts a gap up to half shorter after 15 s of waiting (a third shorter after 40 s before). On a four-way junction near its capacity the time the cars lose fell from 26 s to 20 s on average and from 80 s to 59 s for the 5 % worst. Right of way, lights and pedestrians are unchanged. Checked by automated tests only; not yet tried in the game. (#953)
 - **Fixed.** On maps whose `StnLinks.cfg` holds no station links (only its header, as some maps saved by the editor have it), the stops of a trip written with `[station]` records are now timed by the distances the trip file gives for each stop, instead of 500 m for every leg. The stops used to be spread evenly over the trip's duration, so buses on time reached close-together stops early and stood at each one until their departure, and the duty's times were off by several minutes on long legs. Station links still take precedence where they exist; the launcher's line list and trip lengths use the same distances. Checked by automated tests and against a real trip file's distances only; not yet tried in the game. (#907)
 
 ### Vehicle physics and simulation
