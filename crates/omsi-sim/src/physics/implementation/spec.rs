@@ -217,7 +217,8 @@ pub fn split(points: &[(f32, f32)], total: f32, centre: f32) -> (f32, f32) {
 
 /// [`wheel_rest_loads`] for a part that also rests on its front joint at `support_long` (an
 /// articulated bus's rear section, a semitrailer): the static load on each wheel of each axle
-/// (N), and what the joint carries (N), which the part in front takes on its axles (see
+/// (N), and what the joint carries (N; negative when the part's weight is behind its axles, so
+/// the joint pulls the part in front up), which the part in front takes on its axles (see
 /// [`super::point_load_shares`]).
 pub fn wheel_rest_loads_supported(def: &Vehicle, support_long: f32) -> (Vec<f32>, f32) {
     let mass = mass_kg(def);
@@ -226,7 +227,7 @@ pub fn wheel_rest_loads_supported(def: &Vehicle, support_long: f32) -> (Vec<f32>
     let mut points: Vec<(f32, f32)> = def.axles.iter().map(|a| (a.long, 2.0)).collect();
     points.push((support_long, 1.0));
     let (a, b) = split(&points, weight, cog_y);
-    let joint = (a + b * support_long).clamp(0.0, weight);
+    let joint = (a + b * support_long).clamp(-weight, weight);
     (
         def.axles
             .iter()
