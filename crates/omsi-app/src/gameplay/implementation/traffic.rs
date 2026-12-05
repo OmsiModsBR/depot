@@ -1,10 +1,11 @@
 //! AI road traffic: vehicles from `ailists.cfg` moving on the map's path network, the
 //! traffic light programs of the junctions, and the population of cars around the player.
 
-/// Seconds a car held only by a full exit waits before it squeezes in (see `junction`).
 /// Seconds a car waits at a junction's line before it keeps a claim on its way through
-/// while waiting (see `Traffic::junction`).
-const LONG_WAIT_CLAIM: f32 = 45.0;
+/// while waiting (see `Traffic::junction`). (After 45 s, a car at a busy junction without
+/// lights lost 80 s for the 5 % worst; after 10 s, under 60.)
+const LONG_WAIT_CLAIM: f32 = 10.0;
+/// Seconds a car held only by a full exit waits before it squeezes in (see `junction`).
 const GRIDLOCK_WAIT: f32 = 45.0;
 use crate::gameplay::bus_service::{BusService, Phase};
 pub(crate) use crate::gameplay::domain::traffic::*;
@@ -4908,10 +4909,10 @@ impl Traffic {
         let prio = |c: &AiCar| c.vehicle.var("TrafficPriority").is_some_and(|v| v > 0.5);
         let me_prio = prio(car);
         // A driver who has waited long accepts a shorter gap (the critical gap shrinks with
-        // the wait, by up to a third after forty seconds): a bus that needed twelve seconds
+        // the wait, by up to a half after fifteen seconds): a bus that needed twelve seconds
         // of a busy main road stood at the mouth of its side road for minutes.
         let wait = self.cars[i].state.yield_time;
-        let patience = 1.0 - (wait / 40.0).min(1.0) / 3.0;
+        let patience = 1.0 - (wait / 15.0).min(1.0) / 2.0;
         // somebody on, or coming to, a lane that crosses this car's way through the junction
         // (see the gridlock squeeze below)
         let mut contested = false;
