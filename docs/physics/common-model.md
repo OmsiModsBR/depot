@@ -166,7 +166,8 @@ its tyre's force along, and its tyre's force follows its slip (`D-8` of
 only under 1 m/s.
 
 A train that stands on its brakes is put to rest: once every section moves at less than 0.03 m/s
-across the ground, the brakes bear more than 2 % of its weight and the drive pushes with no more than
+across the ground and no longer rocks on its springs (pitch and roll rate under 0.0005 rad/s, so a
+bus braked to a stop swings as its dampers let it first), the brakes bear more than 2 % of its weight and the drive pushes with no more than
 the brakes bear (`ΣF_drive,i ≤ ΣBrakeforce`), its speed across the ground and its yaw rate are set
 to zero after each substep (the suspension keeps settling). A drive the brakes hold, such as an
 automatic gearbox in reverse at a stop, leaves the train at rest as well.
