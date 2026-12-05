@@ -248,7 +248,8 @@ fn the_precipitation_here_comes_from_the_shafts_under_a_storm_only() {
         let full = (kind as i32, rate / 255.0);
         assert_eq!(precip_here(&w, here(camera)), full);
         let away = [camera[0] + c.shaft_radius() as f64 + 100.0, camera[1]];
-        assert_eq!(precip_here(&w, here(away)), (kind as i32, 0.0));
+        // (nothing falls there, of no kind: neither the falling rain nor the scripts' rain)
+        assert_eq!(precip_here(&w, here(away)), (0, 0.0));
         assert_eq!(precip_here(&w, None), full);
         // another weather over the same storm: map-wide
         let mut rain = w.clone();

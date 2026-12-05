@@ -536,10 +536,16 @@ pub struct StormHere<'a> {
 pub fn precip_here(w: &omsi_content::weather::Weather, here: Option<StormHere>) -> (i32, f32) {
     let (kind, rate) = precip_of(w);
     match here {
-        Some(h) if w.cloud_kind() == CloudKind::Cumulonimbus => (
-            kind,
-            rate * h.storm.precip_share(h.time, h.camera, h.drift, downwind(w)),
-        ),
+        Some(h) if w.cloud_kind() == CloudKind::Cumulonimbus => {
+            // (out of every shaft nothing falls, of no kind: a kind at no rate still drew a
+            // light rain, and the vehicle scripts read it as rain on their windows)
+            let rate = rate * h.storm.precip_share(h.time, h.camera, h.drift, downwind(w));
+            if rate > 0.0 {
+                (kind, rate)
+            } else {
+                (0, 0.0)
+            }
+        }
         _ => (kind, rate),
     }
 }
