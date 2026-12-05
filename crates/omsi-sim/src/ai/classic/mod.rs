@@ -125,6 +125,13 @@ impl AiClassic {
         }
     }
 
+    /// How far ahead of the origin (m) the body reads its way to place itself: the front
+    /// axle and the stretch about it that its heading and curvature come from. The way up
+    /// to there must not change from one frame to the next, or the body jumps with it.
+    pub fn way_reach(&self) -> f32 {
+        self.front_long.max(0.0) + 0.5 * CURVATURE_SPAN
+    }
+
     /// Put the body onto its way, standing still and straight.
     pub fn place(
         &mut self,

@@ -6024,6 +6024,9 @@ impl Traffic {
         let feet = self.footprints();
         self.break_lead_pairs();
         for i in 0..self.cars.len() {
+            // (where the body holds itself to the way: a sideways S-curve starts beyond it)
+            let lead = self.cars[i].body.way_reach();
+            self.cars[i].state.ramp_lead = lead;
             self.plan_lane_change(i, &by_lane);
             let ahead = self.obstacle_ahead(i, look_ahead(self.cars[i].state.speed), &by_lane);
             // remember whom it lets in at a merge (a car on another lane)
