@@ -8247,7 +8247,7 @@ impl World {
             return false;
         };
         self.wires.lock().remove_tile(key);
-        let _ = self.parked_live.fetch_update(
+        let _ = self.parked_live.try_update(
             std::sync::atomic::Ordering::Relaxed,
             std::sync::atomic::Ordering::Relaxed,
             |n| Some(n.saturating_sub(state.parked_count)),

@@ -15,13 +15,11 @@ pub use air::CLOUD_SHADE_ADAPT;
 pub use air::FOG_FALLOFF;
 pub use air::MOON_RADIUS;
 pub use air::SUN_RADIUS;
-pub use air::{closed_cover, cloud_sun_transmittance, wet_cover, CLOSED_DECK_LIGHT};
+pub use air::{closed_cover, cloud_sun_transmittance};
 pub use air::{enhanced_sky_input, sky_input_differs};
 pub use air::{enhanced_weather_fog, CLOUD_ORIGIN_PERIOD};
-pub use cloud_shade::{
-    cloud_base, cloud_layer_of, ShadeInputs, CLOUD_LAYER_BASE, CLOUD_LAYER_DEPTH, CLOUD_LAYER_TOP,
-};
+pub use cloud_shade::{cloud_base, cloud_layer_of, ShadeInputs};
 pub use probe::{PROBE_MIPS, SKY_CUBE_EVERY, SKY_CUBE_HISTORY, SKY_CUBE_ROUNDS};
 pub use resources::SkyResources;
-pub use storm::{storm_drawn, storm_sky_light, DrawnCell, StormCells, STORM_CELLS, STORM_SKY_DIM};
+pub use storm::{storm_drawn, StormCells, STORM_CELLS};
 pub use update::EnhancedUniform;

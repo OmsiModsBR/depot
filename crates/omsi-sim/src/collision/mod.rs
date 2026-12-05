@@ -15,4 +15,5 @@ pub use mesh::{MeshObstacle, MeshShape};
 pub use obb::{impact_height, Contact, Obb};
 pub use world::CollisionWorld;
 
+#[cfg(feature = "test-support")]
 pub(crate) use mesh::PART_CELL;

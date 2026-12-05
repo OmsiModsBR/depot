@@ -44,7 +44,7 @@ pub fn mirror_started() {
 }
 
 pub fn mirror_stopped() {
-    let _ = MIRRORS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+    let _ = MIRRORS.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
 }
 pub use texture::RgbaRef;
 pub use texture::{
