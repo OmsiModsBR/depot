@@ -84,6 +84,15 @@ overflow-checks = true
 [profile.dev]
 opt-level = 1
 
+# the workspace tests in CI (the windows-workspace job): the release profile without LTO.
+# Every test target is its own executable, and thin LTO re-optimises all of its dependencies
+# (wgpu, naga...) at each link: about a minute per executable for some 150 of them. Without it a
+# link takes seconds; the code is still optimised and still checks integer overflow.
+[profile.ci-test]
+inherits = "release"
+lto = false
+debug = 0
+
 # the Android build (scripts/build-android.sh): the release profile without debug info (a
 # phone's app carries no 300 MB of symbols)
 [profile.android]
