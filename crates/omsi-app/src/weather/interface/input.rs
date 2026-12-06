@@ -1,6 +1,7 @@
 //! What the rest of the game reaches of the weather, by subject.
 
 pub(crate) use super::super::domain::metar_sync;
+pub(crate) use super::super::domain::lightning;
 pub(crate) use super::super::domain::storm;
 pub(crate) use super::super::domain::weather_cycle;
 pub(crate) use super::super::domain::weather_model;

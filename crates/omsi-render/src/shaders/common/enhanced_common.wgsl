@@ -61,8 +61,17 @@ struct Enhanced {
     // leans, w how grown the cell is
     storm: array<vec4<f32>, 16>,
     // x how many cells there are (0 when the storm is not drawn), y how much of the sky's
-    // light on the scene the cells' bases take away (`sh_irradiance`)
+    // light on the scene the cells' bases take away (`sh_irradiance`), z how many points of
+    // the flash's bolt there are (`bolt`)
     storm_info: vec4<f32>,
+    // a lightning flash (sky/flash.rs): xyz towards it, w its irradiance at the camera
+    flash: vec4<f32>,
+    // xyz where it is (m from the camera), w what the sky draws (0 nothing, 1 a glow in its
+    // cloud, 2 a bolt to the ground and its glow)
+    flash_point: vec4<f32>,
+    // the bolt's points (m from the camera), w how bright the segment from the point before
+    // is (1 the main channel, under 1 a branch, 0 where a branch starts, -1 past the last)
+    bolt: array<vec4<f32>, 24>,
 };
 @group(0) @binding(11) var<uniform> enh: Enhanced;
 @group(0) @binding(13) var s_lin: sampler;

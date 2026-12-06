@@ -1703,6 +1703,8 @@ fn shade_vanilla(in: FsIn, puddle_weight: ptr<function, f32>, eye: vec3<f32>) ->
         ao = ao_on_decal(in.clip.xy, in.world);
     }
     var diffuse = camera.sun_color.rgb * camera.sun_dir.w * ndl * shadow + (camera.sky_color.rgb * from_above * (0.6 + 0.4 * shadow) + camera.ambient.xyz) * ao;
+    // a lightning flash: white, from where it is, unshadowed (it is brief and far)
+    diffuse += vec3<f32>(camera.flash.w * max(dot(n, camera.flash.xyz), 0.0));
     var albedo = tex.rgb;
     if (camera.flags.x > 0.5 && (material.extra.x > 0.5 || in.params2.w > 0.5)) {
         // detail texturing (setting): procedural grain on the ground and the roads, fading out with distance

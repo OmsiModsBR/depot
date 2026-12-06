@@ -77,6 +77,7 @@ pub fn scene_frame<'a>(
                 plan.world_origin[0],
                 plan.world_origin[1],
             ],
+            flash: plan.flash,
         },
         list: &plan.list,
         models: scene.slot_models(),

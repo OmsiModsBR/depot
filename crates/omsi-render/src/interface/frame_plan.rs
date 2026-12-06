@@ -130,6 +130,9 @@ pub struct FramePlan {
     /// frame, w of the first how bright the stars are, w of the second the star map's cells
     /// across a face ([`crate::Scene::sky_stars`]; 0: no map).
     pub stars: [[f32; 4]; 3],
+    /// A lightning flash's light on the scene: xyz towards it (world), w what a surface
+    /// facing it gets on the scale of the sun at noon (0: none).
+    pub flash: [f32; 4],
     /// Map lamps one spot of the ground takes into its light (0 = all).
     pub lamp_cap: u32,
     /// The whole camera uniform this renderer's shaders read, vector by vector, for a

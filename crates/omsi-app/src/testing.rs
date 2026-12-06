@@ -672,6 +672,9 @@ pub mod weather_model {
 pub mod storm {
     pub use crate::weather::storm::*;
 }
+pub mod lightning {
+    pub use crate::weather::lightning::*;
+}
 pub mod weather_setup {
     pub use crate::weather::weather_setup::*;
 

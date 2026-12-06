@@ -47,4 +47,13 @@ pub struct EnhancedUniform {
     pub storm: [[f32; 4]; 2 * crate::sky::STORM_CELLS],
     /// x how many cells there are (0 when the storm is not drawn)
     pub storm_info: [f32; 4],
+    /// A lightning flash (`sky/flash.rs` `FlashUniform`): xyz towards it, w its irradiance
+    /// at the camera (scene units)
+    pub flash: [f32; 4],
+    /// xyz where it is (m from the camera), w what the sky draws of it (0 nothing, 1 a glow
+    /// in its cloud, 2 a bolt and its glow)
+    pub flash_point: [f32; 4],
+    /// The bolt's points (m from the camera), w how bright the segment from the point before
+    /// is (0 where a branch starts, -1 past the last)
+    pub bolt: [[f32; 4]; crate::sky::BOLT_POINTS],
 }

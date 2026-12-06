@@ -322,7 +322,12 @@ impl Renderer {
             }
             None => Vec3::ZERO,
         };
-        let (storm, storm_info) = storm_cells.uniform(sky_light);
+        let flash = crate::sky::FlashUniform::of(
+            lighting.storm.as_ref().and_then(|s| s.flash.as_ref()),
+            !storm_cells.as_slice().is_empty(),
+            layer_base - cam_rel.z,
+        );
+        let (storm, storm_info) = storm_cells.uniform(sky_light, flash.points);
         let u = EnhancedUniform {
             // (self-lit surfaces at their own brightness after the metering, see ExposureLog)
             exposure: [
@@ -406,6 +411,9 @@ impl Renderer {
                 .moon_disc
                 .extend((1.0 - 0.18 * (st.input.haze - 1.0).max(0.0)).clamp(0.2, 1.0) * 0.55)
                 .to_array(),
+            flash: flash.flash,
+            flash_point: flash.point,
+            bolt: flash.bolt,
         };
         self.queue
             .write_buffer(&self.enh_buf, 0, bytemuck::bytes_of(&u));
