@@ -124,3 +124,32 @@ fn the_search_back_up_the_road_has_an_end() {
         "it looked {back:.0} m back"
     );
 }
+
+/// A camera at the origin looking along x with a vertical view of `fov_deg`.
+fn viewer(fov_deg: f64) -> openomsi_game::testing::traffic::Viewer {
+    let tan_y = (fov_deg * 0.5).to_radians().tan();
+    openomsi_game::testing::traffic::Viewer {
+        pos: DVec3::ZERO,
+        forward: DVec3::X,
+        tan_x: tan_y * 16.0 / 9.0,
+        tan_y,
+        range: 900.0,
+        min_size: 0.0,
+        max_dist: 0.0,
+        fov: fov_deg.to_radians(),
+    }
+}
+
+#[test]
+fn a_car_far_down_a_straight_road_is_only_a_few_pixels() {
+    let v = viewer(60.0);
+    // a car's front, 2 m, on a 1080-line picture: about 4.7 pixels at 400 m
+    assert!(v.tiny(400.0, 2.0));
+    // at 250 m it is 7.5 pixels: a car may not appear there
+    assert!(!v.tiny(250.0, 2.0));
+}
+
+#[test]
+fn zoomed_in_a_far_car_is_no_longer_tiny() {
+    assert!(!viewer(20.0).tiny(400.0, 2.0));
+}
