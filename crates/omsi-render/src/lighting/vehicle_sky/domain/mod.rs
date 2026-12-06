@@ -360,7 +360,6 @@ pub const CELL_WORDS: usize = 2;
 /// Bits of `m`'s components in a packed cell.
 const M_BITS: u32 = 10;
 const M_MAX: f32 = ((1 << (M_BITS - 1)) - 1) as f32;
-const M_MASK: u32 = (1 << M_BITS) - 1;
 /// Bits of `v`, `enclosure` and `z2`.
 const V_MAX: f32 = 4095.0;
 const E_MAX: f32 = 255.0;
@@ -382,7 +381,8 @@ pub fn pack_cell(c: Cell) -> [u32; CELL_WORDS] {
 /// The inverse of [`pack_cell`] (to its resolution; the shader's decoding, for the tests).
 #[cfg(feature = "test-support")]
 pub fn unpack_cell(w: [u32; CELL_WORDS]) -> Cell {
-    let dq = |s: u32| (((w[1] >> s) & M_MASK) as f32 - M_MAX) / (2.0 * M_MAX);
+    let mask = (1 << M_BITS) - 1;
+    let dq = |s: u32| (((w[1] >> s) & mask) as f32 - M_MAX) / (2.0 * M_MAX);
     Cell {
         v: (w[0] & 4095) as f32 / V_MAX,
         enclosure: ((w[0] >> 12) & 255) as f32 / E_MAX,
