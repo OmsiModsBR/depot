@@ -24,17 +24,16 @@ const TO_GROUND: f32 = 0.35;
 const STROKE_DECAY: f32 = 0.045;
 
 /// Where a flash is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlashKind {
     /// Inside the cloud: the cell glows from within.
-    #[default]
     InCloud,
     /// A bolt from the cell's base to the ground.
     ToGround,
 }
 
 /// One flash of a storm's cell.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flash {
     /// The slot of the cell it is in.
     pub slot: usize,
@@ -75,11 +74,6 @@ impl Flash {
         let tail = ((self.length - u) / (0.2 * self.length)).clamp(0.0, 1.0);
         b * tail
     }
-
-    /// Whether it is lit at `time`.
-    pub fn lit(&self, time: f64) -> bool {
-        self.brightness(time) > 0.0
-    }
 }
 
 /// The flash cell `cell` of slot `slot`, standing on a cloud base `base` m high, makes in
@@ -99,7 +93,8 @@ pub fn flash_in(
     let h = |k: u32| hash(key, slot as u32, k);
     // (the cell's own rate, 2.5-5.5 a minute - inside 2-6 over an hour's chance - from its
     // slot's generation: its birth)
-    let rate = 2.5 + 3.0 * hash(seed ^ cell.born.to_bits() as u32, slot as u32, 0x31);
+    let born = cell.born.to_bits();
+    let rate = 2.5 + 3.0 * hash(seed ^ born as u32 ^ (born >> 32) as u32, slot as u32, 0x31);
     if h(1) >= rate / 60.0 * WINDOW as f32 {
         return None;
     }
@@ -137,34 +132,16 @@ pub fn flash_in(
 }
 
 /// A flash lit now, with where its cell stands (`Storm::flash_now`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LitFlash {
     pub flash: Flash,
     /// Where it is from the camera (m, world x and y).
     pub offset: [f64; 2],
-    pub distance: f64,
     /// How bright it is now (0..1: its brightness by its strength).
     pub level: f32,
 }
 
 impl Storm {
-    /// Each flash of the cells near the camera (as `cells_near` takes them) that began in
-    /// the windows `windows`, with its cell.
-    fn flashes_in(
-        &self,
-        near: &[NearCell],
-        windows: std::ops::RangeInclusive<i64>,
-        mut each: impl FnMut(&NearCell, Flash),
-    ) {
-        for c in near {
-            for w in windows.clone() {
-                if let Some(f) = flash_in(self.seed, c.slot, &c.cell, self.base, c.presence, w) {
-                    each(c, f);
-                }
-            }
-        }
-    }
-
     /// The flash lit at `time` that lights the camera (world position, m) the most, of the
     /// cells within `NEAR`: `drift` is the clouds' drift. None when no cell flashes now.
     pub fn flash_now(&self, time: f64, camera: [f64; 2], drift: [f64; 2]) -> Option<LitFlash> {
@@ -173,14 +150,20 @@ impl Storm {
         let now = (time / WINDOW).floor() as i64;
         let mut best: Option<(f64, LitFlash)> = None;
         // (a flash lasts at most `LONGEST`, under a window: it began in this one or the last)
-        self.flashes_in(&near[..n], now - 1..=now, |c, f| {
+        let flashes = near[..n].iter().flat_map(|c| {
+            (now - 1..=now)
+                .filter_map(|w| flash_in(self.seed, c.slot, &c.cell, self.base, c.presence, w))
+                .map(move |f| (c, f))
+        });
+        for (c, f) in flashes {
             let level = f.brightness(time) * f.strength;
             if level <= 0.0 {
-                return;
+                continue;
             }
             let offset = [c.offset[0] + f.offset[0], c.offset[1] + f.offset[1]];
+            // (what lights the camera: the level over the distance squared; the camera's own
+            // height, a few metres over the ground, left out)
             let distance = offset[0].hypot(offset[1]).hypot(f.height as f64);
-            // (what lights the camera: the level over the distance squared)
             let light = level as f64 / distance.max(300.0).powi(2);
             if best.is_none_or(|(b, _)| light > b) {
                 best = Some((
@@ -188,32 +171,11 @@ impl Storm {
                     LitFlash {
                         flash: f,
                         offset,
-                        distance,
                         level,
                     },
                 ));
             }
-        });
+        }
         best.map(|(_, f)| f)
-    }
-
-    /// Each flash the cells near the camera (world position, m) began from `from` to `to`
-    /// (s of game time).
-    pub fn flashes_between(
-        &self,
-        from: f64,
-        to: f64,
-        camera: [f64; 2],
-        drift: [f64; 2],
-        mut each: impl FnMut(Flash),
-    ) {
-        let mut near = [NearCell::default(); MAX_CELLS];
-        let n = self.cells_near(to, camera, drift, NEAR, &mut near);
-        let windows = (from / WINDOW).floor() as i64..=(to / WINDOW).floor() as i64;
-        self.flashes_in(&near[..n], windows, |_, f| {
-            if f.start >= from && f.start < to {
-                each(f);
-            }
-        });
     }
 }

@@ -327,7 +327,7 @@ impl Renderer {
             !storm_cells.as_slice().is_empty(),
             layer_base - cam_rel.z,
         );
-        let (storm, storm_info) = storm_cells.uniform(sky_light, flash.points);
+        let (storm, storm_info) = storm_cells.uniform(sky_light, flash.points());
         let u = EnhancedUniform {
             // (self-lit surfaces at their own brightness after the metering, see ExposureLog)
             exposure: [

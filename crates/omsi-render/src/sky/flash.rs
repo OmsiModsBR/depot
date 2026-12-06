@@ -3,6 +3,7 @@
 //! bolt down to the ground, packed into the sky's uniform.
 
 use crate::lighting::FlashLight;
+use crate::sky::air::unit_hash;
 use glam::{Vec2, Vec3};
 
 /// How many points a bolt is drawn with (the main channel and its branches).
@@ -22,8 +23,6 @@ pub struct FlashUniform {
     pub flash: [f32; 4],
     pub point: [f32; 4],
     pub bolt: [[f32; 4]; BOLT_POINTS],
-    /// How many of `bolt`'s points are used (0 without a bolt).
-    pub points: usize,
 }
 
 impl Default for FlashUniform {
@@ -32,7 +31,6 @@ impl Default for FlashUniform {
             flash: [0.0; 4],
             point: [0.0; 4],
             bolt: [[0.0, 0.0, 0.0, -1.0]; BOLT_POINTS],
-            points: 0,
         }
     }
 }
@@ -53,10 +51,14 @@ impl FlashUniform {
             out.point = point.extend(if f.to_ground { 2.0 } else { 1.0 }).to_array();
             if f.to_ground {
                 out.bolt = bolt(f.seed, point.truncate().extend(base.max(point.z)), point);
-                out.points = out.bolt.iter().take_while(|p| p[3] >= 0.0).count();
             }
         }
         out
+    }
+
+    /// How many of `bolt`'s points are used (0 without a bolt).
+    pub fn points(&self) -> usize {
+        self.bolt.iter().take_while(|p| p[3] >= 0.0).count()
     }
 }
 
@@ -65,7 +67,8 @@ impl FlashUniform {
 /// from its irradiance in scene units (1 = 10 000 lux), never above that sun. A bolt a
 /// kilometre off (0.4) whitens the street; one ten off (0.004) is a faint flicker.
 pub fn flash_classic(irradiance: f32) -> f32 {
-    if !(irradiance > 0.0) {
+    // (NaN as well: no light)
+    if irradiance.is_nan() || irradiance <= 0.0 {
         return 0.0;
     }
     1.0 - (-irradiance * 5.0).exp()
@@ -73,11 +76,7 @@ pub fn flash_classic(irradiance: f32) -> f32 {
 
 /// A number from `seed` and `k` (0..1).
 fn draw(seed: u32, k: u32) -> f32 {
-    let mut h = seed ^ k.wrapping_mul(0x9E37_79B9);
-    h = (h ^ (h >> 16)).wrapping_mul(0x7FEB_352D);
-    h = (h ^ (h >> 15)).wrapping_mul(0x846C_A68B);
-    h ^= h >> 16;
-    (h >> 8) as f32 / 16_777_216.0
+    unit_hash(seed ^ k.wrapping_mul(0x9E37_79B9))
 }
 
 /// The bolt of a flash with number `seed` from `top` (at the cloud's base) down to `ground`
@@ -87,7 +86,7 @@ fn draw(seed: u32, k: u32) -> f32 {
 fn bolt(seed: u32, top: Vec3, ground: Vec3) -> [[f32; 4]; BOLT_POINTS] {
     let mut out = [[0.0, 0.0, 0.0, -1.0]; BOLT_POINTS];
     let fall = top.z - ground.z;
-    if !(fall > 1.0) {
+    if fall.is_nan() || fall <= 1.0 {
         return out;
     }
     let step = fall / MAIN_SEGMENTS as f32;

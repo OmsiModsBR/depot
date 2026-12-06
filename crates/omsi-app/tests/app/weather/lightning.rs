@@ -132,7 +132,7 @@ fn a_flash_flickers_briefly_in_its_cell_or_under_it() {
         assert_eq!(f.brightness(f.start - 0.01), 0.0);
         assert_eq!(f.brightness(f.start + f.length as f64 + 0.01), 0.0);
         assert!((f.brightness(f.start) - 1.0).abs() < 1e-6);
-        assert!(f.lit(f.start + 0.01));
+        assert!(f.brightness(f.start + 0.01) > 0.0);
     }
     assert!(kinds[0] > 0 && kinds[1] > 0, "{kinds:?}");
     assert!(
@@ -157,22 +157,12 @@ fn the_flash_now_is_one_lit_now() {
     for k in 0..2400 {
         let now = t + k as f64 * 0.025;
         if let Some(f) = s.flash_now(now, camera, [0.0; 2]) {
-            assert!(f.flash.lit(now));
+            assert!(f.flash.brightness(now) > 0.0);
             assert!(f.level > 0.0 && f.level <= 1.0);
-            assert!(f.distance > 0.0 && f.distance < NEAR + 10_000.0);
+            assert!(f.offset[0].hypot(f.offset[1]) < NEAR + 10_000.0);
             lit += 1;
         }
     }
     // (lit a few per cent of the time, not always)
     assert!(lit > 0 && lit < 2400 / 4, "{lit} of 2400");
-    // the flashes begun over a minute: each once
-    let mut starts = Vec::new();
-    s.flashes_between(t, t + 60.0, camera, [0.0; 2], |f| {
-        starts.push((f.slot, f.start))
-    });
-    let mut unique = starts.clone();
-    unique.dedup();
-    assert_eq!(starts, unique);
-    assert!(!starts.is_empty());
-    assert!(starts.iter().all(|(_, at)| (t..t + 60.0).contains(at)));
 }

@@ -571,7 +571,11 @@ fn the_bolt_runs_from_the_base_to_where_it_struck() {
     let u = FlashUniform::of(Some(&flash), true, 1400.0);
     assert_eq!(u.point[3], 2.0);
     assert_eq!(u.flash[3], 0.06);
-    assert_eq!(u.points, 23, "a channel of 13 points and two branches of 5");
+    assert_eq!(
+        u.points(),
+        23,
+        "a channel of 13 points and two branches of 5"
+    );
     let first = Vec3::from_slice(&u.bolt[0][..3]);
     assert_eq!(u.bolt[0][3], 0.0, "the channel starts there");
     assert_eq!(first.truncate(), ground.truncate());
@@ -604,7 +608,7 @@ fn the_bolt_runs_from_the_base_to_where_it_struck() {
     assert_eq!(light_only.flash, u.flash);
     assert_eq!(light_only.point[3], 0.0);
     assert!(light_only.bolt.iter().all(|p| p[3] < 0.0));
-    assert_eq!(light_only.points, 0);
+    assert_eq!(light_only.points(), 0);
     // a flash inside the cloud: a glow, no bolt
     let in_cloud = FlashLight {
         to_ground: false,
