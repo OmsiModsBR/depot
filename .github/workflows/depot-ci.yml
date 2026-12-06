@@ -44,7 +44,7 @@ jobs:
       - name: Full workspace tests
         id: tests
         continue-on-error: true
-        run: cargo test --locked --workspace --release --no-fail-fast
+        run: cargo test --locked --workspace --profile ci-test --no-fail-fast
       - name: Full workspace release build
         id: build
         if: always()
