@@ -171,6 +171,24 @@ fn the_open_end_at_a_coupling_face_counts_as_the_neighbours_inside() {
 }
 
 #[test]
+fn past_the_coupling_face_the_bellows_see_the_neighbours_inside_not_the_open_sky() {
+    let coupled = BoxBus {
+        open_back: true,
+        coupled: true,
+        ..Default::default()
+    };
+    let vol = bake(&coupled);
+    let at_face = cell_at(&vol, Vec3::new(0.0, -LENGTH * 0.5 + 0.1, 1.6));
+    // (the bellows reach past the face into where the neighbour stands)
+    let past = cell_at(&vol, Vec3::new(0.0, -LENGTH * 0.5 - 0.3, 1.6));
+    assert!(
+        past.v <= at_face.v + 0.05,
+        "past {past:?} at the face {at_face:?}"
+    );
+    assert!(past.enclosure > 0.9, "{past:?}");
+}
+
+#[test]
 fn a_cell_inside_a_closed_solid_takes_its_neighbours_light() {
     // a seat cushion 5 cm thick has no room for a cell; a 0.6 m box does
     let mut set = BoxBus {
@@ -383,6 +401,8 @@ fn the_store_lays_out_header_cells_and_records() {
     let r0 = words[0] as usize;
     assert_eq!(words[1], 2);
     assert_eq!(words[2] as usize, vol.cells.len());
+    // (the strength the inside is shown darkened at: half its stops by default)
+    assert_eq!(f32::from_bits(words[3]), 0.5);
     assert_eq!(r0, 4 + vol.cells.len());
     assert_eq!(words.len(), r0 + 2 * 20);
     // record b maps its body's origin (10 m from the render origin) to the grid corner's
@@ -411,7 +431,7 @@ fn the_store_lays_out_header_cells_and_records() {
     store.remove_record(b);
     assert!(store.cells_dirty());
     let words = store.pack_all(glam::DVec3::ZERO, Vec3::Z);
-    assert_eq!(words, vec![4, 0, 0, 0]);
+    assert_eq!(words, vec![4, 0, 0, 0.5f32.to_bits()]);
 }
 
 /// The shader's lookup, on the CPU: the share a face of normal `n` gets at `p` (read a cell

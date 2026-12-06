@@ -256,6 +256,7 @@ The `OMSI_*` variables the game reads, as declared in `omsi_cfg::flags`. "env.tx
 | `OMSI_TRACE_VARS` | text | `omsi-app::offscreen` |  | Offscreen: log these variables every half second (`a,b,$c`; `$` reads a string). |
 | `OMSI_TRAFFIC_ALL_GROUPS` | switch | `omsi-app::traffic` |  | The vehicle groups the map keeps to some roads drive everywhere. |
 | `OMSI_TRIGGER_ALL` | switch | `omsi-app::offscreen` |  | Offscreen: fire every trigger of the player's bus and list the ones that change nothing. |
+| `OMSI_VEHICLE_SKY_STRENGTH` | number | `omsi-render::gpu::debug` |  | How strongly a vehicle's inside is darkened by the sky its glass hides (Enhanced; 1 the baked share, 0.5 the default, half its stops; 0 none). |
 | `OMSI_WARM_FRAMES` | number | `omsi-app::offscreen` |  | Offscreen: draw this many frames before the picture. |
 | `OMSI_WATCH_VARS` | text | `omsi-app::app_events` |  | Log every change of these variables of the player's bus (`a,b`). |
 | `OMSI_WETNESS` | number | `omsi-app::puddles` |  | How wet the roads are (0 to 1), in place of what the weather made of them. |

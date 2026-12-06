@@ -1,7 +1,7 @@
 //! Inside the box bus under an overcast sky, against grey plates in the open of a known share
 //! of the inside plate's albedo, all in one frame (the tone curve keeps their order): with
 //! 80 % side glass a seat in the middle of a bus in service gets between 5 % and 25 % of the open
-//! light (SC-001),
+//! light (SC-001), shown at the default strength, half its stops: between 22 % and 50 %,
 //! and a light windscreen lets in more than dark side glass (SC-010).
 
 #[path = "support/box_bus.rs"]
@@ -17,12 +17,18 @@ use sky_plates::{ladder, overcast, plates};
 #[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
 fn a_seat_in_the_middle_under_an_overcast_sky_gets_a_fraction_of_the_open_light() {
     let seat = Vec3::new(0.8, 0.0, 0.92);
-    let (inside, _, refs) = ladder(&BoxBus::city(), &[seat], &[0.05, 0.25], &overcast(), true);
+    let (inside, _, refs) = ladder(
+        &BoxBus::city(),
+        &[seat],
+        &[0.05f32.sqrt(), 0.25f32.sqrt()],
+        &overcast(),
+        true,
+    );
     let (low, high) = (refs[0], refs[1]);
     assert!(low < high, "the ladder reads in order: {refs:?}");
     assert!(
         (low..=high).contains(&inside[0]),
-        "seat {} between 5 % ({low}) and 25 % ({high})",
+        "seat {} between 5 % ({low}) and 25 % ({high}) at half the stops",
         inside[0]
     );
 }
