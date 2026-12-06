@@ -632,6 +632,9 @@ flags! {
     NO_CLOUD_SHADE = "OMSI_NO_CLOUD_SHADE", Switch, Diagnostic, "omsi-render::gpu::debug";
     /// The strength of the `[matl_envmap]` photo on reflections (default 1, 0 leaves it out).
     ENV_PHOTO = "OMSI_ENV_PHOTO", Number, Diagnostic, "omsi-render::gpu::debug";
+    /// How strongly a vehicle's inside is darkened by the sky its glass hides (Enhanced; 1 the
+    /// baked share, 0.5 the default, half its stops; 0 none).
+    VEHICLE_SKY_STRENGTH = "OMSI_VEHICLE_SKY_STRENGTH", Number, Diagnostic, "omsi-render::gpu::debug";
     /// Log how much of the view the lamps light.
     DEBUG_VIEW_LAMPS = "OMSI_DEBUG_VIEW_LAMPS", Switch, Diagnostic, "omsi-render::gpu::debug";
     /// Log the lights a full cell of the light grid leaves out.

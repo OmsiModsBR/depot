@@ -13,6 +13,8 @@ use glam::{Quat, Vec2, Vec3};
 use omsi_geometry::TriTree;
 use rayon::prelude::*;
 
+/// How far inside its coupling face a cell past it is traced from (m).
+const JOINT_SIDE: f32 = 0.01;
 /// Two panes closer than this along a ray are one pane modelled twice (its inner and outer
 /// face): it dims the ray once.
 const SAME_PANE: f32 = 0.002;
@@ -199,7 +201,27 @@ impl Tracer<'_> {
         }
     }
 
+    /// A cell past a coupling face (the bellows, the turntable reaching into the neighbour)
+    /// is traced from the face: what lies past it is the neighbour's inside, not open air.
+    fn this_side(&self, mut p: Vec3) -> Vec3 {
+        let across = p.x >= self.body_lo.x
+            && p.x <= self.body_hi.x
+            && p.z >= self.body_lo.z
+            && p.z <= self.body_hi.z;
+        if across {
+            for f in &self.set.coupling {
+                if f.front {
+                    p.y = p.y.min(f.y - JOINT_SIDE);
+                } else {
+                    p.y = p.y.max(f.y + JOINT_SIDE);
+                }
+            }
+        }
+        p
+    }
+
     fn cell(&self, centre: Vec3, rot: Quat) -> Raw {
+        let centre = self.this_side(centre);
         let mut panes = Vec::new();
         let mut raw = Raw::default();
         let (mut open_geo, mut back) = (0usize, 0usize);

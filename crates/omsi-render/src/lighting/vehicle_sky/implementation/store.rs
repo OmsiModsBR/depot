@@ -31,6 +31,18 @@ pub const RECORD_WORDS: usize = 20;
 pub const HEADER_WORDS: usize = 4;
 /// "No record" in the per-entry table.
 pub const NO_RECORD: u32 = u32::MAX;
+/// How strongly a vehicle's inside is shown darkened, as a power of the baked share (header
+/// word 3): half its stops. At the full share a seat in a city bus under an overcast sky
+/// stood at an eighth of the street's light, the bus as if under a closed roof by day; the
+/// eye in a saloon is adapted to it, not to the street outside (`OMSI_VEHICLE_SKY_STRENGTH`).
+pub const DARKENING: f32 = 0.5;
+
+/// The strength the shaders show the volumes at.
+fn darkening() -> f32 {
+    crate::gpu::debug()
+        .vehicle_sky_strength
+        .map_or(DARKENING, |k| k.clamp(0.0, 1.0))
+}
 
 /// A registered volume and the records using it.
 struct TypeSlot {
@@ -161,6 +173,7 @@ impl VehicleSkyStore {
         words[0] = words.len() as u32;
         words[1] = self.records.len() as u32;
         words[2] = cell_words;
+        words[3] = darkening().to_bits();
         words.extend(self.pack_records(ro, sun));
         self.cells_dirty = false;
         words
