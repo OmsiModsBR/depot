@@ -262,7 +262,7 @@ fn no_render() -> VehicleRender {
         hidden: false,
         interior_lamps: std::cell::Cell::new(None),
         interior_blocks: std::cell::OnceCell::new(),
-        sky_record: None,
+        sky: Default::default(),
     }
 }
 

@@ -697,6 +697,10 @@ pub mod weather_setup {
         crate::core::startup::STORM_CLOUDS.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 }
+pub mod vehicle_sky {
+    pub use crate::world::domain::vehicle_sky::*;
+    pub use crate::world::implementation::vehicle_sky::*;
+}
 pub mod world_load {
     pub use crate::world::world_load::*;
 }
