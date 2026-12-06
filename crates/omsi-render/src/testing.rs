@@ -187,7 +187,7 @@ pub mod internals {
 pub mod vehicle_sky {
     pub use crate::lighting::vehicle_sky::implementation::bake::grid_for;
     pub use crate::lighting::vehicle_sky::{
-        pack_cell, unpack_cell, Cell, VehicleSkyStore, CELL, HEADER_WORDS, MARGIN, MAX_CELLS,
-        NO_RECORD, RAYS, RECORD_WORDS, SUN_DIRS,
+        pack_cell, unpack_cell, Cell, VehicleSkyStore, CELL, CELL_WORDS, HEADER_WORDS, MARGIN,
+        MAX_CELLS, NO_RECORD, RAYS, RECORD_WORDS, SUN_DIRS,
     };
 }

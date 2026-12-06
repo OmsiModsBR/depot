@@ -5,20 +5,27 @@
 #[path = "support/box_bus.rs"]
 mod box_bus;
 
-use box_bus::{BoxBus, Panes, BAND, FLOOR, HALF_WIDTH, LENGTH, ROOF};
+use box_bus::{BoxBus, Panes, BAND, FLOOR, HALF_WIDTH, LENGTH, ROOF, SCREEN};
 use glam::{Mat4, Vec2, Vec3};
 use omsi_geometry::MeshData;
-use omsi_render::testing::vehicle_sky::{pack_cell, unpack_cell, Cell, VehicleSkyStore, MAX_CELLS};
+use omsi_render::testing::vehicle_sky::{
+    pack_cell, unpack_cell, Cell, VehicleSkyStore, CELL_WORDS, MAX_CELLS,
+};
 use omsi_render::{bake_vehicle_sky, BakeError, BlockingSet, BlockingSlot, SkyVolume, SlotClass};
 use std::sync::Arc;
 
 /// The cell holding `p` (vehicle frame).
+/// Cell `i` of the volume, unpacked.
+fn cell_word(vol: &SkyVolume, i: usize) -> Cell {
+    unpack_cell([vol.cells[i * CELL_WORDS], vol.cells[i * CELL_WORDS + 1]])
+}
+
 fn cell_at(vol: &SkyVolume, p: Vec3) -> Cell {
     let g = ((p - vol.origin) / vol.cell).floor();
     let [nx, ny, nz] = vol.dims;
     let (x, y, z) = (g.x as u32, g.y as u32, g.z as u32);
     assert!(x < nx && y < ny && z < nz, "{p} outside the grid");
-    unpack_cell(vol.cells[(x + nx * (y + ny * z)) as usize])
+    cell_word(vol, (x + nx * (y + ny * z)) as usize)
 }
 
 fn bake(bus: &BoxBus) -> SkyVolume {
@@ -293,7 +300,7 @@ fn a_big_vehicle_gets_bigger_cells_within_the_limit() {
     };
     long.add_mesh(&wall, Mat4::IDENTITY, &[Some(slot)]);
     let vol = bake_vehicle_sky(&long).unwrap();
-    assert!(vol.cells.len() <= MAX_CELLS);
+    assert!(vol.cells.len() <= MAX_CELLS * CELL_WORDS);
     assert!(vol.cell > 0.2);
 }
 
@@ -327,26 +334,30 @@ fn a_cell_packs_and_unpacks_to_its_resolution() {
             v: 0.0,
             enclosure: 0.0,
             m: Vec3::ZERO,
+            z2: -0.5,
         },
         Cell {
             v: 1.0,
             enclosure: 1.0,
             m: Vec3::new(0.5, -0.5, 0.25),
+            z2: 1.0,
         },
         Cell {
             v: 0.37,
             enclosure: 0.8,
             m: Vec3::new(-0.1, 0.2, 0.05),
+            z2: 0.12,
         },
     ] {
         let u = unpack_cell(pack_cell(c));
-        assert!((u.v - c.v).abs() <= 0.5 / 255.0 + 1e-6, "{c:?} {u:?}");
+        assert!((u.v - c.v).abs() <= 0.5 / 4095.0 + 1e-6, "{c:?} {u:?}");
         assert!(
-            (u.enclosure - c.enclosure).abs() <= 0.5 / 63.0 + 1e-6,
+            (u.enclosure - c.enclosure).abs() <= 0.5 / 255.0 + 1e-6,
             "{c:?} {u:?}"
         );
+        assert!((u.z2 - c.z2).abs() <= 0.75 / 4095.0 + 1e-6, "{c:?} {u:?}");
         assert!(
-            (u.m - c.m).abs().max_element() <= 0.5 / 62.0 + 1e-6,
+            (u.m - c.m).abs().max_element() <= 0.5 / 1022.0 + 1e-6,
             "{c:?} {u:?}"
         );
     }
@@ -401,4 +412,114 @@ fn the_store_lays_out_header_cells_and_records() {
     assert!(store.cells_dirty());
     let words = store.pack_all(glam::DVec3::ZERO, Vec3::Z);
     assert_eq!(words, vec![4, 0, 0, 0]);
+}
+
+/// The shader's lookup, on the CPU: the share a face of normal `n` gets at `p` (read a cell
+/// off the face, blended between the eight nearest cells), and the enclosure there.
+fn open_share(vol: &SkyVolume, p: Vec3, n: Vec3) -> (f32, f32) {
+    let g = (p - vol.origin) / vol.cell + n - Vec3::splat(0.5);
+    let max = Vec3::new(
+        vol.dims[0] as f32 - 1.0,
+        vol.dims[1] as f32 - 1.0,
+        vol.dims[2] as f32 - 1.0,
+    );
+    let gc = g.clamp(Vec3::ZERO, max);
+    let b = gc.floor();
+    let f = gc - b;
+    let mut sum = Cell::default();
+    for c in 0..8u32 {
+        let o = Vec3::new((c & 1) as f32, ((c >> 1) & 1) as f32, ((c >> 2) & 1) as f32);
+        let q = (b + o).min(max);
+        let w = (if o.x > 0.0 { f.x } else { 1.0 - f.x })
+            * (if o.y > 0.0 { f.y } else { 1.0 - f.y })
+            * (if o.z > 0.0 { f.z } else { 1.0 - f.z });
+        let i = q.x as u32 + vol.dims[0] * (q.y as u32 + vol.dims[1] * q.z as u32);
+        let cell = cell_word(vol, i as usize);
+        sum.v += w * cell.v;
+        sum.enclosure += w * cell.enclosure;
+        sum.m += w * cell.m;
+        sum.z2 += w * cell.z2;
+    }
+    let p2 = 1.5 * n.z * n.z - 0.5;
+    let share = sum.v + 2.0 * sum.m.dot(n) + 1.25 * sum.z2 * p2;
+    (share.clamp(0.0, 1.0), sum.enclosure)
+}
+
+/// The share of the sky a face looking up at `p` sees in the default box bus without seats, cosine
+/// weighted, worked out straight from the box's planes: the reference the bake must match.
+fn box_share(p: Vec3) -> f32 {
+    let lin = |c: f32| ((c / 255.0 + 0.055) / 1.055).powf(2.4);
+    let pane = |a: f32| 1.0 - a * (1.0 - lin(40.0));
+    let (side, screen) = (pane(0.2), pane(0.1));
+    let (w, l) = (HALF_WIDTH, LENGTH * 0.5);
+    let n = 200usize;
+    let mut sum = 0.0;
+    for i in 0..n {
+        for j in 0..n {
+            // cosine-weighted directions over the upper half, on a stratified grid
+            let (u, v) = ((i as f32 + 0.5) / n as f32, (j as f32 + 0.5) / n as f32);
+            let (r, phi) = (u.sqrt(), std::f32::consts::TAU * v);
+            let d = Vec3::new(r * phi.cos(), r * phi.sin(), (1.0 - u).sqrt());
+            let tx = if d.x.abs() > 1e-6 {
+                (w - p.x * d.x.signum()) / d.x.abs()
+            } else {
+                f32::MAX
+            };
+            let ty = if d.y.abs() > 1e-6 {
+                (l - p.y * d.y.signum()) / d.y.abs()
+            } else {
+                f32::MAX
+            };
+            let tz = (ROOF - p.z) / d.z;
+            let t = tx.min(ty);
+            if tz < t {
+                continue; // the roof
+            }
+            let z = p.z + d.z * t;
+            sum += if tx < ty {
+                if (BAND.0..=BAND.1).contains(&z) {
+                    side
+                } else {
+                    0.0
+                }
+            } else if d.y > 0.0 && z >= SCREEN {
+                screen
+            } else {
+                0.0
+            };
+        }
+    }
+    sum / (n * n) as f32
+}
+
+#[test]
+fn the_saloon_share_matches_the_box_worked_out_by_hand() {
+    let vol = bake(&BoxBus {
+        seats: false,
+        ..Default::default()
+    });
+    for p in [
+        Vec3::new(0.0, 0.0, FLOOR),
+        Vec3::new(0.0, 0.0, 0.9),
+        Vec3::new(0.6, -1.5, 0.9),
+        Vec3::new(0.0, 1.5, 1.6),
+    ] {
+        let (got, enclosure) = open_share(&vol, p, Vec3::Z);
+        // the lookup reads a cell off the face
+        let want = box_share(p + Vec3::Z * vol.cell);
+        assert!(
+            (got - want).abs() < 0.04,
+            "{p}: baked {got}, by hand {want}"
+        );
+        assert!(enclosure > 0.9, "{p}: enclosure {enclosure}");
+    }
+}
+
+#[test]
+fn a_seat_in_the_middle_of_a_city_bus_gets_a_small_share_of_the_overcast_sky() {
+    // SC-001: the sky share alone, 5 % to 25 % with 80 % side glass (the sky's own zenith
+    // brightening only lowers it; the light thrown back inside comes on top)
+    let vol = bake(&BoxBus::city());
+    let (share, _) = open_share(&vol, Vec3::new(0.8, 0.0, 0.9), Vec3::Z);
+    assert!((0.05..=0.25).contains(&share), "seat {share}");
 }

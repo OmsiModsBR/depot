@@ -207,3 +207,28 @@ GTAO's horizon search reaches it at a few metres. Bent normals feed the same sky
   met with the disk cache or a coarser first bake refined in the background.
 - US3 GTAO costs more than today's SSAO (estimated +0.3 to 0.6 ms at 1080p half resolution); it
   is a new feature and needs the measurements and justification of principle VII.
+
+## Implementation notes (P1)
+
+What changed from the decisions above while building phase 1:
+
+- **Cell values**: instead of a unit bent direction `b` and `v`, a cell keeps `v`, the mean open
+  direction `m` (the first spherical-harmonic band of the open share) and `z2`, the zonal term of
+  the second band round the vehicle's up axis. A face of normal `n` sees `v + 2 m·n + 5/4 z2
+  P2(n.z)` of the sky, the projection of the visibility times the clamped cosine. Without `z2` a
+  face looking up near a windscreen read up to half as bright again as the geometry gives,
+  because a band of windows round the inside is mostly a second-band shape. Checked against the
+  box bus worked out by hand (test `the_saloon_share_matches_the_box_worked_out_by_hand`, within
+  0.04). Two words per cell (contract `gpu-vehicle-sky.md`).
+- **Enclosure**: each cell also keeps the share closed when glass counts as closed; the bounce
+  term applies only where it is high (inside the body), so the paint outside gets none.
+- **Lookup off the surface**: the shader reads the grid one cell off the surface along its
+  normal; the cells a floor cuts through also see the open air under it.
+- **Two buffers**: the per-entry record table is its own binding (23) beside `vehicle_sky` (22),
+  so the cells and records are rewritten only when they change.
+- **Articulated sections**: the neighbour's mean inside visibility seen through the coupling face
+  is taken as the section's own (`S = a / (1 - b)`), which holds for sections of one vehicle.
+- **SC-001 test geometry**: the box bus's side windows run from 1.2 m to 2.25 m above the floor,
+  a low-floor city bus's band, and the bus in service has seat backs, air ducts under the roof and
+  riders (boxes of a person's size). A seat in the middle by the window gets about 14 % of the sky
+  from geometry, and about as much of the open light on screen with the light thrown back inside.

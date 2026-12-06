@@ -4,6 +4,7 @@
 use crate::core::cli::{parse_time, Args};
 use crate::core::domain::app::{wrap_deg, App};
 use crate::core::memory::texture_budget;
+use crate::core::situation::start_clock;
 use crate::core::startup::{fatal_message, window_renderer};
 use crate::frame::session;
 use crate::gameplay::career;
@@ -13,7 +14,6 @@ use crate::hud::nav;
 use crate::hud::start_menu as menu;
 use crate::output::{vanilla_cannot_open, Backend};
 use crate::settings;
-use crate::core::situation::start_clock;
 use crate::weather::ambience;
 use crate::weather::weather_setup::{initial_wetness, load_weather, precip_here, setup_sky};
 use crate::world::scene::World;

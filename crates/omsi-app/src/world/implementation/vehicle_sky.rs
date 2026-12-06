@@ -5,8 +5,8 @@
 use crate::world::domain::scene::World;
 use glam::{Mat4, Vec3};
 use omsi_render::{
-    BlockingSet, BlockingSlot, CouplingFace, Renderer, Scene, ShadingPath, ShadowCaster,
-    SkyImage, SlotClass, TextureId,
+    BlockingSet, BlockingSlot, CouplingFace, Renderer, Scene, ShadingPath, ShadowCaster, SkyImage,
+    SlotClass, TextureId,
 };
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -53,12 +53,18 @@ pub fn coupling_faces(def: &omsi_vehicle::Vehicle, k: usize, n: usize) -> Vec<Co
     let mut faces = Vec::new();
     if k > 0 {
         if let Some(c) = &def.coupling_front {
-            faces.push(CouplingFace { y: c.pos[1], front: true });
+            faces.push(CouplingFace {
+                y: c.pos[1],
+                front: true,
+            });
         }
     }
     if k + 1 < n {
         if let Some(c) = &def.coupling_back {
-            faces.push(CouplingFace { y: c.pos[1], front: false });
+            faces.push(CouplingFace {
+                y: c.pos[1],
+                front: false,
+            });
         }
     }
     faces
@@ -87,7 +93,11 @@ pub fn bake_body(
     for (i, &inst) in body.instances.iter().enumerate() {
         if !body.visible.get(i).copied().unwrap_or(false)
             || !renderer.instance_casts_shadow(scene, inst)
-            || body.ty.meshes.get(i).is_none_or(|m| m.data.indices.is_empty())
+            || body
+                .ty
+                .meshes
+                .get(i)
+                .is_none_or(|m| m.data.indices.is_empty())
         {
             continue;
         }
@@ -142,7 +152,11 @@ pub fn bake_body(
             .iter()
             .map(|s| s.as_ref().map(|s| blocking_slot(s, &image)))
             .collect();
-        let xf = body.mesh_transforms.get(*i).copied().unwrap_or(Mat4::IDENTITY);
+        let xf = body
+            .mesh_transforms
+            .get(*i)
+            .copied()
+            .unwrap_or(Mat4::IDENTITY);
         set.add_mesh(&body.ty.meshes[*i].data, xf, &slots);
     }
     for f in &body.coupling {
@@ -213,7 +227,11 @@ fn blocking_slot(
         },
     };
     BlockingSlot {
-        albedo: if matches!(class, SlotClass::Glass { .. }) { None } else { albedo },
+        albedo: if matches!(class, SlotClass::Glass { .. }) {
+            None
+        } else {
+            albedo
+        },
         class,
     }
 }

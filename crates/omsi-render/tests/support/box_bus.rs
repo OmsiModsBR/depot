@@ -14,8 +14,8 @@ pub const HALF_WIDTH: f32 = 1.25;
 pub const LENGTH: f32 = 8.0;
 pub const FLOOR: f32 = 0.4;
 pub const ROOF: f32 = 3.2;
-/// The side windows' band.
-pub const BAND: (f32, f32) = (1.4, 2.8);
+/// The side windows' band: a low-floor city bus's sill about 1.2 m above its floor.
+pub const BAND: (f32, f32) = (1.6, 2.65);
 /// The windscreen's bottom edge.
 pub const SCREEN: f32 = 1.2;
 
@@ -45,6 +45,9 @@ pub struct BoxBus {
     pub coupled: bool,
     /// The inside's colour (sRGB, every inside face).
     pub inside: [u8; 3],
+    /// What a city bus in service has inside besides its seat cushions: seat backs, air ducts
+    /// along the roof and passengers, seated and standing (boxes of a person's size).
+    pub fittings: bool,
 }
 
 impl Default for BoxBus {
@@ -64,6 +67,17 @@ impl Default for BoxBus {
             open_back: false,
             coupled: false,
             inside: [128, 128, 128],
+            fittings: false,
+        }
+    }
+}
+
+impl BoxBus {
+    /// A closed city bus in service (SC-001): the default bus with its fittings and riders.
+    pub fn city() -> Self {
+        BoxBus {
+            fittings: true,
+            ..Default::default()
         }
     }
 }
@@ -287,7 +301,48 @@ impl BoxBus {
                 y += 0.8;
             }
         }
-        drop(add);
+        if self.fittings {
+            // a back to every seat, at its rear edge
+            let mut y = -l + 1.0;
+            while y < l - 1.5 {
+                for (x0, x1) in [(-w + 0.1, -0.35), (0.35, w - 0.1)] {
+                    for m in cuboid(Vec3::new(x0, y, 0.9), Vec3::new(x1, y + 0.06, 1.55)) {
+                        add(m, &inside);
+                    }
+                }
+                y += 0.8;
+            }
+            // air ducts along both sides under the roof
+            for (x0, x1) in [(-w, -w + 0.4), (w - 0.4, w)] {
+                for m in cuboid(Vec3::new(x0, -l, ROOF - 0.3), Vec3::new(x1, l, ROOF)) {
+                    add(m, &inside);
+                }
+            }
+            // riders: seated (on a cushion, up to the head) and standing in the aisle
+            let seated = [
+                (-0.8, -1.4),
+                (-0.8, 1.0),
+                (0.8, -2.2),
+                (0.8, 1.8),
+                (-0.8, -3.0),
+            ];
+            for (x, y) in seated {
+                for m in cuboid(
+                    Vec3::new(x - 0.22, y + 0.06, 0.9),
+                    Vec3::new(x + 0.22, y + 0.4, 1.75),
+                ) {
+                    add(m, &inside);
+                }
+            }
+            for y in [-2.4, 0.9, 2.6] {
+                for m in cuboid(
+                    Vec3::new(-0.22, y, FLOOR),
+                    Vec3::new(0.22, y + 0.3, FLOOR + 1.72),
+                ) {
+                    add(m, &inside);
+                }
+            }
+        }
         if self.coupled {
             set.add_coupling(CouplingFace {
                 y: -l,

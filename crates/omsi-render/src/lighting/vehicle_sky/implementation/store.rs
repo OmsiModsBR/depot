@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! [0] records' offset R0   [1] record count   [2] cell words   [3] 0
-//! [4 .. 4 + cell words]    the types' cells, one word each (`pack_cell`), x fastest
+//! [4 .. 4 + cell words]    the types' cells, `CELL_WORDS` words each (`pack_cell`), x fastest
 //! [R0 .. R0 + 20 n]        records, 20 words each:
 //!                            0..11  world (render-origin relative) to grid coordinates:
 //!                                   three rows of (x, y, z, w), f32 bits; a cell's centre

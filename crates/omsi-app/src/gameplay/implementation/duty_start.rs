@@ -7,8 +7,8 @@
 //! Zitadellenweg, at the end of the road - is left out: the duty starts at the next one.
 
 use crate::core::cli::{parse_time, Args};
-use crate::gameplay::schedule;
 use crate::core::situation::start_clock;
+use crate::gameplay::schedule;
 use crate::world::scene::World;
 use glam::DVec3;
 use std::path::{Path, PathBuf};

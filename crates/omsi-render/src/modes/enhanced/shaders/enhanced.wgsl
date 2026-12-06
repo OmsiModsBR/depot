@@ -394,7 +394,12 @@ fn vehicle_sky_at(world: vec3<f32>, n: vec3<f32>, entry: u32) -> VehicleSky {
     let r1 = vec4<f32>(sky_word(r + 4u), sky_word(r + 5u), sky_word(r + 6u), sky_word(r + 7u));
     let r2 = vec4<f32>(sky_word(r + 8u), sky_word(r + 9u), sky_word(r + 10u), sky_word(r + 11u));
     let w4 = vec4<f32>(world, 1.0);
-    let g = vec3<f32>(dot(r0, w4), dot(r1, w4), dot(r2, w4)) - vec3<f32>(0.5);
+    // read one cell off the surface along its normal: the cells the surface cuts through mix both
+    // sides of it (under a floor is open air)
+    // (the rows are a cell's inverse long: the normal in grid units is them times a cell)
+    let cell = 1.0 / max(length(r0.xyz), 1e-6);
+    let lift = vec3<f32>(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n)) * cell;
+    let g = vec3<f32>(dot(r0, w4), dot(r1, w4), dot(r2, w4)) + lift - vec3<f32>(0.5);
     let fd = vec3<f32>(dims);
     if (any(g < vec3<f32>(-0.5)) || any(g > fd - vec3<f32>(0.5))) {
         return out;
@@ -406,6 +411,7 @@ fn vehicle_sky_at(world: vec3<f32>, n: vec3<f32>, entry: u32) -> VehicleSky {
     let off = vehicle_sky[r + 13u];
     var v = 0.0;
     var enc = 0.0;
+    var z2 = 0.0;
     var m = vec3<f32>(0.0);
     for (var c = 0u; c < 8u; c = c + 1u) {
         let o = vec3<u32>(c & 1u, (c >> 1u) & 1u, (c >> 2u) & 1u);
@@ -413,16 +419,22 @@ fn vehicle_sky_at(world: vec3<f32>, n: vec3<f32>, entry: u32) -> VehicleSky {
         let fo = vec3<f32>(o);
         let wv = mix(vec3<f32>(1.0) - f, f, fo);
         let w = wv.x * wv.y * wv.z;
-        let word = vehicle_sky[off + q.x + dims.x * (q.y + dims.y * q.z)];
-        v = v + w * f32(word & 255u) / 255.0;
-        enc = enc + w * f32((word >> 8u) & 63u) / 63.0;
-        let mq = vec3<f32>(f32((word >> 14u) & 63u), f32((word >> 20u) & 63u), f32((word >> 26u) & 63u));
-        m = m + w * (mq - vec3<f32>(31.0)) / 62.0;
+        // two words a cell (`pack_cell`)
+        let at = off + 2u * (q.x + dims.x * (q.y + dims.y * q.z));
+        let w0 = vehicle_sky[at];
+        let w1 = vehicle_sky[at + 1u];
+        v = v + w * f32(w0 & 4095u) / 4095.0;
+        enc = enc + w * f32((w0 >> 12u) & 255u) / 255.0;
+        z2 = z2 + w * (f32(w0 >> 20u) / 4095.0 * 1.5 - 0.5);
+        let mq = vec3<f32>(f32(w1 & 1023u), f32((w1 >> 10u) & 1023u), f32((w1 >> 20u) & 1023u));
+        m = m + w * (mq - vec3<f32>(511.0)) / 1022.0;
     }
     // the grid's axes in the world, a cell long each
-    let cell = 1.0 / max(length(r0.xyz), 1e-6);
     let mw = (r0.xyz * m.x + r1.xyz * m.y + r2.xyz * m.z) * cell;
-    let vn = clamp(v + 2.0 * dot(mw, n), 0.0, 1.0);
+    // the open share seen by the face: the first band plus the second's zonal term round the
+    // vehicle's up axis (`Cell`)
+    let nz = dot(n, r2.xyz) * cell;
+    let vn = clamp(v + 2.0 * dot(mw, n) + 1.25 * z2 * (1.5 * nz * nz - 0.5), 0.0, 1.0);
     out.e = sh_irradiance(safe_normal(n + 2.0 * mw)) * vn;
     out.open = vn;
     out.inside = smoothstep(0.7, 0.95, enc);
@@ -1228,6 +1240,9 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let surround = enh.fog_color.rgb * (0.25 / 0.9);
         let open = smoothstep(-0.05, 0.35, r.z);
         env = mix(surround, env, mix(open, 1.0, 0.25));
+        // inside a vehicle the probe's sky shows only through its glass and openings (an
+        // envmap's photo above is the model's own and stays as the vanilla picture lays it)
+        env = env * mix(1.0, vsky.open, vsky.inside);
     }
     // what the SSAO darkens, it also keeps reflections out of
     let spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);

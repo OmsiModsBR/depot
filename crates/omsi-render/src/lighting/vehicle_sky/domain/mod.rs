@@ -332,42 +332,62 @@ pub struct SkyVolume {
     /// Side of a cell (m).
     pub cell: f32,
     pub dims: [u32; 3],
-    /// One packed word per cell (`pack_cell`), x fastest, then y, then z.
+    /// [`CELL_WORDS`] packed words per cell (`pack_cell`), x fastest, then y, then z.
     pub cells: Vec<u32>,
     pub bounce: BounceModel,
 }
 
 /// One cell's values: `v` the share of directions open to the sky (glass counting by what
 /// it lets through), `enclosure` the share closed when glass counts as closed, `m` the mean
-/// of the open directions (`(1/4π) ∫ open ω dω`, length at most one half).
+/// of the open directions (`(1/4π) ∫ open ω dω`, length at most one half) and `z2` the mean
+/// of the open share times the second Legendre polynomial of the direction's height
+/// (`(1/4π) ∫ open P2(ω.z) dω`, -0.5 to 1).
+///
+/// `v`, `m` and `z2` are the open share projected on the first spherical harmonics plus the
+/// zonal one of the second band round the vehicle's up axis: a face of normal `n` sees
+/// `v + 2 m·n + 5/4 z2 P2(n.z)` of the sky. Without `z2` a window band round the inside
+/// reads up to half as bright again on a face looking up.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Cell {
     pub v: f32,
     pub enclosure: f32,
     pub m: Vec3,
+    pub z2: f32,
 }
 
+/// Packed words per cell.
+pub const CELL_WORDS: usize = 2;
 /// Bits of `m`'s components in a packed cell.
-const M_BITS: u32 = 6;
+const M_BITS: u32 = 10;
 const M_MAX: f32 = ((1 << (M_BITS - 1)) - 1) as f32;
+const M_MASK: u32 = (1 << M_BITS) - 1;
+/// Bits of `v`, `enclosure` and `z2`.
+const V_MAX: f32 = 4095.0;
+const E_MAX: f32 = 255.0;
+const Z2_MAX: f32 = 4095.0;
 
-/// A cell as one word: bits 0-7 `v`, 8-13 `enclosure`, then `m.x`, `m.y`, `m.z` in 6 bits
-/// each (signed, ±0.5 as ±31).
-pub fn pack_cell(c: Cell) -> u32 {
-    let v = (c.v.clamp(0.0, 1.0) * 255.0).round() as u32;
-    let e = (c.enclosure.clamp(0.0, 1.0) * 63.0).round() as u32;
+/// A cell as two words: the first `v` in bits 0-11, `enclosure` in 12-19 and `z2` in 20-31
+/// (-0.5 to 1); the second `m.x`, `m.y`, `m.z` in 10 bits each (signed, ±0.5 as ±511).
+pub fn pack_cell(c: Cell) -> [u32; CELL_WORDS] {
+    let v = (c.v.clamp(0.0, 1.0) * V_MAX).round() as u32;
+    let e = (c.enclosure.clamp(0.0, 1.0) * E_MAX).round() as u32;
+    let z = ((c.z2.clamp(-0.5, 1.0) + 0.5) / 1.5 * Z2_MAX).round() as u32;
     let q = |x: f32| ((x.clamp(-0.5, 0.5) * 2.0 * M_MAX).round() + M_MAX) as u32;
-    v | e << 8 | q(c.m.x) << 14 | q(c.m.y) << 20 | q(c.m.z) << 26
+    [
+        v | e << 12 | z << 20,
+        q(c.m.x) | q(c.m.y) << M_BITS | q(c.m.z) << (2 * M_BITS),
+    ]
 }
 
 /// The inverse of [`pack_cell`] (to its resolution; the shader's decoding, for the tests).
 #[cfg(feature = "test-support")]
-pub fn unpack_cell(w: u32) -> Cell {
-    let dq = |s: u32| (((w >> s) & 63) as f32 - M_MAX) / (2.0 * M_MAX);
+pub fn unpack_cell(w: [u32; CELL_WORDS]) -> Cell {
+    let dq = |s: u32| (((w[1] >> s) & M_MASK) as f32 - M_MAX) / (2.0 * M_MAX);
     Cell {
-        v: (w & 255) as f32 / 255.0,
-        enclosure: ((w >> 8) & 63) as f32 / 63.0,
-        m: Vec3::new(dq(14), dq(20), dq(26)),
+        v: (w[0] & 4095) as f32 / V_MAX,
+        enclosure: ((w[0] >> 12) & 255) as f32 / E_MAX,
+        m: Vec3::new(dq(0), dq(M_BITS), dq(2 * M_BITS)),
+        z2: (w[0] >> 20) as f32 / Z2_MAX * 1.5 - 0.5,
     }
 }
 

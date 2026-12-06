@@ -2450,7 +2450,12 @@ impl Player {
                 },
                 &paths,
             );
-            for (k, (t, r)) in v.trailers.iter().zip(self.trailer_renders.iter_mut()).enumerate() {
+            for (k, (t, r)) in v
+                .trailers
+                .iter()
+                .zip(self.trailer_renders.iter_mut())
+                .enumerate()
+            {
                 r.sky_record = bake_body(
                     renderer,
                     scene,
@@ -2466,7 +2471,12 @@ impl Player {
             }
         }
         if let Some(rec) = self.render.sky_record {
-            renderer.set_vehicle_sky_pose(scene, rec, self.vehicle.position, self.vehicle.body_rotation());
+            renderer.set_vehicle_sky_pose(
+                scene,
+                rec,
+                self.vehicle.position,
+                self.vehicle.body_rotation(),
+            );
         }
         for (t, r) in self.vehicle.trailers.iter().zip(&self.trailer_renders) {
             if let Some(rec) = r.sky_record {

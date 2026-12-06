@@ -42,11 +42,13 @@ struct Ray {
 struct Raw {
     v: f32,
     m: Vec3,
+    z2: f32,
     enclosure: f32,
-    /// Through the coupling faces: the share and the mean direction, waiting for the
-    /// neighbour's inside visibility.
+    /// Through the coupling faces: the share, the mean direction and the zonal term,
+    /// waiting for the neighbour's inside visibility.
     vj: f32,
     mj: Vec3,
+    z2j: f32,
     solid: bool,
 }
 
@@ -210,12 +212,15 @@ impl Tracer<'_> {
             if ray.transmission <= 0.0 {
                 continue;
             }
+            let p2 = 1.5 * d.z * d.z - 0.5;
             if ray.joint {
                 raw.vj += ray.transmission;
                 raw.mj += d * ray.transmission;
+                raw.z2j += p2 * ray.transmission;
             } else {
                 raw.v += ray.transmission;
                 raw.m += d * ray.transmission;
+                raw.z2 += p2 * ray.transmission;
                 if !ray.glass {
                     open_geo += 1;
                 }
@@ -224,8 +229,10 @@ impl Tracer<'_> {
         let n = RAYS as f32;
         raw.v /= n;
         raw.m /= n;
+        raw.z2 /= n;
         raw.vj /= n;
         raw.mj /= n;
+        raw.z2j /= n;
         raw.enclosure = 1.0 - open_geo as f32 / n;
         raw.solid = raw.v <= 0.0 && raw.vj <= 0.0 && back * 5 > RAYS * 3;
         raw
@@ -327,6 +334,7 @@ pub fn bake(set: &BlockingSet) -> Result<SkyVolume, BakeError> {
     for r in raw.iter_mut() {
         r.v = (r.v + s * r.vj).min(1.0);
         r.m += r.mj * s;
+        r.z2 += r.z2j * s;
     }
     let bounce = BounceModel {
         rho: if bounce_parts.rho_area > 0.0 {
@@ -340,11 +348,12 @@ pub fn bake(set: &BlockingSet) -> Result<SkyVolume, BakeError> {
     };
     let cells = raw
         .iter()
-        .map(|r| {
+        .flat_map(|r| {
             pack_cell(Cell {
                 v: r.v,
                 enclosure: r.enclosure,
                 m: r.m,
+                z2: r.z2,
             })
         })
         .collect();
@@ -391,9 +400,11 @@ fn fill_solids(raw: &mut [Raw], dims: [u32; 3]) {
                         }
                         sum.v += o.v;
                         sum.m += o.m;
+                        sum.z2 += o.z2;
                         sum.enclosure += o.enclosure;
                         sum.vj += o.vj;
                         sum.mj += o.mj;
+                        sum.z2j += o.z2j;
                         n += 1.0;
                     }
                     if n > 0.0 {
@@ -402,9 +413,11 @@ fn fill_solids(raw: &mut [Raw], dims: [u32; 3]) {
                             Raw {
                                 v: sum.v / n,
                                 m: sum.m / n,
+                                z2: sum.z2 / n,
                                 enclosure: sum.enclosure / n,
                                 vj: sum.vj / n,
                                 mj: sum.mj / n,
+                                z2j: sum.z2j / n,
                                 solid: false,
                             },
                         ));
@@ -452,9 +465,11 @@ impl Grid<'_> {
             let r = self.raw[i];
             out.v += r.v * w;
             out.m += r.m * w;
+            out.z2 += r.z2 * w;
             out.enclosure += r.enclosure * w;
             out.vj += r.vj * w;
             out.mj += r.mj * w;
+            out.z2j += r.z2j * w;
         }
         out
     }

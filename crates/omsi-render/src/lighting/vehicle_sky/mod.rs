@@ -8,7 +8,9 @@ pub mod implementation;
 pub mod interface;
 
 #[cfg(feature = "test-support")]
-pub use domain::{pack_cell, unpack_cell, Cell, CELL, MARGIN, MAX_CELLS, RAYS, SUN_DIRS};
+pub use domain::{
+    pack_cell, unpack_cell, Cell, CELL, CELL_WORDS, MARGIN, MAX_CELLS, RAYS, SUN_DIRS,
+};
 pub use domain::{
     BakeError, BlockingSet, BlockingSlot, BounceModel, CouplingFace, SkyImage, SkyVolume,
     SlotClass, BAKE_VERSION,

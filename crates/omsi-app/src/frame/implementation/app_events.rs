@@ -32,22 +32,22 @@ pub use crate::frame::domain::timetable::timetable_rows;
 
 use crate::core::app::{App, FrozenMirrors};
 use crate::core::startup::process_cpu_seconds;
-use crate::hud::describe;
-use crate::gameplay::diagnostics::{log_physics, standing_reasons};
 use crate::frame::quit;
 use crate::frame::session;
+use crate::gameplay::diagnostics::{log_physics, standing_reasons};
 use crate::gameplay::humans;
 use crate::gameplay::traffic;
 use crate::gameplay::traffic_link::{lay_down_poles, traffic_inputs};
 use crate::hud;
+use crate::hud::describe;
 use crate::hud::nav;
 use crate::hud::{info_bar, InfoData, InfoMode};
-use crate::world::lights;
 use crate::output::{render_mirrors, Backend, ORBIT_DEFAULT, ORBIT_MAX, ORBIT_MIN};
 use crate::weather::puddles;
 use crate::weather::weather_setup::{
     apply_weather, debug_sound_every, road_wetness, street_condition, weather_lighting,
 };
+use crate::world::lights;
 use glam::{DVec3, Vec3};
 use omsi_render::Camera;
 use std::time::Instant;
@@ -1803,7 +1803,10 @@ impl ApplicationHandler for App {
                     // (the light the player's bus lets in, for its riders)
                     h.sky_records.insert(
                         crate::gameplay::humans::BusId::Player,
-                        self.player.as_ref().map(|p| p.sky_bodies()).unwrap_or_default(),
+                        self.player
+                            .as_ref()
+                            .map(|p| p.sky_bodies())
+                            .unwrap_or_default(),
                     );
                     // (and the vehicles the player placed and left, with their riders)
                     h.set_placed_buses(self.placed.iter().map(|q| (q.uid, &q.vehicle)));
@@ -4317,4 +4320,3 @@ impl App {
         self.on_left(state == ElementState::Pressed)
     }
 }
-
