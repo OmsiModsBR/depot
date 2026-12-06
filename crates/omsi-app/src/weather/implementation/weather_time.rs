@@ -1,7 +1,7 @@
 //! Changing the weather (by hand, the cycle, METAR) and the clock (real-time sync, jumps).
 
 use crate::core::app::App;
-use crate::weather::weather_setup::load_weather;
+use crate::weather::weather_setup::{load_weather, CustomWeather};
 
 impl App {
     /// Change the weather in force by hand: `f` changes a copy of it, which takes the place of
@@ -201,6 +201,14 @@ impl App {
             let c = &self.clock;
             let time = crate::weather::storm::storm_time(c.year, c.day_of_year, c.time);
             self.storm.advance(w, time, secs);
+            // (a storm set by hand stands over the camera, to be seen at once)
+            let by_hand = CustomWeather::parse(&w.path.to_string_lossy()).is_some();
+            if let Some(cam) = self.camera.as_ref().filter(|_| by_hand) {
+                if !self.storm.is_anchored() {
+                    let camera = [cam.position.x, cam.position.y];
+                    self.storm.anchor_over(time, camera, self.cloud_drift);
+                }
+            }
             let here = self
                 .camera
                 .as_ref()

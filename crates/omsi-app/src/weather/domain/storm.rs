@@ -9,6 +9,10 @@
 //! and gives way to the next one somewhere else in its ninth. A slot the weather no longer
 //! asks for (or a storm just begun) fades out (in) over `PRESENCE_SECS`: no cell appears or
 //! vanishes at once.
+//!
+//! A storm set by hand (the manual weather) puts slot 0's cell over the camera, just grown
+//! (`Storm::anchor_over`): its rain and lightning can be seen at once, rather than after a
+//! search through the 120 km square.
 
 use omsi_content::weather::{CloudKind, Weather};
 use omsi_geometry::util::smoothstep;
@@ -99,6 +103,8 @@ pub struct Storm {
     presence: [f32; MAX_CELLS],
     /// The game time of the last `advance` (None before the first).
     last: Option<f64>,
+    /// Slot 0's cell put over the camera by hand, and the storm (seed) it is for.
+    anchor: Option<(u32, StormCell)>,
 }
 
 impl Storm {
@@ -138,6 +144,45 @@ impl Storm {
             }
         }
         self.count = count as u8;
+        self.keep_anchor();
+    }
+
+    /// Put slot 0's cell over the camera (world position, m) at game time `time`, just grown,
+    /// for the rest of its life: it then grows old and dissolves where it stands, drifting
+    /// with the clouds, and the slot's next cell is born elsewhere as any other. `drift` is
+    /// the clouds' drift. Nothing for a weather without a storm.
+    pub fn anchor_over(&mut self, time: f64, camera: [f64; 2], drift: [f64; 2]) {
+        if self.cover == 0 {
+            return;
+        }
+        let d = drift_metres(drift);
+        let mut c = cell(self.seed, 0, time, self.base);
+        c.centre = [
+            (camera[0] + d[0]).rem_euclid(STORM_TILE),
+            (camera[1] + d[1]).rem_euclid(STORM_TILE),
+        ];
+        // (grown at once: the end of its first fifth)
+        c.born = time - 0.2 * c.life as f64;
+        self.anchor = Some((self.seed, c));
+        self.keep_anchor();
+    }
+
+    /// Whether this storm's slot 0 has been put over the camera (`anchor_over`).
+    pub fn is_anchored(&self) -> bool {
+        self.anchor.is_some_and(|(seed, _)| seed == self.seed)
+    }
+
+    /// Slot 0's cell while the cell put over the camera has not given way: the slot's own
+    /// cells born before it ended are left out, so none pops up when it is gone.
+    fn keep_anchor(&mut self) {
+        let Some((seed, a)) = self.anchor else {
+            return;
+        };
+        if seed != self.seed {
+            self.anchor = None;
+        } else if self.count > 0 && self.cells[0].born < a.born + a.life as f64 {
+            self.cells[0] = a;
+        }
     }
 
     /// The cells within `reach` of the camera (world position, m), nearest first, into
