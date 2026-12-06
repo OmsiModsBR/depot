@@ -1817,11 +1817,11 @@ impl Traffic {
     /// pixels in the picture (see [`Viewer::tiny`]): else a long straight road in sight all
     /// the way back to the start of the network got no new cars while the player looked.
     pub fn may_arrive(&self, world: &World, p: DVec3) -> bool {
-        self.may_appear(world, p)
-            || self.viewer.is_some_and(|v| {
-                let d = (p - v.pos).length();
-                d >= NEAR_HIDE && v.tiny(d, CAR_FRONT)
-            })
+        // (the size first: it costs nothing, the lines of sight do)
+        self.viewer.is_some_and(|v| {
+            let d = (p - v.pos).length();
+            d >= NEAR_HIDE && v.tiny(d, CAR_FRONT)
+        }) || self.may_appear(world, p)
     }
 
     /// The world is still being built (the first populate, the first seconds): vehicles
