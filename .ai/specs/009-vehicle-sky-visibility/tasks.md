@@ -1,0 +1,108 @@
+---
+description: "Tasks for sky light inside vehicles in Enhanced"
+---
+
+# Tasks: Sky light inside vehicles in Enhanced
+
+**Input**: design documents in `.ai/specs/009-vehicle-sky-visibility/` ([plan](plan.md),
+[spec](spec.md), [research](research.md), [data model](data-model.md),
+[quickstart](quickstart.md), [contracts](contracts/))
+
+**Tests**: requested by the spec (SC-001, SC-003, SC-004, SC-007 automated; the rest in game, see
+[quickstart](quickstart.md)) and by the constitution (principle VI: tests in each crate's
+`tests/`, never in `src/`). GPU tests run on lavapipe as the existing `crates/omsi-render/tests/*.rs`
+do.
+
+## Format: `[ID] [P?] [Story] [ph N] Description`
+
+- **[P]**: can run in parallel
+- **[Story]**: US1..US3 of the spec
+- **[ph N]**: the plan's delivery phase (P1 `feat/enhanced-vehicle-sky`, P2
+  `feat/enhanced-vehicle-sky-all`, P3 `feat/vehicle-sky-cache`, P4 `feat/enhanced-gtao`, P5
+  `docs/vehicle-sky-results`)
+
+## Path conventions
+
+Renderer `crates/omsi-render/src/`, its tests `crates/omsi-render/tests/`; app
+`crates/omsi-app/src/`, its tests `crates/omsi-app/tests/`.
+
+---
+
+## Phase 1: Setup
+
+- [ ] T001 [ph 1] Record the baseline: start-up time to drive and uncapped fps at the reference spot
+  (Desafio, NEOMAN V3 cab, 12:00, Overcast and clear) with the maintainer; screenshots Q1/Q3/Q4 as
+  "before" in the project files.
+- [ ] T002 [P] [ph 1] Synthetic test vehicles in `crates/omsi-render/tests/support/box_bus.rs`: box
+  bus with glass band and seats, open-roof variant, opaque-glass variant, articulated pair.
+
+## Phase 2: Foundational
+
+- [ ] T003 [ph 1] Create the `lighting/vehicle_sky/` package (domain, interface, implementation) with
+  `BlockingSet`, `SkyVolume`, `BounceModel`, `VolumeRecord` (data-model.md).
+- [ ] T004 [ph 1] Blocking set from the meshes and slots via `shadow_caster`, including glass
+  transmission and cut-out coverage (R-3); test in `tests/vehicle_sky_bake.rs` (classification).
+- [ ] T005 [ph 1] Bake on `TriTree`: grid (R-2), 96 rotated Fibonacci rays, glass transmission
+  products, inside-solid fill (R-4); tests of quickstart `vehicle_sky_bake` (box, under-seat,
+  opaque glass, open roof, outside cell, broken input).
+- [ ] T006 [ph 1] Coupling face rule (R-5); articulated pair test.
+- [ ] T007 [ph 1] Bounce model: inside area, reflectance from texture means, sun table of 64
+  directions, sky share (R-6); test that a white inside gives more bounce than a dark one and a
+  sun facing the windows more than one facing the roof.
+- [ ] T008 [ph 1] Storage buffer packing and store (`register_type`, `set_pose`, `record_of`,
+  `upload`) per contracts/gpu-vehicle-sky.md; packing round-trip test.
+
+## Phase 3: User Story 1 - The player's bus inside (P1) 🎯 MVP
+
+- [ ] T009 [US1] [ph 1] Group 0 binding and per-instance record index in `shader.wgsl` and the
+  Enhanced pipelines only; Vanilla+ layout unchanged.
+- [ ] T010 [US1] [ph 1] `vehicle_sky_at` and `vehicle_bounce` in `enhanced.wgsl`; ambient term uses
+  them; remove `CAB_AMBIENT`, `cab_e`, the `0.6 * in_cab` mix and the 35 % AO cut; misted-glass veil
+  uses the volume (R-10).
+- [ ] T011 [US1] [ph 1] `omsi-app` `upload_vehicle` for the player's vehicle and its sections hands
+  the blocking set to the bake before the first frame; pose per frame; drivers get the record.
+- [ ] T012 [US1] [ph 1] GPU test `tests/vehicle_sky_render.rs`: SC-001 ratio, SC-003 sun patch and
+  roof, SC-004 ordering.
+- [ ] T013 [US1] [ph 1] Golden Vanilla+/Vanilla unchanged (SC-007); `cargo test --workspace`.
+- [ ] T014 [US1] [ph 1] Measure load time and fps (Q6) against T001; CHANGELOG line; PR.
+
+## Phase 4: User Story 2 - Every vehicle (P2)
+
+- [ ] T015 [US2] [ph 2] Bake every vehicle type on the worker pool after prefetch; types shared;
+  `Pending`/`Failed` instances without a record (FR-009).
+- [ ] T016 [US2] [ph 2] Riders (passengers) take the record of the vehicle they are in; leaving the
+  bus drops it.
+- [ ] T017 [US2] [ph 2] Release and compaction of the buffer; test with many types registered and
+  released.
+- [ ] T018 [US2] [ph 2] No-stall check: frame time log while 10 new types bake (SC-005); quickstart
+  Q7; CHANGELOG; PR.
+
+## Phase 5: Cache (optional)
+
+- [ ] T019 [ph 3] Only if the maintainer asks or T014 misses the 0.5 s gate: disk cache keyed by the
+  model files' hash and the bake version, in the user's Depot folder; corrupt files ignored and
+  rebuilt.
+
+## Phase 6: User Story 3 - Scenery soft shade (P3)
+
+- [ ] T020 [US3] [ph 4] GTAO with bent normals at half resolution, radius up to 4 m, for Enhanced
+  only; Vanilla+ keeps SSAO (R-11).
+- [ ] T021 [US3] [ph 4] Enhanced ambient uses the GTAO bent normal the way the vehicle volume's is
+  used; GPU test of a shelter (SC-008).
+- [ ] T022 [US3] [ph 4] Performance measured and justified (principle VII); quickstart Q8; PR.
+
+## Phase 7: Polish
+
+- [ ] T023 [ph 5] In-game quickstart Q1-Q9 with the maintainer; results in plan.md; SC ticks.
+- [ ] T024 [ph 5] Remove any code left unused by the removal of the cab rule (principle X);
+  documentation in `docs/` of the Enhanced lighting updated.
+
+## Dependencies & execution order
+
+T001-T002 → T003 → T004 → T005 → (T006, T007, T008 in parallel) → T009 → T010 → T011 → T012-T014
+(P1). P2 (T015-T018) after P1. P3 optional after P1. P4 (T020-T022) after P1. P5 last.
+
+## Implementation strategy
+
+MVP = P1 (US1): the player's vehicle, which fills most of the picture. Ship, check Q1-Q6 in game,
+then P2. P4 is independent of P2 and can come earlier if the maintainer prefers.
