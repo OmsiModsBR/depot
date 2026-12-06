@@ -133,7 +133,6 @@ fn the_pavement_under_a_shelter_roof_is_half_a_stop_darker_than_the_open() {
     let under = brightness(&img, Vec3::new(0.0, 0.3, 0.0));
     let patch = brightness(&img, Vec3::new(4.0, 0.0, 0.01));
     let open = brightness(&img, Vec3::new(-4.0, 0.0, 0.0));
-    eprintln!("DBG under {under} patch {patch} open {open}");
     assert!(
         patch < open,
         "the ladder reads in order: patch {patch}, open {open}"
