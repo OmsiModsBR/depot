@@ -1603,6 +1603,7 @@ impl Humans {
             give_change_all: false,
             ticket_key: "T".into(),
             eye: None,
+            sky_records: Default::default(),
             center: DVec3::ZERO,
             message: None,
             tick_stats: (0, 0.0, 0.0),
@@ -5198,9 +5199,20 @@ impl Humans {
                 0.0
             };
             p.lit += (lit_to - p.lit) * (sdt / 0.4).min(1.0);
+            // (riders in the light their bus lets in: the record of the body they are in)
+            let sky = match p.place {
+                Place::Bus(bus, _) => self.sky_records.get(&bus).and_then(|bodies| {
+                    bodies
+                        .iter()
+                        .min_by(|a, b| a.0.distance_squared(at).total_cmp(&b.0.distance_squared(at)))
+                        .map(|b| b.1)
+                }),
+                Place::Ground => None,
+            };
             for (_, inst) in &p.meshes {
                 renderer.set_transform(scene, *inst, at, xf);
                 renderer.set_interior(scene, *inst, p.lit * 0.5);
+                renderer.set_sky_record(scene, *inst, sky);
             }
             if self.avatar_hidden.contains_key(&p.id)
                 && omsi_cfg::flags::DEBUG_FOOT.is_set()

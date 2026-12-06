@@ -12830,6 +12830,7 @@ impl World {
             hidden: false,
             interior_lamps: std::cell::Cell::new(None),
             interior_blocks: std::cell::OnceCell::new(),
+            sky_record: None,
         }
     }
 

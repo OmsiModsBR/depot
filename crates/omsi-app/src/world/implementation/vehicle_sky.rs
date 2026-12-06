@@ -1,0 +1,229 @@
+//! The vehicles' sky volumes (Enhanced, spec 009): a vehicle's meshes as they stand, each
+//! material slot by how it casts the sun's shadow, handed to the renderer's bake; the volume
+//! registered under the vehicle type and its textures, and one record per vehicle body.
+
+use crate::world::domain::scene::World;
+use glam::{Mat4, Vec3};
+use omsi_render::{
+    BlockingSet, BlockingSlot, CouplingFace, Renderer, Scene, ShadingPath, ShadowCaster,
+    SkyImage, SlotClass, TextureId,
+};
+use rayon::prelude::*;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The side a texture is thinned to for the bake: its texels a few centimetres across on a
+/// pane, far finer than the volume's cells.
+const IMAGE_SIDE: u32 = 128;
+
+/// One body of a vehicle (the vehicle, or a coupled section of it) as it stands.
+pub struct SkyBody<'a> {
+    pub ty: &'a omsi_sim::VehicleType,
+    /// Each mesh's transform in the body's frame.
+    pub mesh_transforms: &'a [Mat4],
+    /// Each mesh's visibility.
+    pub visible: Vec<bool>,
+    /// Each mesh's instance.
+    pub instances: &'a [usize],
+    /// The faces it is coupled to its neighbours at.
+    pub coupling: Vec<CouplingFace>,
+}
+
+/// Whether the renderer draws the vehicles' sky volumes (Enhanced only).
+pub fn sky_volumes_on(renderer: &Renderer) -> bool {
+    renderer.options.path == ShadingPath::Hdr
+}
+
+impl World {
+    /// The file each vehicle texture on the GPU was read from.
+    pub fn vehicle_texture_paths(&self) -> HashMap<TextureId, PathBuf> {
+        self.vehicle_textures
+            .lock()
+            .iter()
+            .map(|(p, (id, _))| (*id, p.clone()))
+            .collect()
+    }
+}
+
+/// The coupling faces of body `k` of `n` coupled bodies: the front of every body after the
+/// first, the back of every body before the last.
+pub fn coupling_faces(def: &omsi_vehicle::Vehicle, k: usize, n: usize) -> Vec<CouplingFace> {
+    let mut faces = Vec::new();
+    if k > 0 {
+        if let Some(c) = &def.coupling_front {
+            faces.push(CouplingFace { y: c.pos[1], front: true });
+        }
+    }
+    if k + 1 < n {
+        if let Some(c) = &def.coupling_back {
+            faces.push(CouplingFace { y: c.pos[1], front: false });
+        }
+    }
+    faces
+}
+
+/// The slot's textures (diffuse, transparency map with its alpha flag) as files.
+struct SlotFiles {
+    caster: ShadowCaster,
+    colour: [f32; 4],
+    diffuse: Option<Option<PathBuf>>,
+    transmap: Option<(Option<PathBuf>, bool)>,
+}
+
+/// Bake body `body`'s volume and register it; a record of it for the body, or None (the
+/// failure logged: the body is drawn in the open sky's light). `paths`: the files of the
+/// vehicle textures (`World::vehicle_texture_paths`).
+pub fn bake_body(
+    renderer: &Renderer,
+    scene: &mut Scene,
+    body: &SkyBody,
+    paths: &HashMap<TextureId, PathBuf>,
+) -> Option<u32> {
+    let started = std::time::Instant::now();
+    // each drawn mesh's slots, as files
+    let mut meshes: Vec<(usize, Vec<Option<SlotFiles>>)> = Vec::new();
+    for (i, &inst) in body.instances.iter().enumerate() {
+        if !body.visible.get(i).copied().unwrap_or(false)
+            || !renderer.instance_casts_shadow(scene, inst)
+            || body.ty.meshes.get(i).is_none_or(|m| m.data.indices.is_empty())
+        {
+            continue;
+        }
+        let Some(instance) = scene.instances.get(inst) else {
+            continue;
+        };
+        let slots = instance
+            .materials
+            .iter()
+            .map(|&mat| {
+                let caster = renderer.material_shadow_caster(scene, mat)?;
+                let m = scene.materials.get(mat)?;
+                Some(SlotFiles {
+                    caster,
+                    colour: m.color,
+                    diffuse: m.texture.map(|t| paths.get(&t).cloned()),
+                    transmap: m.transmap.map(|(t, a)| (paths.get(&t).cloned(), a)),
+                })
+            })
+            .collect();
+        meshes.push((i, slots));
+    }
+    // the textures, read once each, side by side
+    let mut files: Vec<PathBuf> = meshes
+        .iter()
+        .flat_map(|(_, s)| s.iter().flatten())
+        .flat_map(|s| {
+            [
+                s.diffuse.clone().flatten(),
+                s.transmap.as_ref().and_then(|t| t.0.clone()),
+            ]
+        })
+        .flatten()
+        .collect();
+    files.sort();
+    files.dedup();
+    let images: HashMap<PathBuf, Option<Arc<SkyImage>>> = files
+        .par_iter()
+        .map(|p| {
+            let img = omsi_texture::decode_file(p)
+                .map(|i| Arc::new(SkyImage::thinned(i.width, i.height, &i.rgba, IMAGE_SIDE)));
+            if let Err(e) = &img {
+                log::warn!("vehicle sky: {e}: the slot is taken by its material alone");
+            }
+            (p.clone(), img.ok())
+        })
+        .collect();
+    let image = |p: &Option<PathBuf>| p.as_ref().and_then(|p| images.get(p).cloned().flatten());
+    let mut set = BlockingSet::new();
+    for (i, slots) in &meshes {
+        let slots: Vec<Option<BlockingSlot>> = slots
+            .iter()
+            .map(|s| s.as_ref().map(|s| blocking_slot(s, &image)))
+            .collect();
+        let xf = body.mesh_transforms.get(*i).copied().unwrap_or(Mat4::IDENTITY);
+        set.add_mesh(&body.ty.meshes[*i].data, xf, &slots);
+    }
+    for f in &body.coupling {
+        set.add_coupling(*f);
+    }
+    let key = volume_key(body.ty, &files);
+    let ty = match renderer.vehicle_sky_type(scene, key) {
+        Some(t) => t,
+        None => match omsi_render::bake_vehicle_sky(&set) {
+            Ok(v) => {
+                log::info!(
+                    "vehicle sky: {} baked, {} triangles, {} x {} x {} cells of {:.2} m, {} textures, in {:.0} ms",
+                    body.ty.def.path.display(),
+                    set.triangles(),
+                    v.dims[0],
+                    v.dims[1],
+                    v.dims[2],
+                    v.cell,
+                    files.len(),
+                    started.elapsed().as_secs_f64() * 1000.0
+                );
+                renderer.register_vehicle_sky(scene, key, Arc::new(v))
+            }
+            Err(e) => {
+                log::warn!(
+                    "vehicle sky: {}: {e}; drawn in the open sky's light",
+                    body.ty.def.path.display()
+                );
+                return None;
+            }
+        },
+    };
+    let rec = renderer.add_vehicle_sky_record(scene, ty)?;
+    for &inst in body.instances {
+        renderer.set_sky_record(scene, inst, Some(rec));
+    }
+    Some(rec)
+}
+
+fn blocking_slot(
+    s: &SlotFiles,
+    image: &impl Fn(&Option<PathBuf>) -> Option<Arc<SkyImage>>,
+) -> BlockingSlot {
+    let rgb = Vec3::new(s.colour[0], s.colour[1], s.colour[2]);
+    // the diffuse texture's mean times the material's colour; none for a texture that
+    // could not be read (left out of the inside's reflectance, nothing made up)
+    let albedo = match &s.diffuse {
+        None => Some(rgb),
+        Some(p) => image(p).map(|img| img.mean_linear_rgb() * rgb),
+    };
+    let diffuse = s.diffuse.clone().flatten();
+    // the coverage: the transparency map's alpha where it has one (a map without alpha
+    // covers everything), else the diffuse texture's
+    let (coverage, covers_all) = match &s.transmap {
+        Some((p, true)) => (image(p), false),
+        Some((_, false)) => (None, true),
+        None => (image(&diffuse), false),
+    };
+    let class = match s.caster {
+        ShadowCaster::Solid => SlotClass::Solid,
+        ShadowCaster::CutOut => SlotClass::CutOut {
+            coverage: if covers_all { None } else { coverage },
+        },
+        ShadowCaster::Glass => SlotClass::Glass {
+            tint: image(&diffuse),
+            alpha: if covers_all { None } else { coverage },
+            colour: s.colour,
+        },
+    };
+    BlockingSlot {
+        albedo: if matches!(class, SlotClass::Glass { .. }) { None } else { albedo },
+        class,
+    }
+}
+
+/// The key a type's volume is shared under: its file, the textures the bake read and the
+/// bake's version.
+fn volume_key(ty: &omsi_sim::VehicleType, files: &[PathBuf]) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    ty.def.path.hash(&mut h);
+    files.hash(&mut h);
+    omsi_render::BAKE_VERSION.hash(&mut h);
+    h.finish()
+}

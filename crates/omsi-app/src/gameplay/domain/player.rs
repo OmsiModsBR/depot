@@ -145,6 +145,9 @@ pub struct Player {
     /// The settings' "Indicators cancel themselves" (`blinker_cancel`): off, the script's
     /// own cancelling after a turn is undone (#451).
     pub(crate) blinker_cancel: bool,
+    /// The files of the vehicle textures, kept until the vehicle's sky volumes are baked on
+    /// its first sync (None: baked, or not drawn by Enhanced).
+    pub(crate) sky_paths: Option<std::collections::HashMap<omsi_render::TextureId, std::path::PathBuf>>,
 }
 
 /// See `Player::auto_drag`.

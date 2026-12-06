@@ -578,6 +578,10 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 humans::Eye::of(&eye_cam, view_aspect)
                     .widened(triple_extent(&settings, &eye_cam, size.0, size.1)),
             );
+            h.sky_records.insert(
+                crate::gameplay::humans::BusId::Player,
+                player.as_ref().map(|p| p.sky_bodies()).unwrap_or_default(),
+            );
             h.set_duty(duty.as_ref());
             h.set_player_next_stop(duty.as_ref().and_then(|d| d.trip().stops.get(d.next_stop)));
             let took = h.tick(

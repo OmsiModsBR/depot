@@ -957,6 +957,9 @@ pub struct VehicleRender {
     pub interior_lamps: std::cell::Cell<Option<(u32, u32)>>,
     /// The runs of lamp slots and which of the vehicle's lamps each holds.
     pub interior_blocks: std::cell::OnceCell<Vec<(u32, Vec<usize>)>>,
+    /// The record of its sky volume (Enhanced, see `world::implementation::vehicle_sky`):
+    /// None until baked, or when there is none.
+    pub sky_record: Option<u32>,
 }
 
 /// A material slot whose texture is generated per vehicle (text or script texture).

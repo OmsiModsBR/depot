@@ -2428,6 +2428,62 @@ impl Player {
             &mut self.trailer_renders,
             inside,
         );
+        self.sync_sky(renderer, scene);
+    }
+
+    /// The vehicle's sky volumes (Enhanced): baked on the first sync, when its meshes stand
+    /// as its scripts set them up; afterwards each body's record follows the body.
+    fn sync_sky(&mut self, renderer: &Renderer, scene: &mut Scene) {
+        use crate::world::implementation::vehicle_sky::{bake_body, coupling_faces, SkyBody};
+        if let Some(paths) = self.sky_paths.take() {
+            let n = 1 + self.vehicle.trailers.len();
+            let v = &self.vehicle;
+            self.render.sky_record = bake_body(
+                renderer,
+                scene,
+                &SkyBody {
+                    ty: &v.ty,
+                    mesh_transforms: &v.mesh_transforms,
+                    visible: v.mesh_props.iter().map(|p| p.visible).collect(),
+                    instances: &self.render.instances,
+                    coupling: coupling_faces(&v.ty.def, 0, n),
+                },
+                &paths,
+            );
+            for (k, (t, r)) in v.trailers.iter().zip(self.trailer_renders.iter_mut()).enumerate() {
+                r.sky_record = bake_body(
+                    renderer,
+                    scene,
+                    &SkyBody {
+                        ty: &t.ty,
+                        mesh_transforms: &t.mesh_transforms,
+                        visible: t.mesh_props.iter().map(|p| p.visible).collect(),
+                        instances: &r.instances,
+                        coupling: coupling_faces(&t.ty.def, k + 1, n),
+                    },
+                    &paths,
+                );
+            }
+        }
+        if let Some(rec) = self.render.sky_record {
+            renderer.set_vehicle_sky_pose(scene, rec, self.vehicle.position, self.vehicle.body_rotation());
+        }
+        for (t, r) in self.vehicle.trailers.iter().zip(&self.trailer_renders) {
+            if let Some(rec) = r.sky_record {
+                renderer.set_vehicle_sky_pose(scene, rec, t.position, t.body_rotation());
+            }
+        }
+    }
+
+    /// The vehicle's bodies with a sky record: (where the body stands, its record), for the
+    /// people riding in it.
+    pub(crate) fn sky_bodies(&self) -> Vec<(glam::DVec3, u32)> {
+        let mut out: Vec<(glam::DVec3, u32)> = Vec::new();
+        out.extend(self.render.sky_record.map(|r| (self.vehicle.position, r)));
+        for (t, r) in self.vehicle.trailers.iter().zip(&self.trailer_renders) {
+            out.extend(r.sky_record.map(|rec| (t.position, rec)));
+        }
+        out
     }
 
     /// Pose and place the driver at the wheel; `show` false hides the figure (the `driver`
