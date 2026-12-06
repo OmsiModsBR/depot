@@ -1,3 +1,4 @@
+mod arrival_out_of_sight;
 mod bicycle_cap;
 mod classic_ai;
 mod emergency_way;

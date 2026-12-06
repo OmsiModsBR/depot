@@ -9,6 +9,7 @@ const LONG_WAIT_CLAIM: f32 = 10.0;
 const GRIDLOCK_WAIT: f32 = 45.0;
 use crate::gameplay::bus_service::{BusService, Phase};
 pub(crate) use crate::gameplay::domain::traffic::*;
+use crate::gameplay::traffic_density::{arrival_spot, ArrivalSpot};
 use crate::world::scene::{VehicleRender, World};
 use anyhow::Result;
 use glam::{DVec2, DVec3};
@@ -264,6 +265,14 @@ const NEVER_VANISH_WITHIN: f64 = 150.0;
 /// player looks (see `Traffic::hidden`).
 const NEAR_HIDE: f64 = 350.0;
 
+/// A new car may come in plain view where it is this small: its front (`CAR_FRONT`) spans
+/// less than this share of the picture's height - five pixels on a 1080-line screen, about
+/// 350 m away with a 60 degree view, which is where nobody makes out a car appearing.
+const TINY_SHARE: f64 = 0.005;
+/// The height and width of a car seen from the front or the back, as a new one coming
+/// down a straight road is (m).
+const CAR_FRONT: f64 = 2.0;
+
 /// Within this distance of the camera an AI vehicle is animated and drawn even out of the
 /// view (m): the mirrors look behind, and a car beside the view throws its shadow into it.
 const UNSEEN_NEAR: f64 = 80.0;
@@ -315,6 +324,12 @@ impl Viewer {
             return false;
         }
         self.min_size <= 0.0 || 2.0 * r / (dist.max(0.01) * self.fov.max(1e-3)) >= self.min_size
+    }
+
+    /// Is something `size` metres across, `dist` away, only a few pixels in the picture
+    /// (see [`TINY_SHARE`])? A zoomed-in view makes it bigger.
+    pub fn tiny(&self, dist: f64, size: f64) -> bool {
+        size / (dist.max(0.01) * 2.0 * self.tan_y.max(1e-3)) < TINY_SHARE
     }
 
     /// Does a sphere of radius `r` at `p` lie within the view frustum and range?
@@ -1797,6 +1812,18 @@ impl Traffic {
         self.initial || self.hidden(world, p, 8.0)
     }
 
+    /// May a random car come onto the road at `p` (from a lane, or back from out of range)?
+    /// As [`Traffic::may_appear`], and also in plain view far enough off to be only a few
+    /// pixels in the picture (see [`Viewer::tiny`]): else a long straight road in sight all
+    /// the way back to the start of the network got no new cars while the player looked.
+    pub fn may_arrive(&self, world: &World, p: DVec3) -> bool {
+        self.may_appear(world, p)
+            || self.viewer.is_some_and(|v| {
+                let d = (p - v.pos).length();
+                d >= NEAR_HIDE && v.tiny(d, CAR_FRONT)
+            })
+    }
+
     /// The world is still being built (the first populate, the first seconds): vehicles
     /// may be put anywhere.
     pub fn loading_phase(&self) -> bool {
@@ -2658,7 +2685,7 @@ impl Traffic {
             // the mirror or just round the corner)
             let ok = near
                 && world.has_ground(p.x, p.y)
-                && self.may_appear(world, p)
+                && self.may_arrive(world, p)
                 && !self
                     .cars
                     .iter()
@@ -2811,6 +2838,10 @@ impl Traffic {
 
     /// Put one random vehicle on street lane `lane` at `s`, if nothing stands there: a
     /// real one where a player's range reaches it, else one asleep (see `DormantCar`).
+    /// Once the world is loaded nobody sees one appear: where `s` is in sight it comes from
+    /// back up the road instead (see [`arrival_spot`]), where nobody sees it or where it is
+    /// only a few pixels (see [`Traffic::may_arrive`]), and not at all while the road back
+    /// is in sight all the way.
     #[allow(clippy::too_many_arguments)]
     fn place_street_car(
         &mut self,
@@ -2821,10 +2852,28 @@ impl Traffic {
         lane: usize,
         s: f32,
     ) -> bool {
+        // (not from the random stream: the cars of a seeded run stay the same)
+        let pick = (lane as u64 ^ self.next_id).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let in_range = |p: DVec3| {
+            std::iter::once(center)
+                .chain(self.lan_centers.iter().copied())
+                .any(|c| (p - c).truncate().length() < self.spawn_radius)
+        };
+        // (while the world loads, `may_arrive` lets it come anywhere)
+        let spot = arrival_spot(
+            &self.net,
+            lane,
+            s,
+            in_range,
+            |p| !self.may_arrive(world, p),
+            pick,
+        );
+        let (lane, s, near) = match spot {
+            ArrivalSpot::Road(l, s) => (l, s, true),
+            ArrivalSpot::Asleep(l, s) => (l, s, false),
+            ArrivalSpot::Nowhere => return false,
+        };
         let (p, h) = self.net.lanes[lane].at(s);
-        let near = std::iter::once(center)
-            .chain(self.lan_centers.iter().copied())
-            .any(|c| (p - c).truncate().length() < self.spawn_radius);
         if self
             .cars
             .iter()
