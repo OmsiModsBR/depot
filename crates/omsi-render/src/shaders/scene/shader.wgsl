@@ -793,6 +793,13 @@ fn fs_puddle_glass_depth(in: FsIn) {
 
 @fragment
 fn fs_shadow_test(in: FsIn) {
+    if (shadow_cut_out(in)) {
+        discard;
+    }
+}
+
+// A cutout caster's texel is a hole (see `fs_shadow_test`).
+fn shadow_cut_out(in: FsIn) -> bool {
     var duv = tex_address(in.uv);
     if (material.extra.x > 0.5) {
         duv = in.uv * material.extra.z;
@@ -810,9 +817,7 @@ fn fs_shadow_test(in: FsIn) {
         let tm = sample_transmap(tex_address(in.uv - in.params.zw));
         a = select(1.0, tm.a, material.params.w > 0.5);
     }
-    if (a < ALPHA_REF) {
-        discard;
-    }
+    return a < ALPHA_REF;
 }
 
 // A pane seen from the sun, drawn into the transmission map beside the close shadow cascade

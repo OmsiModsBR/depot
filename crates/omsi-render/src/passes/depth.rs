@@ -1,6 +1,7 @@
 //! The depth prepass and the ambient occlusion (SSAO), with their pipelines and uniform.
 
 use super::draw::{encode_batches, one_sided_primitive, Batch, PostPass};
+use super::sky_map::{SkyMap, SkyMapParts, SkyMapPlan, SKY_MAP_HEIGHT, SKY_MAP_TEXELS};
 use crate::gpu::{
     depth_texture_entry, fullscreen_pipeline, pass_timer, uniform_entry, DEPTH_FORMAT,
 };
@@ -17,6 +18,21 @@ pub struct SsaoUniform {
     /// xy: the projection's off-centre shift (0 for the window's own symmetric frustum;
     /// a headset eye or a triple screen's side panel has one)
     pub shift: [f32; 4],
+    /// View to render-origin relative world (Enhanced's sky occlusion map is in world).
+    pub inv_view: [[f32; 4]; 4],
+    /// Render-origin relative world to the sky occlusion map (`passes::sky_map`).
+    pub sky_map: [[f32; 4]; 4],
+    /// x 1 when the map is read, y its centre's height (render-origin relative), z half the
+    /// height it holds, w its texels a side.
+    pub sky: [f32; 4],
+}
+
+/// Enhanced's own AO: its WGSL (`fs_gtao`), its reach (m) and what the sky occlusion map's
+/// pipelines are built from.
+pub struct Gtao<'a> {
+    pub text: &'a str,
+    pub radius: f32,
+    pub sky_map: SkyMapParts<'a>,
 }
 
 /// The depth prepass's pipelines (`pipe_code` kinds 0-2, culled or not), single-sampled
@@ -104,9 +120,9 @@ pub fn prepass_pipelines(
 }
 
 /// The ambient occlusion: its bind group layout, uniform buffer and sampler, and the AO and
-/// blur pipelines (none on OpenGL). `gtao`: the mode's own AO (`fs_gtao` in this WGSL, the
-/// reach in metres) in place of the classic one.
-pub fn ao_pipelines(device: &wgpu::Device, gl: bool, gtao: Option<(&str, f32)>) -> SsaoPass {
+/// blur pipelines (none on OpenGL). `gtao`: the mode's own AO in place of the classic one,
+/// with the sky occlusion map.
+pub fn ao_pipelines(device: &wgpu::Device, gl: bool, gtao: Option<Gtao>) -> SsaoPass {
     // ambient occlusion: a depth prepass with the camera projection, then the AO and a blur
     log::info!("renderer: compiling the SSAO shaders");
     let ssao_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -115,7 +131,7 @@ pub fn ao_pipelines(device: &wgpu::Device, gl: bool, gtao: Option<(&str, f32)>) 
             with_fullscreen(&format!(
                 "{}\n{}",
                 include_str!("../shaders/post/ssao.wgsl"),
-                gtao.map(|g| g.0).unwrap_or("")
+                gtao.as_ref().map(|g| g.text).unwrap_or("")
             ))
             .into(),
         ),
@@ -135,6 +151,7 @@ pub fn ao_pipelines(device: &wgpu::Device, gl: bool, gtao: Option<(&str, f32)>) 
                 },
                 count: None,
             },
+            depth_texture_entry(3),
         ],
     });
     let ao_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -172,13 +189,16 @@ pub fn ao_pipelines(device: &wgpu::Device, gl: bool, gtao: Option<(&str, f32)>) 
     };
     let ssao_pipeline = (!gl).then(|| make_ao(if gtao.is_some() { "fs_gtao" } else { "fs_ssao" }));
     let blur_pipeline = (!gl).then(|| make_ao("fs_blur"));
+    let radius = gtao.as_ref().map(|g| g.radius).unwrap_or(SSAO_RADIUS);
+    let sky_map = SkyMap::new(device, gtao.filter(|_| !gl).map(|g| g.sky_map));
     SsaoPass {
+        sky_map,
         ao_sampler,
         ao_layout,
         ao_buf,
         ssao_pipeline,
         blur_pipeline,
-        radius: gtao.map(|g| g.1).unwrap_or(SSAO_RADIUS),
+        radius,
     }
 }
 
@@ -196,6 +216,8 @@ impl SsaoPass {
         prepass_batches: &[Batch],
         camera: &Camera,
         projection: Option<Mat4>,
+        vp_mat: Mat4,
+        sky_map: Option<(&SkyMapPlan, &[Batch])>,
         aspect: f32,
         width: u32,
         height: u32,
@@ -218,7 +240,22 @@ impl SsaoPass {
                     height.div_ceil(2) as f32,
                 ],
                 shift: [proj.z_axis.x, proj.z_axis.y, 0.0, 0.0],
+                inv_view: (proj.inverse() * vp_mat).inverse().to_cols_array_2d(),
+                sky_map: sky_map.map_or(Mat4::IDENTITY, |m| m.0.matrix).to_cols_array_2d(),
+                sky: match sky_map {
+                    Some((plan, _)) => [
+                        1.0,
+                        plan.centre.z,
+                        SKY_MAP_HEIGHT,
+                        SKY_MAP_TEXELS as f32,
+                    ],
+                    None => [0.0; 4],
+                },
             };
+            if let Some((_, batches)) = sky_map.filter(|m| m.0.redraw && ao_on) {
+                self.sky_map
+                    .encode(prepass_encoder, scene, batches, tset, timed);
+            }
             queue.write_buffer(&self.ao_buf, 0, bytemuck::bytes_of(&u));
             let ao = targets.ao.as_ref().unwrap();
             {
@@ -281,6 +318,8 @@ pub struct SsaoPass {
     pub blur_pipeline: Option<wgpu::RenderPipeline>,
     /// The AO's reach (m).
     pub radius: f32,
+    /// Enhanced's sky occlusion map (a stand-in texel elsewhere).
+    pub sky_map: SkyMap,
 }
 
 /// The classic AO's reach (m).

@@ -209,6 +209,7 @@ The `OMSI_*` variables the game reads, as declared in `omsi_cfg::flags`. "env.tx
 | `OMSI_NO_PUDDLE_REFLECTIONS` | switch | `omsi-app::settings` |  | Wet roads reflect no scene. |
 | `OMSI_NO_PUDDLE_VEHICLE` | switch | `omsi-render::gpu::debug` |  | Puddles reflect no vehicles. |
 | `OMSI_NO_RENDER_POOL` | switch | `omsi-render::gpu::debug` |  | The draw lists encoded on the frame's own thread, not on a pool. |
+| `OMSI_NO_SKY_MAP` | switch | `omsi-render::gpu::debug` |  | Draw no Enhanced sky occlusion map: the ambient occlusion is the screen's alone (to compare the map's cost and look). |
 | `OMSI_NO_SMOKE` | switch | `omsi-app::settings` |  | No smoke. |
 | `OMSI_NO_SNOWFALL` | switch | `omsi-app::settings` |  | No falling snow. |
 | `OMSI_NO_SPLINE_BATCHING` | switch | `omsi-app::scene` |  | The splines drawn one by one. |

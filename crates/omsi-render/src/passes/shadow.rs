@@ -284,7 +284,7 @@ impl ShadowResources {
         shadow_size: u32,
         scene: &Scene,
         shadow_encoder: &mut wgpu::CommandEncoder,
-        shadow_batches: &[Vec<Batch>; 5],
+        shadow_batches: &[Vec<Batch>; 6],
         lamp_shadows: &[LampShadow],
         draw_shadows: bool,
         glass_pass: bool,

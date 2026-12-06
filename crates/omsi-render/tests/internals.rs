@@ -489,6 +489,7 @@ fn camera_wgsl_matches_camera_uniform() {
         moon,
         stars,
         glass,
+        sky_map_view_proj,
     );
     let src = include_str!("../src/shaders/common/camera.wgsl");
     let module =

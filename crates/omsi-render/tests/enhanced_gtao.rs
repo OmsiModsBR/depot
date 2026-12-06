@@ -9,7 +9,8 @@ use omsi_render::{AlphaMode, Camera, Lighting, RenderOptions, Renderer, ShadingP
 
 const SIZE: u32 = 256;
 
-fn quad(c: Vec3, half: Vec2) -> MeshData {
+/// A level quad facing up, seen from both sides or (`one_sided`) only from above.
+fn quad(c: Vec3, half: Vec2, one_sided: bool) -> MeshData {
     MeshData {
         positions: vec![
             c + Vec3::new(-half.x, -half.y, 0.0),
@@ -19,9 +20,10 @@ fn quad(c: Vec3, half: Vec2) -> MeshData {
         ],
         normals: vec![Vec3::Z; 4],
         uvs: vec![Vec2::ZERO; 4],
-        indices: vec![0, 1, 2, 0, 2, 3],
+        // (clockwise seen from above: the renderer's front faces, as OMSI's)
+        indices: vec![0, 2, 1, 0, 3, 2],
         ranges: vec![(0, 6, 0)],
-        one_sided: false,
+        one_sided,
     }
 }
 
@@ -98,9 +100,9 @@ fn the_pavement_under_a_shelter_roof_is_half_a_stop_darker_than_the_open() {
     let k = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
     let patch = r.add_material(&mut scene, None, AlphaMode::Opaque, [k, k, k, 1.0], false);
     for (mesh, mat) in [
-        (quad(Vec3::ZERO, Vec2::splat(40.0)), grey),
+        (quad(Vec3::ZERO, Vec2::splat(40.0), true), grey),
         // the shelter: a roof 2.5 m up, 4 m by 2 m, a back wall and two side panels
-        (quad(Vec3::new(0.0, 0.0, 2.5), Vec2::new(2.0, 1.0)), grey),
+        (quad(Vec3::new(0.0, 0.0, 2.5), Vec2::new(2.0, 1.0), false), grey),
         (
             wall(Vec3::new(-2.0, 1.0, 0.0), Vec3::new(2.0, 1.0, 0.0), 2.5),
             grey,
@@ -114,7 +116,7 @@ fn the_pavement_under_a_shelter_roof_is_half_a_stop_darker_than_the_open() {
             grey,
         ),
         // the reference patch on the open pavement beside it
-        (quad(Vec3::new(4.0, 0.0, 0.01), Vec2::splat(0.6)), patch),
+        (quad(Vec3::new(4.0, 0.0, 0.01), Vec2::splat(0.6), true), patch),
     ] {
         let m = r.add_mesh(&mut scene, &mesh);
         r.add_instance(&mut scene, m, DVec3::ZERO, Mat4::IDENTITY, vec![mat]);

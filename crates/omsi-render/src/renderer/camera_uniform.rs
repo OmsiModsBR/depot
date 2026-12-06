@@ -23,6 +23,8 @@ pub(super) struct UniformInputs<'a> {
     pub(super) grid: [f32; 4],
     pub(super) lamp_shadows: &'a [LampShadow],
     pub(super) schedule: &'a ShadowSchedule,
+    /// The sky occlusion map's matrix (identity without one).
+    pub(super) sky_map: Mat4,
 }
 
 impl Renderer {
@@ -39,6 +41,7 @@ impl Renderer {
             grid,
             lamp_shadows,
             schedule,
+            sky_map,
         } = *inputs;
         let FrameFeatures {
             glass_on,
@@ -228,6 +231,7 @@ impl Renderer {
                 0.0,
                 0.0,
             ],
+            sky_map_view_proj: sky_map.to_cols_array_2d(),
         }
     }
 }

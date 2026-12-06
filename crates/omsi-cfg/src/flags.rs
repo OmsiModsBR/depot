@@ -630,6 +630,9 @@ flags! {
     /// Dim the Enhanced sun by the clouds over the camera, as before the clouds' shade map, and
     /// read no map (to compare the map's cost and look).
     NO_CLOUD_SHADE = "OMSI_NO_CLOUD_SHADE", Switch, Diagnostic, "omsi-render::gpu::debug";
+    /// Draw no Enhanced sky occlusion map: the ambient occlusion is the screen's alone (to
+    /// compare the map's cost and look).
+    NO_SKY_MAP = "OMSI_NO_SKY_MAP", Switch, Diagnostic, "omsi-render::gpu::debug";
     /// The strength of the `[matl_envmap]` photo on reflections (default 1, 0 leaves it out).
     ENV_PHOTO = "OMSI_ENV_PHOTO", Number, Diagnostic, "omsi-render::gpu::debug";
     /// Log how much of the view the lamps light.

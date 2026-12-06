@@ -171,11 +171,20 @@ impl Renderer {
         let sky_shader = &builders.sky.module;
         let presenter = Presenter::new(&device, format, msaa);
         let gl = GL_BACKEND.load(std::sync::atomic::Ordering::Relaxed);
-        // (Enhanced's own: GTAO reaching up to 4 m, spec 009 US3)
+        // (Enhanced's own: GTAO reaching up to 4 m and the sky occlusion map, spec 009 US3)
         let ssao = ao_pipelines(
             &device,
             gl,
-            (path == ShadingPath::Hdr).then(|| (crate::modes::enhanced::gtao_text(), GTAO_RADIUS)),
+            (path == ShadingPath::Hdr).then(|| crate::passes::Gtao {
+                text: crate::modes::enhanced::gtao_text(),
+                radius: GTAO_RADIUS,
+                sky_map: crate::passes::SkyMapParts {
+                    shader: &shader,
+                    shadow_layout: &shadows.shadow_layout,
+                    material_layout: &layouts.material_layout,
+                    vertex_layout: &vertex_layout,
+                },
+            }),
         );
         let prepass = prepass_pipelines(
             &device,

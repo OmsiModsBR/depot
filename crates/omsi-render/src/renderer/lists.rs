@@ -15,6 +15,7 @@ use crate::scene::{
     bounding_sphere, cull_blocks, instance_scale, point_in_vehicle_box, Instance, RenderPhase,
     Scene, CULL_BLOCK,
 };
+use crate::passes::sky_map::{SKY_MAP_HALF, SKY_MAP_HEIGHT};
 use glam::{DVec3, Mat4, Vec3};
 use std::collections::HashMap;
 
@@ -305,13 +306,14 @@ impl Renderer {
     }
 
     /// The shadow casters of each cascade (near, far, close, the street lamps', and the panes
-    /// of the transmission map beside the close cascade), with their draws appended to `list`.
+    /// of the transmission map beside the close cascade, and the scenery of the sky occlusion
+    /// map when it is drawn anew), with their draws appended to `list`.
     fn shadow_casters(
         &self,
         scene: &Scene,
         f: &FrameContext,
         list: &mut Vec<u32>,
-    ) -> [Vec<Batch>; 5] {
+    ) -> [Vec<Batch>; 6] {
         let debug_draws = crate::gpu::debug().debug_draws;
         let camera = f.camera;
         let cam_rel = f.cam_rel;
@@ -328,7 +330,16 @@ impl Renderer {
         // (3: the street lamps' maps, every caster within a chosen lamp's reach under its head;
         // 4: the panes the close cascade's transmission map is drawn from, Enhanced only)
         let panes_on = f.features.own_shading;
-        let mut shadow_batches: [Vec<Batch>; 5] = std::array::from_fn(|_| Vec::new());
+        let mut shadow_batches: [Vec<Batch>; 6] = std::array::from_fn(|_| Vec::new());
+        // (5: the sky occlusion map, its box round the camera; no vehicle and nobody in it)
+        let sky_map = f.sky_map.filter(|m| m.redraw).map(|m| m.centre);
+        let in_sky_map = |c: Vec3, r: f32| {
+            sky_map.is_some_and(|m| {
+                (c.x - m.x).abs() < SKY_MAP_HALF + r
+                    && (c.y - m.y).abs() < SKY_MAP_HALF + r
+                    && (c.z - m.z).abs() < SKY_MAP_HEIGHT + r
+            })
+        };
         let lamp_reach = |c: Vec3, r: f32| {
             lamp_shadows
                 .iter()
@@ -366,8 +377,8 @@ impl Renderer {
             .as_deref()
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(3.0);
-        let casters = |span: std::ops::Range<usize>| -> [Vec<DrawItem>; 5] {
-            let mut out: [Vec<DrawItem>; 5] = std::array::from_fn(|_| Vec::new());
+        let casters = |span: std::ops::Range<usize>| -> [Vec<DrawItem>; 6] {
+            let mut out: [Vec<DrawItem>; 6] = std::array::from_fn(|_| Vec::new());
             let mut ranges: Vec<(u8, u32, u32, usize, u32)> = Vec::new();
             let mut glass: Vec<(u32, u32, usize, u32)> = Vec::new();
             for inst in &scene.instances[span] {
@@ -431,6 +442,24 @@ impl Renderer {
                         }
                     };
                     ranges.push((kind, ri as u32, *slot, mat_id, mat.look));
+                }
+                if inst.roof.is_none()
+                    && !inst.human
+                    && !(m.bounds_radius > 0.0 && m.bounds_radius < 0.1)
+                    && in_sky_map(c, r)
+                {
+                    let cull = culls_back_faces(scene, inst) as u8;
+                    for &(kind, ri, slot, mat_id, look) in &ranges {
+                        let (material, look) = depth_only_material(kind, mat_id, look);
+                        out[5].push(DrawItem {
+                            pipe: kind * 2 + cull,
+                            mesh: inst.mesh as u32,
+                            range: ri,
+                            material,
+                            look,
+                            entry: inst.base + slot,
+                        });
+                    }
                 }
                 if !lamp_shadows.is_empty()
                     && !(m.bounds_radius > 0.0 && m.bounds_radius < 0.1)
@@ -510,7 +539,7 @@ impl Renderer {
             }
             out
         };
-        if active.iter().any(|a| *a) || !lamp_shadows.is_empty() {
+        if active.iter().any(|a| *a) || !lamp_shadows.is_empty() || sky_map.is_some() {
             let n = scene.instances.len();
             let parts = (n / 8192).clamp(
                 1,
@@ -526,6 +555,7 @@ impl Renderer {
                 blocks.as_ref().is_none_or(|bl| {
                     let (c, r) = bl[b];
                     lamp_reach(c, r)
+                        || in_sky_map(c, r)
                         || boxes.iter().enumerate().any(|(k, &(range, lvp, _))| {
                             let lc = lvp.project_point3(c);
                             let rr = r / range;
@@ -533,9 +563,9 @@ impl Renderer {
                         })
                 })
             };
-            let mut found: [Vec<DrawItem>; 5] = std::array::from_fn(|_| Vec::new());
+            let mut found: [Vec<DrawItem>; 6] = std::array::from_fn(|_| Vec::new());
             for part in run_parts(self.gpu.encoding_pool.as_ref(), parts, |p| {
-                let mut out: [Vec<DrawItem>; 5] = std::array::from_fn(|_| Vec::new());
+                let mut out: [Vec<DrawItem>; 6] = std::array::from_fn(|_| Vec::new());
                 let end = ((p + 1) * chunk).min(n);
                 let mut b = p * chunk;
                 while b < end {
@@ -553,7 +583,7 @@ impl Renderer {
                     a.extend(b);
                 }
             }
-            for cascade in 0..5 {
+            for cascade in 0..6 {
                 if cascade < 3 && !active[cascade] {
                     continue;
                 }

@@ -5,6 +5,11 @@ struct SsaoParams {
     params: vec4<f32>,
     // xy: the projection's off-centre shift (m20, m21), zero for a symmetric frustum
     shift: vec4<f32>,
+    // view to render-origin relative world, and on to the sky occlusion map (Enhanced)
+    inv_view: mat4x4<f32>,
+    sky_map: mat4x4<f32>,
+    // x 1 when the map is read, y its centre's height, z half the height it holds, w texels
+    sky: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> p: SsaoParams;
 @group(0) @binding(1) var t_depth: texture_depth_2d;

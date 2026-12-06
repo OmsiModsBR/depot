@@ -59,6 +59,8 @@ pub struct FrameContext<'a> {
     /// The view-projection matrix, and the reflection probe is redrawn this frame.
     pub vp_mat: Mat4,
     pub probe_redraw: bool,
+    /// Enhanced's sky occlusion map this picture (`passes::sky_map`).
+    pub sky_map: Option<crate::passes::SkyMapPlan>,
 }
 
 impl FrameContext<'_> {
@@ -97,8 +99,9 @@ impl FrameClock {
 /// The draw lists of a picture (see `Renderer::draw_lists`).
 pub struct DrawLists {
     pub list: Vec<u32>,
-    /// Near, far, close, the street lamps', and the panes of the transmission map.
-    pub shadow_batches: [Vec<Batch>; 5],
+    /// Near, far, close, the street lamps', the panes of the transmission map, and the sky
+    /// occlusion map's scenery.
+    pub shadow_batches: [Vec<Batch>; 6],
     pub prepass_batches: Vec<Batch>,
     pub main_batches: Vec<Batch>,
     pub cab_batches: Vec<Batch>,
@@ -485,6 +488,15 @@ impl Renderer {
             self.queue
                 .write_buffer(&self.light_map.lm_uniform, 0, bytemuck::cast_slice(&v));
         }
+        let sky_map = self.ssao.sky_map.plan(
+            own_shading
+                && features.ao_on
+                && features.prepass_on
+                && !crate::gpu::debug().no_sky_map,
+            camera.position,
+            ro,
+            lead_view,
+        );
         let cu = self.camera_uniform(&UniformInputs {
             scene,
             camera,
@@ -496,6 +508,7 @@ impl Renderer {
             grid,
             lamp_shadows: &lamp_shadows,
             schedule: &schedule,
+            sky_map: sky_map.map_or(Mat4::IDENTITY, |m| m.matrix),
         });
         self.queue
             .write_buffer(&self.camera_buf, 0, bytemuck::bytes_of(&cu));
@@ -546,6 +559,7 @@ impl Renderer {
                 light_view_proj_close,
                 vp_mat,
                 probe_redraw,
+                sky_map,
             },
             clock,
         ))
