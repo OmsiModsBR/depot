@@ -2,7 +2,8 @@
 //! the batches of the depth prepass and the main pass.
 use super::frame::{DrawLists, FrameClock, FrameContext};
 use super::state::Renderer;
-use crate::assets::AlphaMode;
+use crate::assets::{AlphaMode, Material};
+use crate::lighting::Lighting;
 use crate::passes::{
     batch_items, culls_back_faces, depth_only_material, depth_prepass_kind, effective_render_phase,
     horizontal_sort_distance, in_scope, instance_depth_bias, nearest_by_origin, origin_key,
@@ -813,11 +814,14 @@ impl Renderer {
                     // original, whose blend takes it out whole; drawn anyway it ran the full
                     // shading over the whole windscreen for nothing - a bus's cab view had
                     // three or four such screen-sized layers.
+                    // (but the player's rain films carry the condensation of the cabin
+                    // behind them in Enhanced, dry day or not: see `misted_rain_film`)
                     if mat.alpha == AlphaMode::Blend
                         && inst
                             .slot_alpha
                             .get(*slot as usize)
                             .is_some_and(|a| *a < 1.0 / 512.0)
+                        && !misted_rain_film(inst, mat, lighting)
                     {
                         continue;
                     }
@@ -1202,4 +1206,13 @@ fn lies_on_ground(scene: &Scene, inst: &Instance) -> bool {
             .materials
             .iter()
             .any(|&m| scene.materials.get(m).is_some_and(|m| m.is_terrain()))
+}
+
+/// A rain film of the player's vehicle while its cabin's condensation shows (Enhanced): it is
+/// drawn whatever the film's own `[alphascale]` says, as the misting of the pane it covers.
+fn misted_rain_film(inst: &Instance, mat: &Material, lighting: &Lighting) -> bool {
+    inst.player
+        && mat.is_rain_film()
+        && lighting.hdr()
+        && lighting.condensation[..3].iter().any(|&f| f > 0.001)
 }
