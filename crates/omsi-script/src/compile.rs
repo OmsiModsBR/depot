@@ -3,6 +3,7 @@
 use crate::{BlockId, ConstFile, Curve, NameId, Op, StrVarId, SysVar, VarId};
 use hashbrown::HashMap;
 use omsi_cfg::CfgFile;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +28,16 @@ pub struct Block {
     pub line: usize,
 }
 
+/// Calls of one macro, in one script file, that come after every definition of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallAfterDefinition {
+    pub file: PathBuf,
+    pub name: String,
+    pub calls: usize,
+    /// The block of the first such call.
+    pub first_block: String,
+}
+
 /// A compiled script set for one object type.
 #[derive(Debug, Clone, Default)]
 pub struct Program {
@@ -42,6 +53,8 @@ pub struct Program {
     pub macros: HashMap<String, BlockId>,
     pub triggers: HashMap<String, BlockId>,
     pub errors: Vec<ScriptError>,
+    /// Macros called after their last definition, one entry per script file and macro.
+    pub calls_after_definition: Vec<CallAfterDefinition>,
     /// Variables declared in the script set's varlists (lower-case names).
     pub script_vars: hashbrown::HashSet<String>,
     /// `[const]` values of the constfiles (lower-case names).
@@ -435,9 +448,21 @@ pub fn compile(input: &CompileInput) -> Program {
     }
     p.consts = consts;
     // Resolve macro calls.
+    let mut defined_above: BTreeMap<(PathBuf, String), (usize, String)> = BTreeMap::new();
     for (block, op, name) in pending {
         match p.macros.get(&name).copied() {
-            Some(id) => p.blocks[block].ops[op] = Op::Macro(id),
+            Some(id) => {
+                // Block ids follow the source order and `macros` keeps the last definition,
+                // so a call whose block is not before that definition has none below it.
+                if id as usize <= block {
+                    let caller = &p.blocks[block];
+                    defined_above
+                        .entry((caller.file.clone(), name.clone()))
+                        .or_insert((0, caller.name.clone()))
+                        .0 += 1;
+                }
+                p.blocks[block].ops[op] = Op::Macro(id)
+            }
             None => {
                 let (file, line) = (p.blocks[block].file.clone(), p.blocks[block].line);
                 p.errors.push(ScriptError {
@@ -451,7 +476,33 @@ pub fn compile(input: &CompileInput) -> Program {
             }
         }
     }
+    p.calls_after_definition = defined_above
+        .into_iter()
+        .map(|((file, name), (calls, first_block))| CallAfterDefinition {
+            file,
+            name,
+            calls,
+            first_block,
+        })
+        .collect();
+    for c in &p.calls_after_definition {
+        warn_call_after_definition(c);
+    }
     p
+}
+
+/// Logs macro calls with no definition of that macro below them (later in the file or in a
+/// later script of the list). OMSI 2 logs each such call as an invalid macro name and the
+/// call does nothing there; Depot still runs the macro, and the warning tells the mod
+/// author to move the definition below its callers.
+fn warn_call_after_definition(c: &CallAfterDefinition) {
+    log::warn!(
+        "{}: {} call(s) of macro \"{}\" (first in block \"{}\") come after every definition of it; OMSI 2 rejects such calls as invalid macro names, Depot runs them - define the macro below its callers",
+        c.file.display(),
+        c.calls,
+        c.name,
+        c.first_block
+    );
 }
 
 /// The block being compiled: its kinds (aliases), the block, and the stack of open `{if}`s
