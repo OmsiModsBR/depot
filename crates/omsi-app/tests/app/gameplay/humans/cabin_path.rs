@@ -2,6 +2,7 @@
 //! their place steps onto the path to get off.
 
 use glam::{DVec2, DVec3, Mat4, Vec3};
+use hashbrown::HashMap;
 use omsi_sim::people::omsi_anim::OmsiAnim;
 use omsi_sim::people::{Activity, HumanType};
 use openomsi_game::testing::humans::pax::*;
@@ -59,6 +60,33 @@ fn aisle_bus() -> BusNow {
         places_off: Vec::new(),
         served: None,
     }
+}
+
+/// A bus standing with two exits: a shut one on the left at the front (point 0, x -1.1, y
+/// 2) and an open one on the right at the rear (point 3, x 1.1, y -2), joined by the aisle
+/// (points 1 and 2).
+fn two_exit_bus() -> BusNow {
+    let dir = scratch("omsi-cabin-exits");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("test.bus"), "[boundingbox]\n2.5\n12\n3\n0\n0\n1.5\n\n[passengercabin]\ncabin.cfg\n\n[paths]\npaths.cfg\n").unwrap();
+    std::fs::write(
+        dir.join("paths.cfg"),
+        "[pathpnt]\n-1.1\n2\n0.4\n\n[pathpnt]\n0\n2\n0.4\n\n[pathpnt]\n0\n-2\n0.4\n\n[pathpnt]\n1.1\n-2\n0.4\n\n[pathlink]\n0\n1\n\n[pathlink]\n1\n2\n\n[pathlink]\n2\n3\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("cabin.cfg"),
+        "[entry]\n3\n\n[exit]\n0\n\n[exit]\n3\n\n[passpos]\n-0.6\n2.5\n0.9\n0.45\n0\n",
+    )
+    .unwrap();
+    let def = omsi_vehicle::Vehicle::load(&dir.join("test.bus")).unwrap();
+    let cabin = Cabin::load_train(&[(&def, Vec3::ZERO, f32::INFINITY)]).expect("cabin");
+    std::fs::remove_dir_all(&dir).ok();
+    let mut bus = aisle_bus();
+    bus.cabin = Arc::new(cabin);
+    bus.entry_open = vec![true];
+    bus.exit_open = vec![false, true];
+    bus
 }
 
 /// A rider of `bus` at `at` (its frame), facing the rear (-y).
@@ -230,4 +258,58 @@ fn a_walker_two_metres_on_leaves_the_point_free() {
     let mut other = x(&near);
     other.inside = Some(BusId::Ai(9));
     assert!(path_point_free(q, bus.id, [&other]));
+}
+
+#[test]
+fn the_way_out_is_the_nearest_open_exit() {
+    let mut bus = two_exit_bus();
+    let front = Vec3::new(0.0, 2.0, 0.4);
+    // the left door is nearer but shut: the open right one
+    assert_eq!(exit_for(&bus, front, None), (Some(3), Some(1)));
+    // every exit shut (the bus rolling in): the nearest
+    bus.exit_open = vec![false, false];
+    assert_eq!(exit_for(&bus, front, None), (Some(0), Some(0)));
+}
+
+/// A rider who got up at a standing bus had never had the once-a-second look for an open
+/// exit timed (the timer is set only while the bus rolls): waiting at the shut left door
+/// with the right one open, they stood there for good, and the riders whose way onto the
+/// path they stood on stayed at their places.
+#[test]
+fn a_rider_waiting_at_a_shut_exit_turns_to_an_open_one() {
+    let bus = two_exit_bus();
+    let ty = human_type();
+    let mut h = Humans::new(Path::new("/nonexistent"));
+    // 0.7 m short of the shut left exit, never timed
+    h.people = vec![rider(
+        &ty,
+        1,
+        Task::InBusToExit,
+        6,
+        DVec3::new(-0.4, 2.0, 0.4),
+    )];
+    if let State::Pax(x) = &mut h.people[0].state {
+        x.pt = Some(0);
+        x.pt_target = Some(0);
+        x.door = Some(0);
+        x.short = true;
+        x.timer = 0.0;
+    }
+    let at_stops: HashMap<BusId, BusAtStops> = [(
+        bus.id,
+        BusAtStops {
+            next: Some(42),
+            ..Default::default()
+        },
+    )]
+    .into_iter()
+    .collect();
+    exit_step(&mut h, 0, std::slice::from_ref(&bus), &at_stops);
+    let x = pax_of(&h, 0);
+    assert_eq!(
+        (x.pt_target, x.door),
+        (Some(3), Some(1)),
+        "to the open exit"
+    );
+    assert_eq!(x.st, 5, "walking again");
 }
