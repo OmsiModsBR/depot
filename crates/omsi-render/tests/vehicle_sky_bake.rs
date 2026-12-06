@@ -543,3 +543,92 @@ fn a_seat_in_the_middle_of_a_city_bus_gets_a_small_share_of_the_overcast_sky() {
     let (share, _) = open_share(&vol, Vec3::new(0.8, 0.0, 0.9), Vec3::Z);
     assert!((0.05..=0.25).contains(&share), "seat {share}");
 }
+
+#[test]
+fn types_come_and_go_and_the_buffer_holds_only_the_live_ones() {
+    // T017: twenty types, each with two vehicles; half of them leave
+    let vol = Arc::new(bake(&BoxBus {
+        seats: false,
+        ..Default::default()
+    }));
+    let mut store = VehicleSkyStore::default();
+    let mut recs = Vec::new();
+    for key in 0..20u64 {
+        let t = store.register(key, vol.clone());
+        recs.push((
+            key,
+            store.add_record(t).unwrap(),
+            store.add_record(t).unwrap(),
+        ));
+    }
+    assert_eq!(store.counts(), (20, 40));
+    store.pack_all(glam::DVec3::ZERO, Vec3::Z);
+    for &(key, a, b) in recs.iter().filter(|r| r.0 % 2 == 0) {
+        store.remove_record(a);
+        assert!(
+            store.type_of(key).is_some(),
+            "a type stays while a vehicle uses it"
+        );
+        store.remove_record(b);
+        assert!(
+            store.type_of(key).is_none(),
+            "a type goes with its last vehicle"
+        );
+    }
+    assert_eq!(store.counts(), (10, 20));
+    assert!(store.cells_dirty());
+    let words = store.pack_all(glam::DVec3::ZERO, Vec3::Z);
+    // the cells of the ten live types only, and records up to the last live one
+    assert_eq!(words[2] as usize, 10 * vol.cells.len());
+    // (record slots up to the last live one; a freed slot between reads as no volume)
+    let live_max = recs
+        .iter()
+        .filter(|r| r.0 % 2 == 1)
+        .map(|r| r.2)
+        .max()
+        .unwrap();
+    assert_eq!(words[1], live_max + 1);
+    assert_eq!(
+        words.len(),
+        words[0] as usize + (live_max as usize + 1) * 20
+    );
+    let freed = words[0] as usize + recs[0].1 as usize * 20;
+    assert_eq!(words[freed + 12], 0, "a freed record has no grid");
+    // a type that came back takes a free slot and its records still read their own cells
+    let t = store.register(0, vol.clone());
+    let rec = store.add_record(t).unwrap();
+    let words = store.pack_all(glam::DVec3::ZERO, Vec3::Z);
+    let r = words[0] as usize + rec as usize * 20;
+    let off = words[r + 13] as usize;
+    assert_eq!(&words[off..off + vol.cells.len()], &vol.cells[..]);
+    assert_eq!(store.counts(), (11, 21));
+}
+
+#[test]
+fn a_volume_reads_back_from_its_bytes_and_damaged_bytes_are_refused() {
+    use omsi_render::{volume_from_bytes, volume_to_bytes, VolumeFileError};
+    let vol = bake(&BoxBus::default());
+    let bytes = volume_to_bytes(&vol, 42);
+    assert_eq!(volume_from_bytes(&bytes, 42), Ok(vol.clone()));
+    assert_eq!(
+        volume_from_bytes(&bytes, 43),
+        Err(VolumeFileError::OtherKey(42))
+    );
+    // one flipped bit anywhere, a cut-off end, or nothing at all: refused, no panic
+    for at in [8, 20, bytes.len() / 2, bytes.len() - 1] {
+        let mut bad = bytes.clone();
+        bad[at] ^= 0x10;
+        assert!(volume_from_bytes(&bad, 42).is_err(), "bit at {at}");
+    }
+    assert_eq!(
+        volume_from_bytes(&bytes[..bytes.len() - 100], 42),
+        Err(VolumeFileError::Damaged)
+    );
+    assert_eq!(volume_from_bytes(&[], 42), Err(VolumeFileError::NotAVolume));
+    let mut other = bytes.clone();
+    other[4] = 99;
+    assert!(matches!(
+        volume_from_bytes(&other, 42),
+        Err(VolumeFileError::OtherVersion(_))
+    ));
+}

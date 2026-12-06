@@ -2432,46 +2432,34 @@ impl Player {
     }
 
     /// The vehicle's sky volumes (Enhanced): baked on the first sync, when its meshes stand
-    /// as its scripts set them up; afterwards each body's record follows the body.
+    /// as its scripts set them up (on this thread: the player's own bus is lit right from the
+    /// start); afterwards each body's record follows the body.
     fn sync_sky(&mut self, renderer: &Renderer, scene: &mut Scene) {
-        use crate::world::implementation::vehicle_sky::{bake_body, coupling_faces, SkyBody};
-        if let Some(paths) = self.sky_paths.take() {
-            let n = 1 + self.vehicle.trailers.len();
-            let v = &self.vehicle;
-            self.render.sky_record = bake_body(
-                renderer,
-                scene,
-                &SkyBody {
-                    ty: &v.ty,
-                    mesh_transforms: &v.mesh_transforms,
-                    visible: v.mesh_props.iter().map(|p| p.visible).collect(),
-                    instances: &self.render.instances,
-                    coupling: coupling_faces(&v.ty.def, 0, n),
-                },
-                &paths,
-            );
-            for (k, (t, r)) in v.trailers.iter().zip(self.trailer_renders.iter_mut()).enumerate() {
-                r.sky_record = bake_body(
-                    renderer,
-                    scene,
-                    &SkyBody {
-                        ty: &t.ty,
-                        mesh_transforms: &t.mesh_transforms,
-                        visible: t.mesh_props.iter().map(|p| p.visible).collect(),
-                        instances: &r.instances,
-                        coupling: coupling_faces(&t.ty.def, k + 1, n),
-                    },
-                    &paths,
-                );
-            }
-        }
-        if let Some(rec) = self.render.sky_record {
-            renderer.set_vehicle_sky_pose(scene, rec, self.vehicle.position, self.vehicle.body_rotation());
-        }
-        for (t, r) in self.vehicle.trailers.iter().zip(&self.trailer_renders) {
-            if let Some(rec) = r.sky_record {
-                renderer.set_vehicle_sky_pose(scene, rec, t.position, t.body_rotation());
-            }
+        use crate::world::implementation::vehicle_sky::{coupling_faces, link_body, SkyBody};
+        let Some((bakes, paths)) = &mut self.sky_source else {
+            return;
+        };
+        let n = 1 + self.vehicle.trailers.len();
+        let v = &self.vehicle;
+        let lead = SkyBody {
+            ty: &v.ty,
+            mesh_transforms: &v.mesh_transforms,
+            visible: v.mesh_props.iter().map(|p| p.visible).collect(),
+            instances: &self.render.instances,
+            coupling: coupling_faces(&v.ty.def, 0, n),
+            pose: (v.position, v.body_rotation()),
+        };
+        link_body(renderer, scene, bakes, paths, Default::default, &lead, &mut self.render.sky, true);
+        for (k, (t, r)) in v.trailers.iter().zip(self.trailer_renders.iter_mut()).enumerate() {
+            let body = SkyBody {
+                ty: &t.ty,
+                mesh_transforms: &t.mesh_transforms,
+                visible: t.mesh_props.iter().map(|p| p.visible).collect(),
+                instances: &r.instances,
+                coupling: coupling_faces(&t.ty.def, k + 1, n),
+                pose: (t.position, t.body_rotation()),
+            };
+            link_body(renderer, scene, bakes, paths, Default::default, &body, &mut r.sky, true);
         }
     }
 
@@ -2479,9 +2467,9 @@ impl Player {
     /// people riding in it.
     pub(crate) fn sky_bodies(&self) -> Vec<(glam::DVec3, u32)> {
         let mut out: Vec<(glam::DVec3, u32)> = Vec::new();
-        out.extend(self.render.sky_record.map(|r| (self.vehicle.position, r)));
+        out.extend(self.render.sky.record().map(|r| (self.vehicle.position, r)));
         for (t, r) in self.vehicle.trailers.iter().zip(&self.trailer_renders) {
-            out.extend(r.sky_record.map(|rec| (t.position, rec)));
+            out.extend(r.sky.record().map(|rec| (t.position, rec)));
         }
         out
     }

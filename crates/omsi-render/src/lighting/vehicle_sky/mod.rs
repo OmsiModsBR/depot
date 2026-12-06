@@ -15,6 +15,9 @@ pub use domain::{
     BakeError, BlockingSet, BlockingSlot, BounceModel, CouplingFace, SkyImage, SkyVolume,
     SlotClass, BAKE_VERSION,
 };
+pub use implementation::file::{
+    from_bytes as volume_from_bytes, to_bytes as volume_to_bytes, FileError,
+};
 #[cfg(feature = "test-support")]
 pub use implementation::store::HEADER_WORDS;
 pub use implementation::store::RECORD_WORDS;

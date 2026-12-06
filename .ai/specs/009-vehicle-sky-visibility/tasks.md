@@ -82,18 +82,23 @@ Renderer `crates/omsi-render/src/`, its tests `crates/omsi-render/tests/`; app
 
 ## Phase 4: User Story 2 - Every vehicle (P2)
 
-- [ ] T015 [US2] [ph 2] Bake every vehicle type on the worker pool after prefetch; types shared;
+- [x] T015 [US2] [ph 2] Bake every vehicle type on the worker pool after prefetch; types shared;
   `Pending`/`Failed` instances without a record (FR-009).
-- [ ] T016 [US2] [ph 2] Riders of every other vehicle (AI, other players) take the record of the
+  (An AI vehicle asks for its volume when it first comes within 150 m of the camera; baked
+  volumes are kept for the session, so a type that comes back is linked at once.)
+- [x] T016 [US2] [ph 2] Riders of every other vehicle (AI, other players) take the record of the
   vehicle they are in; leaving it drops the record.
-- [ ] T017 [US2] [ph 2] Release and compaction of the buffer; test with many types registered and
+- [x] T017 [US2] [ph 2] Release and compaction of the buffer; test with many types registered and
   released.
 - [ ] T018 [US2] [ph 2] No-stall check: frame time log while 10 new types bake (SC-005); uncapped fps
   at the reference spot again with every vehicle baked (SC-006); quickstart Q7; CHANGELOG; PR.
+  (Tested: asking for ten new types returns at once and they come in later from the background
+  pool, `tests/app/world/vehicle_sky.rs`. The frame times and fps in the game need the
+  maintainer's machine.)
 
 ## Phase 5: Disk cache (FR-014)
 
-- [ ] T019 [ph 3] Disk cache in `<depot user dir>/cache/vehicle-sky/`, one file per type, keyed by
+- [x] T019 [ph 3] Disk cache in `<depot user dir>/cache/vehicle-sky/`, one file per type, keyed by
   the hash of every file the bake reads (resolved textures included, so a repaint with other
   glass is its own entry) and the bake version (R-9); read with the prefetch on the
   worker pool; tests: hit, stale key rebuilt, corrupt file deleted and rebuilt, no panic.
