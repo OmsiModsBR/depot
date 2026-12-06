@@ -116,6 +116,9 @@ pub struct Instance {
     /// picture: the driver at the wheel while the player looks from the driver's seat (the
     /// figure would fill the view, but the mirrors show him as OMSI does).
     pub mirror_only: bool,
+    /// A part of the vehicle the player drives (its leading section or a section coupled
+    /// behind it): the condensation in its cabin mists its rain-film panes (Enhanced).
+    pub player: bool,
     /// A person (a pedestrian, a passenger, a driver): left out of the rain reflections when
     /// the picture asks for it ([`crate::Lighting::humans_hidden`]).
     pub human: bool,
