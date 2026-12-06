@@ -103,8 +103,8 @@ crates/omsi-render/tests/vehicle_sky_*.rs                      # CPU + GPU tests
 
 | Phase | Branch | Content | Stories |
 | --- | --- | --- | --- |
-| P1 | `feat/enhanced-vehicle-sky` | Bake (R-1..R-6, glass alpha read per hit point), storage buffer, shader lookup, bounce term, cab rule removed, player's vehicle (all sections) baked at load. Tests: CPU bake (closed box, box with glass, tinted side windows with a lighter windscreen, open roof, articulated joint), GPU overcast ratio (SC-001), sun patch unchanged (SC-003), Vanilla+ golden unchanged (SC-007). | US1 (MVP) |
-| P2 | `feat/enhanced-vehicle-sky-all` | Every vehicle type baked on the worker pool, shared per type, riders take the record; no stall (SC-005). | US2 |
+| P1 | `feat/enhanced-vehicle-sky` | Bake (R-1..R-6, glass and cut-out alpha read per hit point), storage buffer with per-entry record table, shader lookup, bounce term, cab rule removed, player's vehicle (all sections, driver and passengers) baked at load. Tests: CPU bake (closed box, box with glass, tinted side windows with a lighter windscreen, open roof, articulated joint), GPU overcast ratio (SC-001), sun patch unchanged (SC-003), Vanilla+ golden unchanged (SC-007). | US1 (MVP) |
+| P2 | `feat/enhanced-vehicle-sky-all` | Every vehicle type baked on the worker pool, shared per type and texture set, riders take the record; no stall (SC-005), fps again (SC-006). | US2 |
 | P3 | `feat/vehicle-sky-cache` | Disk cache of baked volumes for every type (FR-014): a type met before costs a file read, no bake while the game runs. | US1/US2 |
 | P4 | `feat/enhanced-gtao` | GTAO with bent normals replaces Enhanced's use of SSAO, radius up to 4 m; Vanilla+ keeps SSAO. | US3 |
 | P5 | `docs/vehicle-sky-results` | In-game quickstart results, SC ticks, CHANGELOG check. | all |

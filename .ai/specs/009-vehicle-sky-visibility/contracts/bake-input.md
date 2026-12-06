@@ -13,7 +13,8 @@ bake(input: BlockingSetInput) -> Result<SkyVolume, BakeError>
 - per mesh slot: alpha mode, transmap present, `no_z_write`, `no_z_check`, material diffuse
   colour and alpha; for glass and cut-out slots a CPU copy of the diffuse texture (and transmap)
   at the mip level matching the cell size, for the per-hit alpha (FR-015); for inside slots the
-  texture's mean colour (or none if the texture failed: the slot then counts as opaque, mid-grey);
+  texture's mean colour (or none if the texture failed: the slot is then left out of the
+  reflectance average and the failure logged; no value is invented, principle III);
 - the `[shadow]` flag per mesh and the renderer's `omsi_shadow_casters` option;
 - the coupling points from the `.bus` file, if any;
 - the vehicle's `[boundingbox]` (only for logging and the size limit, never for lighting).

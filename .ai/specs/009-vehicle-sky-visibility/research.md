@@ -52,15 +52,21 @@ varies slowly); 0.3 m (window band smeared into the roof).
 `shadow_caster` says casts a sun shadow:
 
 - `Solid` blocks;
-- `CutOut` blocks by the share of the texture that is opaque (mean of `alpha >= 0.5` over the
-  texture's smallest useful mip), which treats grilles and perforated panels as a partial screen;
-- `Glass` lets through `1 - a` of the light, `a` being the texture's alpha **at the point the ray
-  crosses the pane** (the hit's texture coordinates, from the triangle's barycentric coordinates,
-  read from a CPU copy of the texture at the mip level that matches the cell size, the transmap's
-  alpha where the slot has one) times the material's alpha: the same `a` as `fs_shadow_glass`
-  computes per pixel. A windscreen lighter than the side windows, a dark tinted band or a sticker
-  on a pane each let through their own share (maintainer, Q3 of 2026-12-06; FR-015). Only the
-  brightness of the tint counts, not its colour (spec assumption);
+- `CutOut` blocks or lets through by the alpha test at the point the ray crosses it (the hit's
+  texture coordinates; the transmap's alpha where the slot has one; `alpha >= 0.5` blocks), as the
+  shadow pass does per pixel: a body whose windows are cut out of its own texture by a transmap
+  lets the sky through its window openings only;
+- `Glass` lets through `1 - a × (1 - lum(tint))` of the light: the brightness of the transmission
+  `fs_shadow_glass` writes per pixel (`mix(1, tint, a)`). `a` is the texture's alpha **at the point
+  the ray crosses the pane** (the hit's texture coordinates, from the triangle's barycentric
+  coordinates, read from a CPU copy of the texture at the mip level that matches the cell size, the
+  transmap's alpha where the slot has one) times the material's alpha, and `tint` the texel colour
+  times the material colour. A windscreen lighter than the side windows, a dark tinted band or a
+  sticker on a pane each let through their own share (maintainer, Q3 of 2026-12-06; FR-015). Only
+  the brightness of the tint counts, not its colour (spec assumption);
+- if a glass or cut-out slot's texture cannot be read, only the material's alpha and the slot's
+  shadow class decide (a cut-out slot then blocks as the shadow pass's fallback does, glass passes
+  `1 - material alpha`), and the error is logged; nothing is invented (principle III);
 - a slot drawn without the depth check casts nothing and does not block the sky either.
 
 The option `omsi_shadow_casters` (only `[shadow]` meshes cast) applies the same way.
@@ -105,7 +111,8 @@ type's bake to the vehicle it is coupled to.
 - `A_in`: area of the inside surfaces (triangles of the blocking set whose cell is mostly closed,
   mean `v` below 0.5, facing an open-ish cell);
 - `rho`: area-weighted mean diffuse reflectance of those triangles, from their textures' mean
-  colour (decoded with the sRGB curve) times the material's diffuse colour;
+  colour (decoded with the sRGB curve) times the material's diffuse colour; a triangle whose
+  texture could not be read is left out of the average (logged), never given an invented value;
 - `G(s)`: for 64 sun directions `s` in the vehicle frame, the sunlight entering per unit of sun
   irradiance: the sum over glass sample points of area × transmission × `max(0, n·s)` for which
   the ray inwards along `s` hits an inside surface (not another pane straight away);
@@ -130,7 +137,13 @@ record (or none). The record holds the world-to-grid transform of the vehicle bo
 frame for moving vehicles, from the body's pose, pitch and roll included), the grid size, the
 cell offset into the shared cell buffer and the bounce term of R-6. Riders and the driver (the
 people the vehicle carries) get the record of the vehicle they are in, from the passenger
-system's `inside` link.
+system's `inside` link; for the player's vehicle this is part of phase P1, for every other
+vehicle of P2.
+
+Where the index lives: `inst_params` (two vec4 per draw entry, shared with Vanilla+) is NOT
+changed. The `vehicle_sky` buffer itself holds a per-entry table: one `u32` per draw entry (the
+record index or `0xFFFFFFFF`), written each frame with the instance data, so Vanilla+'s layout and
+pipelines stay as they are (FR-012).
 
 Animated parts keep their own model matrix; the record is the body's, so an opening door samples
 the grid where the door is (open sky outside the body, as the edge cases say).
@@ -151,8 +164,9 @@ reads storage buffers (`lights`, `grid`); Enhanced is only built where storage b
 ## R-9 When the bake runs, and the cache
 
 **Decision**: Every baked volume is written to a disk cache in the user's Depot folder
-(`<depot user dir>/cache/vehicle-sky/`), one file per vehicle type, keyed by a hash of every file
-the bake reads (the model.cfg, its meshes, the glass and inside textures, the `.bus` coupling
+(`<depot user dir>/cache/vehicle-sky/`), one file per vehicle type and set of resolved glass and inside textures (a repaint that
+changes a window texture is its own entry, FR-008), keyed by a hash of every file the bake reads
+(the model.cfg, its meshes, the resolved glass, cut-out and inside textures, the `.bus` coupling
 lines) and of the bake version (maintainer, Q2 of 2026-12-06; FR-014). On load:
 
 - the player's vehicle: read from the cache, else baked before its first frame and written;
@@ -162,8 +176,7 @@ lines) and of the bake version (maintainer, Q2 of 2026-12-06; FR-014). On load:
 
 So a type met in an earlier session costs a file read (about 84 KB), no rays, while the game runs.
 A file whose header, size or checksum does not match is deleted and rebuilt (principle IV). The
-cache lands in P2 with the bake for every vehicle; P1 may write it already for the player's
-vehicle.
+cache lands in phase P3, after P2 bakes every vehicle.
 
 ## R-10 What is removed (FR-004)
 

@@ -51,8 +51,8 @@ Vanilla+ and Vanilla are not changed.
 
 - Q1: Does the scenery's soft shade (US3) stay in this specification? → A (maintainer): yes, it
   stays here (phase P4).
-- Q2: May the vehicle light model be cached on disk between sessions? → A (maintainer): yes,
-  especially where it cuts the processing done while the game runs (FR-014, phase P2).
+- Q2: May the vehicle sky visibility volume be cached on disk between sessions? → A (maintainer): yes,
+  especially where it cuts the processing done while the game runs (FR-014, phase P3).
 - Q3: How should the darkening treat buses with very large or tinted windows? → A (maintainer): it
   must follow the alpha channel of the bus's own window textures. Some buses have a windscreen
   lighter than the side windows, or dark tints that let much less light in. Each pane lets the sky
@@ -114,8 +114,8 @@ overcast, noon: the inside seen through its windows matches the player's bus see
 
 1. **Given** an AI bus of the same type as the player's, **When** both are seen from outside in
    the same light, **Then** their insides look the same.
-2. **Given** a vehicle type whose light model is still being prepared, **When** it appears, **Then**
-   it is drawn as it is today until the light model is ready, without a stall or a visible jump
+2. **Given** a vehicle type whose sky visibility volume is still being prepared, **When** it appears, **Then**
+   it is drawn as it is today until the sky visibility volume is ready, without a stall or a visible jump
    brighter than today.
 
 ---
@@ -145,20 +145,21 @@ darker than the open pavement next to it.
 - A vehicle model with no glass meshes, or glass the model does not mark as see-through: its inside
   sees no sky and is lit only by its lamps and by what comes in through openings. That is what the
   model declares (principle III).
-- An open door or window (animated mesh): the light model is made for the vehicle at rest, doors
+- An open door or window (animated mesh): the sky visibility volume is made for the vehicle at rest, doors
   closed; an open door does not let more sky in.
 - A convertible, an open-top bus or a vehicle with a large opening: the opening lets the sky in.
-- A vehicle bigger than the light model's limit (a long train): it gets the light model at a
+- A vehicle bigger than the sky visibility volume's limit (a long train): it gets the sky visibility volume at a
   coarser grid, never none.
 - A point of a vehicle part that moves outside the vehicle's resting shape (a mirror arm, a
-  pantograph): it gets the light model's border value, which is open sky.
-- Passengers and the driver inside a vehicle are lit by that vehicle's light model; a person
+  pantograph): it gets the sky visibility volume's border value, which is open sky.
+- Passengers and the driver inside a vehicle are lit by that vehicle's sky visibility volume; a person
   walking from the bus onto the pavement passes smoothly from one to the other.
-- A vehicle model that cannot be read or is broken: the light model is not made, an error is
+- A vehicle model that cannot be read or is broken: the sky visibility volume is not made, an error is
   logged, and the vehicle is drawn as it is today (principle IV).
 - Night: with no sky light, the inside is lit by its lamps and the street lamps as today.
 - The player's camera outside the bus: the bus's inside follows the same rule as from inside.
-- The mirrors drawn with the plain shading: unchanged.
+- The mirrors drawn with the plain shading: unchanged. Mirrors drawn by Enhanced (the
+  `mirror_enhanced` option) use the same sky visibility volumes as the window's picture.
 
 ## Requirements *(mandatory)*
 
@@ -182,11 +183,12 @@ darker than the open pavement next to it.
 - **FR-007**: All sections of an articulated vehicle and every vehicle type in the scene (player,
   AI traffic, parked vehicles, other players' vehicles) MUST follow the same rule (US1 for the
   player's vehicle, US2 for the others).
-- **FR-008**: The light model of a vehicle type MUST be made once per type and shared by all its
-  instances. It MUST be made without stalling the game; the player's vehicle MUST have it before its
+- **FR-008**: The sky visibility volume MUST be made once per vehicle type and set of resolved
+  glass and inside textures (a repaint that changes a window's texture gets its own), and shared by
+  all instances with that type and textures. It MUST be made without stalling the game; the player's vehicle MUST have it before its
   first frame is shown.
-- **FR-009**: A vehicle without a light model (not ready, not made because the model is broken, a
-  device that cannot hold it) MUST be drawn as today's vehicles outside the player's box are drawn:
+- **FR-009**: A vehicle without a sky visibility volume (not ready, or not made because the model is
+  broken) MUST be drawn as today's vehicles outside the player's box are drawn:
   full sky, no cab rule. A broken model MUST NOT crash the game.
 - **FR-010**: Under an overcast sky at noon, a mid-grey surface inside a closed bus away from the
   windows MUST come out, with side windows that let 80 % through, at no more than a quarter of the brightness of a mid-grey horizontal surface
@@ -195,7 +197,7 @@ darker than the open pavement next to it.
   the ground and walls under and next to them, out to several metres, in Enhanced.
 - **FR-012**: Vanilla+ and Vanilla MUST look exactly as today.
 - **FR-013**: The feature MUST NOT have a setting of its own; it is part of Enhanced.
-- **FR-014**: The light model of a vehicle type MUST be kept in a disk cache between sessions and
+- **FR-014**: The sky visibility volume of a vehicle type MUST be kept in a disk cache between sessions and
   reused when the vehicle's files have not changed, so that a vehicle type met before costs no
   processing while the game runs. A missing, stale or corrupt cache entry is rebuilt, never trusted.
 - **FR-015**: How much sky a pane lets in MUST follow the pane's own texture alpha (and its
@@ -205,7 +207,7 @@ darker than the open pavement next to it.
 
 ### Key Entities
 
-- **Vehicle sky visibility**: for a vehicle type, at points on a grid round its resting shape, how
+- **Vehicle sky visibility volume**: for a vehicle type and its resolved textures, at points on a grid round its resting shape, how
   much of the sky and ground each point sees through the vehicle's body and glass, and the main
   direction it sees it from.
 - **Inside light share**: for a vehicle type, how much of the sun and of the daylight that falls on
@@ -229,7 +231,7 @@ darker than the open pavement next to it.
 - **SC-004**: Clear sky: the shaded saloon is darker than today, and never darker than the same
   saloon under the overcast sky at the same time of day.
 - **SC-005**: The player's vehicle is ready to drive no more than 0.5 s later than today; no frame
-  takes longer than today while an AI vehicle type's light model is made.
+  takes longer than today while an AI vehicle type's sky visibility volume is made.
 - **SC-006**: The frame rate in the maintainer's reference scene (Desafio, NEOMAN V3 cab, 12:00)
   drops by no more than 2 % with US1 and US2 (principle VII).
 - **SC-007**: The pictures of Vanilla+ and Vanilla are bit-identical to today's in the golden tests.
@@ -243,14 +245,16 @@ darker than the open pavement next to it.
 
 ## Assumptions
 
-- The light model is made from the vehicle at rest (doors closed, no animation). Open doors and
+- The sky visibility volume is made from the vehicle at rest (doors closed, no animation). Open doors and
   windows do not change it.
 - The exposure stays as it is today (the outdoor light sets it; the metering corrects 40 % of the
   difference). If the darker inside makes the metering brighten the cab view too much, that is
   tuned in this feature's in-game checks, not with a cab rule.
 - The interior lamps keep their current units. Whether they should move to the scene's units (the
   lighting study of 2026-11-12, item P1.1) is a separate decision.
-- The inside's reflectance comes from the inside's own textures, not from a fixed number.
+- The inside's reflectance comes from the inside's own textures, not from a fixed number. A slot
+  whose texture cannot be read is left out of that average (and logged); no value is invented for
+  it (principle III).
 - The `[isshadow]` blob under a vehicle stays as it is (OMSI content).
 - US3 (scenery) is delivered after US1 and US2 (phase P4).
 - The tint's colour is taken as its brightness only (a green or bronze tint dims the light but does

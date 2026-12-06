@@ -12,7 +12,7 @@
 
 Validation: triangles with a NaN or zero area are dropped; an empty set gives no volume (FR-009).
 
-## SkyVolume (bake output, per vehicle type)
+## SkyVolume (bake output, per vehicle type and resolved texture set)
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Validation: triangles with a NaN or zero area are dropped; an empty set gives no
 | `dims`, `cell_offset` | u32 | where the type's cells start in the shared buffer |
 | `bounce_e` | rgb | `E_bounce` of R-6 for this frame, pre-exposure not applied |
 
-Lifecycle: a type is `Pending` (bake queued), `Ready` (cells in the buffer) or `Failed` (logged,
+Lifecycle: a volume (type and texture set) is `Pending` (bake queued), `Ready` (cells in the buffer) or `Failed` (logged,
 never retried in the session). Instances of a `Pending`/`Failed` type carry no record. A type
 leaves the buffer when its last instance is released; the buffer is compacted when it grows past
 twice its live size.

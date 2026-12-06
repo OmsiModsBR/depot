@@ -7,20 +7,25 @@ Layout (32-bit words):
 
 ```text
 [0]                 record count R
-[1 .. 1 + 16 R]     records, 16 words each:
+[1]                 entry table offset T (word index), [2] entry count N
+[3 .. 3 + 16 R]     records, 16 words each:
                       0..11  world_to_grid (3 rows of vec4, f32 bits)
                       12     dims packed: x 11 bits, y 10 bits, z 11 bits
                       13     cell offset (word index into this buffer)
                       14     bounce_e rgb as packed half floats (r,g in one word)
                       15     bounce_e b (half) + flags
+[T .. T + N]        entry table: per draw entry (the index `inst_params` uses), its record
+                    index or 0xFFFFFFFF
 [...]               cells, one word each, x fastest, then y, then z
 ```
 
 Cell word: bits 0-7 `v` (0..255 = 0..1), bits 8-15 and 16-23 bent direction (octahedral),
 bits 24-31 flags (bit 0 inside-solid).
 
-Per-instance record index: `inst_params` gains the index in a free component (or a third vec4
-per entry); `0xFFFFFFFF` = none.
+Per-instance record index: read from the entry table above. `inst_params` is unchanged (it is
+shared with Vanilla+, FR-012).
+
+Mirrors drawn by Enhanced (`mirror_enhanced`) bind the same buffer.
 
 Shader contract (`enhanced.wgsl`):
 
