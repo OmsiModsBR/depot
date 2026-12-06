@@ -1,0 +1,404 @@
+//! The vehicle sky bake (spec 009): what a vehicle's glass, body and openings let of the sky
+//! into each cell round and inside it, and the enclosure model of the light its inside throws
+//! back, on the synthetic box bus of `support/box_bus.rs`.
+
+#[path = "support/box_bus.rs"]
+mod box_bus;
+
+use box_bus::{BoxBus, Panes, BAND, FLOOR, HALF_WIDTH, LENGTH, ROOF};
+use glam::{Mat4, Vec2, Vec3};
+use omsi_geometry::MeshData;
+use omsi_render::testing::vehicle_sky::{pack_cell, unpack_cell, Cell, VehicleSkyStore, MAX_CELLS};
+use omsi_render::{bake_vehicle_sky, BakeError, BlockingSet, BlockingSlot, SkyVolume, SlotClass};
+use std::sync::Arc;
+
+/// The cell holding `p` (vehicle frame).
+fn cell_at(vol: &SkyVolume, p: Vec3) -> Cell {
+    let g = ((p - vol.origin) / vol.cell).floor();
+    let [nx, ny, nz] = vol.dims;
+    let (x, y, z) = (g.x as u32, g.y as u32, g.z as u32);
+    assert!(x < nx && y < ny && z < nz, "{p} outside the grid");
+    unpack_cell(vol.cells[(x + nx * (y + ny * z)) as usize])
+}
+
+fn bake(bus: &BoxBus) -> SkyVolume {
+    bake_vehicle_sky(&bus.blocking_set()).expect("bake")
+}
+
+/// Mid-saloon, a seated passenger's head height, on the centre line.
+const SALOON: Vec3 = Vec3::new(0.0, 0.0, 1.6);
+
+#[test]
+fn the_inside_of_a_glazed_box_sees_part_of_the_sky_and_outside_sees_it_all() {
+    let vol = bake(&BoxBus::default());
+    let inside = cell_at(&vol, SALOON);
+    assert!(inside.v > 0.05 && inside.v < 0.6, "inside {inside:?}");
+    // above the roof the whole upper half is open, and part of the lower (nothing below
+    // the bus counts)
+    let above = cell_at(&vol, Vec3::new(0.0, 0.0, ROOF + 0.3));
+    assert!(above.v > 0.55, "above {above:?}");
+    assert!(above.m.z > 0.1, "above opens upwards {above:?}");
+    // inside the shell, with the glass closed
+    assert!(inside.enclosure > 0.95, "{inside:?}");
+    assert!(above.enclosure < 0.6, "{above:?}");
+    // the inside's open directions lie towards the windows, sideways, and not downwards
+    assert!(inside.m.z.abs() < 0.1, "{inside:?}");
+}
+
+#[test]
+fn opaque_glass_leaves_the_inside_dark() {
+    let vol = bake(&BoxBus {
+        side: Panes::Opaque,
+        windscreen: Panes::Opaque,
+        ..Default::default()
+    });
+    let inside = cell_at(&vol, SALOON);
+    assert!(inside.v < 0.01, "{inside:?}");
+}
+
+#[test]
+fn without_a_roof_the_inside_sees_far_more_sky() {
+    let closed = cell_at(&bake(&BoxBus::default()), SALOON);
+    let open = cell_at(
+        &bake(&BoxBus {
+            roof: false,
+            ..Default::default()
+        }),
+        SALOON,
+    );
+    assert!(open.v > closed.v + 0.15, "open {open:?} closed {closed:?}");
+    assert!(
+        open.m.z > closed.m.z + 0.1,
+        "open {open:?} closed {closed:?}"
+    );
+}
+
+#[test]
+fn under_a_seat_is_darker_than_over_it() {
+    let vol = bake(&BoxBus::default());
+    // the first seat on the right: y from -l + 1 to -l + 1.45, cushion at 0.85 m
+    let y = -LENGTH * 0.5 + 1.2;
+    let under = cell_at(&vol, Vec3::new(0.8, y, FLOOR + 0.15));
+    let over = cell_at(&vol, Vec3::new(0.8, y, 1.3));
+    assert!(under.v < over.v * 0.7, "under {under:?} over {over:?}");
+}
+
+#[test]
+fn a_graded_pane_lets_more_through_where_its_alpha_is_lower() {
+    let vol = bake(&BoxBus {
+        side: Panes::Graded {
+            front: 0.1,
+            back: 0.9,
+        },
+        windscreen: Panes::Opaque,
+        seats: false,
+        ..Default::default()
+    });
+    let z = (BAND.0 + BAND.1) * 0.5;
+    let x = HALF_WIDTH - 0.3;
+    let front = cell_at(&vol, Vec3::new(x, LENGTH * 0.5 - 1.2, z));
+    let back = cell_at(&vol, Vec3::new(x, -LENGTH * 0.5 + 1.2, z));
+    assert!(front.v > back.v * 1.5, "front {front:?} back {back:?}");
+}
+
+#[test]
+fn a_light_tint_lets_more_through_than_black_of_the_same_alpha() {
+    let with = |tint| {
+        bake(&BoxBus {
+            side: Panes::Glass { alpha: 0.8, tint },
+            windscreen: Panes::Glass { alpha: 0.8, tint },
+            ..Default::default()
+        })
+    };
+    let light = cell_at(&with([230, 230, 230]), SALOON);
+    let black = cell_at(&with([0, 0, 0]), SALOON);
+    assert!(light.v > black.v * 1.5, "light {light:?} black {black:?}");
+}
+
+#[test]
+fn a_body_cut_out_by_its_transparency_map_lets_the_sky_in_at_the_openings_only() {
+    let vol = bake(&BoxBus {
+        cut_out_sides: true,
+        windscreen: Panes::Opaque,
+        seats: false,
+        ..Default::default()
+    });
+    let x = HALF_WIDTH - 0.15;
+    let z = (BAND.0 + BAND.1) * 0.5;
+    // the side's map: three windows along it with posts at its thirds; u = 0 at the back
+    let l = LENGTH;
+    let at = |u: f32| Vec3::new(x, -l * 0.5 + u * l, z);
+    let window = cell_at(&vol, at(1.0 / 6.0));
+    let post = cell_at(&vol, at(1.0 / 3.0));
+    let below = cell_at(&vol, Vec3::new(x, -l * 0.5 + l / 6.0, FLOOR + 0.3));
+    assert!(window.v > 0.2, "window {window:?}");
+    assert!(window.v > post.v + 0.05, "window {window:?} post {post:?}");
+    assert!(
+        window.v > below.v + 0.1,
+        "window {window:?} below {below:?}"
+    );
+    // closed with glass counting closed? there is no glass: the openings are open
+    assert!(window.enclosure < 0.9, "{window:?}");
+}
+
+#[test]
+fn the_open_end_at_a_coupling_face_counts_as_the_neighbours_inside() {
+    let open = BoxBus {
+        open_back: true,
+        ..Default::default()
+    };
+    let coupled = BoxBus {
+        open_back: true,
+        coupled: true,
+        ..Default::default()
+    };
+    let near_end = Vec3::new(0.0, -LENGTH * 0.5 + 0.5, 1.6);
+    let o = cell_at(&bake(&open), near_end);
+    let c = cell_at(&bake(&coupled), near_end);
+    assert!(c.v < o.v - 0.05, "coupled {c:?} open {o:?}");
+    // seen from the joint the neighbour is about as bright as this section's own inside
+    let inside = cell_at(&bake(&coupled), SALOON);
+    assert!(c.v > inside.v * 0.5, "coupled end {c:?} saloon {inside:?}");
+    // and it is the inside: closed round
+    assert!(c.enclosure > 0.95, "{c:?}");
+}
+
+#[test]
+fn a_cell_inside_a_closed_solid_takes_its_neighbours_light() {
+    // a seat cushion 5 cm thick has no room for a cell; a 0.6 m box does
+    let mut set = BoxBus {
+        seats: false,
+        ..Default::default()
+    }
+    .blocking_set();
+    let block = BlockingSlot {
+        class: SlotClass::Solid,
+        albedo: Some(Vec3::splat(0.2)),
+    };
+    let (lo, hi) = (Vec3::new(-0.3, -0.3, 1.0), Vec3::new(0.3, 0.3, 1.6));
+    let quad = |a: Vec3, b: Vec3, c: Vec3| MeshData {
+        positions: vec![a, b, c, a + c - b],
+        normals: vec![(b - a).cross(c - a).normalize(); 4],
+        uvs: vec![Vec2::ZERO; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        ranges: vec![(0, 6, 0)],
+        one_sided: true,
+    };
+    let p = |x: f32, y: f32, z: f32| {
+        Vec3::new(
+            if x > 0.0 { hi.x } else { lo.x },
+            if y > 0.0 { hi.y } else { lo.y },
+            if z > 0.0 { hi.z } else { lo.z },
+        )
+    };
+    for m in [
+        quad(p(0., 0., 0.), p(0., 1., 0.), p(1., 1., 0.)),
+        quad(p(0., 0., 1.), p(1., 0., 1.), p(1., 1., 1.)),
+        quad(p(0., 0., 0.), p(1., 0., 0.), p(1., 0., 1.)),
+        quad(p(0., 1., 0.), p(0., 1., 1.), p(1., 1., 1.)),
+        quad(p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.)),
+        quad(p(1., 0., 0.), p(1., 1., 0.), p(1., 1., 1.)),
+    ] {
+        set.add_mesh(&m, Mat4::IDENTITY, &[Some(block.clone())]);
+    }
+    let vol = bake_vehicle_sky(&set).unwrap();
+    let centre = cell_at(&vol, Vec3::new(0.0, 0.0, 1.3));
+    assert!(
+        centre.v > 0.03,
+        "the solid's centre took its neighbours' light: {centre:?}"
+    );
+}
+
+#[test]
+fn broken_input_gives_no_volume_and_no_panic() {
+    assert_eq!(bake_vehicle_sky(&BlockingSet::new()), Err(BakeError::Empty));
+    let mut set = BlockingSet::new();
+    let nan = MeshData {
+        positions: vec![
+            Vec3::NAN,
+            Vec3::X,
+            Vec3::Y,
+            Vec3::ZERO,
+            Vec3::X,
+            Vec3::X * 2.0,
+        ],
+        normals: vec![],
+        uvs: vec![],
+        indices: vec![0, 1, 2, 3, 4, 5, 0, 1, 99],
+        ranges: vec![(0, 9, 0), (0, 3, 7)],
+        one_sided: true,
+    };
+    let slot = BlockingSlot {
+        class: SlotClass::Solid,
+        albedo: None,
+    };
+    set.add_mesh(&nan, Mat4::IDENTITY, &[Some(slot)]);
+    assert_eq!(set.triangles(), 0);
+    assert_eq!(bake_vehicle_sky(&set), Err(BakeError::Empty));
+    // an unreadable pane: glass without images passes 1 - its material alpha
+    let mut bus = BoxBus {
+        seats: false,
+        ..Default::default()
+    }
+    .blocking_set();
+    let blind = BlockingSlot {
+        class: SlotClass::Glass {
+            tint: None,
+            alpha: None,
+            colour: [1.0, 1.0, 1.0, 0.5],
+        },
+        albedo: None,
+    };
+    let screen = MeshData {
+        positions: vec![
+            Vec3::new(-1.0, 0.0, 1.0),
+            Vec3::new(1.0, 0.0, 1.0),
+            Vec3::new(1.0, 0.0, 2.0),
+        ],
+        normals: vec![],
+        uvs: vec![],
+        indices: vec![0, 1, 2],
+        ranges: vec![(0, 3, 0)],
+        one_sided: true,
+    };
+    bus.add_mesh(&screen, Mat4::IDENTITY, &[Some(blind)]);
+    assert!(bake_vehicle_sky(&bus).is_ok());
+}
+
+#[test]
+fn a_big_vehicle_gets_bigger_cells_within_the_limit() {
+    let set = BoxBus {
+        seats: false,
+        ..Default::default()
+    }
+    .blocking_set();
+    // stretch it to a 60 m train
+    let mut long = BlockingSet::new();
+    let _ = &set;
+    let slot = BlockingSlot {
+        class: SlotClass::Solid,
+        albedo: None,
+    };
+    let wall = MeshData {
+        positions: vec![
+            Vec3::new(-1.5, -30.0, 0.0),
+            Vec3::new(1.5, 30.0, 0.0),
+            Vec3::new(1.5, 30.0, 4.0),
+        ],
+        normals: vec![],
+        uvs: vec![],
+        indices: vec![0, 1, 2],
+        ranges: vec![(0, 3, 0)],
+        one_sided: true,
+    };
+    long.add_mesh(&wall, Mat4::IDENTITY, &[Some(slot)]);
+    let vol = bake_vehicle_sky(&long).unwrap();
+    assert!(vol.cells.len() <= MAX_CELLS);
+    assert!(vol.cell > 0.2);
+}
+
+#[test]
+fn a_white_inside_throws_back_more_than_a_dark_one_and_a_low_sun_by_the_windows_more_than_a_high_one(
+) {
+    let white = bake(&BoxBus {
+        inside: [240, 240, 240],
+        ..Default::default()
+    });
+    let dark = bake(&BoxBus {
+        inside: [30, 30, 30],
+        ..Default::default()
+    });
+    let side_sun = Vec3::new(1.0, 0.0, 0.4).normalize();
+    let (ws, wk) = white.bounce.coefficients(side_sun);
+    let (ds, dk) = dark.bounce.coefficients(side_sun);
+    assert!(
+        ws > ds * 2.0 && wk > dk * 2.0,
+        "white {ws} {wk} dark {ds} {dk}"
+    );
+    assert!(white.bounce.a_in > 30.0, "{:?}", white.bounce.a_in);
+    let (high, _) = white.bounce.coefficients(Vec3::Z);
+    assert!(ws > high * 2.0, "side {ws} overhead {high}");
+}
+
+#[test]
+fn a_cell_packs_and_unpacks_to_its_resolution() {
+    for c in [
+        Cell {
+            v: 0.0,
+            enclosure: 0.0,
+            m: Vec3::ZERO,
+        },
+        Cell {
+            v: 1.0,
+            enclosure: 1.0,
+            m: Vec3::new(0.5, -0.5, 0.25),
+        },
+        Cell {
+            v: 0.37,
+            enclosure: 0.8,
+            m: Vec3::new(-0.1, 0.2, 0.05),
+        },
+    ] {
+        let u = unpack_cell(pack_cell(c));
+        assert!((u.v - c.v).abs() <= 0.5 / 255.0 + 1e-6, "{c:?} {u:?}");
+        assert!(
+            (u.enclosure - c.enclosure).abs() <= 0.5 / 63.0 + 1e-6,
+            "{c:?} {u:?}"
+        );
+        assert!(
+            (u.m - c.m).abs().max_element() <= 0.5 / 62.0 + 1e-6,
+            "{c:?} {u:?}"
+        );
+    }
+}
+
+#[test]
+fn the_store_lays_out_header_cells_and_records() {
+    let vol = Arc::new(bake(&BoxBus {
+        seats: false,
+        ..Default::default()
+    }));
+    let mut store = VehicleSkyStore::default();
+    let t = store.register(7, vol.clone());
+    assert_eq!(store.register(7, vol.clone()), t, "one type per key");
+    let a = store.add_record(t).unwrap();
+    let b = store.add_record(t).unwrap();
+    store.set_pose(
+        b,
+        glam::DVec3::new(100.0, 0.0, 0.0),
+        Mat4::from_rotation_z(0.5),
+    );
+    let words = store.pack_all(glam::DVec3::new(90.0, 0.0, 0.0), Vec3::Z);
+    let r0 = words[0] as usize;
+    assert_eq!(words[1], 2);
+    assert_eq!(words[2] as usize, vol.cells.len());
+    assert_eq!(r0, 4 + vol.cells.len());
+    assert_eq!(words.len(), r0 + 2 * 20);
+    // record b maps its body's origin (10 m from the render origin) to the grid corner's
+    // offset from the body origin, in cells
+    let rec = &words[r0 + 20..r0 + 40];
+    let row = |a: usize| {
+        Vec3::new(
+            f32::from_bits(rec[a * 4]),
+            f32::from_bits(rec[a * 4 + 1]),
+            f32::from_bits(rec[a * 4 + 2]),
+        )
+    };
+    let w = |a: usize| f32::from_bits(rec[a * 4 + 3]);
+    let p = Vec3::new(10.0, 0.0, 0.0);
+    let g = Vec3::new(
+        row(0).dot(p) + w(0),
+        row(1).dot(p) + w(1),
+        row(2).dot(p) + w(2),
+    );
+    assert!((g - (-vol.origin / vol.cell)).length() < 1e-3, "{g}");
+    assert_eq!(rec[12] & 2047, vol.dims[0]);
+    assert_eq!(rec[13], 4);
+    // removing the last record of a type takes its cells out
+    store.remove_record(a);
+    assert!(!store.cells_dirty());
+    store.remove_record(b);
+    assert!(store.cells_dirty());
+    let words = store.pack_all(glam::DVec3::ZERO, Vec3::Z);
+    assert_eq!(words, vec![4, 0, 0, 0]);
+}

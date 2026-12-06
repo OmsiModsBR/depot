@@ -10,6 +10,10 @@ pub use crate::gpu::{
     ADAPTER_TEXTURE_MB, ADAPTER_VRAM_MB, DEPTH_FORMAT, MSAA,
 };
 pub use crate::interface::{FramePlan, PlanBatch, PlanKind, PlanSink};
+pub use crate::lighting::vehicle_sky::{
+    bake as bake_vehicle_sky, BakeError, BlockingSet, BlockingSlot, BounceModel, CouplingFace,
+    SkyImage, SkyVolume, SlotClass, BAKE_VERSION,
+};
 pub use crate::lighting::{
     storm_visibility, Corona, FlashLight, LightMode, Lighting, PointLight, ShadingPath,
     SmokeParticle, StormCellLight, StormLight, LM_ATLAS_TILES, LM_TILE_PX, STORM_HAZE_FROM,
@@ -18,6 +22,7 @@ pub use crate::lighting::{
 };
 pub use crate::output::{winit_window, SurfaceState};
 pub use crate::passes::{SHADOW_RANGE, SHADOW_RANGE_CLOSE, SHADOW_RANGE_FAR};
+pub use crate::renderer::lists::ShadowCaster;
 pub use crate::renderer::{
     AssetMirror, MirrorEvent, MirrorTexture, OverlayHook, RenderOptions, Renderer,
     AUTO_SCALE_PIXELS, LAMP_CODE_STRIDE, MAX_LAMPS_PER_MESH, SHADOW_SIZE,

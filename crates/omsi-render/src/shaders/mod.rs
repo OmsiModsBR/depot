@@ -41,6 +41,7 @@ pub fn arrays_as_textures(src: &str, path: ArrayPath) -> String {
         return src.to_string();
     }
     let w = ARRAY_TEX_WIDTH;
+    let has_vehicle_sky = src.contains("var<storage, read> vehicle_sky: array<u32>;");
     let mut out = src.to_string();
     let mut swap = |decl: &str, with: String, name: &str, call: &str| {
         assert!(out.contains(decl), "scene shader: {decl} not found");
@@ -84,6 +85,21 @@ pub fn arrays_as_textures(src: &str, path: ArrayPath) -> String {
             "grid",
             "grid_at",
         );
+        // no vehicle sky volumes either: every entry has no record, the open sky
+        if has_vehicle_sky {
+            swap(
+                "@group(0) @binding(22) var<storage, read> vehicle_sky: array<u32>;",
+                "fn vehicle_sky_at_word(i: u32) -> u32 { return 0u; }".to_string(),
+                "vehicle_sky",
+                "vehicle_sky_at_word",
+            );
+            swap(
+                "@group(0) @binding(23) var<storage, read> sky_entries: array<u32>;",
+                "fn sky_entries_at(i: u32) -> u32 { return 0xffffffffu; }".to_string(),
+                "sky_entries",
+                "sky_entries_at",
+            );
+        }
     }
     out
 }
