@@ -5,7 +5,8 @@
 | Field | Type | Notes |
 | --- | --- | --- |
 | `triangles` | positions in the vehicle frame, at rest | merged from the type's meshes; animated meshes at their rest pose |
-| `slot_kind` | per triangle: `Solid`, `CutOut(coverage)`, `Glass(transmission rgb)` | from `shadow_caster` (research R-3); slots that cast nothing are left out |
+| `slot_kind` | per triangle: `Solid`, `CutOut(coverage)`, `Glass(texture, material alpha)` | from `shadow_caster` (research R-3); glass transmission read per hit from the texture alpha (FR-015); slots that cast nothing are left out |
+| `uvs` | per vertex | for the per-hit alpha lookup |
 | `albedo` | per triangle, linear rgb | texture mean × material diffuse colour (R-6) |
 | `coupling` | optional front/back planes with the body cross-section | from `[coupling_front]` / `[coupling_back]` (R-5) |
 
@@ -20,7 +21,7 @@ Validation: triangles with a NaN or zero area are dropped; an empty set gives no
 | `dims` | 3 × u16 | at most 65 536 cells in all |
 | `cells` | `u32` per cell | `v` (8 bits), bent direction octahedral (2 × 8 bits), flags (8 bits: inside-solid) |
 | `bounce` | `BounceModel` | below |
-| `key` | hash | model files + bake version (for the P3 cache) |
+| `key` | hash | every file the bake reads + bake version (disk cache, FR-014) |
 
 ## BounceModel (per vehicle type)
 

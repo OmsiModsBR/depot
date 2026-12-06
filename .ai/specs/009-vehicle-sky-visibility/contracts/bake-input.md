@@ -11,7 +11,9 @@ bake(input: BlockingSetInput) -> Result<SkyVolume, BakeError>
 - the type's meshes at rest in the vehicle frame (`omsi_geometry::MeshData`), one entry per mesh,
   with the transform of its rest pose;
 - per mesh slot: alpha mode, transmap present, `no_z_write`, `no_z_check`, material diffuse
-  colour and alpha, and the slot's texture mean colour/alpha (or none if the texture failed);
+  colour and alpha; for glass and cut-out slots a CPU copy of the diffuse texture (and transmap)
+  at the mip level matching the cell size, for the per-hit alpha (FR-015); for inside slots the
+  texture's mean colour (or none if the texture failed: the slot then counts as opaque, mid-grey);
 - the `[shadow]` flag per mesh and the renderer's `omsi_shadow_casters` option;
 - the coupling points from the `.bus` file, if any;
 - the vehicle's `[boundingbox]` (only for logging and the size limit, never for lighting).
@@ -21,3 +23,7 @@ bake(input: BlockingSetInput) -> Result<SkyVolume, BakeError>
 Store (input port): `register_type(key, volume)`, `release_type(key)`,
 `set_pose(instance, key, pose)`, `record_of(instance) -> Option<u32>`, `upload(queue)` once per
 frame.
+
+Cache (FR-014): `load_cached(key) -> Option<SkyVolume>`, `store_cached(key, &SkyVolume)` in the
+output port; file = header (magic, bake version, key, dims, cell size), cells, bounce model,
+checksum. Any mismatch: delete and rebake.

@@ -23,7 +23,7 @@ for the scenery (US3) comes last. Vanilla+ and Vanilla are untouched.
 
 **Primary Dependencies**: `wgpu` (renderer), `glam`, `rayon` (worker pool), `omsi-geometry::TriTree`
 
-**Storage**: none in P1-P2; optional disk cache in P3 (user's Depot folder)
+**Storage**: disk cache of baked volumes in the user's Depot folder (FR-014, research R-9)
 
 **Testing**: `cargo test` (CPU bake tests in `omsi-render/tests/`), lavapipe GPU render tests as in
 specs 005/006, golden tests for Vanilla+/Vanilla, in-game quickstart with the maintainer
@@ -73,6 +73,7 @@ Re-check after design: unchanged.
 │   ├── gpu-vehicle-sky.md     # storage buffer layout and shader lookup
 │   └── bake-input.md          # what omsi-app hands to the bake
 ├── checklists/requirements.md
+│   (clarified 2026-12-06: US3 stays, disk cache, per-pane alpha)
 └── tasks.md
 ```
 
@@ -102,9 +103,9 @@ crates/omsi-render/tests/vehicle_sky_*.rs                      # CPU + GPU tests
 
 | Phase | Branch | Content | Stories |
 | --- | --- | --- | --- |
-| P1 | `feat/enhanced-vehicle-sky` | Bake (R-1..R-6), storage buffer, shader lookup, bounce term, cab rule removed, player's vehicle (all sections) baked at load. Tests: CPU bake (closed box, box with glass, open roof, articulated joint), GPU overcast ratio (SC-001), sun patch unchanged (SC-003), Vanilla+ golden unchanged (SC-007). | US1 (MVP) |
+| P1 | `feat/enhanced-vehicle-sky` | Bake (R-1..R-6, glass alpha read per hit point), storage buffer, shader lookup, bounce term, cab rule removed, player's vehicle (all sections) baked at load. Tests: CPU bake (closed box, box with glass, tinted side windows with a lighter windscreen, open roof, articulated joint), GPU overcast ratio (SC-001), sun patch unchanged (SC-003), Vanilla+ golden unchanged (SC-007). | US1 (MVP) |
 | P2 | `feat/enhanced-vehicle-sky-all` | Every vehicle type baked on the worker pool, shared per type, riders take the record; no stall (SC-005). | US2 |
-| P3 | `feat/vehicle-sky-cache` | Optional disk cache (only if the maintainer wants it, or if P1 misses the 0.5 s gate). | US1/US2 support |
+| P3 | `feat/vehicle-sky-cache` | Disk cache of baked volumes for every type (FR-014): a type met before costs a file read, no bake while the game runs. | US1/US2 |
 | P4 | `feat/enhanced-gtao` | GTAO with bent normals replaces Enhanced's use of SSAO, radius up to 4 m; Vanilla+ keeps SSAO. | US3 |
 | P5 | `docs/vehicle-sky-results` | In-game quickstart results, SC ticks, CHANGELOG check. | all |
 
@@ -119,7 +120,8 @@ P1 is shippable alone. P4 depends only on P1's bent-normal lookup.
   change goes to the metering's own settings, not to a cab rule.
 - **Interior lamps in screen units** may look strong by day once the daylight inside drops; out of
   scope (assumption), reported if seen.
-- **Bake time over 0.5 s** on slow CPUs for big models: P3 cache or a coarse first bake.
+- **Bake time over 0.5 s** on slow CPUs for big models: the P3 cache covers every session after the first; a coarse first bake if the first still misses the gate.
+- **CPU copies of glass textures** for the per-hit alpha: only the glass and inside slots' textures, at the mip matching the cell size, released after the bake.
 - **Models whose glass is a solid opaque mesh** stay dark inside. That is the model's declaration
   (principle III); the release note says so.
 

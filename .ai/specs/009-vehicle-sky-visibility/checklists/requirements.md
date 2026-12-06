@@ -33,5 +33,5 @@
 
 - The Context section names today's rule (factors 1.15, 35 %, 0.35 m) because the feature removes
   it; it describes behaviour to be replaced, not the new implementation.
-- Three candidate questions are listed under Assumptions for an optional `/speckit-clarify`
-  (US3 scope, disk cache, SC-001 band); the spec carries a reasonable default for each.
+- Clarified 2026-12-06 by the maintainer: US3 stays in this spec, disk cache allowed (FR-014),
+  per-pane alpha governs the darkening (FR-015, SC-010).

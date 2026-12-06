@@ -54,8 +54,13 @@ varies slowly); 0.3 m (window band smeared into the roof).
 - `Solid` blocks;
 - `CutOut` blocks by the share of the texture that is opaque (mean of `alpha >= 0.5` over the
   texture's smallest useful mip), which treats grilles and perforated panels as a partial screen;
-- `Glass` lets through `1 - a` of the light, `a` being the texture's mean alpha times the
-  material's alpha (the same `a` as `fs_shadow_glass`);
+- `Glass` lets through `1 - a` of the light, `a` being the texture's alpha **at the point the ray
+  crosses the pane** (the hit's texture coordinates, from the triangle's barycentric coordinates,
+  read from a CPU copy of the texture at the mip level that matches the cell size, the transmap's
+  alpha where the slot has one) times the material's alpha: the same `a` as `fs_shadow_glass`
+  computes per pixel. A windscreen lighter than the side windows, a dark tinted band or a sticker
+  on a pane each let through their own share (maintainer, Q3 of 2026-12-06; FR-015). Only the
+  brightness of the tint counts, not its colour (spec assumption);
 - a slot drawn without the depth check casts nothing and does not block the sky either.
 
 The option `omsi_shadow_casters` (only `[shadow]` meshes cast) applies the same way.
@@ -145,11 +150,20 @@ reads storage buffers (`lights`, `grid`); Enhanced is only built where storage b
 
 ## R-9 When the bake runs, and the cache
 
-**Decision**: The player's vehicle (all sections) is baked while it is loaded, before its first
-frame. AI and parked vehicle types are baked on the worker pool after their meshes are read
-(`VehiclePrefetch`), and their instances use no record (FR-009) until the bake is done. Phase P1
-bakes in memory every session; a disk cache keyed by a hash of the model files and of the bake
-version is a separate, optional step (candidate question (b) of the spec).
+**Decision**: Every baked volume is written to a disk cache in the user's Depot folder
+(`<depot user dir>/cache/vehicle-sky/`), one file per vehicle type, keyed by a hash of every file
+the bake reads (the model.cfg, its meshes, the glass and inside textures, the `.bus` coupling
+lines) and of the bake version (maintainer, Q2 of 2026-12-06; FR-014). On load:
+
+- the player's vehicle: read from the cache, else baked before its first frame and written;
+- AI and parked vehicle types: read from the cache together with their meshes
+  (`VehiclePrefetch`, already on the worker pool), else baked on the worker pool; their instances
+  use no record (FR-009) until it is ready.
+
+So a type met in an earlier session costs a file read (about 84 KB), no rays, while the game runs.
+A file whose header, size or checksum does not match is deleted and rebuilt (principle IV). The
+cache lands in P2 with the bake for every vehicle; P1 may write it already for the player's
+vehicle.
 
 ## R-10 What is removed (FR-004)
 

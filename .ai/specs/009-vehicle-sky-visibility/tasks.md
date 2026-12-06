@@ -40,8 +40,10 @@ Renderer `crates/omsi-render/src/`, its tests `crates/omsi-render/tests/`; app
 
 - [ ] T003 [ph 1] Create the `lighting/vehicle_sky/` package (domain, interface, implementation) with
   `BlockingSet`, `SkyVolume`, `BounceModel`, `VolumeRecord` (data-model.md).
-- [ ] T004 [ph 1] Blocking set from the meshes and slots via `shadow_caster`, including glass
-  transmission and cut-out coverage (R-3); test in `tests/vehicle_sky_bake.rs` (classification).
+- [ ] T004 [ph 1] Blocking set from the meshes and slots via `shadow_caster`, cut-out coverage and
+  glass alpha read at each ray's hit point from a CPU copy of the texture (R-3, FR-015); tests in
+  `tests/vehicle_sky_bake.rs` (classification; a pane with an alpha gradient lets through
+  different shares at its two ends).
 - [ ] T005 [ph 1] Bake on `TriTree`: grid (R-2), 96 rotated Fibonacci rays, glass transmission
   products, inside-solid fill (R-4); tests of quickstart `vehicle_sky_bake` (box, under-seat,
   opaque glass, open roof, outside cell, broken input).
@@ -62,7 +64,7 @@ Renderer `crates/omsi-render/src/`, its tests `crates/omsi-render/tests/`; app
 - [ ] T011 [US1] [ph 1] `omsi-app` `upload_vehicle` for the player's vehicle and its sections hands
   the blocking set to the bake before the first frame; pose per frame; drivers get the record.
 - [ ] T012 [US1] [ph 1] GPU test `tests/vehicle_sky_render.rs`: SC-001 ratio, SC-003 sun patch and
-  roof, SC-004 ordering.
+  roof, SC-004 ordering, SC-010 (20 % side tint, 90 % windscreen).
 - [ ] T013 [US1] [ph 1] Golden Vanilla+/Vanilla unchanged (SC-007); `cargo test --workspace`.
 - [ ] T014 [US1] [ph 1] Measure load time and fps (Q6) against T001; CHANGELOG line; PR.
 
@@ -77,11 +79,13 @@ Renderer `crates/omsi-render/src/`, its tests `crates/omsi-render/tests/`; app
 - [ ] T018 [US2] [ph 2] No-stall check: frame time log while 10 new types bake (SC-005); quickstart
   Q7; CHANGELOG; PR.
 
-## Phase 5: Cache (optional)
+## Phase 5: Disk cache (FR-014)
 
-- [ ] T019 [ph 3] Only if the maintainer asks or T014 misses the 0.5 s gate: disk cache keyed by the
-  model files' hash and the bake version, in the user's Depot folder; corrupt files ignored and
-  rebuilt.
+- [ ] T019 [ph 3] Disk cache in `<depot user dir>/cache/vehicle-sky/`, one file per type, keyed by
+  the hash of every file the bake reads and the bake version (R-9); read with the prefetch on the
+  worker pool; tests: hit, stale key rebuilt, corrupt file deleted and rebuilt, no panic.
+- [ ] T019a [ph 3] Measure the second session's load and the frame times while traffic appears
+  (SC-005): no bake runs for types already cached.
 
 ## Phase 6: User Story 3 - Scenery soft shade (P3)
 
@@ -100,7 +104,7 @@ Renderer `crates/omsi-render/src/`, its tests `crates/omsi-render/tests/`; app
 ## Dependencies & execution order
 
 T001-T002 → T003 → T004 → T005 → (T006, T007, T008 in parallel) → T009 → T010 → T011 → T012-T014
-(P1). P2 (T015-T018) after P1. P3 optional after P1. P4 (T020-T022) after P1. P5 last.
+(P1). P2 (T015-T018) after P1. P3 after P2. P4 (T020-T022) after P1. P5 last.
 
 ## Implementation strategy
 

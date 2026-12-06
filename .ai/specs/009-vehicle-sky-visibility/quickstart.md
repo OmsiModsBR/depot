@@ -20,6 +20,9 @@ Expected:
   - with the roof removed the cells see the sky from above (`v` above 0.45);
   - a cell outside the shell 0.4 m from a side sees `v` above 0.45 (outer paint unchanged);
   - an articulated pair: rays through the coupling face are blocked (R-5);
+  - side windows at 20 % and a windscreen at 90 %: saloon cells see at most half of what they see
+    with 80 % side windows, and the driver's cells see more than the saloon's (FR-015);
+  - a pane whose texture alpha runs from clear to dark lets through more at its clear end;
   - a broken input (NaN vertex, empty mesh) returns an error, no panic.
 - `vehicle_sky_render`: one frame of the box bus with a mid-grey floor inside and a mid-grey
   ground outside:
@@ -52,4 +55,9 @@ Expected:
    Watch the first minutes of traffic: no stall when new types appear.
 9. **Q8 (US3, P4, SC-008)**: overcast, a bus shelter: the pavement under the roof is darker than the
    open pavement, with a soft edge; clear sky: the shelter's sun shadow as before. Fps before/after.
-10. **Q9**: switch to Vanilla+ and Vanilla: nothing changed.
+10. **Q10 (FR-015, SC-010)**: a bus with tinted side windows and a clear windscreen (or the
+    maintainer's darkest-tinted model), overcast noon: the saloon is darker than in a bus with
+    clear side windows, the driver's area brighter than the saloon.
+11. **Q11 (FR-014)**: start the same session twice: the second start reads the cache (log line),
+    load time to drive no longer than today's.
+12. **Q9**: switch to Vanilla+ and Vanilla: nothing changed.

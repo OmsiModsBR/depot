@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-06
 
-**Status**: Draft
+**Status**: Clarified (2026-12-06, maintainer answers to 3 questions)
 
 **Input**: User description (maintainer, 2026-12-06): "Plan this change": replace the Enhanced
 cab lighting rule with how much of the sky each point inside a vehicle sees through its glass,
@@ -44,6 +44,20 @@ vehicle's own body and glass, the same for every model, plus the light that this
 the sun patches throw back inside. It is a Depot feature of the Enhanced mode. It is not an
 OMSI 2 behaviour and the specification makes no claim about OMSI 2 (constitution, principle II).
 Vanilla+ and Vanilla are not changed.
+
+## Clarifications
+
+### Session 2026-12-06
+
+- Q1: Does the scenery's soft shade (US3) stay in this specification? → A (maintainer): yes, it
+  stays here (phase P4).
+- Q2: May the vehicle light model be cached on disk between sessions? → A (maintainer): yes,
+  especially where it cuts the processing done while the game runs (FR-014, phase P2).
+- Q3: How should the darkening treat buses with very large or tinted windows? → A (maintainer): it
+  must follow the alpha channel of the bus's own window textures. Some buses have a windscreen
+  lighter than the side windows, or dark tints that let much less light in. Each pane lets the sky
+  through by its own alpha where the ray crosses it, not by a fixed band (FR-002, FR-015, SC-001,
+  SC-010).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -175,12 +189,19 @@ darker than the open pavement next to it.
   device that cannot hold it) MUST be drawn as today's vehicles outside the player's box are drawn:
   full sky, no cab rule. A broken model MUST NOT crash the game.
 - **FR-010**: Under an overcast sky at noon, a mid-grey surface inside a closed bus away from the
-  windows MUST come out at no more than a quarter of the brightness of a mid-grey horizontal surface
+  windows MUST come out, with side windows that let 80 % through, at no more than a quarter of the brightness of a mid-grey horizontal surface
   outside (see SC-001).
 - **FR-011**: In the scenery (US3), large-scale occlusion of the sky by nearby objects MUST darken
   the ground and walls under and next to them, out to several metres, in Enhanced.
 - **FR-012**: Vanilla+ and Vanilla MUST look exactly as today.
 - **FR-013**: The feature MUST NOT have a setting of its own; it is part of Enhanced.
+- **FR-014**: The light model of a vehicle type MUST be kept in a disk cache between sessions and
+  reused when the vehicle's files have not changed, so that a vehicle type met before costs no
+  processing while the game runs. A missing, stale or corrupt cache entry is rebuilt, never trusted.
+- **FR-015**: How much sky a pane lets in MUST follow the pane's own texture alpha (and its
+  material's alpha) at the point where the light crosses it: a lighter windscreen lets more in than
+  darker side windows on the same bus, and a dark tint lets in little, whatever the texture's
+  average is.
 
 ### Key Entities
 
@@ -198,8 +219,9 @@ darker than the open pavement next to it.
 ### Measurable Outcomes
 
 - **SC-001**: Overcast, noon, saloon lights off: a mid-grey seat in the middle of a closed city bus
-  shows between 5 % and 25 % of the brightness of a mid-grey horizontal surface on the street
-  (measured in a test scene and checked in the game).
+  whose side windows let 80 % through shows between 5 % and 25 % of the brightness of a mid-grey
+  horizontal surface on the street; with other glass the share scales with the panes'
+  transmission (measured in a test scene and checked in the game).
 - **SC-002**: Overcast, noon: switching the saloon lights on raises the average brightness of the
   saloon by at least half a stop (in the game, a bus whose lamps are at their usual strength).
 - **SC-003**: Clear sky: a sun patch on a seat keeps its brightness within ±3 % of today's; the
@@ -215,6 +237,9 @@ darker than the open pavement next to it.
   darker than the open pavement next to it (US3).
 - **SC-009**: The maintainer, comparing the overcast saloon with a photograph of a real bus inside
   on an overcast day, judges it plausible.
+- **SC-010**: In a test bus whose side windows let 20 % through and whose windscreen lets 90 %
+  through, a seat behind a side window gets at most half the sky light of the same seat with 80 %
+  side windows, and the driver's area behind the windscreen is brighter than the saloon.
 
 ## Assumptions
 
@@ -227,8 +252,6 @@ darker than the open pavement next to it.
   lighting study of 2026-11-12, item P1.1) is a separate decision.
 - The inside's reflectance comes from the inside's own textures, not from a fixed number.
 - The `[isshadow]` blob under a vehicle stays as it is (OMSI content).
-- US3 (scenery) may be delivered after US1 and US2 and can be dropped without affecting them.
-- Candidate questions for `/speckit-clarify`: (a) whether US3 stays in this specification or
-  becomes its own; (b) whether the light model may be cached on disk between sessions (faster
-  start, files in the user's Depot folder); (c) the SC-001 band (5-25 %) for buses with very large
-  or tinted windows.
+- US3 (scenery) is delivered after US1 and US2 (phase P4).
+- The tint's colour is taken as its brightness only (a green or bronze tint dims the light but does
+  not colour it).
