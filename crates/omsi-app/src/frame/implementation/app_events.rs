@@ -3181,7 +3181,7 @@ impl ApplicationHandler for App {
                         &self.storm,
                         w,
                         crate::weather::storm::storm_time(c.year, c.day_of_year, c.time),
-                        [cam.position.x, cam.position.y],
+                        [cam.position.x, cam.position.y, cam.position.z],
                         self.cloud_drift,
                         self.graphics,
                     );

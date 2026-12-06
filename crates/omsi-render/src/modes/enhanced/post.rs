@@ -125,7 +125,13 @@ pub fn encode_post(parts: PostParts<'_>) {
             // the exposure: meter the smallest level, move the adapted value towards it
             // (the window's picture only: a mirror is graded with the window's exposure,
             // as the eye that looks into it is adapted to the street)
-            if lead_view && !hold_exposure {
+            // (nor while a lightning flash is lit: it is gone before the eye could take to it,
+            // and metered it would leave the picture dark for a second after it, SC-007)
+            let flashing = lighting
+                .storm
+                .and_then(|s| s.flash)
+                .is_some_and(|f| f.irradiance > 0.0);
+            if lead_view && !hold_exposure && !flashing {
                 PostPass::new("post", &adaptation.meter_view).draw(
                     encoder,
                     &post.meter,

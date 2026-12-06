@@ -26,6 +26,8 @@ const TILE_MAP_STAGE: u32 = 9;
 const OR_STAGE: u32 = 10;
 /// The pixel shader's register of the material's border colour (unpacked from its flags).
 const BORDER_REGISTER: u32 = 24;
+/// The pixel shader's register of a lightning flash's light (`SceneLight::flash`).
+const FLASH_REGISTER: u32 = 25;
 
 /// What the scene layer may use beyond the floor, read when the device opens.
 #[derive(Debug, Clone, Copy, Default)]
@@ -1483,6 +1485,8 @@ impl D3d9Device {
             d.SetPixelShaderConstantF(11, lights.as_ptr().cast(), lights.len() as u32)
                 .map_err(map_err)?;
             d.SetPixelShaderConstantF(20, lamps.as_ptr().cast(), lamps.len() as u32)
+                .map_err(map_err)?;
+            d.SetPixelShaderConstantF(FLASH_REGISTER, light.flash.as_ptr(), 1)
                 .map_err(map_err)?;
             if let Some((vb, _)) = &self.scene.instances {
                 d.SetStreamSource(1, vb, 0, INSTANCE_STRIDE)

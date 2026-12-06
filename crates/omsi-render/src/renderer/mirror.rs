@@ -145,6 +145,7 @@ pub fn plan_of(
         sun_glow: f.lighting.sun_glow,
         moon: cu.moon,
         stars: cu.stars,
+        flash: cu.flash,
         lamp_cap: f.lighting.lamp_cap,
         camera: bytemuck::cast_slice(std::slice::from_ref(cu)).to_vec(),
         list: lists.list.clone(),

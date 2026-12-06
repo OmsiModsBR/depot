@@ -410,6 +410,9 @@ pub struct FlashLight {
     pub point: [f32; 3],
     /// A bolt to the ground (else a flash inside the cloud).
     pub to_ground: bool,
+    /// The flash's own number: the bolt's branches are drawn from it, the same every frame
+    /// of the flash.
+    pub seed: u32,
 }
 
 /// The full moon's light high in a clear night sky as Vanilla+ adds it to the ambient light

@@ -1031,6 +1031,19 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
             }
         }
     }
+    // --- a lightning flash: a bluish-white light from where it is, for a few hundredths of a
+    // second, without a shadow (it is brief, and far off and spread by its cloud); inside the
+    // player's vehicle what comes in through the windows
+    let ef = enh.flash.w;
+    if (ef > 0.0) {
+        let nlf = dot(n, enh.flash.xyz);
+        let e = vec3<f32>(0.9, 0.93, 1.0) * ef * mix(0.3, 1.0, outside);
+        if (thin) {
+            direct = direct + e * sf.albedo / PI * (0.42 + 0.3 * max(nlf, 0.0));
+        } else {
+            direct = direct + e * max(nlf, 0.0) * sf.albedo / PI;
+        }
+    }
     // --- sky and ground
     var ao = 1.0;
     if (camera.clouds.w > 0.5 && !capture) {

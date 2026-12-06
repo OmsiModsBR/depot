@@ -77,6 +77,9 @@ pub struct NearCell {
     pub distance: f64,
     /// How grown it is, faded by its slot's presence (0..1).
     pub strength: f32,
+    /// Its slot, and how far the slot is faded in (0..1).
+    pub slot: usize,
+    pub presence: f32,
 }
 
 /// The storm of a `Cumulonimbus` weather.
@@ -155,7 +158,8 @@ impl Storm {
             let cell = self.cells[slot];
             let offset = [wrap(cell.centre[0] - q[0]), wrap(cell.centre[1] - q[1])];
             let distance = offset[0].hypot(offset[1]);
-            let strength = cell.strength(time) * self.presence[slot];
+            let presence = self.presence[slot];
+            let strength = cell.strength(time) * presence;
             if distance > reach || strength <= 0.0 {
                 continue;
             }
@@ -165,6 +169,8 @@ impl Storm {
                 offset,
                 distance,
                 strength,
+                slot,
+                presence,
             };
             let mut at = n.min(MAX_CELLS - 1);
             if n == MAX_CELLS && out[at].distance <= distance {
@@ -290,7 +296,7 @@ pub fn storm_time(year: i32, day_of_year: i32, time: f64) -> f64 {
 }
 
 /// A number 0..1 from a seed and two keys.
-fn hash(seed: u32, a: u32, b: u32) -> f32 {
+pub(crate) fn hash(seed: u32, a: u32, b: u32) -> f32 {
     let mut x =
         seed.wrapping_mul(0x9E37_79B9) ^ a.wrapping_mul(0x85EB_CA6B) ^ b.wrapping_mul(0xC2B2_AE35);
     x ^= x >> 16;

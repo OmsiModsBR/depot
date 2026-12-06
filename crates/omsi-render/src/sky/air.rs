@@ -272,13 +272,7 @@ pub fn day_air(lighting: &Lighting) -> DayAir {
         )
     });
     let hash = |k: u32| {
-        let mut x = lighting.day_seed.wrapping_mul(0x9E37_79B9) ^ k.wrapping_mul(0x85EB_CA6B);
-        x ^= x >> 16;
-        x = x.wrapping_mul(0x7FEB_352D);
-        x ^= x >> 15;
-        x = x.wrapping_mul(0x846C_A68B);
-        x ^= x >> 16;
-        (x & 0xFF_FFFF) as f32 / 16_777_216.0
+        unit_hash(lighting.day_seed.wrapping_mul(0x9E37_79B9) ^ k.wrapping_mul(0x85EB_CA6B))
     };
     // 0 in midwinter, 1 in high summer (half a year later south of the equator)
     let doy = lighting.day_of_year + if lighting.latitude < 0.0 { 182.0 } else { 0.0 };
@@ -352,3 +346,14 @@ pub fn sky_input_differs(a: &atmosphere::SkyInput, b: &atmosphere::SkyInput) -> 
 /// its billow detail (8.75 km) and 28 x the high layer's (2.5 km) - the render origin is
 /// taken modulo this for them, which keeps centimetres of precision in 32 bits.
 pub const CLOUD_ORIGIN_PERIOD: f64 = 70000.0;
+
+/// `x` mixed into a number in 0..1 (an integer hash's finaliser, its low 24 bits): the day's
+/// own air and a flash's bolt are drawn with it.
+pub(crate) fn unit_hash(mut x: u32) -> f32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7FEB_352D);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846C_A68B);
+    x ^= x >> 16;
+    (x & 0xFF_FFFF) as f32 / 16_777_216.0
+}

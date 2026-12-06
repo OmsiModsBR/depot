@@ -82,6 +82,7 @@ fn plan() -> FramePlan {
         sun_glow: true,
         moon: vec4(15.0),
         stars: [vec4(16.0), vec4(17.0), vec4(18.0)],
+        flash: vec4(19.0),
         lamp_cap: 5,
         camera: Vec::new(),
         list: vec![4, 3, 2, 1, 0],
@@ -155,6 +156,7 @@ fn the_plans_camera_light_lamps_and_sky_reach_the_frame() {
     assert_eq!(light.sky_color, plan.sky_color);
     assert_eq!(light.cam_right, plan.cam_right);
     assert_eq!(light.cam_up, plan.cam_up);
+    assert_eq!(light.flash, plan.flash);
     assert_eq!(
         light.weather,
         [
