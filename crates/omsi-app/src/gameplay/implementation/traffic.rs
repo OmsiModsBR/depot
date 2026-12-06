@@ -9,6 +9,7 @@ const LONG_WAIT_CLAIM: f32 = 10.0;
 const GRIDLOCK_WAIT: f32 = 45.0;
 use crate::gameplay::bus_service::{BusService, Phase};
 pub(crate) use crate::gameplay::domain::traffic::*;
+use crate::gameplay::traffic_density::{arrival_spot, ArrivalSpot};
 use crate::world::scene::{VehicleRender, World};
 use anyhow::Result;
 use glam::{DVec2, DVec3};
@@ -2811,6 +2812,9 @@ impl Traffic {
 
     /// Put one random vehicle on street lane `lane` at `s`, if nothing stands there: a
     /// real one where a player's range reaches it, else one asleep (see `DormantCar`).
+    /// Once the world is loaded nobody sees one appear: where `s` is in sight it comes from
+    /// back up the road instead (see [`arrival_spot`]), and not at all while the road back
+    /// is in sight all the way.
     #[allow(clippy::too_many_arguments)]
     fn place_street_car(
         &mut self,
@@ -2821,10 +2825,28 @@ impl Traffic {
         lane: usize,
         s: f32,
     ) -> bool {
+        // (not from the random stream: the cars of a seeded run stay the same)
+        let pick = (lane as u64 ^ self.next_id).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let in_range = |p: DVec3| {
+            std::iter::once(center)
+                .chain(self.lan_centers.iter().copied())
+                .any(|c| (p - c).truncate().length() < self.spawn_radius)
+        };
+        // (while the world loads, `may_appear` lets it come anywhere)
+        let spot = arrival_spot(
+            &self.net,
+            lane,
+            s,
+            in_range,
+            |p| !self.may_appear(world, p),
+            pick,
+        );
+        let (lane, s, near) = match spot {
+            ArrivalSpot::Road(l, s) => (l, s, true),
+            ArrivalSpot::Asleep(l, s) => (l, s, false),
+            ArrivalSpot::Nowhere => return false,
+        };
         let (p, h) = self.net.lanes[lane].at(s);
-        let near = std::iter::once(center)
-            .chain(self.lan_centers.iter().copied())
-            .any(|c| (p - c).truncate().length() < self.spawn_radius);
         if self
             .cars
             .iter()
