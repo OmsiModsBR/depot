@@ -1,8 +1,8 @@
 //! Putting the player's bus into the world: its file, coupled parts, paint scheme and place.
 
 use crate::core::cli::{parse_triggers, Args};
-use crate::core::situation::{find_hof, start_clock};
 use crate::gameplay::player::Player;
+use crate::core::situation::{find_hof, start_clock};
 use crate::world::scene::{self, World};
 use anyhow::{Context, Result};
 use glam::{DVec3, Vec3};

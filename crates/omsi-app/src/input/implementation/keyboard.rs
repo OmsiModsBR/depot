@@ -1,10 +1,10 @@
 //! The keyboard: a key press in the game, the menus, the choosers and the text fields.
 
 use crate::core::app::App;
-use crate::core::situation::apply_situation;
 use crate::core::startup::shift_held_now;
 use crate::gameplay::player::{digit_of, fallback_action};
 use crate::input::keys;
+use crate::core::situation::apply_situation;
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
 
