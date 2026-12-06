@@ -1800,6 +1800,11 @@ impl ApplicationHandler for App {
                             .widened(sight),
                         );
                     }
+                    // (the light the player's bus lets in, for its riders)
+                    h.set_sky_bodies(
+                        self.player.as_ref().map(|p| p.sky_bodies()).unwrap_or_default(),
+                        self.session.traffic.as_ref(),
+                    );
                     // (and the vehicles the player placed and left, with their riders)
                     h.set_placed_buses(self.placed.iter().map(|q| (q.uid, &q.vehicle)));
                     h.set_player_next_stop(

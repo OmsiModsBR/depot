@@ -7,6 +7,7 @@ pub mod exposure;
 pub mod lamps;
 pub mod light_map;
 pub mod model;
+pub mod vehicle_sky;
 
 pub use model::{
     storm_visibility, Corona, FlashLight, LightMode, Lighting, PointLight, ShadingPath,

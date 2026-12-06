@@ -218,3 +218,56 @@ fn a_look_through_a_synthetic_cab() {
         );
     }
 }
+
+/// `TriTree::ray_hits` meets every triangle the full scan meets before the first one that
+/// stops the ray, and the nearest one it reports is the nearest hit of the full scan.
+#[test]
+fn ray_hits_sees_every_triangle_before_the_one_that_stops_the_ray() {
+    let mut rng = Lcg(11);
+    for _ in 0..20 {
+        let mesh = soup(&mut rng, 600, Vec3::ZERO, 1.0, 0.3);
+        let tree = TriTree::build(&mesh);
+        for _ in 0..50 {
+            let o = rng.vec(1.5);
+            let d = rng.vec(1.0).normalize_or(Vec3::X);
+            // every third triangle stops the ray
+            let stops = |k: u32| (k / 3) % 3 == 0;
+            let mut seen: Vec<(u32, f32)> = Vec::new();
+            tree.ray_hits(o, d, f32::INFINITY, &mesh, |k, t, _, _| {
+                seen.push((k, t));
+                stops(k)
+            });
+            // the full scan's hits, in order
+            let mut all: Vec<(u32, f32)> = mesh
+                .indices
+                .chunks_exact(3)
+                .enumerate()
+                .filter_map(|(i, tri)| {
+                    omsi_geometry::ray_triangle(
+                        o,
+                        d,
+                        mesh.positions[tri[0] as usize],
+                        mesh.positions[tri[1] as usize],
+                        mesh.positions[tri[2] as usize],
+                    )
+                    .map(|t| ((i * 3) as u32, t))
+                })
+                .collect();
+            all.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let first_stop = all
+                .iter()
+                .position(|h| stops(h.0))
+                .map_or(all.len(), |p| p + 1);
+            for h in &all[..first_stop] {
+                assert!(
+                    seen.iter().any(|s| s.0 == h.0),
+                    "missed triangle {} at {}",
+                    h.0,
+                    h.1
+                );
+            }
+            let near = seen.iter().map(|s| s.1).fold(f32::INFINITY, f32::min);
+            assert_eq!(near, all.first().map_or(f32::INFINITY, |h| h.1));
+        }
+    }
+}

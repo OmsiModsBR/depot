@@ -541,6 +541,9 @@ pub struct Humans {
     pub ticket_key: String,
     /// Where the player looks from (set by the app every frame).
     pub eye: Option<Eye>,
+    /// The sky volume records of the buses' bodies (where each body stands, its record),
+    /// set by the app every frame: a rider takes the record of the body nearest to it.
+    pub sky_records: hashbrown::HashMap<BusId, Vec<(DVec3, u32)>>,
     /// Around where people are kept (the player's bus, else the camera).
     pub(crate) center: DVec3,
     /// A line for the HUD about something that just happened.

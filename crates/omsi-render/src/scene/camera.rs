@@ -217,6 +217,18 @@ pub fn camera_layout_entries(
             wgpu::ShaderStages::FRAGMENT,
             false,
         ));
+        // the vehicles' sky volumes and each draw entry's record in them (Enhanced only:
+        // left out with the enhanced textures below)
+        if !sixteen {
+            for b in [22, 23] {
+                camera_entries.push(array_layout_entry_on(
+                    path,
+                    b,
+                    wgpu::ShaderStages::FRAGMENT,
+                    false,
+                ));
+            }
+        }
     }
     if sixteen {
         camera_entries.retain(|e| !ENHANCED_CAMERA_TEXTURES.contains(&e.binding));
