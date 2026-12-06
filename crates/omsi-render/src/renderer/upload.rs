@@ -193,7 +193,12 @@ impl Renderer {
     ) {
         let m =
             (Mat4::from_translation((i.origin - ro).as_vec3()) * i.transform).to_cols_array_2d();
-        let vis = if i.visible { 1.0 } else { 0.0 };
+        // (2 for a part of the player's vehicle: the shaders only ask whether it is under 0.5)
+        let vis = match (i.visible, i.player) {
+            (false, _) => 0.0,
+            (true, false) => 1.0,
+            (true, true) => 2.0,
+        };
         for (k, a) in i.slot_alpha.iter().enumerate() {
             mats.push(m);
             let uv = i.slot_uv.get(k).copied().unwrap_or([0.0; 2]);

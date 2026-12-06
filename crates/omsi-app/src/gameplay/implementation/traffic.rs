@@ -4011,12 +4011,15 @@ impl Traffic {
         }
         // the manoeuvre happens before the next junction, or reaches only its mouth
         let pass_len = real + obstacle_len + st.front + st.rear + 6.0;
-        // and something that stands just before a light or a junction is waiting there
+        // and something that stands just before a light or a junction is waiting there -
+        // the player's bus too, which counts as standing at a stop once it has stood for ten
+        // seconds: cars pulled out round it, over the double line, while it waited at a red
+        // light (a parked car or a bus at its stop of the traffic may still be passed there)
         let waits_there = way.iter().skip(1).any(|w| {
             (self.net.lanes[w.0].traffic_light.is_some() || !self.net.crossings[w.0].is_empty())
                 && w.1 < real + st.front + obstacle_len + 25.0
         });
-        if waits_there && !parked {
+        if waits_there && (!parked || who == Some(usize::MAX)) {
             skip("it waits before a light or a junction".into());
             return;
         }

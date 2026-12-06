@@ -122,6 +122,7 @@ impl Renderer {
             any_distance: false,
             near_only: None,
             mirror_only: false,
+            player: false,
             human: false,
             omsi_caster: false,
             ordered: false,
@@ -177,6 +178,7 @@ impl Renderer {
             any_distance: false,
             near_only: None,
             mirror_only: false,
+            player: false,
             human: false,
             omsi_caster: false,
             ordered: false,
@@ -361,6 +363,16 @@ impl Renderer {
     pub fn set_mirror_only(&self, scene: &mut Scene, instance: usize, on: bool) {
         if let Some(i) = scene.instances.get_mut(instance) {
             i.mirror_only = on;
+        }
+    }
+
+    /// Mark an instance as a part of the player's vehicle (see [`Instance::player`]).
+    pub fn set_player(&self, scene: &mut Scene, instance: usize, on: bool) {
+        if let Some(i) = scene.instances.get_mut(instance) {
+            if i.player != on {
+                i.player = on;
+                mark_changed(scene, instance);
+            }
         }
     }
 

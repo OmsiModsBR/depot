@@ -426,41 +426,43 @@ fn display_level(t: vec3<f32>) -> vec3<f32> {
     return x + 0.04 * smoothstep(vec3<f32>(0.0), vec3<f32>(0.08), x);
 }
 
-// How much of the light crossing the player's bus's pane at `world` its condensation
-// scatters (0..1): 1 - e^-depth of the windscreen's, the side windows' or the rear
-// window's film (enh.condensation, optical depths from omsi-app condensation.rs), the film
-// heavier low down, where the glass is coldest, and in patches; on the windscreen cleared
-// in a widening fan above the defroster.
+// How much of the light crossing the player's bus's pane at `world` (facing `n`) its
+// condensation scatters (0..1): 1 - e^-depth of the windscreen's, the side windows' or the
+// rear window's film (enh.condensation, optical depths from omsi-app condensation.rs), the
+// film heavier low down, where the glass is coldest, and in patches; on the windscreen
+// cleared in a widening fan above the defroster. Drawn on the panes the model covers with a
+// rain film (`[alphascale] Rain_Window_...`) of the player's vehicle, every section of it:
+// those are its windows. (Taken by where a glass surface lay in the leading section's box,
+// it misted the hub caps by the box's flanks and none of an articulated bus's rear section,
+// and a curved windscreen showed a straight edge where it crossed the box's front band.)
+// The pane is told apart by the way it faces in the vehicle's frame: forwards in the front
+// half the windscreen, backwards the rear window, else a side window.
 var<private> glass_fog: f32;
 // The screen mask's r for a pane scattering all the light (post.wgsl `MIST_MASK`).
 const MIST_MASK: f32 = 0.24;
-fn pane_condensation(world: vec3<f32>) -> f32 {
-    if (camera.inside_c.w < 0.5 || near_player_vehicle(world) < 0.5) {
+fn pane_condensation(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (camera.inside_c.w < 0.5) {
         return 0.0;
     }
     let l = fn_box_local(world);
     let h = camera.inside_b.yzw;
-    let fy = l.y / max(h.y, 0.1);
     let fz = l.z / max(h.z, 0.1);
-    let fx = l.x / max(h.x, 0.1);
-    // (the panes in the body's skin only - not the instruments' glass behind the windscreen
-    // or a partition in the saloon)
-    var f = 0.0;
-    var front = false;
-    if (fy > 0.96) {
+    // (the normal turned into the vehicle's frame as `fn_box_local` turns a point)
+    let along = n.x * camera.inside_a.w + n.y * camera.inside_b.x;
+    let lengthwise = abs(along) > 0.7;
+    let front = lengthwise && l.y > 0.0;
+    var f = enh.condensation.y;
+    if (front) {
         f = enh.condensation.x;
-        front = true;
-    } else if (fy < -0.96) {
+    } else if (lengthwise) {
         f = enh.condensation.z;
-    } else if (abs(fx) > 0.8) {
-        f = enh.condensation.y;
     }
     if (f <= 0.001) {
         return 0.0;
     }
     // (cold low down and along the frames; patches of a hand's breadth)
     let low = mix(1.2, 0.8, clamp(fz * 0.5 + 0.5, 0.0, 1.0));
-    let q = select(vec2<f32>(l.y, l.z), vec2<f32>(l.x, l.z), front || fy < -0.96) * 4.0;
+    let q = select(vec2<f32>(l.y, l.z), vec2<f32>(l.x, l.z), lengthwise) * 4.0;
     let cq = floor(q);
     let fq = q - cq;
     let w = fq * fq * (3.0 - 2.0 * fq);
@@ -547,7 +549,32 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let d = rain_light(g, vn, through, mirrored, seen, sh_irradiance(g.out) / PI * 0.9, enh.sun.rgb / PI);
         let aer = air(-normalize(v), fog_distance(in.world), camera.cam_pos.z - enh.fog.z, in.world.z - enh.fog.z);
         // (the drops give way to their average further off: see `rain_glass`)
-        return vec4<f32>(d.rgb * enh.exposure.x * aer.a, d.a);
+        let pre = enh.exposure.x;
+        var c = d.rgb * pre;
+        var a = d.a;
+        // the condensation on the inside of the pane under the film (omsi-app
+        // condensation.rs): a film of droplets, each many wavelengths wide, takes twice its
+        // shadow out of the light (the extinction paradox): half of what it scatters is
+        // diffracted a degree or two forward - what lies behind goes soft, in the tone
+        // mapping (post.wgsl `misted`) - and half is refracted and reflected every way, a
+        // milky veil lit by the street through the glass and, the part the droplets send
+        // back, by the cabin (of the widely scattered half some 30 % goes back: a fully
+        // misted pane sends some 15 % of the light back, Briscoe and Galvin 1991)
+        let fog = select(0.0, pane_condensation(in.world, in.normal), in.params.y > 1.5);
+        glass_fog = fog;
+        if (fog > 0.001) {
+            let back = 0.3;
+            let avg_e = enh.fog_color.rgb * (PI / 0.9);
+            let cab_e = vec3<f32>(dot(avg_e, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(1.0, 0.98, 0.95);
+            let lit_street = avg_e / PI * pre;
+            let lit_cabin = cab_e * CAB_AMBIENT / PI * pre + interior_lamps(in.world, g.out, in.params2.z);
+            let milky = lit_street * (1.0 - back) + lit_cabin * back;
+            let veil = 0.5 * fog;
+            let a2 = a + (1.0 - a) * veil;
+            c = (c * a * (1.0 - veil) + milky * veil) / max(a2, 1e-3);
+            a = a2;
+        }
+        return vec4<f32>(c * aer.a, a);
     }
     // --- the surface's texture and alpha, exactly as the vanilla pass reads them
     let terrain = material.extra.x > 0.5;
@@ -1276,28 +1303,9 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let rl = dot(refl_rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
         // (a pane passes most light: a reflection making it up to 60 % opaque laid a grey
         // veil over the destination display behind the windscreen and the saloon)
-        var a2 = clamp(alpha + (1.0 - alpha) * clamp(rl * 0.25 + fr.g, 0.0, 0.25) * (1.0 - 0.85 * own_pane) * cover, alpha, 1.0);
-        var c = (rgb * alpha + refl_rgb) / max(a2, 1e-3);
-        // the condensation on the player's bus's panes (omsi-app condensation.rs): a film of
-        // droplets, each many wavelengths wide, takes twice its shadow out of the light
-        // (the extinction paradox): half of what it scatters is diffracted a degree or two
-        // forward - what lies behind goes soft, in the tone mapping (post.wgsl `misted`) -
-        // and half is refracted and reflected every way, a milky veil lit by the street
-        // through the glass and, the part the droplets send back, by the cabin
-        let fog = pane_condensation(in.world) * cover;
-        glass_fog = fog;
-        if (fog > 0.001) {
-            // (of the widely scattered half, some 30 % goes back: a fully misted pane sends
-            // some 15 % of the light back, Briscoe and Galvin 1991)
-            let back = 0.3;
-            let lit_street = avg_e / PI * pre;
-            let lit_cabin = cab_e * CAB_AMBIENT / PI * pre + cabin_light;
-            let milky = lit_street * (1.0 - back) + lit_cabin * back;
-            let veil = 0.5 * fog;
-            let a3 = a2 + (1.0 - a2) * veil;
-            c = (c * a2 * (1.0 - veil) + milky * veil) / max(a3, 1e-3);
-            a2 = a3;
-        }
+        let a2 = clamp(alpha + (1.0 - alpha) * clamp(rl * 0.25 + fr.g, 0.0, 0.25) * (1.0 - 0.85 * own_pane) * cover, alpha, 1.0);
+        let c = (rgb * alpha + refl_rgb) / max(a2, 1e-3);
+        // (the condensation on the pane is its rain film's: see `pane_condensation`)
         return vec4<f32>(c * aer.a + aer.rgb * pre, a2);
     }
     rgb = rgb + reflection * pre;
