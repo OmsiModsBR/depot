@@ -232,3 +232,8 @@ What changed from the decisions above while building phase 1:
   a low-floor city bus's band, and the bus in service has seat backs, air ducts under the roof and
   riders (boxes of a person's size). A seat in the middle by the window gets about 14 % of the sky
   from geometry, and about as much of the open light on screen with the light thrown back inside.
+- **Disk cache key (P3)**: each file the bake reads (the `.bus`, the model, the drawn meshes and
+  the textures) enters the key by its path, size and time of last change rather than by a hash
+  of its contents: an edited or replaced file changes one of them, and the key costs a few
+  file-system lookups instead of reading every texture before the cache can be asked. Files are
+  `<key>.vsky` in `<depot user dir>/cache/vehicle-sky/`, with a checksum over the whole file.

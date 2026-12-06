@@ -700,6 +700,9 @@ pub mod weather_setup {
 pub mod vehicle_sky {
     pub use crate::world::domain::vehicle_sky::*;
     pub use crate::world::implementation::vehicle_sky::*;
+    pub mod cache {
+        pub use crate::world::implementation::vehicle_sky_cache::*;
+    }
 }
 pub mod world_load {
     pub use crate::world::world_load::*;

@@ -90,6 +90,8 @@ pub struct BakeJob {
     meshes: Vec<(usize, Mat4, Vec<Option<SlotFiles>>)>,
     coupling: Vec<CouplingFace>,
     files: Vec<PathBuf>,
+    /// The disk cache's folder (None: no cache).
+    cache: Option<PathBuf>,
 }
 
 impl BakeJob {
@@ -159,7 +161,21 @@ impl BakeJob {
             meshes,
             coupling: body.coupling.clone(),
             files,
+            cache: crate::world::implementation::vehicle_sky_cache::cache_dir(),
         })
+    }
+
+    /// Every file the bake reads: the vehicle's file, its model, the drawn meshes and the
+    /// textures.
+    fn read_files(&self) -> Vec<PathBuf> {
+        let mut out = vec![self.ty.def.path.clone(), self.ty.model.path.clone()];
+        out.extend(
+            self.meshes
+                .iter()
+                .map(|(i, _, _)| self.ty.meshes[*i].file.clone()),
+        );
+        out.extend(self.files.iter().cloned());
+        out
     }
 
     /// The key the volume is shared under (type, texture files, bake version).
@@ -170,7 +186,22 @@ impl BakeJob {
     /// Read the textures and bake; the failure logged (the body is then drawn in the open
     /// sky's light).
     pub fn run(self) -> Option<Arc<SkyVolume>> {
+        use crate::world::implementation::vehicle_sky_cache as cache;
         let started = std::time::Instant::now();
+        let disk = self
+            .cache
+            .clone()
+            .map(|d| (d, cache::disk_key(&self.read_files())));
+        if let Some((dir, key)) = &disk {
+            if let Some(v) = cache::read(dir, *key) {
+                log::debug!(
+                    "vehicle sky: {} read from the cache in {:.0} ms",
+                    self.ty.def.path.display(),
+                    started.elapsed().as_secs_f64() * 1000.0
+                );
+                return Some(Arc::new(v));
+            }
+        }
         let images: HashMap<PathBuf, Option<Arc<SkyImage>>> = self
             .files
             .par_iter()
@@ -208,6 +239,9 @@ impl BakeJob {
                     self.files.len(),
                     started.elapsed().as_secs_f64() * 1000.0
                 );
+                if let Some((dir, key)) = &disk {
+                    cache::write(dir, *key, &v);
+                }
                 Some(Arc::new(v))
             }
             Err(e) => {

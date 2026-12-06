@@ -94,3 +94,58 @@ fn a_failed_bake_is_remembered_and_not_tried_again() {
     assert_eq!(bakes.result(3), Some(None));
     assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
+
+/// A fresh folder of its own for one test.
+fn scratch(name: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("vehicle-sky-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn a_cached_volume_is_read_back_and_a_changed_file_gives_another_key() {
+    use openomsi_game::testing::vehicle_sky::cache::{disk_key, read, write};
+    let dir = scratch("hit");
+    let texture = dir.join("glass.png");
+    std::fs::write(&texture, b"one").unwrap();
+    let files = vec![texture.clone()];
+    let key = disk_key(&files);
+    assert!(read(&dir, key).is_none(), "nothing kept yet");
+    write(&dir.join("cache"), key, &volume());
+    assert_eq!(read(&dir.join("cache"), key).as_ref(), Some(&*volume()));
+    // the texture is repainted: another key, so the old volume is not taken for it
+    std::fs::write(&texture, b"another").unwrap();
+    let changed = disk_key(&files);
+    assert_ne!(changed, key);
+    assert!(read(&dir.join("cache"), changed).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_damaged_cache_file_is_deleted_and_nothing_panics() {
+    use openomsi_game::testing::vehicle_sky::cache::{read, write};
+    let dir = scratch("damaged");
+    write(&dir, 5, &volume());
+    let file = std::fs::read_dir(&dir)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut bytes = std::fs::read(&file).unwrap();
+    let mid = bytes.len() / 2;
+    bytes[mid] ^= 0xff;
+    std::fs::write(&file, &bytes).unwrap();
+    assert!(read(&dir, 5).is_none());
+    assert!(
+        !file.exists(),
+        "the damaged file is gone, to be baked again"
+    );
+    // a cache folder that cannot be made: logged, no panic
+    let blocked = dir.join("blocked");
+    std::fs::write(&blocked, b"a file where the folder should be").unwrap();
+    write(&blocked, 6, &volume());
+    assert!(read(&blocked, 6).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}

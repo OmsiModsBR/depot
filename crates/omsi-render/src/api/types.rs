@@ -11,8 +11,9 @@ pub use crate::gpu::{
 };
 pub use crate::interface::{FramePlan, PlanBatch, PlanKind, PlanSink};
 pub use crate::lighting::vehicle_sky::{
-    bake as bake_vehicle_sky, BakeError, BlockingSet, BlockingSlot, BounceModel, CouplingFace,
-    SkyImage, SkyVolume, SlotClass, BAKE_VERSION,
+    bake as bake_vehicle_sky, volume_from_bytes, volume_to_bytes, BakeError, BlockingSet,
+    BlockingSlot, BounceModel, CouplingFace, FileError as VolumeFileError, SkyImage, SkyVolume,
+    SlotClass, BAKE_VERSION,
 };
 pub use crate::lighting::{
     storm_visibility, Corona, FlashLight, LightMode, Lighting, PointLight, ShadingPath,

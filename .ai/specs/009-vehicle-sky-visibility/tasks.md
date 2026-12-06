@@ -98,7 +98,7 @@ Renderer `crates/omsi-render/src/`, its tests `crates/omsi-render/tests/`; app
 
 ## Phase 5: Disk cache (FR-014)
 
-- [ ] T019 [ph 3] Disk cache in `<depot user dir>/cache/vehicle-sky/`, one file per type, keyed by
+- [x] T019 [ph 3] Disk cache in `<depot user dir>/cache/vehicle-sky/`, one file per type, keyed by
   the hash of every file the bake reads (resolved textures included, so a repaint with other
   glass is its own entry) and the bake version (R-9); read with the prefetch on the
   worker pool; tests: hit, stale key rebuilt, corrupt file deleted and rebuilt, no panic.
