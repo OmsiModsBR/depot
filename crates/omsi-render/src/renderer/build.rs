@@ -171,7 +171,12 @@ impl Renderer {
         let sky_shader = &builders.sky.module;
         let presenter = Presenter::new(&device, format, msaa);
         let gl = GL_BACKEND.load(std::sync::atomic::Ordering::Relaxed);
-        let ssao = ao_pipelines(&device, gl);
+        // (Enhanced's own: GTAO reaching up to 4 m, spec 009 US3)
+        let ssao = ao_pipelines(
+            &device,
+            gl,
+            (path == ShadingPath::Hdr).then(|| (crate::modes::enhanced::gtao_text(), GTAO_RADIUS)),
+        );
         let prepass = prepass_pipelines(
             &device,
             &layouts.camera_layout,
@@ -269,3 +274,6 @@ impl Renderer {
         }
     }
 }
+
+/// Enhanced's ambient occlusion reach (m): a shelter's roof over the pavement (spec 009, R-11).
+const GTAO_RADIUS: f32 = 4.0;

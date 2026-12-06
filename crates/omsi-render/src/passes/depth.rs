@@ -104,14 +104,20 @@ pub fn prepass_pipelines(
 }
 
 /// The ambient occlusion: its bind group layout, uniform buffer and sampler, and the AO and
-/// blur pipelines (none on OpenGL).
-pub fn ao_pipelines(device: &wgpu::Device, gl: bool) -> SsaoPass {
+/// blur pipelines (none on OpenGL). `gtao`: the mode's own AO (`fs_gtao` in this WGSL, the
+/// reach in metres) in place of the classic one.
+pub fn ao_pipelines(device: &wgpu::Device, gl: bool, gtao: Option<(&str, f32)>) -> SsaoPass {
     // ambient occlusion: a depth prepass with the camera projection, then the AO and a blur
     log::info!("renderer: compiling the SSAO shaders");
     let ssao_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("ssao"),
         source: wgpu::ShaderSource::Wgsl(
-            with_fullscreen(include_str!("../shaders/post/ssao.wgsl")).into(),
+            with_fullscreen(&format!(
+                "{}\n{}",
+                include_str!("../shaders/post/ssao.wgsl"),
+                gtao.map(|g| g.0).unwrap_or("")
+            ))
+            .into(),
         ),
     });
     let ao_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -164,7 +170,7 @@ pub fn ao_pipelines(device: &wgpu::Device, gl: bool) -> SsaoPass {
             },
         )
     };
-    let ssao_pipeline = (!gl).then(|| make_ao("fs_ssao"));
+    let ssao_pipeline = (!gl).then(|| make_ao(if gtao.is_some() { "fs_gtao" } else { "fs_ssao" }));
     let blur_pipeline = (!gl).then(|| make_ao("fs_blur"));
     SsaoPass {
         ao_sampler,
@@ -172,6 +178,7 @@ pub fn ao_pipelines(device: &wgpu::Device, gl: bool) -> SsaoPass {
         ao_buf,
         ssao_pipeline,
         blur_pipeline,
+        radius: gtao.map(|g| g.1).unwrap_or(SSAO_RADIUS),
     }
 }
 
@@ -205,7 +212,7 @@ impl SsaoPass {
             let u = SsaoUniform {
                 inv_proj: proj.inverse().to_cols_array_2d(),
                 params: [
-                    1.0,
+                    self.radius,
                     1.4,
                     width.div_ceil(2) as f32,
                     height.div_ceil(2) as f32,
@@ -272,4 +279,9 @@ pub struct SsaoPass {
     /// read a depth texture texel by texel - the pipelines failed there, AO off or not (#422).
     pub ssao_pipeline: Option<wgpu::RenderPipeline>,
     pub blur_pipeline: Option<wgpu::RenderPipeline>,
+    /// The AO's reach (m).
+    pub radius: f32,
 }
+
+/// The classic AO's reach (m).
+const SSAO_RADIUS: f32 = 1.0;

@@ -1,0 +1,102 @@
+// Enhanced's ambient occlusion: ground-truth ambient occlusion (GTAO, Jimenez et al. 2016),
+// the horizon on each side of a few screen-space slices through the pixel, integrated
+// against the cosine of the surface's normal. Its reach is a few metres (a shelter's roof
+// over the pavement, a house's eaves, a bus standing beside the kerb) where the sampled
+// hemisphere of the classic AO saw a metre at most. Shares the helpers of `ssao.wgsl`
+// (view_pos, project, hash) and its blur; writes the same target (ao, distance).
+
+// Reach (m) at a distance d: at most `p.params.x`, shorter close to the camera (in a bus the
+// hand straps would shade the ceiling a metre off, in blotches that move with the head).
+fn gtao_radius(d: f32) -> f32 {
+    return min(p.params.x, 0.3 + 0.5 * d);
+}
+
+const GTAO_SLICES: i32 = 3;
+const GTAO_STEPS: i32 = 8;
+const GTAO_PI: f32 = 3.14159265;
+
+@fragment
+fn fs_gtao(in: VsOut) -> @location(0) vec4<f32> {
+    let px = vec2<i32>(in.clip.xy);
+    let d0 = textureLoad(t_depth, px * 2, 0);
+    if (d0 <= 0.0) {
+        return vec4<f32>(1.0, 60000.0, 0.0, 0.0); // sky
+    }
+    let pos = view_pos(px);
+    let dx1 = view_pos(px + vec2<i32>(1, 0)) - pos;
+    let dx2 = pos - view_pos(px - vec2<i32>(1, 0));
+    let dy1 = view_pos(px + vec2<i32>(0, 1)) - pos;
+    let dy2 = pos - view_pos(px - vec2<i32>(0, 1));
+    let dxv = select(dx2, dx1, length(dx1) < length(dx2));
+    let dyv = select(dy2, dy1, length(dy1) < length(dy2));
+    var n = normalize(cross(dxv, dyv));
+    if (dot(n, -pos) < 0.0) {
+        n = -n;
+    }
+    let v = normalize(-pos);
+    let dist = -pos.z;
+    let radius = gtao_radius(dist);
+    // the reach in pixels at this depth
+    let right = project(pos + vec3<f32>(radius, 0.0, 0.0));
+    let reach = abs(right.x - (f32(px.x) + 0.5));
+    if (reach < 1.0) {
+        return vec4<f32>(1.0, dist, 0.0, 0.0);
+    }
+    let step = max(reach / f32(GTAO_STEPS), 1.0);
+    let turn = hash(in.clip.xy);
+    var vis = 0.0;
+    for (var s = 0; s < GTAO_SLICES; s = s + 1) {
+        let phi = (f32(s) + turn) * GTAO_PI / f32(GTAO_SLICES);
+        let d = vec2<f32>(cos(phi), sin(phi));
+        // the slice's direction in view space (the picture's rows run down, view y up)
+        let dir = vec3<f32>(d.x, -d.y, 0.0);
+        let ortho = normalize(dir - v * dot(dir, v));
+        let axis = cross(ortho, v);
+        let pn = n - axis * dot(n, axis);
+        let pn_len = length(pn);
+        if (pn_len < 1e-4) {
+            vis = vis + 1.0;
+            continue;
+        }
+        let cos_n = clamp(dot(pn / pn_len, v), -1.0, 1.0);
+        let n_angle = sign(dot(pn, ortho)) * acos(cos_n);
+        // the highest horizon on each side, faded to the side's floor past the reach
+        var h = vec2<f32>(-1.0, -1.0);
+        for (var k = 1; k <= GTAO_STEPS; k = k + 1) {
+            let t = (f32(k) - 0.5 + turn) * step;
+            for (var side = 0; side < 2; side = side + 1) {
+                let sgn = select(-1.0, 1.0, side == 1);
+                let q = vec2<i32>(in.clip.xy + d * t * sgn);
+                if (q.x < 0 || q.y < 0 || q.x >= i32(p.params.z) || q.y >= i32(p.params.w)) {
+                    continue;
+                }
+                if (textureLoad(t_depth, q * 2, 0) <= 0.0) {
+                    continue;
+                }
+                let w = view_pos(q) - pos;
+                let l = length(w);
+                let c = dot(w / max(l, 1e-4), v);
+                // (full weight to three quarters of the reach, none past it)
+                let fade = clamp(4.0 - 4.0 * l / radius, 0.0, 1.0);
+                let ch = mix(-1.0, c, fade);
+                if (side == 1) {
+                    h.y = max(h.y, ch);
+                } else {
+                    h.x = max(h.x, ch);
+                }
+            }
+        }
+        let h0 = n_angle + max(-acos(h.x) - n_angle, -GTAO_PI * 0.5);
+        let h1 = n_angle + min(acos(h.y) - n_angle, GTAO_PI * 0.5);
+        let sn = sin(n_angle);
+        let a0 = -cos(2.0 * h0 - n_angle) + cos_n + 2.0 * h0 * sn;
+        let a1 = -cos(2.0 * h1 - n_angle) + cos_n + 2.0 * h1 * sn;
+        vis = vis + pn_len * 0.25 * (a0 + a1);
+    }
+    var ao = vis / f32(GTAO_SLICES);
+    // far away the reach covers whole buildings in a few pixels: fade it out with distance
+    ao = mix(ao, 1.0, clamp((dist - 60.0) / 140.0, 0.0, 1.0));
+    // (clamp of a NaN is not safe on every GPU)
+    let ao_ok = select(1.0, clamp(ao, 0.0, 1.0), (bitcast<u32>(ao) & 0x7f800000u) != 0x7f800000u);
+    return vec4<f32>(ao_ok, dist, 0.0, 0.0);
+}
