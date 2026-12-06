@@ -583,3 +583,32 @@ fn types_come_and_go_and_the_buffer_holds_only_the_live_ones() {
     assert_eq!(&words[off..off + vol.cells.len()], &vol.cells[..]);
     assert_eq!(store.counts(), (11, 21));
 }
+
+#[test]
+fn a_volume_reads_back_from_its_bytes_and_damaged_bytes_are_refused() {
+    use omsi_render::{volume_from_bytes, volume_to_bytes, VolumeFileError};
+    let vol = bake(&BoxBus::default());
+    let bytes = volume_to_bytes(&vol, 42);
+    assert_eq!(volume_from_bytes(&bytes, 42), Ok(vol.clone()));
+    assert_eq!(
+        volume_from_bytes(&bytes, 43),
+        Err(VolumeFileError::OtherKey(42))
+    );
+    // one flipped bit anywhere, a cut-off end, or nothing at all: refused, no panic
+    for at in [8, 20, bytes.len() / 2, bytes.len() - 1] {
+        let mut bad = bytes.clone();
+        bad[at] ^= 0x10;
+        assert!(volume_from_bytes(&bad, 42).is_err(), "bit at {at}");
+    }
+    assert_eq!(
+        volume_from_bytes(&bytes[..bytes.len() - 100], 42),
+        Err(VolumeFileError::Damaged)
+    );
+    assert_eq!(volume_from_bytes(&[], 42), Err(VolumeFileError::NotAVolume));
+    let mut other = bytes.clone();
+    other[4] = 99;
+    assert!(matches!(
+        volume_from_bytes(&other, 42),
+        Err(VolumeFileError::OtherVersion(_))
+    ));
+}
