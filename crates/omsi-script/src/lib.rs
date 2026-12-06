@@ -12,7 +12,7 @@ pub mod constfile;
 pub mod sysvar;
 pub mod vm;
 
-pub use compile::{compile, CompileInput, Program, ScriptError};
+pub use compile::{compile, CallAfterDefinition, CompileInput, Program, ScriptError};
 pub use constfile::{ConstFile, Curve};
 pub use sysvar::SysVar;
 pub use vm::{session_seed, set_session_seed, Host, NullHost, Stacks, State, Vm};
