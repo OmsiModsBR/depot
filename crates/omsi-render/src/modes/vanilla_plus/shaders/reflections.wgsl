@@ -1,3 +1,8 @@
+// The plain shading's share of the sky a surface sees (`shade_vanilla`): all of it here.
+fn mode_sky_share(world: vec3<f32>, n: vec3<f32>, entry: u32) -> f32 {
+    return 1.0;
+}
+
 // Vanilla+: the plain shading drawn into the high-range pass for the puddles' reflections - the
 // picture, and the screen mask with the weight of the wet puddles (`EnhancedOut`, the pass's two
 // targets, in common/puddle_common.wgsl).

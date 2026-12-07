@@ -366,19 +366,29 @@ fn sky_word(i: u32) -> f32 {
     return bitcast<f32>(vehicle_sky[i]);
 }
 
-// The sky light on a surface at `world` facing `n`, drawn by draw entry `entry`: the open
-// sky's (`sh_irradiance`) where the entry belongs to no vehicle or the point lies outside its
-// grid; else the grid's visibility `v` and mean open direction `m` (blended between the
-// eight nearest cells) give the share the surface gets, `v + 2 m.n` (the first two orders of
-// the visibility's harmonics against the cosine), seen along the direction bent towards the
-// openings, and the record adds what the inside throws back, on what is inside the shell
-// in the measure it sees no sky itself.
-fn vehicle_sky_at(world: vec3<f32>, n: vec3<f32>, entry: u32) -> VehicleSky {
-    var out: VehicleSky;
-    out.e = sh_irradiance(n);
+// What a vehicle's grid says of a surface at `world` facing `n`, drawn by draw entry
+// `entry`: none (`found` false, the open sky) where the entry belongs to no vehicle or the
+// point lies outside its grid; else the grid's visibility `v` and mean open direction `m`
+// (blended between the eight nearest cells) give the share the surface gets, `v + 2 m.n` (the
+// first two orders of the visibility's harmonics against the cosine), shown at the chosen
+// strength, the direction bent towards the openings, and how closed round the point is.
+// (Reads the volume alone: the plain shading of the mirrors asks it too.)
+struct SkyShare {
+    found: bool,
+    open: f32,
+    bend: vec3<f32>,
+    enclosure: f32,
+    // the record's first word
+    record: u32,
+};
+
+fn vehicle_sky_share(world: vec3<f32>, n: vec3<f32>, entry: u32) -> SkyShare {
+    var out: SkyShare;
+    out.found = false;
     out.open = 1.0;
-    out.inside = 0.0;
-    out.bounce = vec3<f32>(0.0);
+    out.bend = vec3<f32>(0.0);
+    out.enclosure = 0.0;
+    out.record = 0u;
     // (the table has an entry for every draw entry: it is written beside their parameters)
     let rec = sky_entries[entry];
     if (rec == 0xffffffffu || rec >= vehicle_sky[1]) {
@@ -435,12 +445,36 @@ fn vehicle_sky_at(world: vec3<f32>, n: vec3<f32>, entry: u32) -> VehicleSky {
     // vehicle's up axis (`Cell`)
     let nz = dot(n, r2.xyz) * cell;
     let share = clamp(v + 2.0 * dot(mw, n) + 1.25 * z2 * (1.5 * nz * nz - 0.5), 0.0, 1.0);
+    out.found = true;
     // shown at the chosen strength (`DARKENING`, header word 3): 1 the share as baked, 0.5
     // half its stops (the eye in a saloon is not adapted to the street's light outside)
-    let vn = pow(max(share, 1e-4), sky_word(3u));
-    out.e = sh_irradiance(safe_normal(n + 2.0 * mw)) * vn;
+    out.open = pow(max(share, 1e-4), sky_word(3u));
+    out.bend = 2.0 * mw;
+    out.enclosure = enc;
+    out.record = r;
+    return out;
+}
+
+// The sky light on a surface at `world` facing `n`, drawn by draw entry `entry`: the open
+// sky's (`sh_irradiance`) where the grid has nothing to say (`vehicle_sky_share`); else the
+// share it gets, seen along the direction bent towards the openings, and the record adds
+// what the inside throws back, on what is inside the shell in the measure it sees no sky
+// itself.
+fn vehicle_sky_at(world: vec3<f32>, n: vec3<f32>, entry: u32) -> VehicleSky {
+    var out: VehicleSky;
+    out.e = sh_irradiance(n);
+    out.open = 1.0;
+    out.inside = 0.0;
+    out.bounce = vec3<f32>(0.0);
+    let s = vehicle_sky_share(world, n, entry);
+    if (!s.found) {
+        return out;
+    }
+    let vn = s.open;
+    let r = s.record;
+    out.e = sh_irradiance(safe_normal(n + s.bend)) * vn;
     out.open = vn;
-    out.inside = smoothstep(0.7, 0.95, enc);
+    out.inside = smoothstep(0.7, 0.95, s.enclosure);
     let cs = sky_word(r + 14u);
     let ck = sky_word(r + 15u);
     var sun = vec3<f32>(0.0);
@@ -451,6 +485,12 @@ fn vehicle_sky_at(world: vec3<f32>, n: vec3<f32>, entry: u32) -> VehicleSky {
     let avg_e = enh.fog_color.rgb * (PI / 0.9);
     out.bounce = (sun * cs + avg_e * ck) * out.inside * (1.0 - vn);
     return out;
+}
+
+// The plain shading's share of the sky a surface sees (`shade_vanilla`, the mirrors drawn
+// plainly): inside a vehicle, what its sky volume lets in, as the Enhanced shading has it.
+fn mode_sky_share(world: vec3<f32>, n: vec3<f32>, entry: u32) -> f32 {
+    return vehicle_sky_share(world, n, entry).open;
 }
 
 /// The mip level a pixel's footprint asks for, in levels of the texture whose size is
