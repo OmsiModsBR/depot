@@ -702,6 +702,8 @@ pub struct World {
     /// its whole texture set twenty times (200 ms a spawn, 1.5 fps on Spandau).
     /// (With the number of sets holding each.)
     pub(crate) vehicle_textures: Arc<Mutex<HashMap<PathBuf, (TextureId, usize)>>>,
+    /// The vehicles' sky volumes baked so far and the bakes running (Enhanced).
+    pub(crate) vehicle_sky: Arc<Mutex<crate::world::domain::vehicle_sky::SkyBakes>>,
     /// GPU meshes of vehicles by (bus file, mesh index), shared across paint schemes.
     pub(crate) vehicle_meshes: Arc<Mutex<HashMap<(PathBuf, usize), (MeshId, usize)>>>,
     /// Vehicle meshes and textures made on a worker, until their set is uploaded.
@@ -957,9 +959,8 @@ pub struct VehicleRender {
     pub interior_lamps: std::cell::Cell<Option<(u32, u32)>>,
     /// The runs of lamp slots and which of the vehicle's lamps each holds.
     pub interior_blocks: std::cell::OnceCell<Vec<(u32, Vec<usize>)>>,
-    /// The record of its sky volume (Enhanced, see `world::implementation::vehicle_sky`):
-    /// None until baked, or when there is none.
-    pub sky_record: Option<u32>,
+    /// Its sky volume (Enhanced, see `world::implementation::vehicle_sky`).
+    pub sky: crate::world::domain::vehicle_sky::SkyLink,
 }
 
 /// A material slot whose texture is generated per vehicle (text or script texture).

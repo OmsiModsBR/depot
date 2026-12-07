@@ -1447,6 +1447,20 @@ pub fn bounded_people_limit(configured: usize) -> usize {
 }
 
 impl Humans {
+    /// The buses' bodies with a sky record this frame (the player's and the traffic's),
+    /// for their riders (see `sky_records`).
+    pub fn set_sky_bodies(
+        &mut self,
+        player: Vec<(DVec3, u32)>,
+        traffic: Option<&crate::gameplay::traffic::Traffic>,
+    ) {
+        self.sky_records.clear();
+        self.sky_records.insert(BusId::Player, player);
+        for (id, bodies) in traffic.into_iter().flat_map(|t| t.sky_bodies()) {
+            self.sky_records.insert(BusId::Ai(id), bodies);
+        }
+    }
+
     /// LAN uses the room id as the shared source of randomness.  This keeps the
     /// initial pedestrian selection and their generated identities identical on
     /// the host and clients; subsequent movement remains simulation-local.

@@ -7,7 +7,7 @@ use omsi_geometry::MeshData;
 use std::sync::Arc;
 
 /// Changes whenever the bake's output for the same input changes (the disk cache's key).
-pub const BAKE_VERSION: u32 = 1;
+pub const BAKE_VERSION: u32 = 2;
 /// The side of a cell (m): seat rows, the space under the seats and the window band apart.
 pub const CELL: f32 = 0.2;
 /// How far the grid reaches past the vehicle's blocking geometry on every side (m).

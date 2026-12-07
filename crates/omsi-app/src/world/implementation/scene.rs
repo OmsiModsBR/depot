@@ -2213,6 +2213,7 @@ impl World {
             surfaces: Arc::new(RwLock::new(HashMap::new())),
             vehicle_gpu: Mutex::new(HashMap::new()),
             vehicle_textures: Default::default(),
+            vehicle_sky: Default::default(),
             vehicle_meshes: Default::default(),
             vehicle_ready: Default::default(),
             upgrades_pending: Default::default(),
@@ -12174,7 +12175,8 @@ impl World {
 
     /// An AI vehicle has gone: its own instances, textures and materials go back to the free
     /// lists, and its set loses a user.
-    pub fn release_vehicle(&self, renderer: &Renderer, scene: &mut Scene, render: VehicleRender) {
+    pub fn release_vehicle(&self, renderer: &Renderer, scene: &mut Scene, mut render: VehicleRender) {
+        crate::world::implementation::vehicle_sky::unlink(renderer, scene, &mut render.sky);
         {
             let mut gpu = self.gpu.lock();
             // the mesh copies its `[smoothskin]` meshes were reshaped in belong to this
@@ -12830,7 +12832,7 @@ impl World {
             hidden: false,
             interior_lamps: std::cell::Cell::new(None),
             interior_blocks: std::cell::OnceCell::new(),
-            sky_record: None,
+            sky: Default::default(),
         }
     }
 
