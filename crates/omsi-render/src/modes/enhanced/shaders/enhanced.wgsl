@@ -434,7 +434,10 @@ fn vehicle_sky_at(world: vec3<f32>, n: vec3<f32>, entry: u32) -> VehicleSky {
     // the open share seen by the face: the first band plus the second's zonal term round the
     // vehicle's up axis (`Cell`)
     let nz = dot(n, r2.xyz) * cell;
-    let vn = clamp(v + 2.0 * dot(mw, n) + 1.25 * z2 * (1.5 * nz * nz - 0.5), 0.0, 1.0);
+    let share = clamp(v + 2.0 * dot(mw, n) + 1.25 * z2 * (1.5 * nz * nz - 0.5), 0.0, 1.0);
+    // shown at the chosen strength (`DARKENING`, header word 3): 1 the share as baked, 0.5
+    // half its stops (the eye in a saloon is not adapted to the street's light outside)
+    let vn = pow(max(share, 1e-4), sky_word(3u));
     out.e = sh_irradiance(safe_normal(n + 2.0 * mw)) * vn;
     out.open = vn;
     out.inside = smoothstep(0.7, 0.95, enc);
@@ -1193,11 +1196,6 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
     // grey light and its photo switched off: the shoulder rounding into a bus's roof and the
     // cap over its destination display faded into a flat grey wherever they faced the sky,
     // unlike the same models in OMSI.)
-    // ... but the inner face of the bus's own glass cannot mirror the sky, which lies
-    // behind it: it mirrors the cab, far darker than the street seen through it. Taken as
-    // the sky, the doors (seen at a grazing angle from the driver's seat) went a milky
-    // grey sheet in fog and snow, when the probe is bright all round.
-    let own_pane = select(0.0, near_player_vehicle(in.world) * inside_vehicle(camera.cam_pos.xyz), glass);
     var env = vec3<f32>(0.0);
     if (reflective_env) {
         // A [matl_envmap] material mirrors its photographed environment, as the vanilla
@@ -1268,11 +1266,6 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
     var refl_f = env_brdf(f0, rough, nv) * spec_occ * select(1.0, wet_road, !(reflective_env || glass || pbr_reflects || is_water)) * wet_share * coat_share;
     if (!reflects) {
         ambient = e_amb * ambient_albedo / PI;
-    }
-    if (glass) {
-        // Transparent bus panes need a readable outside reflection from the driver's
-        // viewpoint; opaque paint must never receive this boost.
-        refl_f = refl_f * (1.0 - 0.85 * own_pane);
     }
     var reflection = select(vec3<f32>(0.0), env * refl_f, reflects);
     // --- the lamps, the cabin light and what glows by itself
@@ -1403,7 +1396,7 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let rl = dot(refl_rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
         // (a pane passes most light: a reflection making it up to 60 % opaque laid a grey
         // veil over the destination display behind the windscreen and the saloon)
-        let a2 = clamp(alpha + (1.0 - alpha) * clamp(rl * 0.25 + fr.g, 0.0, 0.25) * (1.0 - 0.85 * own_pane) * cover, alpha, 1.0);
+        let a2 = clamp(alpha + (1.0 - alpha) * clamp(rl * 0.25 + fr.g, 0.0, 0.25) * cover, alpha, 1.0);
         let c = (rgb * alpha + refl_rgb) / max(a2, 1e-3);
         // (the condensation on the pane is its rain film's: see `pane_condensation`)
         return vec4<f32>(c * aer.a + aer.rgb * pre, a2);
