@@ -13,7 +13,8 @@ pub use crate::interface::{FramePlan, PlanBatch, PlanKind, PlanSink};
 pub use crate::lighting::vehicle_sky::{
     bake as bake_vehicle_sky, volume_from_bytes, volume_to_bytes, BakeError, BlockingSet,
     BlockingSlot, BounceModel, CouplingFace, FileError as VolumeFileError, SkyImage, SkyVolume,
-    SlotClass, BAKE_VERSION,
+    SlotClass, BAKE_VERSION, MAX_CANDIDATES as VEHICLE_SKY_CANDIDATES,
+    MAX_PARTS as VEHICLE_SKY_PARTS,
 };
 pub use crate::lighting::{
     storm_visibility, Corona, FlashLight, LightMode, Lighting, PointLight, ShadingPath,
