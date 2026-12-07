@@ -1287,9 +1287,20 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         // (fogged) trees behind the glass - outlines of trees that are not there
         let clear_air = exp(-enh.fog.x * 150.0);
         let shown = mix(photo_avg, photo, mix(0.25, 1.0, sharpness) * clear_air * enh.debug.z);
-        let day_white = (sh_irradiance(vec3<f32>(0.0, 0.0, 1.0))
-            + enh.sun.rgb * max(camera.sun_dir.z, 0.0)
-            + enh.moon_light.rgb * max(enh.moon.z, 0.0)) / PI;
+        // Inside a vehicle the light on what it mirrors is what gets in there: the sky and
+        // the moon through its glass and openings (the sky volume's share, as the probe's
+        // reflection below), the sun only where it reaches the surface itself. (Lit by the
+        // sun whatever shaded it, the instruments' glass under a dashboard's hood lay as a
+        // milky veil over the dark gauges on a sunny day, several times brighter than the
+        // sky's share alone; under an overcast sky the two are the same light.)
+        var sun_here = 1.0;
+        if (vsky.inside > 0.0 && enh.lights.w > 0.0) {
+            sun_here = mix(1.0, sun_shadow_hard(in.world, n) * glass_sun(in.world), vsky.inside);
+        }
+        let sky_in = mix(1.0, vsky.open, vsky.inside);
+        let day_white = ((sh_irradiance(vec3<f32>(0.0, 0.0, 1.0))
+            + enh.moon_light.rgb * max(enh.moon.z, 0.0)) * sky_in
+            + enh.sun.rgb * max(camera.sun_dir.z, 0.0) * sun_here) / PI;
         env = shown * day_white;
     } else {
         env = textureSampleLevel(t_probe, s_lin, to_cube(r), lod).rgb * enh.fog_color.w;
@@ -1300,13 +1311,11 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let surround = enh.fog_color.rgb * (0.25 / 0.9);
         let open = smoothstep(-0.05, 0.35, r.z);
         env = mix(surround, env, mix(open, 1.0, 0.25));
+        // Inside a vehicle the probe's sky shows only through its glass and openings. (An
+        // envmap's photo above - the model's own picture, kept as the vanilla picture lays
+        // it - is lit by the light in there instead, not by the open day's.)
+        env = env * mix(1.0, vsky.open, vsky.inside);
     }
-    // Inside a vehicle what a surface mirrors is lit by what its glass and openings let in:
-    // the probe's sky shows only through them, and an envmap's photo - the model's own
-    // picture, kept as the vanilla picture lays it - is lit by the light in there, not by
-    // the open day's. (Lit by the day outside, the instruments' glass under a dashboard lay
-    // as a milky veil over the gauges, brighter than the shaded dials behind it.)
-    env = env * mix(1.0, vsky.open, vsky.inside);
     // what the SSAO darkens, it also keeps reflections out of
     let spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
     // (a PBR set's roughness or metalness map says how it reflects: the probe, as for an envmap)
