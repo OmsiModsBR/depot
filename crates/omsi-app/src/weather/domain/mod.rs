@@ -4,5 +4,6 @@
 pub(crate) mod lightning;
 pub(crate) mod metar_sync;
 pub(crate) mod storm;
+pub(crate) mod thunder;
 pub(crate) mod weather_cycle;
 pub(crate) mod weather_model;
