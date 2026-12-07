@@ -1290,10 +1290,13 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let surround = enh.fog_color.rgb * (0.25 / 0.9);
         let open = smoothstep(-0.05, 0.35, r.z);
         env = mix(surround, env, mix(open, 1.0, 0.25));
-        // inside a vehicle the probe's sky shows only through its glass and openings (an
-        // envmap's photo above is the model's own and stays as the vanilla picture lays it)
-        env = env * mix(1.0, vsky.open, vsky.inside);
     }
+    // Inside a vehicle what a surface mirrors is lit by what its glass and openings let in:
+    // the probe's sky shows only through them, and an envmap's photo - the model's own
+    // picture, kept as the vanilla picture lays it - is lit by the light in there, not by
+    // the open day's. (Lit by the day outside, the instruments' glass under a dashboard lay
+    // as a milky veil over the gauges, brighter than the shaded dials behind it.)
+    env = env * mix(1.0, vsky.open, vsky.inside);
     // what the SSAO darkens, it also keeps reflections out of
     let spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
     // (a PBR set's roughness or metalness map says how it reflects: the probe, as for an envmap)
