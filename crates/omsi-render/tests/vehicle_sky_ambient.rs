@@ -1,7 +1,7 @@
 //! Inside the box bus under an overcast sky, against grey plates in the open of a known share
 //! of the inside plate's albedo, all in one frame (the tone curve keeps their order): with
 //! 80 % side glass a seat in the middle of a bus in service gets between 5 % and 25 % of the open
-//! light (SC-001), shown at the default strength, half its stops: between 22 % and 50 %,
+//! light (SC-001), shown at the default strength, 0.15 of its stops: between 64 % and 81 %,
 //! as dark in a mirror as in the picture, and a light windscreen lets in more than dark side
 //! glass (SC-010).
 
@@ -22,7 +22,7 @@ fn a_seat_in_the_middle_under_an_overcast_sky_gets_a_fraction_of_the_open_light(
     let (inside, _, refs) = ladder(
         &BoxBus::city(),
         &[seat],
-        &[0.05f32.sqrt(), 0.25f32.sqrt()],
+        &[0.05f32.powf(0.15), 0.25f32.powf(0.15)],
         &overcast(),
         true,
     );
@@ -30,7 +30,7 @@ fn a_seat_in_the_middle_under_an_overcast_sky_gets_a_fraction_of_the_open_light(
     assert!(low < high, "the ladder reads in order: {refs:?}");
     assert!(
         (low..=high).contains(&inside[0]),
-        "seat {} between 5 % ({low}) and 25 % ({high}) at half the stops",
+        "seat {} between 5 % ({low}) and 25 % ({high}) at 0.15 of the stops",
         inside[0]
     );
 }
@@ -47,11 +47,11 @@ fn a_mirror_shows_the_saloon_as_dark_as_the_picture_does() {
         ..overcast()
     };
     let (inside, outside, refs) =
-        ladder_in_mirror(&BoxBus::city(), &[seat], &[0.05f32.sqrt(), 0.6], &sky);
+        ladder_in_mirror(&BoxBus::city(), &[seat], &[0.05f32.powf(0.15), 0.9], &sky);
     assert!(refs[0] < refs[1], "the ladder reads in order: {refs:?}");
     assert!(
         inside[0] < refs[1] && inside[0] < outside[0],
-        "seat in the mirror {} under 60 % ({}) and the open copy {}",
+        "seat in the mirror {} under 90 % ({}) and the open copy {}",
         inside[0],
         refs[1],
         outside[0]

@@ -75,7 +75,7 @@ fn an_envmap_deep_inside_mirrors_the_light_inside_not_the_open_day() {
     eprintln!("reflection inside {inside}, in the open {open}");
     assert!(open > 20.0, "the open plate mirrors its photo: {open}");
     assert!(
-        inside < open * 0.6,
+        inside < open * 0.9,
         "inside {inside} mirrors less than in the open {open}"
     );
 }

@@ -458,8 +458,8 @@ fn vehicle_sky_share(world: vec3<f32>, n: vec3<f32>, entry: u32) -> SkyShare {
     let nz = dot(n, r2.xyz) * cell;
     let share = clamp(v + 2.0 * dot(mw, n) + 1.25 * z2 * (1.5 * nz * nz - 0.5), 0.0, 1.0);
     out.found = true;
-    // shown at the chosen strength (`DARKENING`, header word 3): 1 the share as baked, 0.5
-    // half its stops (the eye in a saloon is not adapted to the street's light outside)
+    // shown at the chosen strength (`DARKENING`, header word 3): 1 the share as baked, 0.15
+    // the default (the eye in a saloon is adapted to it, not to the street's light outside)
     out.open = pow(max(share, 1e-4), sky_word(3u));
     out.bend = 2.0 * mw;
     out.enclosure = enc;

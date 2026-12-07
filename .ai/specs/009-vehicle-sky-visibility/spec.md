@@ -233,8 +233,8 @@ darker than the open pavement next to it.
   whose side windows let 80 % through shows between 5 % and 25 % of the brightness of a mid-grey
   horizontal surface on the street; with other glass the share scales with the panes'
   transmission (measured in a test scene and checked in the game). This is the baked share; the
-  game shows it at a strength that keeps half its stops (between 22 % and 50 %), after the first
-  look in the game made the bus seem to stand under a closed roof by day (Zane, 2026-12-06;
+  game shows it at a strength of 0.15 of its stops (between 64 % and 81 %), after the first
+  look in the game made the bus seem to stand under a closed roof by day (Zane, 2026-12-06; 0.15 from photographs of real buses, Zane, 2026-12-07;
   `OMSI_VEHICLE_SKY_STRENGTH` sets another strength, 1 the full share).
 - **SC-002**: Overcast, noon: switching the saloon lights on raises the average brightness of the
   saloon by at least half a stop (in the game, a bus whose lamps are at their usual strength).
