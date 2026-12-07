@@ -38,6 +38,8 @@ struct Ray {
     glass: bool,
     /// It left through a coupling face.
     joint: bool,
+    /// Nothing opaque stops it: it would see the sky with every pane clear.
+    open: bool,
     /// The nearest triangle that stops or dims it: (distance, triangle, seen from behind).
     nearest: Option<(f32, usize, bool)>,
     /// Per moving part (part number - 1), what the ray's transmission gains with that part
@@ -81,6 +83,9 @@ struct Raw {
     enclosure: f32,
     /// Per moving part (part number - 1), what `v` gains with the part open.
     dv: [f32; MAX_CANDIDATES],
+    /// The open share with every pane clear (and through the coupling faces).
+    vo: f32,
+    voj: f32,
     /// Through the coupling faces: the share, the mean direction and the zonal term,
     /// waiting for the neighbour's inside visibility.
     vj: f32,
@@ -212,6 +217,7 @@ impl Tracer<'_> {
                 transmission: 0.0,
                 glass,
                 joint: false,
+                open: false,
                 nearest,
                 gain: [0.0; MAX_CANDIDATES],
             };
@@ -253,6 +259,7 @@ impl Tracer<'_> {
             transmission,
             glass,
             joint,
+            open: crossed.opaque_parts == 0,
             nearest,
             gain,
         }
@@ -288,6 +295,13 @@ impl Tracer<'_> {
             if ray.nearest.is_some_and(|n| n.2) {
                 back += 1;
             }
+            if ray.open {
+                if ray.joint {
+                    raw.voj += 1.0;
+                } else {
+                    raw.vo += 1.0;
+                }
+            }
             if !ray.joint {
                 for (dv, g) in raw.dv.iter_mut().zip(ray.gain) {
                     *dv += g;
@@ -317,6 +331,8 @@ impl Tracer<'_> {
         raw.vj /= n;
         raw.mj /= n;
         raw.z2j /= n;
+        raw.vo /= n;
+        raw.voj /= n;
         for dv in &mut raw.dv {
             *dv /= n;
         }
@@ -420,6 +436,7 @@ pub fn bake(set: &BlockingSet) -> Result<SkyVolume, BakeError> {
     };
     for r in raw.iter_mut() {
         r.v = (r.v + s * r.vj).min(1.0);
+        r.vo = (r.vo + s * r.voj).clamp(r.v, 1.0);
         r.m += r.mj * s;
         r.z2 += r.z2j * s;
     }
@@ -447,6 +464,7 @@ pub fn bake(set: &BlockingSet) -> Result<SkyVolume, BakeError> {
                 m: r.m,
                 z2: r.z2,
                 opened,
+                v_clear: r.vo,
             })
         })
         .collect();
@@ -514,6 +532,8 @@ fn fill_solids(raw: &mut [Raw], dims: [u32; 3]) {
                         sum.z2 += o.z2;
                         sum.enclosure += o.enclosure;
                         sum.vj += o.vj;
+                        sum.vo += o.vo;
+                        sum.voj += o.voj;
                         sum.mj += o.mj;
                         sum.z2j += o.z2j;
                         for (s, o) in sum.dv.iter_mut().zip(o.dv) {
@@ -530,6 +550,8 @@ fn fill_solids(raw: &mut [Raw], dims: [u32; 3]) {
                                 z2: sum.z2 / n,
                                 enclosure: sum.enclosure / n,
                                 vj: sum.vj / n,
+                                vo: sum.vo / n,
+                                voj: sum.voj / n,
                                 mj: sum.mj / n,
                                 z2j: sum.z2j / n,
                                 dv: sum.dv.map(|s| s / n),
@@ -583,6 +605,8 @@ impl Grid<'_> {
             out.z2 += r.z2 * w;
             out.enclosure += r.enclosure * w;
             out.vj += r.vj * w;
+            out.vo += r.vo * w;
+            out.voj += r.voj * w;
             out.mj += r.mj * w;
             out.z2j += r.z2j * w;
             for (o, r) in out.dv.iter_mut().zip(r.dv) {
