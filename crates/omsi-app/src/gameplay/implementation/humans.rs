@@ -1447,6 +1447,20 @@ pub fn bounded_people_limit(configured: usize) -> usize {
 }
 
 impl Humans {
+    /// The buses' bodies with a sky record this frame (the player's and the traffic's),
+    /// for their riders (see `sky_records`).
+    pub fn set_sky_bodies(
+        &mut self,
+        player: Vec<(DVec3, u32)>,
+        traffic: Option<&crate::gameplay::traffic::Traffic>,
+    ) {
+        self.sky_records.clear();
+        self.sky_records.insert(BusId::Player, player);
+        for (id, bodies) in traffic.into_iter().flat_map(|t| t.sky_bodies()) {
+            self.sky_records.insert(BusId::Ai(id), bodies);
+        }
+    }
+
     /// LAN uses the room id as the shared source of randomness.  This keeps the
     /// initial pedestrian selection and their generated identities identical on
     /// the host and clients; subsequent movement remains simulation-local.
@@ -1603,6 +1617,7 @@ impl Humans {
             give_change_all: false,
             ticket_key: "T".into(),
             eye: None,
+            sky_records: Default::default(),
             center: DVec3::ZERO,
             message: None,
             tick_stats: (0, 0.0, 0.0),
@@ -5198,9 +5213,20 @@ impl Humans {
                 0.0
             };
             p.lit += (lit_to - p.lit) * (sdt / 0.4).min(1.0);
+            // (riders in the light their bus lets in: the record of the body they are in)
+            let sky = match p.place {
+                Place::Bus(bus, _) => self.sky_records.get(&bus).and_then(|bodies| {
+                    bodies
+                        .iter()
+                        .min_by(|a, b| a.0.distance_squared(at).total_cmp(&b.0.distance_squared(at)))
+                        .map(|b| b.1)
+                }),
+                Place::Ground => None,
+            };
             for (_, inst) in &p.meshes {
                 renderer.set_transform(scene, *inst, at, xf);
                 renderer.set_interior(scene, *inst, p.lit * 0.5);
+                renderer.set_sky_record(scene, *inst, sky);
             }
             if self.avatar_hidden.contains_key(&p.id)
                 && omsi_cfg::flags::DEBUG_FOOT.is_set()

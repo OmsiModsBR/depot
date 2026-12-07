@@ -20,6 +20,7 @@ pub mod sky;
 pub mod state;
 pub mod targets;
 pub mod upload;
+pub mod vehicle_sky;
 
 #[cfg(feature = "test-support")]
 pub use build::mode_for;

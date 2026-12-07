@@ -569,7 +569,7 @@ pub fn gpu_light(l: &PointLight, p: Vec3) -> GpuPointLight {
 /// `OMSI_DEBUG_ENHANCED=n`: the enhanced main pass shows one of its terms alone (1 sun
 /// shadow, 2 AO, 3 normal, 4 air transmittance, 5 ambient light, 6 reflection, 7 albedo,
 /// 8 direct sun, 9 in-scattered air, 11 distance/depth, 12 alpha mode/terrain/surface,
-/// 13 cab/AO/specular occlusion, 14 direct + ambient, 15 lamps and headlights, 16 what
+/// 13 inside a vehicle shell/AO/vehicle sky share, 14 direct + ambient, 15 lamps and headlights, 16 what
 /// glows by itself, 17 roughness/F0/metalness, 10 alpha/glass/envmap); `OMSI_ENV_PHOTO=0`
 /// leaves the `[matl_envmap]` photo's structure out of the reflections. A blended surface
 /// shows its values as if it were opaque: an invisible layer round the player's bus hides

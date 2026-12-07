@@ -3,6 +3,7 @@
 
 use super::state::Renderer;
 use crate::gpu::GpuArray;
+use crate::lighting::vehicle_sky::NO_RECORD;
 use crate::passes::surface_instance_code;
 use crate::scene::{prepare_bounds, Instance, Scene};
 use glam::{DVec3, Mat4, Vec3};
@@ -41,11 +42,12 @@ impl Renderer {
             let ro = scene.render_origin;
             let mut mats: Vec<[[f32; 4]; 4]> = Vec::new();
             let mut params: Vec<[f32; 4]> = Vec::new();
+            let mut sky: Vec<u32> = Vec::new();
             let first = scene.uploaded_instances;
             let mut base = scene.uploaded_entries;
             for i in scene.instances[first..].iter_mut() {
                 i.base = base;
-                Self::instance_entries(i, ro, &mut mats, &mut params);
+                Self::instance_entries(i, ro, &mut mats, &mut params, &mut sky);
                 base = scene.uploaded_entries + mats.len() as u32;
             }
             let (buf, pbuf) = (
@@ -54,18 +56,29 @@ impl Renderer {
             );
             let mo = scene.uploaded_entries as u64 * 64;
             let po = scene.uploaded_entries as u64 * 32;
+            let so = scene.uploaded_entries as u64 * 4;
             let mb: &[u8] = bytemuck::cast_slice(&mats);
             let pb: &[u8] = bytemuck::cast_slice(&params);
+            let sb: &[u8] = bytemuck::cast_slice(&sky);
+            let sky_fits = scene
+                .sky_entry_buf
+                .as_ref()
+                .is_some_and(|b| so + sb.len() as u64 <= b.size());
             if mo + mb.len() as u64 <= buf.size()
                 && po + pb.len() as u64 <= pbuf.size()
+                && sky_fits
                 && scene.cpu_models.len() == scene.uploaded_entries as usize
             {
                 if !mb.is_empty() {
                     buf.write(&self.queue, mo, mb);
                     pbuf.write(&self.queue, po, pb);
+                    if let Some(b) = &scene.sky_entry_buf {
+                        b.write(&self.queue, so, sb);
+                    }
                 }
                 scene.cpu_models.extend_from_slice(&mats);
                 scene.cpu_params.extend_from_slice(&params);
+                scene.cpu_sky_entries.extend_from_slice(&sky);
                 scene.uploaded_instances = scene.instances.len();
                 scene.uploaded_entries = base;
             } else {
@@ -94,6 +107,7 @@ impl Renderer {
                     });
                     let mut mats: Vec<[[f32; 4]; 4]> = Vec::new();
                     let mut params: Vec<[f32; 4]> = Vec::new();
+                    let mut sky: Vec<u32> = Vec::new();
                     let mut ranges: Vec<(u32, u32)> = Vec::new();
                     for &idx in &scene.changed {
                         let Some(i) = scene.instances.get(idx) else {
@@ -101,13 +115,18 @@ impl Renderer {
                         };
                         mats.clear();
                         params.clear();
-                        Self::instance_entries(i, ro, &mut mats, &mut params);
+                        sky.clear();
+                        Self::instance_entries(i, ro, &mut mats, &mut params, &mut sky);
                         let (b, n) = (i.base as usize, mats.len());
-                        if b + n > scene.cpu_models.len() || (b + n) * 2 > scene.cpu_params.len() {
+                        if b + n > scene.cpu_models.len()
+                            || (b + n) * 2 > scene.cpu_params.len()
+                            || b + n > scene.cpu_sky_entries.len()
+                        {
                             continue;
                         }
                         scene.cpu_models[b..b + n].copy_from_slice(&mats);
                         scene.cpu_params[b * 2..(b + n) * 2].copy_from_slice(&params);
+                        scene.cpu_sky_entries[b..b + n].copy_from_slice(&sky);
                         let (start, end) = (b as u32, (b + n) as u32);
                         match ranges.last_mut() {
                             Some(r) if start <= r.1 + MERGE_GAP => r.1 = r.1.max(end),
@@ -126,6 +145,16 @@ impl Renderer {
                             buf.write(&self.queue, mo, mb);
                             pbuf.write(&self.queue, po, pb);
                         }
+                        let sb: &[u8] = bytemuck::cast_slice(
+                            &scene.cpu_sky_entries[start as usize..end as usize],
+                        );
+                        if let Some(b) = scene
+                            .sky_entry_buf
+                            .as_ref()
+                            .filter(|b| start as u64 * 4 + sb.len() as u64 <= b.size())
+                        {
+                            b.write(&self.queue, start as u64 * 4, sb);
+                        }
                     }
                 }
                 for &idx in &scene.changed {
@@ -142,30 +171,39 @@ impl Renderer {
         // one entry per (instance, material slot) so every draw call has its own parameters
         let mut mats: Vec<[[f32; 4]; 4]> = Vec::new();
         let mut params: Vec<[f32; 4]> = Vec::new();
+        let mut sky: Vec<u32> = Vec::new();
         let ro = scene.render_origin;
         for i in scene.instances.iter_mut() {
             i.base = mats.len() as u32;
-            Self::instance_entries(i, ro, &mut mats, &mut params);
+            Self::instance_entries(i, ro, &mut mats, &mut params, &mut sky);
         }
         if mats.is_empty() {
             mats.push(Mat4::IDENTITY.to_cols_array_2d());
             params.push([1.0, 1.0, 0.0, 0.0]);
             params.push([1.0, 1.0, 0.0, 0.0]);
+            sky.push(NO_RECORD);
         }
         scene.uploaded_instances = scene.instances.len();
         scene.uploaded_entries = mats.len() as u32;
         scene.cpu_models = mats;
         scene.cpu_params = params;
+        scene.cpu_sky_entries = sky;
         let bytes: &[u8] = bytemuck::cast_slice(&scene.cpu_models);
         let pbytes: &[u8] = bytemuck::cast_slice(&scene.cpu_params);
-        if let (Some(buf), Some(pbuf), Some(_)) = (
+        let sbytes: &[u8] = bytemuck::cast_slice(&scene.cpu_sky_entries);
+        if let (Some(buf), Some(pbuf), Some(sbuf), Some(_)) = (
             &scene.model_buf,
             &scene.params_buf,
+            &scene.sky_entry_buf,
             &scene.camera_bind_group,
         ) {
-            if buf.size() >= bytes.len() as u64 && pbuf.size() >= pbytes.len() as u64 {
+            if buf.size() >= bytes.len() as u64
+                && pbuf.size() >= pbytes.len() as u64
+                && sbuf.size() >= sbytes.len() as u64
+            {
                 buf.write(&self.queue, 0, bytes);
                 pbuf.write(&self.queue, 0, pbytes);
+                sbuf.write(&self.queue, 0, sbytes);
                 scene.dirty = false;
                 return;
             }
@@ -175,21 +213,26 @@ impl Renderer {
         let cap = |n: usize| (((n as f64 * 1.35) as u64 + 65536).max(256)).div_ceil(256) * 256;
         let model_buf = GpuArray::new(&self.device, "models", cap(bytes.len()), 16, true);
         let params_buf = GpuArray::new(&self.device, "params", cap(pbytes.len()), 16, true);
+        let sky_buf = GpuArray::new(&self.device, "sky entries", cap(sbytes.len()), 4, false);
         model_buf.write(&self.queue, 0, bytes);
         params_buf.write(&self.queue, 0, pbytes);
+        sky_buf.write(&self.queue, 0, sbytes);
         scene.model_buf = Some(model_buf);
         scene.params_buf = Some(params_buf);
+        scene.sky_entry_buf = Some(sky_buf);
+        self.ensure_vehicle_sky_buffer(scene);
         self.rebuild_camera_bind_group(scene);
         scene.dirty = false;
     }
 
-    /// The per-draw entries of one instance: one model matrix and two parameter vectors
-    /// per material slot.
+    /// The per-draw entries of one instance: one model matrix, two parameter vectors and
+    /// its sky volume record per material slot.
     pub fn instance_entries(
         i: &Instance,
         ro: DVec3,
         mats: &mut Vec<[[f32; 4]; 4]>,
         params: &mut Vec<[f32; 4]>,
+        sky: &mut Vec<u32>,
     ) {
         let m =
             (Mat4::from_translation((i.origin - ro).as_vec3()) * i.transform).to_cols_array_2d();
@@ -201,6 +244,7 @@ impl Renderer {
         };
         for (k, a) in i.slot_alpha.iter().enumerate() {
             mats.push(m);
+            sky.push(i.sky_record);
             let uv = i.slot_uv.get(k).copied().unwrap_or([0.0; 2]);
             params.push([*a, vis, uv[0], uv[1]]);
             params.push([

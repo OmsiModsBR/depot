@@ -2428,6 +2428,52 @@ impl Player {
             &mut self.trailer_renders,
             inside,
         );
+        self.sync_sky(renderer, scene);
+    }
+
+    /// The vehicle's sky volumes (Enhanced): baked on the first sync, when its meshes stand
+    /// as its scripts set them up (on this thread: the player's own bus is lit right from the
+    /// start); afterwards each body's record follows the body.
+    fn sync_sky(&mut self, renderer: &Renderer, scene: &mut Scene) {
+        use crate::world::implementation::vehicle_sky::{coupling_faces, link_body, SkyBody};
+        let Some((bakes, paths)) = &mut self.sky_source else {
+            return;
+        };
+        let n = 1 + self.vehicle.trailers.len();
+        let v = &self.vehicle;
+        let lead = SkyBody {
+            ty: &v.ty,
+            mesh_transforms: &v.mesh_transforms,
+            animators: &v.animators,
+            visible: v.mesh_props.iter().map(|p| p.visible).collect(),
+            instances: &self.render.instances,
+            coupling: coupling_faces(&v.ty.def, 0, n),
+            pose: (v.position, v.body_rotation()),
+        };
+        link_body(renderer, scene, bakes, paths, Default::default, &lead, &mut self.render.sky, true);
+        for (k, (t, r)) in v.trailers.iter().zip(self.trailer_renders.iter_mut()).enumerate() {
+            let body = SkyBody {
+                ty: &t.ty,
+                mesh_transforms: &t.mesh_transforms,
+                animators: t.animators(),
+                visible: t.mesh_props.iter().map(|p| p.visible).collect(),
+                instances: &r.instances,
+                coupling: coupling_faces(&t.ty.def, k + 1, n),
+                pose: (t.position, t.body_rotation()),
+            };
+            link_body(renderer, scene, bakes, paths, Default::default, &body, &mut r.sky, true);
+        }
+    }
+
+    /// The vehicle's bodies with a sky record: (where the body stands, its record), for the
+    /// people riding in it.
+    pub(crate) fn sky_bodies(&self) -> Vec<(glam::DVec3, u32)> {
+        let mut out: Vec<(glam::DVec3, u32)> = Vec::new();
+        out.extend(self.render.sky.record().map(|r| (self.vehicle.position, r)));
+        for (t, r) in self.vehicle.trailers.iter().zip(&self.trailer_renders) {
+            out.extend(r.sky.record().map(|rec| (t.position, rec)));
+        }
+        out
     }
 
     /// Pose and place the driver at the wheel; `show` false hides the figure (the `driver`

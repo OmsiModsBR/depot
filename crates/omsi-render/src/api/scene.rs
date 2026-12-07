@@ -25,6 +25,10 @@ impl Renderer {
             params_buf: None,
             light_buf: None,
             grid_buf: None,
+            vehicle_sky: Default::default(),
+            sky_buf: None,
+            sky_entry_buf: None,
+            cpu_sky_entries: Vec::new(),
             corona_buf: None,
             corona_count: 0,
             smoke: Vec::new(),
@@ -126,6 +130,7 @@ impl Renderer {
             human: false,
             omsi_caster: false,
             ordered: false,
+            sky_record: crate::lighting::vehicle_sky::NO_RECORD,
             casts_shadow: true,
             roof: None,
         });
@@ -182,6 +187,7 @@ impl Renderer {
             human: false,
             omsi_caster: false,
             ordered: false,
+            sky_record: crate::lighting::vehicle_sky::NO_RECORD,
             casts_shadow: false,
             roof: None,
         });

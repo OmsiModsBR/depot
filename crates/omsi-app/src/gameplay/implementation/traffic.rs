@@ -7,6 +7,7 @@
 const LONG_WAIT_CLAIM: f32 = 10.0;
 /// Seconds a car held only by a full exit waits before it squeezes in (see `junction`).
 const GRIDLOCK_WAIT: f32 = 45.0;
+use crate::world::domain::vehicle_sky::SkyLink;
 use crate::gameplay::bus_service::{BusService, Phase};
 pub(crate) use crate::gameplay::domain::traffic::*;
 use crate::world::scene::{VehicleRender, World};
@@ -8285,6 +8286,7 @@ impl Traffic {
                 c.vehicle.set_var("Envir_Brightness", b);
             }
         }
+        let mut sky_paths = None;
         for c in &mut self.cars {
             // out of sight (`tick` decided): hidden once, then left alone until it comes
             // into view again - its many per-mesh updates were a third of this stage
@@ -8409,7 +8411,69 @@ impl Traffic {
                     renderer.set_interior(scene, *inst, p.interior);
                 }
             }
+            // the sky its glass lets in (Enhanced): baked on a worker when it first comes
+            // near, its bodies followed afterwards
+            let near = self
+                .camera
+                .is_none_or(|cam| (c.vehicle.position - cam).length() < SKY_RANGE);
+            if near || c.render.sky != SkyLink::Unasked {
+                link_car_sky(world, renderer, scene, &mut sky_paths, c);
+            }
         }
+    }
+}
+
+impl Traffic {
+    /// The cars' bodies with a sky record, by car: (where the body stands, its record), for
+    /// the people riding in them.
+    pub fn sky_bodies(&self) -> impl Iterator<Item = (u64, Vec<(glam::DVec3, u32)>)> + '_ {
+        self.cars.iter().filter_map(|c| {
+            let mut out = Vec::new();
+            out.extend(c.render.sky.record().map(|r| (c.vehicle.position, r)));
+            for (t, r) in c.vehicle.trailers.iter().zip(&c.trailer_renders) {
+                out.extend(r.sky.record().map(|rec| (t.position, rec)));
+            }
+            (!out.is_empty()).then_some((c.id, out))
+        })
+    }
+}
+
+/// How near the camera an AI vehicle's sky volume is asked for (m): its inside shows.
+const SKY_RANGE: f64 = 150.0;
+
+/// Link car `c`'s bodies to their sky volumes (`vehicle_sky::link_body`).
+fn link_car_sky(
+    world: &World,
+    renderer: &Renderer,
+    scene: &mut Scene,
+    paths: &mut Option<std::collections::HashMap<omsi_render::TextureId, std::path::PathBuf>>,
+    c: &mut AiCar,
+) {
+    use crate::world::implementation::vehicle_sky::{coupling_faces, link_body, SkyBody};
+    let v = &c.vehicle;
+    let n = 1 + v.trailers.len();
+    let lead = SkyBody {
+        ty: &v.ty,
+        mesh_transforms: &v.mesh_transforms,
+        animators: &v.animators,
+        visible: v.mesh_props.iter().map(|p| p.visible).collect(),
+        instances: &c.render.instances,
+        coupling: coupling_faces(&v.ty.def, 0, n),
+        pose: (v.position, v.body_rotation()),
+    };
+    let all = || world.vehicle_texture_paths();
+    link_body(renderer, scene, &world.vehicle_sky, paths, all, &lead, &mut c.render.sky, false);
+    for (k, (t, r)) in v.trailers.iter().zip(c.trailer_renders.iter_mut()).enumerate() {
+        let body = SkyBody {
+            ty: &t.ty,
+            mesh_transforms: &t.mesh_transforms,
+            animators: t.animators(),
+            visible: t.mesh_props.iter().map(|p| p.visible).collect(),
+            instances: &r.instances,
+            coupling: coupling_faces(&t.ty.def, k + 1, n),
+            pose: (t.position, t.body_rotation()),
+        };
+        link_body(renderer, scene, &world.vehicle_sky, paths, all, &body, &mut r.sky, false);
     }
 }
 
