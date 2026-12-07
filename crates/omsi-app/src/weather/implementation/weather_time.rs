@@ -533,13 +533,11 @@ impl App {
         let audible = clouds
             && self.ambience.is_some()
             && self.audio.as_ref().is_some_and(|a| a.enabled);
-        self.thunders
-            .listen(&self.storm, time, camera, self.cloud_drift, audible);
+        self.thunders.listen(&self.storm, time, camera, self.cloud_drift, audible);
         let (Some(amb), Some(audio)) = (self.ambience.as_mut(), self.audio.as_ref()) else {
             return;
         };
         let inside = self.in_cab;
-        self.thunders
-            .take_due(time, |t| amb.thunder(audio, &t, inside));
+        self.thunders.take_due(time, |t| amb.thunder(audio, &t, inside));
     }
 }

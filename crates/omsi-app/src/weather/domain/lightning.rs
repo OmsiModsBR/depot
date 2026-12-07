@@ -181,7 +181,13 @@ impl Storm {
 
     /// Each flash of the near cell `c` begun in game time `from..to`, with where it is from
     /// the camera (m, world x and y).
-    pub fn flashes_of(&self, c: &NearCell, from: f64, to: f64, mut each: impl FnMut(Flash, [f64; 2])) {
+    pub fn flashes_of(
+        &self,
+        c: &NearCell,
+        from: f64,
+        to: f64,
+        mut each: impl FnMut(Flash, [f64; 2]),
+    ) {
         let first = (from / WINDOW).floor() as i64;
         let last = (to / WINDOW).floor() as i64;
         for w in first..=last {
