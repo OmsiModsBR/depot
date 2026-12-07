@@ -401,8 +401,8 @@ fn the_store_lays_out_header_cells_and_records() {
     let r0 = words[0] as usize;
     assert_eq!(words[1], 2);
     assert_eq!(words[2] as usize, vol.cells.len());
-    // (the strength the inside is shown darkened at: half its stops by default)
-    assert_eq!(f32::from_bits(words[3]), 0.5);
+    // (the strength the inside is shown darkened at: 0.15 by default)
+    assert_eq!(f32::from_bits(words[3]), 0.15);
     assert_eq!(r0, 4 + vol.cells.len());
     assert_eq!(words.len(), r0 + 2 * 20);
     // record b maps its body's origin (10 m from the render origin) to the grid corner's
@@ -431,7 +431,7 @@ fn the_store_lays_out_header_cells_and_records() {
     store.remove_record(b);
     assert!(store.cells_dirty());
     let words = store.pack_all(glam::DVec3::ZERO, Vec3::Z);
-    assert_eq!(words, vec![4, 0, 0, 0.5f32.to_bits()]);
+    assert_eq!(words, vec![4, 0, 0, 0.15f32.to_bits()]);
 }
 
 /// The shader's lookup, on the CPU: the share a face of normal `n` gets at `p` (read a cell

@@ -32,10 +32,12 @@ pub const HEADER_WORDS: usize = 4;
 /// "No record" in the per-entry table.
 pub const NO_RECORD: u32 = u32::MAX;
 /// How strongly a vehicle's inside is shown darkened, as a power of the baked share (header
-/// word 3): half its stops. At the full share a seat in a city bus under an overcast sky
-/// stood at an eighth of the street's light, the bus as if under a closed roof by day; the
-/// eye in a saloon is adapted to it, not to the street outside (`OMSI_VEHICLE_SKY_STRENGTH`).
-pub const DARKENING: f32 = 0.5;
+/// word 3): 0.15, about a seventh of its stops. At the full share a seat in a city bus under
+/// an overcast sky stood at an eighth of the street's light, the bus as if under a closed roof
+/// by day, and at half its stops the inside still looked far darker than photographs of real
+/// buses in the game (Zane, 2026-12-07, who found 0.15 matched them); the eye in a saloon is
+/// adapted to it, not to the street outside (`OMSI_VEHICLE_SKY_STRENGTH`).
+pub const DARKENING: f32 = 0.15;
 
 /// The strength the shaders show the volumes at.
 fn darkening() -> f32 {
