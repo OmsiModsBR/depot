@@ -369,7 +369,8 @@ fn sky_word(i: u32) -> f32 {
 // What a vehicle's grid says of a surface at `world` facing `n`, drawn by draw entry
 // `entry`: none (`found` false, the open sky) where the entry belongs to no vehicle or the
 // point lies outside its grid; else the grid's visibility `v` and mean open direction `m`
-// (blended between the eight nearest cells) give the share the surface gets, `v + 2 m.n` (the
+// (blended between the eight nearest cells), plus what each of the vehicle's open moving
+// parts (doors, windows: record word 19, how far each stands open) lets in, give the share the surface gets, `v + 2 m.n` (the
 // first two orders of the visibility's harmonics against the cosine), shown at the chosen
 // strength, the direction bent towards the openings, and how closed round the point is.
 // (Reads the volume alone: the plain shading of the mirrors asks it too.)
@@ -419,6 +420,10 @@ fn vehicle_sky_share(world: vec3<f32>, n: vec3<f32>, entry: u32) -> SkyShare {
     let f = gc - b;
     let bi = vec3<u32>(b);
     let off = vehicle_sky[r + 13u];
+    let ow = vehicle_sky[r + 19u];
+    let opening = vec4<f32>(
+        f32(ow & 255u), f32((ow >> 8u) & 255u), f32((ow >> 16u) & 255u), f32(ow >> 24u)
+    ) / 255.0;
     var v = 0.0;
     var enc = 0.0;
     var z2 = 0.0;
@@ -429,11 +434,18 @@ fn vehicle_sky_share(world: vec3<f32>, n: vec3<f32>, entry: u32) -> SkyShare {
         let fo = vec3<f32>(o);
         let wv = mix(vec3<f32>(1.0) - f, f, fo);
         let w = wv.x * wv.y * wv.z;
-        // two words a cell (`pack_cell`)
-        let at = off + 2u * (q.x + dims.x * (q.y + dims.y * q.z));
+        // three words a cell (`pack_cell`)
+        let at = off + 3u * (q.x + dims.x * (q.y + dims.y * q.z));
         let w0 = vehicle_sky[at];
         let w1 = vehicle_sky[at + 1u];
         v = v + w * f32(w0 & 4095u) / 4095.0;
+        if (ow != 0u) {
+            let w2 = vehicle_sky[at + 2u];
+            let opened = vec4<f32>(
+                f32(w2 & 255u), f32((w2 >> 8u) & 255u), f32((w2 >> 16u) & 255u), f32(w2 >> 24u)
+            ) / 255.0;
+            v = v + w * dot(opened, opening);
+        }
         enc = enc + w * f32((w0 >> 12u) & 255u) / 255.0;
         z2 = z2 + w * (f32(w0 >> 20u) / 4095.0 * 1.5 - 0.5);
         let mq = vec3<f32>(f32(w1 & 1023u), f32((w1 >> 10u) & 1023u), f32((w1 >> 20u) & 1023u));

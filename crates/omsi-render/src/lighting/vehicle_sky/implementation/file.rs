@@ -1,9 +1,10 @@
 //! A baked volume as bytes, for the disk cache: a header (magic, bake version, the key it
-//! was baked under), the grid, the bounce model, the cells and a checksum over all of it, in
+//! was baked under), the grid, the bounce model, the moving parts, the cells and a checksum over all of it, in
 //! little-endian order. Bytes that do not read back exactly are refused, never patched.
 
 use crate::lighting::vehicle_sky::domain::{
-    BounceModel, SkyVolume, BAKE_VERSION, CELL_WORDS, MAX_CELLS, SUN_DIRS,
+    BounceModel, SkyVolume, BAKE_VERSION, CELL_WORDS, MAX_CANDIDATES, MAX_CELLS, MAX_PARTS,
+    SUN_DIRS,
 };
 use glam::Vec3;
 
@@ -61,6 +62,8 @@ pub fn to_bytes(volume: &SkyVolume, key: u64) -> Vec<u8> {
     for f in &b.sun_in {
         out.extend_from_slice(&f.to_le_bytes());
     }
+    out.extend_from_slice(&(volume.parts.len() as u32).to_le_bytes());
+    out.extend_from_slice(&volume.parts);
     out.extend_from_slice(&(volume.cells.len() as u32).to_le_bytes());
     for w in &volume.cells {
         out.extend_from_slice(&w.to_le_bytes());
@@ -122,6 +125,16 @@ pub fn from_bytes(bytes: &[u8], key: u64) -> Result<SkyVolume, FileError> {
         return Err(FileError::Damaged);
     }
     let sun_in = (0..n_sun).map(|_| r.f32()).collect::<Result<Vec<_>, _>>()?;
+    let n_parts = r.u32()? as usize;
+    if n_parts > MAX_PARTS {
+        return Err(FileError::Damaged);
+    }
+    let parts = (0..n_parts)
+        .map(|_| r.take::<1>().map(|[p]| p))
+        .collect::<Result<Vec<_>, _>>()?;
+    if parts.iter().any(|&p| p == 0 || p as usize > MAX_CANDIDATES) {
+        return Err(FileError::Damaged);
+    }
     let n_cells = r.u32()? as usize;
     let count = dims.iter().map(|&d| d as usize).product::<usize>();
     if cell <= 0.0 || count == 0 || count > MAX_CELLS || n_cells != count * CELL_WORDS {
@@ -144,5 +157,6 @@ pub fn from_bytes(bytes: &[u8], key: u64) -> Result<SkyVolume, FileError> {
             sky_in,
             sun_in,
         },
+        parts,
     })
 }
