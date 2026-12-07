@@ -14,7 +14,7 @@ swaps them for stubs that return "no record"):
 ```text
 [0]                   records offset (word index), [1] record count R, [2] cell words,
                       [3] strength (f32 bits: the share is shown as share^strength)
-[4 .. 4 + cell words] the types' cells, 3 words each, x fastest, then y, then z
+[4 .. 4 + cell words] the types' cells, 4 words each, x fastest, then y, then z
 [records offset ..]   records, 20 words each:
                         0..11  world_to_grid (3 rows of vec4, f32 bits; a row's length is
                                1 / cell)
@@ -33,6 +33,9 @@ Cell words (`pack_cell`):
 - word 1: `m.x`, `m.y`, `m.z` in 10 bits each (signed, ±0.5 as ±511);
 - word 2: `opened[k]`, 8 bits each (0..1): what `v` gains with kept moving part `k` out of the
   way; the shader adds `Σ opened[k] · open[k]` (record word 19) to `v`.
+- word 3: `v_clear` bits 0-11 (0..1): `v` with every pane clear. The shader shows the face's
+  share as `pow(share / g, strength) · g`, `g = v / v_clear` (what the glass lets through,
+  kept whole; the strength applies to the darkening by opaque geometry only).
 
 `v` is the share of directions open to the sky (glass by its transmission), `m` the mean open
 direction `(1/4π) ∫ open ω dω`, `z2` the mean of the open share times `P2(ω.z)` (the zonal

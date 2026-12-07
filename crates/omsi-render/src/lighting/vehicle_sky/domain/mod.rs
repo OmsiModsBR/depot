@@ -7,7 +7,7 @@ use omsi_geometry::MeshData;
 use std::sync::Arc;
 
 /// Changes whenever the bake's output for the same input changes (the disk cache's key).
-pub const BAKE_VERSION: u32 = 3;
+pub const BAKE_VERSION: u32 = 4;
 /// The side of a cell (m): seat rows, the space under the seats and the window band apart.
 pub const CELL: f32 = 0.2;
 /// How far the grid reaches past the vehicle's blocking geometry on every side (m).
@@ -376,7 +376,9 @@ pub struct SkyVolume {
 /// zonal one of the second band round the vehicle's up axis: a face of normal `n` sees
 /// `v + 2 m·n + 5/4 z2 P2(n.z)` of the sky. Without `z2` a window band round the inside
 /// reads up to half as bright again on a face looking up. `opened[k]` is what `v` gains
-/// with the volume's moving part `k` open (out of the way).
+/// with the volume's moving part `k` open (out of the way). `v_clear` is `v` with every pane
+/// clear: `v / v_clear` is how much the glass dims the sky there, which the shader keeps
+/// whole while it shows the rest of the darkening at its strength.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Cell {
     pub v: f32,
@@ -384,10 +386,11 @@ pub struct Cell {
     pub m: Vec3,
     pub z2: f32,
     pub opened: [f32; MAX_PARTS],
+    pub v_clear: f32,
 }
 
 /// Packed words per cell.
-pub const CELL_WORDS: usize = 3;
+pub const CELL_WORDS: usize = 4;
 /// Bits of `m`'s components in a packed cell.
 const M_BITS: u32 = 10;
 const M_MAX: f32 = ((1 << (M_BITS - 1)) - 1) as f32;
@@ -396,9 +399,9 @@ const V_MAX: f32 = 4095.0;
 const E_MAX: f32 = 255.0;
 const Z2_MAX: f32 = 4095.0;
 
-/// A cell as three words: the first `v` in bits 0-11, `enclosure` in 12-19 and `z2` in 20-31
+/// A cell as four words: the first `v` in bits 0-11, `enclosure` in 12-19 and `z2` in 20-31
 /// (-0.5 to 1); the second `m.x`, `m.y`, `m.z` in 10 bits each (signed, ±0.5 as ±511); the
-/// third `opened` in 8 bits each, part 0 lowest.
+/// third `opened` in 8 bits each, part 0 lowest; the fourth `v_clear` in bits 0-11.
 pub fn pack_cell(c: Cell) -> [u32; CELL_WORDS] {
     let v = (c.v.clamp(0.0, 1.0) * V_MAX).round() as u32;
     let e = (c.enclosure.clamp(0.0, 1.0) * E_MAX).round() as u32;
@@ -412,6 +415,7 @@ pub fn pack_cell(c: Cell) -> [u32; CELL_WORDS] {
             .enumerate()
             .map(|(k, o)| ((o.clamp(0.0, 1.0) * 255.0).round() as u32) << (8 * k))
             .sum(),
+        (c.v_clear.clamp(0.0, 1.0) * V_MAX).round() as u32,
     ]
 }
 
@@ -426,6 +430,7 @@ pub fn unpack_cell(w: [u32; CELL_WORDS]) -> Cell {
         m: Vec3::new(dq(0), dq(M_BITS), dq(2 * M_BITS)),
         z2: (w[0] >> 20) as f32 / Z2_MAX * 1.5 - 0.5,
         opened: std::array::from_fn(|k| ((w[2] >> (8 * k)) & 255) as f32 / 255.0),
+        v_clear: (w[3] & 4095) as f32 / V_MAX,
     }
 }
 

@@ -354,6 +354,7 @@ fn a_cell_packs_and_unpacks_to_its_resolution() {
             m: Vec3::ZERO,
             z2: -0.5,
             opened: [0.0; 4],
+            v_clear: 0.0,
         },
         Cell {
             v: 1.0,
@@ -361,6 +362,7 @@ fn a_cell_packs_and_unpacks_to_its_resolution() {
             m: Vec3::new(0.5, -0.5, 0.25),
             z2: 1.0,
             opened: [1.0, 0.0, 0.5, 0.25],
+            v_clear: 1.0,
         },
         Cell {
             v: 0.37,
@@ -368,6 +370,7 @@ fn a_cell_packs_and_unpacks_to_its_resolution() {
             m: Vec3::new(-0.1, 0.2, 0.05),
             z2: 0.12,
             opened: [0.03, 0.9, 0.0, 1.0],
+            v_clear: 0.61,
         },
     ] {
         let u = unpack_cell(pack_cell(c));
@@ -377,6 +380,7 @@ fn a_cell_packs_and_unpacks_to_its_resolution() {
             "{c:?} {u:?}"
         );
         assert!((u.z2 - c.z2).abs() <= 0.75 / 4095.0 + 1e-6, "{c:?} {u:?}");
+        assert!((u.v_clear - c.v_clear).abs() <= 0.5 / 4095.0 + 1e-6, "{c:?} {u:?}");
         for k in 0..4 {
             assert!(
                 (u.opened[k] - c.opened[k]).abs() <= 0.5 / 255.0 + 1e-6,
@@ -700,4 +704,22 @@ fn the_store_carries_each_records_opening() {
     let r0 = words[0] as usize;
     assert_eq!(words[r0 + 19], 0, "a new record stands closed");
     assert_eq!(words[r0 + 20 + 19], 255 | 128 << 8 | 255 << 24);
+}
+
+#[test]
+fn the_share_with_clear_panes_holds_what_the_glass_takes_off() {
+    let dark = cell_at(
+        &bake(&BoxBus {
+            side: Panes::Glass {
+                alpha: 0.8,
+                tint: [0, 0, 0],
+            },
+            ..Default::default()
+        }),
+        SALOON,
+    );
+    let light = cell_at(&bake(&BoxBus::default()), SALOON);
+    // the same body: the same share with the panes clear
+    assert!((dark.v_clear - light.v_clear).abs() < 0.01, "{dark:?} {light:?}");
+    assert!(dark.v < light.v && light.v < light.v_clear, "{dark:?} {light:?}");
 }
