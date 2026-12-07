@@ -33,7 +33,13 @@ fn light_glazing_lets_in_as_much_more_as_its_panes_say() {
         ..BoxBus::city()
     };
     let left = DVec3::new(-APART * 0.5, 0.0, 0.0);
-    let grey = r.add_material(&mut scene, None, AlphaMode::Opaque, [0.5, 0.5, 0.5, 1.0], false);
+    let grey = r.add_material(
+        &mut scene,
+        None,
+        AlphaMode::Opaque,
+        [0.5, 0.5, 0.5, 1.0],
+        false,
+    );
     let seat = Vec3::new(0.8, 0.0, 0.92);
     for (key, alpha, side) in [(1u64, 0.2f32, left), (2, 0.8, -left)] {
         let volume = Arc::new(bake_vehicle_sky(&glazed(alpha).blocking_set()).expect("bake"));

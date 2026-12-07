@@ -380,7 +380,10 @@ fn a_cell_packs_and_unpacks_to_its_resolution() {
             "{c:?} {u:?}"
         );
         assert!((u.z2 - c.z2).abs() <= 0.75 / 4095.0 + 1e-6, "{c:?} {u:?}");
-        assert!((u.v_clear - c.v_clear).abs() <= 0.5 / 4095.0 + 1e-6, "{c:?} {u:?}");
+        assert!(
+            (u.v_clear - c.v_clear).abs() <= 0.5 / 4095.0 + 1e-6,
+            "{c:?} {u:?}"
+        );
         for k in 0..4 {
             assert!(
                 (u.opened[k] - c.opened[k]).abs() <= 0.5 / 255.0 + 1e-6,
@@ -720,6 +723,12 @@ fn the_share_with_clear_panes_holds_what_the_glass_takes_off() {
     );
     let light = cell_at(&bake(&BoxBus::default()), SALOON);
     // the same body: the same share with the panes clear
-    assert!((dark.v_clear - light.v_clear).abs() < 0.01, "{dark:?} {light:?}");
-    assert!(dark.v < light.v && light.v < light.v_clear, "{dark:?} {light:?}");
+    assert!(
+        (dark.v_clear - light.v_clear).abs() < 0.01,
+        "{dark:?} {light:?}"
+    );
+    assert!(
+        dark.v < light.v && light.v < light.v_clear,
+        "{dark:?} {light:?}"
+    );
 }
