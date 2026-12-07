@@ -676,6 +676,8 @@ impl DriverFigure {
             renderer.set_transform(scene, *inst, at, xf);
             renderer.set_interior(scene, *inst, 0.0);
             renderer.set_interior_lamps(scene, *inst, first, count);
+            // (in the light the bus lets in)
+            renderer.set_sky_record(scene, *inst, render.sky.record());
         }
     }
 }

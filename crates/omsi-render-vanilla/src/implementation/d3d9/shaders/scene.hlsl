@@ -208,6 +208,8 @@ float4 lmap : register(c23);
 int4 lamp_places : register(i0);
 // [matl_texadress_border]: the border colour (rgb, alpha), unpacked from the flags
 float4 border : register(c24);
+// a lightning flash: xyz towards it, w what a surface facing it gets on the sun's scale
+float4 flash : register(c25);
 
 float3 srgb_encode(float3 c) {
     c = saturate(c);
@@ -413,7 +415,8 @@ float4 ps_main(VsOut i) : COLOR0 {
     float map_k = (m_params.y > 0.1 && m_params.y < 0.45) ? 0.0 : 1.0;
     float3 lamp_light = point_lights(i.world, n, map_k);
     float3 light = sun_color.rgb * sun_dir.w * ndl * shadow
-        + (sky_color.rgb * from_above * (0.6 + 0.4 * shadow) + ambient.xyz) * ao + lamp_light;
+        + (sky_color.rgb * from_above * (0.6 + 0.4 * shadow) + ambient.xyz) * ao + lamp_light
+        + flash.w * max(dot(n, flash.xyz), 0.0);
     // the material's diffuse colour takes the sun and the light from above, its ambient
     // colour the ambient light
     float3 ambient_light = ambient.xyz * ao;

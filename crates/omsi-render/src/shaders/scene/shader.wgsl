@@ -407,6 +407,8 @@ struct VsOut {
     @location(6) spec_sky: vec3<f32>,
     // where a [matl_envmap] reads its sphere map, made at the vertex (see `sphere_map_uv`)
     @location(7) env_uv: vec2<f32>,
+    // the draw entry (Enhanced looks up the vehicle sky record of it)
+    @location(8) @interpolate(flat) entry: u32,
 };
 // What the fragment shaders take: VsOut without the invariant on the position. The
 // invariant belongs to the vertex output; on a fragment input naga's GLSL writer turns it
@@ -421,6 +423,7 @@ struct FsIn {
     @location(5) spec_sun: vec3<f32>,
     @location(6) spec_sky: vec3<f32>,
     @location(7) env_uv: vec2<f32>,
+    @location(8) @interpolate(flat) entry: u32,
 };
 
 // Direct3D's D3DTSS_TCI_SPHEREMAP, by which Omsi.exe's environment stage reads the sphere
@@ -593,6 +596,7 @@ fn vs_main(in: VsIn) -> VsOut {
     out.uv = in.uv + pr.zw;
     out.params = pr;
     out.params2 = inst_params[e * 2u + 1u];
+    out.entry = e;
     if (pr.y < 0.5) {
         // invisible: collapse the triangle
         out.clip = vec4<f32>(0.0, 0.0, 2.0, 1.0);
@@ -615,6 +619,7 @@ fn vs_puddle_vehicle(in: VsIn) -> VsOut {
     out.uv = in.uv + pr.zw;
     out.params = pr;
     out.params2 = inst_params[e * 2u + 1u];
+    out.entry = e;
     out.spec_sun = vec3<f32>(0.0);
     out.spec_sky = vec3<f32>(0.0);
     let plane = vehicle_reflection.plane;
@@ -1703,6 +1708,8 @@ fn shade_vanilla(in: FsIn, puddle_weight: ptr<function, f32>, eye: vec3<f32>) ->
         ao = ao_on_decal(in.clip.xy, in.world);
     }
     var diffuse = camera.sun_color.rgb * camera.sun_dir.w * ndl * shadow + (camera.sky_color.rgb * from_above * (0.6 + 0.4 * shadow) + camera.ambient.xyz) * ao;
+    // a lightning flash: white, from where it is, unshadowed (it is brief and far)
+    diffuse += vec3<f32>(camera.flash.w * max(dot(n, camera.flash.xyz), 0.0));
     var albedo = tex.rgb;
     if (camera.flags.x > 0.5 && (material.extra.x > 0.5 || in.params2.w > 0.5)) {
         // detail texturing (setting): procedural grain on the ground and the roads, fading out with distance

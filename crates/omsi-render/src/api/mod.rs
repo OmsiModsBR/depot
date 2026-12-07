@@ -9,5 +9,6 @@ pub mod renderer;
 pub mod scene;
 pub mod surface;
 pub mod types;
+pub mod vehicle_sky;
 
 pub use types::*;

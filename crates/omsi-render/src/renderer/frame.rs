@@ -290,6 +290,7 @@ impl Renderer {
             .texture_aspect
             .unwrap_or(width as f32 / height.max(1) as f32);
         let cam_rel = (camera.position - ro).as_vec3();
+        self.prepare_vehicle_sky(scene, lighting.sun_dir.normalize_or_zero());
         let (grid, lamp_shadows) = self.prepare_lights(
             scene,
             cam_rel,

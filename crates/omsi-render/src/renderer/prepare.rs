@@ -8,13 +8,24 @@ use crate::scene::{Scene, ENHANCED_CAMERA_TEXTURES};
 
 impl Renderer {
     pub fn rebuild_camera_bind_group(&self, scene: &mut Scene) {
-        let (Some(model_buf), Some(params_buf), Some(light_buf), Some(grid_buf), Some(draw_buf)) = (
+        let (
+            Some(model_buf),
+            Some(params_buf),
+            Some(light_buf),
+            Some(grid_buf),
+            Some(draw_buf),
+            Some(sky_buf),
+            Some(sky_entry_buf),
+        ) = (
             &scene.model_buf,
             &scene.params_buf,
             &scene.light_buf,
             &scene.grid_buf,
             &scene.draw_buf,
-        ) else {
+            &scene.sky_buf,
+            &scene.sky_entry_buf,
+        )
+        else {
             return;
         };
         let mut entries = vec![
@@ -111,6 +122,17 @@ impl Renderer {
                 binding: 4,
                 resource: grid_buf.binding(),
             });
+            // the vehicles' sky volumes and the record of each draw entry (Enhanced)
+            if !sixteen_texture_units() {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 22,
+                    resource: sky_buf.binding(),
+                });
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 23,
+                    resource: sky_entry_buf.binding(),
+                });
+            }
         }
         if sixteen_texture_units() {
             entries.retain(|e| !ENHANCED_CAMERA_TEXTURES.contains(&e.binding));

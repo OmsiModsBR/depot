@@ -682,6 +682,9 @@ pub mod weather_model {
 pub mod storm {
     pub use crate::weather::storm::*;
 }
+pub mod lightning {
+    pub use crate::weather::lightning::*;
+}
 pub mod weather_setup {
     pub use crate::weather::weather_setup::*;
 
@@ -695,6 +698,13 @@ pub mod weather_setup {
     /// The process-wide `storm_clouds` switch, as the game sets it.
     pub fn set_storm_clouds(on: bool) {
         crate::core::startup::STORM_CLOUDS.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+pub mod vehicle_sky {
+    pub use crate::world::domain::vehicle_sky::*;
+    pub use crate::world::implementation::vehicle_sky::*;
+    pub mod cache {
+        pub use crate::world::implementation::vehicle_sky_cache::*;
     }
 }
 pub mod world_load {

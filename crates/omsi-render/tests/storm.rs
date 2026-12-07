@@ -2,13 +2,15 @@
 //! degrees with a base darker than a `Cumulus 3` heap's and a sunlit side brighter than its
 //! shaded one (T017, SC-001, SC-002); a storm that is not drawn leaves the sky as it was
 //! (T018, FR-021); the phones' reduced shaders leave the cells out (T023); under its base a
-//! cell's rain shaft stands grey against the sky beside it (T034, FR-008).
+//! cell's rain shaft stands grey against the sky beside it (T034, FR-008). A lightning bolt
+//! lights the ground and shows in the sky, and the picture's exposure is the same after it as
+//! before (T037, FR-013, FR-014, SC-007).
 
 #[path = "common/cloud_floor.rs"]
 mod cloud_floor;
 
 use glam::{DVec3, Vec3};
-use omsi_render::{Camera, Lighting, ShadingPath, StormCellLight, StormLight};
+use omsi_render::{Camera, FlashLight, Lighting, ShadingPath, StormCellLight, StormLight};
 
 const W: u32 = 320;
 const H: u32 = 180;
@@ -321,12 +323,14 @@ fn the_reduced_sky_shader_leaves_the_cells_out() {
 fn the_cells_are_packed_for_the_sky_and_bad_ones_left_out() {
     use omsi_render::testing::internals::StormCells;
     let uniform =
-        |storm: Option<&StormLight>, origin_z| StormCells::of(storm, origin_z).uniform(0.75);
+        |storm: Option<&StormLight>, origin_z| StormCells::of(storm, origin_z).uniform(0.75, 0);
     let mut storm = one_cell(true, 1.0);
     let (cells, info) = uniform(Some(&storm), 500.0);
     assert_eq!(info, [1.0, 0.25, 0.0, 0.0]);
     assert_eq!(cells[0], [0.0, 25_000.0, 4000.0, 10_500.0]);
     assert_eq!(cells[1], [9000.0, 1.0, 0.0, 1.0]);
+    let with_bolt = StormCells::of(Some(&storm), 500.0).uniform(0.75, 23).1;
+    assert_eq!(with_bolt[2], 23.0, "the bolt's points");
     assert_eq!(uniform(None, 0.0).1[0], 0.0);
     assert_eq!(uniform(Some(&one_cell(false, 1.0)), 0.0).1[0], 0.0);
     // (no strength, no size, a number that is not finite: none of them)
@@ -376,4 +380,257 @@ fn a_cell_in_front_of_the_sun_hides_it() {
     let upwind = Vec3::new(-0.36, 1.0, 0.392).normalize();
     let open = through(Some(&storm), upwind);
     assert!(open > 0.95, "upwind of the anvil: {open}");
+}
+
+/// A night under a cell 3 km ahead (Enhanced draws it), with a bolt striking 2.5 km straight
+/// ahead when `flash` (as the weather side hands it: 4e9 cd at 2.5 km, 0.064 scene units,
+/// from half way up its channel).
+fn night_bolt(path: ShadingPath, flash: bool) -> Lighting {
+    let mut storm = one_cell(true, 1.0);
+    storm.cells[0].centre = [0.0, 3000.0];
+    storm.cells[0].base_radius = 2000.0;
+    let point = Vec3::new(0.0, 2500.0, -2.0);
+    // (its light from the channel's middle, half way up to the base)
+    storm.flash = flash.then(|| FlashLight {
+        dir: Vec3::new(0.0, 2500.0, 700.0).normalize().to_array(),
+        irradiance: 4.0e9 / 2500f32.powi(2) / 1.0e4,
+        point: point.to_array(),
+        to_ground: true,
+        seed: 7,
+    });
+    Lighting {
+        path,
+        sun_dir: Vec3::new(-0.5, -0.6, -0.3).normalize(),
+        ..cumulus_3(Some(storm))
+    }
+}
+
+/// T037 (FR-013, FR-014): in Enhanced a bolt at night lights the ground, and stands in the
+/// sky as a bright line from the cloud's base down, which is not there without it.
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn a_bolt_lights_the_ground_and_shows_against_the_cloud() {
+    let (mut renderer, mut scene) = cloud_floor::cloud_floor();
+    let cam = camera();
+    let dark = renderer
+        .render_to_image(&mut scene, W, H, &cam, &night_bolt(ShadingPath::Hdr, false))
+        .unwrap();
+    let lit = renderer
+        .render_to_image(&mut scene, W, H, &cam, &night_bolt(ShadingPath::Hdr, true))
+        .unwrap();
+    let ground = |img: &[u8]| mean_where(img, |_, _, _, el| el < -3.0).unwrap();
+    // (the bolt: from the base, 29 degrees up 2.5 km off, to the ground; its walk keeps it
+    // within a few degrees of its axis)
+    let brightest = |img: &[u8]| {
+        let mut top: f32 = 0.0;
+        for y in 0..H {
+            for x in 0..W {
+                let (az, el) = look(x, y);
+                if az.abs() < 8.0 && (2.0..20.0).contains(&el) {
+                    top = top.max(luminance(pixel(img, x, y)));
+                }
+            }
+        }
+        top
+    };
+    let (g0, g1) = (ground(&dark), ground(&lit));
+    let (b0, b1) = (brightest(&dark), brightest(&lit));
+    eprintln!("ground {g0:.4} -> {g1:.4}; brightest in the bolt's column {b0:.4} -> {b1:.4}");
+    assert!(
+        g1 > 1.5 * g0 + 0.005,
+        "the bolt lights the ground: {g0} -> {g1}"
+    );
+    assert!(b1 > 0.6, "the bolt is near white: {b1}");
+    assert!(
+        b1 > 3.0 * b0,
+        "the bolt is not there without it: {b0} -> {b1}"
+    );
+}
+
+/// T037 (FR-013): in Vanilla+ a flash whitens the ground for its moment.
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn a_flash_lights_the_ground_in_vanilla_plus() {
+    let (mut renderer, mut scene) = cloud_floor::cloud_floor_on(ShadingPath::Linear);
+    let cam = camera();
+    let ground = |img: &[u8]| mean_where(img, |_, _, _, el| el < -3.0).unwrap();
+    let dark = renderer
+        .render_to_image(
+            &mut scene,
+            W,
+            H,
+            &cam,
+            &night_bolt(ShadingPath::Linear, false),
+        )
+        .unwrap();
+    let lit = renderer
+        .render_to_image(
+            &mut scene,
+            W,
+            H,
+            &cam,
+            &night_bolt(ShadingPath::Linear, true),
+        )
+        .unwrap();
+    let (g0, g1) = (ground(&dark), ground(&lit));
+    eprintln!("Vanilla+ ground {g0:.4} -> {g1:.4}");
+    assert!(g1 > g0 + 0.02, "the flash lights the ground: {g0} -> {g1}");
+}
+
+/// T037 (SC-007): the window's exposure does not take the flashes in: a second after a run
+/// of flashed frames the picture is as bright as it was before them.
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn the_exposure_is_the_same_after_a_flash_as_before() {
+    let (mut renderer, mut scene) = cloud_floor::cloud_floor();
+    let cam = camera();
+    let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: W,
+            height: H,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = target.create_view(&Default::default());
+    // (by day, a bolt 300 m off: at night the light model's exposure leaves the meter little
+    // to do, by day it moves the picture by most of a stop)
+    let day_bolt = |flash: bool| {
+        let mut l = night_bolt(ShadingPath::Hdr, flash);
+        l.sun_dir = sun();
+        if let Some(f) = l.storm.as_mut().and_then(|s| s.flash.as_mut()) {
+            f.irradiance = 4.0e9 / 300f32.powi(2) / 1.0e4;
+        }
+        l
+    };
+    // the eye settled on the light
+    renderer
+        .render_to_image(&mut scene, W, H, &cam, &day_bolt(false))
+        .unwrap();
+    let mut frame = |renderer: &mut omsi_render::Renderer, flash: bool| {
+        renderer.render(&mut scene, &view, W, H, &cam, &day_bolt(flash));
+        renderer
+            .read_texture(&target, wgpu::TextureAspect::All)
+            .unwrap()
+    };
+    let ground = |img: &[u8]| mean_where(img, |_, _, _, el| el < -3.0).unwrap();
+    let mut before = frame(&mut renderer, false);
+    for _ in 0..20 {
+        let next = frame(&mut renderer, false);
+        let settled = differs(&before, &next) < 0.3;
+        before = next;
+        if settled {
+            break;
+        }
+    }
+    // a second of flashes (as many frames as a second takes here, at least three)
+    let start = std::time::Instant::now();
+    let mut lit = Vec::new();
+    while lit.len() < 3 || start.elapsed().as_secs_f32() < 1.0 {
+        lit.push(ground(&frame(&mut renderer, true)));
+    }
+    let after = frame(&mut renderer, false);
+    let (g0, g1) = (ground(&before), ground(&after));
+    eprintln!(
+        "ground before {g0:.4}, during {:.4}..{:.4} ({} frames), after {g1:.4}",
+        lit.first().unwrap(),
+        lit.last().unwrap(),
+        lit.len()
+    );
+    assert!(lit[0] > 1.2 * g0, "the flash is seen: {g0} -> {}", lit[0]);
+    assert!(
+        (lit.last().unwrap() - lit[0]).abs() < 0.05 * lit[0],
+        "the eye does not take to it while it lasts: {lit:?}"
+    );
+    assert!(
+        (g1 - g0).abs() < 0.03 * g0 + 0.002,
+        "the picture after it as bright as before: {g0} -> {g1}"
+    );
+}
+
+/// The bolt the sky draws: from the cloud's base down to where it struck, the main channel
+/// first and then two dimmer branches; nothing without a drawn storm, and no glow or bolt
+/// for a flash the storm's cells are not drawn for (the light alone).
+#[test]
+fn the_bolt_runs_from_the_base_to_where_it_struck() {
+    use omsi_render::testing::internals::sky::FlashUniform;
+    let ground = Vec3::new(300.0, 2500.0, -2.0);
+    let flash = FlashLight {
+        dir: ground.normalize().to_array(),
+        irradiance: 0.06,
+        point: ground.to_array(),
+        to_ground: true,
+        seed: 42,
+    };
+    let u = FlashUniform::of(Some(&flash), true, 1400.0);
+    assert_eq!(u.point[3], 2.0);
+    assert_eq!(u.flash[3], 0.06);
+    assert_eq!(
+        u.points(),
+        23,
+        "a channel of 13 points and two branches of 5"
+    );
+    let first = Vec3::from_slice(&u.bolt[0][..3]);
+    assert_eq!(u.bolt[0][3], 0.0, "the channel starts there");
+    assert_eq!(first.truncate(), ground.truncate());
+    assert!((first.z - 1400.0).abs() < 1e-3, "at the base: {first}");
+    // the main channel: 12 segments down to the strike
+    let main: Vec<Vec3> = u.bolt[..13]
+        .iter()
+        .map(|p| Vec3::from_slice(&p[..3]))
+        .collect();
+    assert!(u.bolt[1..13].iter().all(|p| p[3] == 1.0));
+    assert_eq!(main[12], ground);
+    assert!(
+        main.windows(2).all(|w| w[1].z < w[0].z),
+        "it runs down: {main:?}"
+    );
+    assert!(
+        main.iter()
+            .all(|p| (p.truncate() - ground.truncate()).length() < 1000.0),
+        "it keeps near its axis: {main:?}"
+    );
+    // then two branches, each starting on the channel and fading
+    let rest = &u.bolt[13..];
+    let starts = rest.iter().filter(|p| p[3] == 0.0).count();
+    assert_eq!(starts, 2);
+    assert!(rest.iter().all(|p| p[3] < 0.5));
+    // the same flash draws the same bolt
+    assert_eq!(FlashUniform::of(Some(&flash), true, 1400.0), u);
+    // not drawn: the light, no glow and no bolt
+    let light_only = FlashUniform::of(Some(&flash), false, 1400.0);
+    assert_eq!(light_only.flash, u.flash);
+    assert_eq!(light_only.point[3], 0.0);
+    assert!(light_only.bolt.iter().all(|p| p[3] < 0.0));
+    assert_eq!(light_only.points(), 0);
+    // a flash inside the cloud: a glow, no bolt
+    let in_cloud = FlashLight {
+        to_ground: false,
+        ..flash
+    };
+    let c = FlashUniform::of(Some(&in_cloud), true, 1400.0);
+    assert_eq!(c.point[3], 1.0);
+    assert!(c.bolt.iter().all(|p| p[3] < 0.0));
+    assert_eq!(
+        FlashUniform::of(None, true, 1400.0),
+        FlashUniform::default()
+    );
+}
+
+/// The classic modes' flash light: none without one, never above the noon sun, a near bolt
+/// strong and a far one faint.
+#[test]
+fn the_classic_flash_light_is_within_the_suns() {
+    use omsi_render::testing::internals::sky::flash_classic;
+    assert_eq!(flash_classic(0.0), 0.0);
+    assert_eq!(flash_classic(f32::NAN), 0.0);
+    assert!(flash_classic(100.0) <= 1.0);
+    assert!(flash_classic(0.4) > 0.8, "a bolt a kilometre off");
+    assert!(flash_classic(0.004) < 0.03, "one ten kilometres off");
 }

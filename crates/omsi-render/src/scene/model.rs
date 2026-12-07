@@ -142,6 +142,9 @@ pub struct Instance {
     /// `[matl_alpha] 2` listed before its interior hides the interior as in the original,
     /// instead of showing it through the paint's alpha).
     pub ordered: bool,
+    /// The sky volume record of the vehicle this instance belongs to or rides in
+    /// (`vehicle_sky::NO_RECORD`: none, the open sky). Enhanced only.
+    pub sky_record: u32,
 }
 
 pub struct Scene {
@@ -181,6 +184,12 @@ pub struct Scene {
     pub params_buf: Option<GpuArray>,
     pub light_buf: Option<GpuArray>,
     pub grid_buf: Option<GpuArray>,
+    /// The vehicles' sky volumes and their records (Enhanced), the buffer they are packed
+    /// into, the per-entry record table and its CPU copy (see `lighting::vehicle_sky`).
+    pub vehicle_sky: crate::lighting::vehicle_sky::VehicleSkyStore,
+    pub sky_buf: Option<GpuArray>,
+    pub sky_entry_buf: Option<GpuArray>,
+    pub cpu_sky_entries: Vec<u32>,
     pub corona_buf: Option<wgpu::Buffer>,
     pub corona_count: u32,
     /// The frame's draw list (see `Batch`), shared by the shadow, prepass and main passes.

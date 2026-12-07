@@ -109,14 +109,22 @@ impl StormCells {
 
     /// The sky uniform's `storm` and `storm_info`: per cell `a` = centre x, y, base radius,
     /// top and `b` = anvil radius, lean x, y, strength; x how many cells, y `1 - sky_light`
-    /// (how much of the sky's light on the scene they take away).
-    pub fn uniform(&self, sky_light: f32) -> ([[f32; 4]; 2 * STORM_CELLS], [f32; 4]) {
+    /// (how much of the sky's light on the scene they take away), z `bolt_points` (how many
+    /// points of the flash's bolt the sky draws, `FlashUniform::points`).
+    pub fn uniform(
+        &self,
+        sky_light: f32,
+        bolt_points: usize,
+    ) -> ([[f32; 4]; 2 * STORM_CELLS], [f32; 4]) {
         let mut packed = [[0.0; 4]; 2 * STORM_CELLS];
         for (pair, c) in packed.chunks_exact_mut(2).zip(self.as_slice()) {
             pair[0] = [c.centre.x, c.centre.y, c.base_radius, c.top];
             pair[1] = [c.anvil_radius, c.lean.x, c.lean.y, c.strength];
         }
-        (packed, [self.count as f32, 1.0 - sky_light, 0.0, 0.0])
+        (
+            packed,
+            [self.count as f32, 1.0 - sky_light, bolt_points as f32, 0.0],
+        )
     }
 
     /// How grown each cell is, by its place (0 where there is none): what the shade map

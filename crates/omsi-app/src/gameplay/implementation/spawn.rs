@@ -559,6 +559,8 @@ pub(crate) fn spawn_player(
         .unwrap_or_default();
     static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let mut p = Player {
+        sky_source: crate::world::implementation::vehicle_sky::sky_volumes_on(renderer)
+            .then(|| (world.vehicle_sky.clone(), Some(world.vehicle_texture_paths()))),
         uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         vehicle,
         render,

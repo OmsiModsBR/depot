@@ -43,6 +43,8 @@ pub struct FlashLight {
     /// The flash's point, metres from the camera (world axes).
     pub point: [f32; 3],
     pub to_ground: bool,
+    /// The flash's own number, which Enhanced draws the bolt's branches from (added in p5).
+    pub seed: u32,
 }
 ```
 
@@ -58,6 +60,9 @@ Rules:
 - Enhanced with `drawn == false`: as Vanilla+ for the sky (FR-021).
 - Enhanced with `drawn == true`: the weather side gives the sky between the cells as
   `Cumulus 2` (its cover, no closed deck; set in p2), and the renderer draws the cells in it.
-- The flash is added after the exposure is metered (R-7).
+- The flash is added after the exposure is metered (R-7): the picture meter does not run while
+  a flash is lit (p5).
+- `dir` points at where the flash's light comes from: a flash inside the cloud's point, a bolt's
+  channel half way up from the ground to the base; `point` is the flash itself (a bolt's foot).
 - Precipitation is not part of this contract: the weather side passes the rain at the camera
   through today's `Lighting` rain fields and the particle/glass/sound inputs (FR-018).

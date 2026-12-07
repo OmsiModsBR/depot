@@ -224,6 +224,67 @@ impl TriTree {
         best
     }
 
+    /// Every triangle a ray from `origin` along the unit `dir` meets before `t_max` (in the
+    /// mesh's own frame), handed to `hit` as its first index in `MeshData::indices`, the
+    /// distance and the barycentric coordinates (`u` towards the second corner, `v` towards
+    /// the third). `hit` answers whether the triangle stops the ray: once one has, nothing
+    /// farther than it is looked at, so a caller that multiplies what the ray passes through
+    /// sees every triangle before the first that stops it (and some beyond it), in no order.
+    /// Triangles with a coordinate that is no number are never met.
+    pub fn ray_hits(
+        &self,
+        origin: Vec3,
+        dir: Vec3,
+        t_max: f32,
+        mesh: &MeshData,
+        mut hit: impl FnMut(u32, f32, f32, f32) -> bool,
+    ) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        let mut stop = t_max;
+        let mut stack = [(0u32, 0.0f32); 128];
+        let mut top = 0;
+        if let Some(t) = self.enters(0, origin, dir) {
+            stack[0] = (0, t);
+            top = 1;
+        }
+        while top > 0 {
+            top -= 1;
+            let (n, enter) = stack[top];
+            if enter > stop {
+                continue;
+            }
+            let node = self.nodes[n as usize];
+            if node.len > 0 {
+                for &k in &self.tris[node.first as usize..(node.first + node.len) as usize] {
+                    let i = k as usize;
+                    let (a, b, c) = (
+                        mesh.positions[mesh.indices[i] as usize],
+                        mesh.positions[mesh.indices[i + 1] as usize],
+                        mesh.positions[mesh.indices[i + 2] as usize],
+                    );
+                    if let Some((t, u, v)) = crate::ray_triangle_bary(origin, dir, a, b, c) {
+                        if t < stop && hit(k, t, u, v) {
+                            stop = t;
+                        }
+                    }
+                }
+                continue;
+            }
+            let (l, r) = (n + 1, node.first);
+            let (tl, tr) = (self.enters(l, origin, dir), self.enters(r, origin, dir));
+            let (first, second) = match (tl, tr) {
+                (Some(a), Some(b)) if a > b => (Some((l, a)), Some((r, b))),
+                _ => (tr.map(|b| (r, b)), tl.map(|a| (l, a))),
+            };
+            for e in [first, second].into_iter().flatten() {
+                stack[top] = e;
+                top += 1;
+            }
+        }
+    }
+
     /// Where the ray enters node `n`'s box (0 when it starts inside), None when it misses it.
     fn enters(&self, n: u32, o: Vec3, d: Vec3) -> Option<f32> {
         let node = &self.nodes[n as usize];

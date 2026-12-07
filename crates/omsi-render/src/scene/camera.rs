@@ -69,6 +69,9 @@ pub struct CameraUniform {
     /// Sunlight through glass (Enhanced): x 1 when the transmission map beside the close
     /// shadow cascade is drawn this picture, y its size in texels a side.
     pub glass: [f32; 4],
+    /// A lightning flash's light on the scene in Vanilla+ (`sky/flash.rs`): xyz towards it
+    /// (world), w what a surface facing it gets on the scale of the sun at noon (0: none).
+    pub flash: [f32; 4],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -214,6 +217,18 @@ pub fn camera_layout_entries(
             wgpu::ShaderStages::FRAGMENT,
             false,
         ));
+        // the vehicles' sky volumes and each draw entry's record in them (Enhanced only:
+        // left out with the enhanced textures below)
+        if !sixteen {
+            for b in [22, 23] {
+                camera_entries.push(array_layout_entry_on(
+                    path,
+                    b,
+                    wgpu::ShaderStages::FRAGMENT,
+                    false,
+                ));
+            }
+        }
     }
     if sixteen {
         camera_entries.retain(|e| !ENHANCED_CAMERA_TEXTURES.contains(&e.binding));

@@ -344,9 +344,114 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, sf: Surface, thin: bool,
     return sum;
 }
 
-// The light inside a cab relative to the average light outside: a bus's big windows let in
-// most of the sky, and the dashboard lies right under the windscreen.
-const CAB_AMBIENT: f32 = 1.15;
+// The vehicles' sky volumes (`lighting::vehicle_sky`): per vehicle type a grid of how much
+// of the sky each point round and inside it sees through its glass, and per vehicle a record
+// of where it stands and how much light its inside throws back; and the record of each draw
+// entry (0xffffffff: none, the open sky).
+@group(0) @binding(22) var<storage, read> vehicle_sky: array<u32>;
+@group(0) @binding(23) var<storage, read> sky_entries: array<u32>;
+
+struct VehicleSky {
+    // the sky's and the ground's light on the surface, after what the vehicle hides of them
+    e: vec3<f32>,
+    // the share of that light the surface still gets (1 in the open)
+    open: f32,
+    // 1 well inside a vehicle's shell, 0 outside it
+    inside: f32,
+    // the light the vehicle's inside throws back onto the surface
+    bounce: vec3<f32>,
+};
+
+fn sky_word(i: u32) -> f32 {
+    return bitcast<f32>(vehicle_sky[i]);
+}
+
+// The sky light on a surface at `world` facing `n`, drawn by draw entry `entry`: the open
+// sky's (`sh_irradiance`) where the entry belongs to no vehicle or the point lies outside its
+// grid; else the grid's visibility `v` and mean open direction `m` (blended between the
+// eight nearest cells) give the share the surface gets, `v + 2 m.n` (the first two orders of
+// the visibility's harmonics against the cosine), seen along the direction bent towards the
+// openings, and the record adds what the inside throws back, on what is inside the shell
+// in the measure it sees no sky itself.
+fn vehicle_sky_at(world: vec3<f32>, n: vec3<f32>, entry: u32) -> VehicleSky {
+    var out: VehicleSky;
+    out.e = sh_irradiance(n);
+    out.open = 1.0;
+    out.inside = 0.0;
+    out.bounce = vec3<f32>(0.0);
+    // (the table has an entry for every draw entry: it is written beside their parameters)
+    let rec = sky_entries[entry];
+    if (rec == 0xffffffffu || rec >= vehicle_sky[1]) {
+        return out;
+    }
+    let r = vehicle_sky[0] + rec * 20u;
+    let dw = vehicle_sky[r + 12u];
+    if (dw == 0u) {
+        return out;
+    }
+    let dims = vec3<u32>(dw & 2047u, (dw >> 11u) & 2047u, dw >> 22u);
+    let r0 = vec4<f32>(sky_word(r), sky_word(r + 1u), sky_word(r + 2u), sky_word(r + 3u));
+    let r1 = vec4<f32>(sky_word(r + 4u), sky_word(r + 5u), sky_word(r + 6u), sky_word(r + 7u));
+    let r2 = vec4<f32>(sky_word(r + 8u), sky_word(r + 9u), sky_word(r + 10u), sky_word(r + 11u));
+    let w4 = vec4<f32>(world, 1.0);
+    // read one cell off the surface along its normal: the cells the surface cuts through mix both
+    // sides of it (under a floor is open air)
+    // (the rows are a cell's inverse long: the normal in grid units is them times a cell)
+    let cell = 1.0 / max(length(r0.xyz), 1e-6);
+    let lift = vec3<f32>(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n)) * cell;
+    let g = vec3<f32>(dot(r0, w4), dot(r1, w4), dot(r2, w4)) + lift - vec3<f32>(0.5);
+    let fd = vec3<f32>(dims);
+    if (any(g < vec3<f32>(-0.5)) || any(g > fd - vec3<f32>(0.5))) {
+        return out;
+    }
+    let gc = clamp(g, vec3<f32>(0.0), fd - vec3<f32>(1.0));
+    let b = floor(gc);
+    let f = gc - b;
+    let bi = vec3<u32>(b);
+    let off = vehicle_sky[r + 13u];
+    var v = 0.0;
+    var enc = 0.0;
+    var z2 = 0.0;
+    var m = vec3<f32>(0.0);
+    for (var c = 0u; c < 8u; c = c + 1u) {
+        let o = vec3<u32>(c & 1u, (c >> 1u) & 1u, (c >> 2u) & 1u);
+        let q = min(bi + o, dims - vec3<u32>(1u));
+        let fo = vec3<f32>(o);
+        let wv = mix(vec3<f32>(1.0) - f, f, fo);
+        let w = wv.x * wv.y * wv.z;
+        // two words a cell (`pack_cell`)
+        let at = off + 2u * (q.x + dims.x * (q.y + dims.y * q.z));
+        let w0 = vehicle_sky[at];
+        let w1 = vehicle_sky[at + 1u];
+        v = v + w * f32(w0 & 4095u) / 4095.0;
+        enc = enc + w * f32((w0 >> 12u) & 255u) / 255.0;
+        z2 = z2 + w * (f32(w0 >> 20u) / 4095.0 * 1.5 - 0.5);
+        let mq = vec3<f32>(f32(w1 & 1023u), f32((w1 >> 10u) & 1023u), f32((w1 >> 20u) & 1023u));
+        m = m + w * (mq - vec3<f32>(511.0)) / 1022.0;
+    }
+    // the grid's axes in the world, a cell long each
+    let mw = (r0.xyz * m.x + r1.xyz * m.y + r2.xyz * m.z) * cell;
+    // the open share seen by the face: the first band plus the second's zonal term round the
+    // vehicle's up axis (`Cell`)
+    let nz = dot(n, r2.xyz) * cell;
+    let share = clamp(v + 2.0 * dot(mw, n) + 1.25 * z2 * (1.5 * nz * nz - 0.5), 0.0, 1.0);
+    // shown at the chosen strength (`DARKENING`, header word 3): 1 the share as baked, 0.5
+    // half its stops (the eye in a saloon is not adapted to the street's light outside)
+    let vn = pow(max(share, 1e-4), sky_word(3u));
+    out.e = sh_irradiance(safe_normal(n + 2.0 * mw)) * vn;
+    out.open = vn;
+    out.inside = smoothstep(0.7, 0.95, enc);
+    let cs = sky_word(r + 14u);
+    let ck = sky_word(r + 15u);
+    var sun = vec3<f32>(0.0);
+    if (cs > 0.0 && enh.lights.w > 0.0) {
+        let probe = vec3<f32>(sky_word(r + 16u), sky_word(r + 17u), sky_word(r + 18u));
+        sun = enh.sun_open.rgb * sun_shadow_hard(probe, vec3<f32>(0.0, 0.0, 1.0)) * cloud_shade_at(probe);
+    }
+    let avg_e = enh.fog_color.rgb * (PI / 0.9);
+    out.bounce = (sun * cs + avg_e * ck) * out.inside * (1.0 - vn);
+    return out;
+}
 
 /// The mip level a pixel's footprint asks for, in levels of the texture whose size is
 /// `texels` (the usual `log2` of the larger derivative, held at 0 and up). An LED panel is
@@ -565,9 +670,10 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         if (fog > 0.001) {
             let back = 0.3;
             let avg_e = enh.fog_color.rgb * (PI / 0.9);
-            let cab_e = vec3<f32>(dot(avg_e, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(1.0, 0.98, 0.95);
             let lit_street = avg_e / PI * pre;
-            let lit_cabin = cab_e * CAB_AMBIENT / PI * pre + interior_lamps(in.world, g.out, in.params2.z);
+            // (the cabin's side of the pane: the light of the vehicle's inside there)
+            let cab = vehicle_sky_at(in.world, -g.out, in.entry);
+            let lit_cabin = (cab.e + cab.bounce) / PI * pre + interior_lamps(in.world, g.out, in.params2.z);
             let milky = lit_street * (1.0 - back) + lit_cabin * back;
             let veil = 0.5 * fog;
             let a2 = a + (1.0 - a) * veil;
@@ -1031,6 +1137,19 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
             }
         }
     }
+    // --- a lightning flash: a bluish-white light from where it is, for a few hundredths of a
+    // second, without a shadow (it is brief, and far off and spread by its cloud); inside the
+    // player's vehicle what comes in through the windows
+    let ef = enh.flash.w;
+    if (ef > 0.0) {
+        let nlf = dot(n, enh.flash.xyz);
+        let e = vec3<f32>(0.9, 0.93, 1.0) * ef * mix(0.3, 1.0, outside);
+        if (thin) {
+            direct = direct + e * sf.albedo / PI * (0.42 + 0.3 * max(nlf, 0.0));
+        } else {
+            direct = direct + e * max(nlf, 0.0) * sf.albedo / PI;
+        }
+    }
     // --- sky and ground
     var ao = 1.0;
     if (camera.clouds.w > 0.5 && !capture) {
@@ -1051,17 +1170,11 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
     }
     ao = ao * pbr_ao;
     let fr = f_schlick(f0, nv);
-    // inside the player's vehicle the light comes in through the windows and off the
-    // cabin's own walls: less of it, and neither as blue nor as directional as the sky's
-    let in_cab = 1.0 - outside;
-    // The cab's light is one even ambient already (cab_e below); the screen-space occlusion
-    // on top of it went black in the hollow under the windscreen - the steering wheel and
-    // the dashboard stood dark beside a brightly lit cash desk. Inside the cab it is taken
-    // at a third of its strength.
-    ao = mix(ao, 1.0 - (1.0 - ao) * 0.35, in_cab);
-    let avg_e = enh.fog_color.rgb * (PI / 0.9);
-    let cab_e = vec3<f32>(dot(avg_e, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(1.0, 0.98, 0.95);
-    let e_amb = mix(sh_irradiance(n), cab_e * CAB_AMBIENT, 0.6 * in_cab) * ao_bounce(ao, ambient_albedo);
+    // The sky and the ground light what they reach: inside a vehicle (and the people riding
+    // in it) only what its glass and openings let in, and what its inside throws back (the
+    // vehicle's baked sky volume); everywhere else the open sky's.
+    let vsky = vehicle_sky_at(in.world, n, in.entry);
+    let e_amb = vsky.e * ao_bounce(ao, ambient_albedo) + vsky.bounce;
     var ambient = e_amb * ambient_albedo / PI * (vec3<f32>(1.0) - fr * (1.0 - rough));
     // --- reflections: the sky probe, as sharp as the surface is smooth
     var r = reflect(-v, n);
@@ -1083,11 +1196,6 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
     // grey light and its photo switched off: the shoulder rounding into a bus's roof and the
     // cap over its destination display faded into a flat grey wherever they faced the sky,
     // unlike the same models in OMSI.)
-    // ... but the inner face of the bus's own glass cannot mirror the sky, which lies
-    // behind it: it mirrors the cab, far darker than the street seen through it. Taken as
-    // the sky, the doors (seen at a grazing angle from the driver's seat) went a milky
-    // grey sheet in fog and snow, when the probe is bright all round.
-    let own_pane = select(0.0, near_player_vehicle(in.world) * inside_vehicle(camera.cam_pos.xyz), glass);
     var env = vec3<f32>(0.0);
     if (reflective_env) {
         // A [matl_envmap] material mirrors its photographed environment, as the vanilla
@@ -1143,6 +1251,9 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let surround = enh.fog_color.rgb * (0.25 / 0.9);
         let open = smoothstep(-0.05, 0.35, r.z);
         env = mix(surround, env, mix(open, 1.0, 0.25));
+        // inside a vehicle the probe's sky shows only through its glass and openings (an
+        // envmap's photo above is the model's own and stays as the vanilla picture lays it)
+        env = env * mix(1.0, vsky.open, vsky.inside);
     }
     // what the SSAO darkens, it also keeps reflections out of
     let spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
@@ -1155,11 +1266,6 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
     var refl_f = env_brdf(f0, rough, nv) * spec_occ * select(1.0, wet_road, !(reflective_env || glass || pbr_reflects || is_water)) * wet_share * coat_share;
     if (!reflects) {
         ambient = e_amb * ambient_albedo / PI;
-    }
-    if (glass) {
-        // Transparent bus panes need a readable outside reflection from the driver's
-        // viewpoint; opaque paint must never receive this boost.
-        refl_f = refl_f * (1.0 - 0.85 * own_pane);
     }
     var reflection = select(vec3<f32>(0.0), env * refl_f, reflects);
     // --- the lamps, the cabin light and what glows by itself
@@ -1267,7 +1373,7 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
             case 9: { dc = aer.rgb * pre; }
             case 11: { dc = vec3<f32>(fract(dist / 10.0), dist / 1000.0, in.clip.z * 100.0); }
             case 12: { dc = vec3<f32>(mode * 0.5, f32(terrain), in.params2.w); }
-            case 13: { dc = vec3<f32>(in_cab, ao, spec_occ); }
+            case 13: { dc = vec3<f32>(vsky.inside, ao, vsky.open); }
             case 14: { dc = (ambient + direct) * pre; }
             case 15: { dc = lamps * pre; }
             case 16: { dc = emit; }
@@ -1290,7 +1396,7 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let rl = dot(refl_rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
         // (a pane passes most light: a reflection making it up to 60 % opaque laid a grey
         // veil over the destination display behind the windscreen and the saloon)
-        let a2 = clamp(alpha + (1.0 - alpha) * clamp(rl * 0.25 + fr.g, 0.0, 0.25) * (1.0 - 0.85 * own_pane) * cover, alpha, 1.0);
+        let a2 = clamp(alpha + (1.0 - alpha) * clamp(rl * 0.25 + fr.g, 0.0, 0.25) * cover, alpha, 1.0);
         let c = (rgb * alpha + refl_rgb) / max(a2, 1e-3);
         // (the condensation on the pane is its rain film's: see `pane_condensation`)
         return vec4<f32>(c * aer.a + aer.rgb * pre, a2);

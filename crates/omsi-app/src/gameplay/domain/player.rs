@@ -145,6 +145,9 @@ pub struct Player {
     /// The settings' "Indicators cancel themselves" (`blinker_cancel`): off, the script's
     /// own cancelling after a turn is undone (#451).
     pub(crate) blinker_cancel: bool,
+    /// Where the vehicle's sky volumes come from (Enhanced; None in the other modes): the
+    /// world's bakes and the files of the vehicle textures.
+    pub(crate) sky_source: Option<crate::world::domain::vehicle_sky::SkySource>,
 }
 
 /// See `Player::auto_drag`.

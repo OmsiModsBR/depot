@@ -61,10 +61,94 @@ fn enhanced_sky(in: VsOut) -> vec4<f32> {
         sun_px = l;
     }
     col = col + night_sky(d, cloud_cover, dpdx(d), dpdy(d));
+    if (enh.flash_point.w > 0.5) {
+        col = col + flash_sky(d, cloud_cover, pix);
+    }
     // the dome is drawn pre-exposed; the disc only a little over white: the eye's glare round
     // it is drawn from its light (fog_lamps.wgsl `sun_glare`), and from the disc's pixels
     // as well the glow would have counted it twice
     return vec4<f32>(min(col * pre, vec3<f32>(4000.0)) + min(sun_px * pre, vec3<f32>(24.0)), 1.0);
+}
+
+// How wide (m) the patch of cloud a flash lights looks, and the bolt's own halo against
+// its core.
+const FLASH_GLOW_SIZE: f32 = 1500.0;
+const BOLT_HALO: f32 = 0.3;
+
+// A lightning flash towards d (radiance, scene units): the cloud glowing round it, as much
+// light in all as it throws on the camera (`enh.flash.w`); for a bolt to the ground also the
+// patch of the cloud's base it leaves lit, and the bolt itself, a line a pixel or more wide
+// along its points (`enh.bolt`) holding that light again, its branches dimmer; all behind the
+// air between, which in a heavy shower leaves a far bolt faint.
+fn flash_sky(d: vec3<f32>, cover: f32, pix: f32) -> vec3<f32> {
+    let e = enh.flash.w;
+    let p = enh.flash_point.xyz;
+    let dist = max(length(p), 1.0);
+    let h0 = camera.cam_pos.z - enh.fog.z;
+    let through = air_of(normalize(p), dist, h0, h0 + p.z, 0.0).a;
+    let white = vec3<f32>(0.9, 0.93, 1.0) * e * through;
+    // the glow: a Gaussian patch round the flash, as wide as a cell's heart seen from here,
+    // brighter where the sky shows cloud
+    let sigma = clamp(atan(FLASH_GLOW_SIZE / dist), 0.01, 1.2);
+    var glow_at = p;
+    var glow = 1.0;
+    if (enh.flash_point.w > 1.5) {
+        // (a bolt lights the cloud's base above where it struck: its first point)
+        glow_at = enh.bolt[0].xyz;
+        glow = 0.5;
+    }
+    let th = acos(clamp(dot(d, normalize(glow_at)), -1.0, 1.0));
+    var col = white * glow * (0.3 + 0.7 * cover) * exp(-th * th / (sigma * sigma))
+        / (PI * sigma * sigma);
+    if (enh.flash_point.w < 1.5) {
+        return col;
+    }
+    // (as many points as the bolt has: a bound the shader compiler cannot unroll, #324)
+    let n = min(i32(enh.storm_info.z), 24);
+    // the bolt: how long it looks in all (its segments' angles, by how bright each is)
+    var total = 0.0;
+    for (var i = 1; i < n; i++) {
+        let w = enh.bolt[i].w;
+        if (w < 0.0) {
+            break;
+        }
+        let a = enh.bolt[i - 1].xyz;
+        let b = enh.bolt[i].xyz;
+        total = total + w * length(b - a) / max(length(0.5 * (a + b)), 1.0);
+    }
+    if (total <= 0.0) {
+        return col;
+    }
+    // each segment a line across which its light is spread as a Gaussian of width delta
+    var line = 0.0;
+    for (var i = 1; i < n; i++) {
+        let w = enh.bolt[i].w;
+        if (w < 0.0) {
+            break;
+        }
+        if (w <= 0.0) {
+            continue;
+        }
+        let a = enh.bolt[i - 1].xyz;
+        let b = enh.bolt[i].xyz;
+        let ab = b - a;
+        let a_off = a - d * dot(d, a);
+        let ab_off = ab - d * dot(d, ab);
+        let t = clamp(-dot(a_off, ab_off) / max(dot(ab_off, ab_off), 1e-6), 0.0, 1.0);
+        let q = a + ab * t;
+        let along = dot(d, q);
+        if (along <= 0.0) {
+            continue;
+        }
+        let off = length(a_off + ab_off * t) / along;
+        // (never thinner than a pixel and a bit; a near bolt a few metres wide)
+        let delta = max(1.2 * pix, 2.0 / along);
+        let core = exp(-(off * off) / (delta * delta)) / (delta * 1.7725);
+        let halo_w = 25.0 * delta;
+        let halo = exp(-(off * off) / (halo_w * halo_w)) / (halo_w * 1.7725);
+        line = line + w * ((1.0 - BOLT_HALO) * core + BOLT_HALO * halo);
+    }
+    return col + white * line / total;
 }
 
 // The mirrors of an Enhanced picture are drawn with the plain shading (lib.rs, the cost of
