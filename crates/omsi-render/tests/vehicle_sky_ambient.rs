@@ -2,7 +2,8 @@
 //! of the inside plate's albedo, all in one frame (the tone curve keeps their order): with
 //! 80 % side glass a seat in the middle of a bus in service gets between 5 % and 25 % of the open
 //! light (SC-001), shown at the default strength, half its stops: between 22 % and 50 %,
-//! and a light windscreen lets in more than dark side glass (SC-010).
+//! as dark in a mirror as in the picture, and a light windscreen lets in more than dark side
+//! glass (SC-010).
 
 #[path = "support/box_bus.rs"]
 mod box_bus;
@@ -11,7 +12,8 @@ mod sky_plates;
 
 use box_bus::{BoxBus, Panes, LENGTH};
 use glam::Vec3;
-use sky_plates::{ladder, overcast, plates};
+use omsi_render::Lighting;
+use sky_plates::{ladder, ladder_in_mirror, overcast, plates};
 
 #[test]
 #[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
@@ -30,6 +32,29 @@ fn a_seat_in_the_middle_under_an_overcast_sky_gets_a_fraction_of_the_open_light(
         (low..=high).contains(&inside[0]),
         "seat {} between 5 % ({low}) and 25 % ({high}) at half the stops",
         inside[0]
+    );
+}
+
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn a_mirror_shows_the_saloon_as_dark_as_the_picture_does() {
+    // (a mirror is drawn plainly: the plain shading reads the same volume; its own picture
+    // draws no sun shadow map - in the game the window's picture has drawn it - so the sun is
+    // left out)
+    let seat = Vec3::new(0.8, 0.0, 0.92);
+    let sky = Lighting {
+        sun_intensity: 0.0,
+        ..overcast()
+    };
+    let (inside, outside, refs) =
+        ladder_in_mirror(&BoxBus::city(), &[seat], &[0.05f32.sqrt(), 0.6], &sky);
+    assert!(refs[0] < refs[1], "the ladder reads in order: {refs:?}");
+    assert!(
+        inside[0] < refs[1] && inside[0] < outside[0],
+        "seat in the mirror {} under 60 % ({}) and the open copy {}",
+        inside[0],
+        refs[1],
+        outside[0]
     );
 }
 
