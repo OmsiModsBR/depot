@@ -1,4 +1,5 @@
-// Screen-space ambient occlusion from the single-sampled depth prepass, and a blur.
+// Screen-space ambient occlusion from the single-sampled depth prepass, at the picture's
+// own size, and a blur.
 struct SsaoParams {
     inv_proj: mat4x4<f32>,
     // x radius (m), y strength, z width, w height
@@ -25,8 +26,7 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
 fn view_pos(px: vec2<i32>) -> vec3<f32> {
     let size = vec2<i32>(i32(p.params.z), i32(p.params.w));
     let c = clamp(px, vec2<i32>(0), size - vec2<i32>(1));
-    // the AO runs at half the picture's size; the depth prepass is full size
-    let d = textureLoad(t_depth, c * 2, 0);
+    let d = textureLoad(t_depth, c, 0);
     let ndc = vec2<f32>((f32(c.x) + 0.5) / p.params.z * 2.0 - 1.0, 1.0 - (f32(c.y) + 0.5) / p.params.w * 2.0);
     let h = p.inv_proj * vec4<f32>(ndc, d, 1.0);
     return h.xyz / h.w;
@@ -51,7 +51,7 @@ fn hash(v: vec2<f32>) -> f32 {
 @fragment
 fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
     let px = vec2<i32>(in.clip.xy);
-    let d0 = textureLoad(t_depth, px * 2, 0);
+    let d0 = textureLoad(t_depth, px, 0);
     if (d0 <= 0.0) {
         return vec4<f32>(1.0, 60000.0, 0.0, 0.0); // sky
     }
@@ -94,7 +94,7 @@ fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
         if (q.x < 0.0 || q.y < 0.0 || q.x >= p.params.z || q.y >= p.params.w) {
             continue;
         }
-        let qz = lin(textureLoad(t_depth, vec2<i32>(q) * 2, 0));
+        let qz = lin(textureLoad(t_depth, vec2<i32>(q), 0));
         // occluded when the scene surface is in front of the sample, within range
         let dz = qz - sp.z;
         let range = smoothstep(0.0, 1.0, radius / max(abs(pos.z - qz), 0.0001));
@@ -130,7 +130,7 @@ fn project(v: vec3<f32>) -> vec2<f32> {
 fn fs_blur(in: VsOut) -> @location(0) vec4<f32> {
     let px = vec2<i32>(in.clip.xy);
     let size = vec2<i32>(i32(p.params.z), i32(p.params.w));
-    let z0 = lin(textureLoad(t_depth, px * 2, 0));
+    let z0 = lin(textureLoad(t_depth, px, 0));
     var sum = 0.0;
     var wsum = 0.0;
     // 6x6 window: covers every rotation of the 4x4 pattern at least once in each row and
@@ -139,7 +139,7 @@ fn fs_blur(in: VsOut) -> @location(0) vec4<f32> {
     for (var y = -3; y <= 2; y = y + 1) {
         for (var x = -3; x <= 2; x = x + 1) {
             let c = clamp(px + vec2<i32>(x, y), vec2<i32>(0), size - vec2<i32>(1));
-            let z = lin(textureLoad(t_depth, c * 2, 0));
+            let z = lin(textureLoad(t_depth, c, 0));
             let tol = 0.3 + 0.02 * abs(z0);
             let w = select(0.0, 1.0, abs(z - z0) < tol);
             sum = sum + textureLoad(t_ao, c, 0).r * w;
@@ -147,5 +147,5 @@ fn fs_blur(in: VsOut) -> @location(0) vec4<f32> {
         }
     }
     let blurred = select(1.0, sum / wsum, wsum > 0.0);
-    return vec4<f32>(select(1.0, blurred, (bitcast<u32>(blurred) & 0x7f800000u) != 0x7f800000u), select(-z0, 60000.0, textureLoad(t_depth, px * 2, 0) <= 0.0), 0.0, 0.0);
+    return vec4<f32>(select(1.0, blurred, (bitcast<u32>(blurred) & 0x7f800000u) != 0x7f800000u), select(-z0, 60000.0, textureLoad(t_depth, px, 0) <= 0.0), 0.0, 0.0);
 }

@@ -102,7 +102,10 @@ fn the_pavement_under_a_shelter_roof_is_half_a_stop_darker_than_the_open() {
     for (mesh, mat) in [
         (quad(Vec3::ZERO, Vec2::splat(40.0), true), grey),
         // the shelter: a roof 2.5 m up, 4 m by 2 m, a back wall and two side panels
-        (quad(Vec3::new(0.0, 0.0, 2.5), Vec2::new(2.0, 1.0), false), grey),
+        (
+            quad(Vec3::new(0.0, 0.0, 2.5), Vec2::new(2.0, 1.0), false),
+            grey,
+        ),
         (
             wall(Vec3::new(-2.0, 1.0, 0.0), Vec3::new(2.0, 1.0, 0.0), 2.5),
             grey,
@@ -116,7 +119,10 @@ fn the_pavement_under_a_shelter_roof_is_half_a_stop_darker_than_the_open() {
             grey,
         ),
         // the reference patch on the open pavement beside it
-        (quad(Vec3::new(4.0, 0.0, 0.01), Vec2::splat(0.6), true), patch),
+        (
+            quad(Vec3::new(4.0, 0.0, 0.01), Vec2::splat(0.6), true),
+            patch,
+        ),
     ] {
         let m = r.add_mesh(&mut scene, &mesh);
         r.add_instance(&mut scene, m, DVec3::ZERO, Mat4::IDENTITY, vec![mat]);

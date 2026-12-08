@@ -233,22 +233,14 @@ impl SsaoPass {
             });
             let u = SsaoUniform {
                 inv_proj: proj.inverse().to_cols_array_2d(),
-                params: [
-                    self.radius,
-                    1.4,
-                    width.div_ceil(2) as f32,
-                    height.div_ceil(2) as f32,
-                ],
+                params: [self.radius, 1.4, width as f32, height as f32],
                 shift: [proj.z_axis.x, proj.z_axis.y, 0.0, 0.0],
                 inv_view: (proj.inverse() * vp_mat).inverse().to_cols_array_2d(),
-                sky_map: sky_map.map_or(Mat4::IDENTITY, |m| m.0.matrix).to_cols_array_2d(),
+                sky_map: sky_map
+                    .map_or(Mat4::IDENTITY, |m| m.0.matrix)
+                    .to_cols_array_2d(),
                 sky: match sky_map {
-                    Some((plan, _)) => [
-                        1.0,
-                        plan.centre.z,
-                        SKY_MAP_HEIGHT,
-                        SKY_MAP_TEXELS as f32,
-                    ],
+                    Some((plan, _)) => [1.0, plan.centre.z, SKY_MAP_HEIGHT, SKY_MAP_TEXELS as f32],
                     None => [0.0; 4],
                 },
             };

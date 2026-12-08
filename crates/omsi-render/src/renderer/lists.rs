@@ -4,6 +4,7 @@ use super::frame::{DrawLists, FrameClock, FrameContext};
 use super::state::Renderer;
 use crate::assets::{AlphaMode, Material};
 use crate::lighting::Lighting;
+use crate::passes::sky_map::{SKY_MAP_HALF, SKY_MAP_HEIGHT};
 use crate::passes::{
     batch_items, culls_back_faces, depth_only_material, depth_prepass_kind, effective_render_phase,
     horizontal_sort_distance, in_scope, instance_depth_bias, nearest_by_origin, origin_key,
@@ -15,7 +16,6 @@ use crate::scene::{
     bounding_sphere, cull_blocks, instance_scale, point_in_vehicle_box, Instance, RenderPhase,
     Scene, CULL_BLOCK,
 };
-use crate::passes::sky_map::{SKY_MAP_HALF, SKY_MAP_HEIGHT};
 use glam::{DVec3, Mat4, Vec3};
 use std::collections::HashMap;
 

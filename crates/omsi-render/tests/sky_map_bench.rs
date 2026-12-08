@@ -105,11 +105,17 @@ fn enhanced_frame_time_with_the_sky_map() {
         let m = r.add_mesh(&mut scene, &mesh);
         r.add_instance(&mut scene, m, DVec3::ZERO, Mat4::IDENTITY, vec![grey]);
     };
-    add(&mut r, house(Vec3::new(0.0, 0.0, -1.0), Vec2::splat(200.0), 1.0));
+    add(
+        &mut r,
+        house(Vec3::new(0.0, 0.0, -1.0), Vec2::splat(200.0), 1.0),
+    );
     for k in 0..24 {
         let y = k as f32 * 12.0 - 140.0;
         for side in [-1.0f32, 1.0] {
-            add(&mut r, house(Vec3::new(side * 14.0, y, 0.0), Vec2::new(5.0, 5.0), 10.0));
+            add(
+                &mut r,
+                house(Vec3::new(side * 14.0, y, 0.0), Vec2::new(5.0, 5.0), 10.0),
+            );
         }
         // a shelter's roof on its posts at the kerb
         add(

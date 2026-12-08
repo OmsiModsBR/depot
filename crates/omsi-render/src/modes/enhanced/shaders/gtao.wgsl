@@ -5,12 +5,6 @@
 // hemisphere of the classic AO saw a metre at most. Shares the helpers of `ssao.wgsl`
 // (view_pos, project, hash) and its blur; writes the same target (ao, distance).
 
-// Reach (m) at a distance d: at most `p.params.x`, shorter close to the camera (in a bus the
-// hand straps would shade the ceiling a metre off, in blotches that move with the head).
-fn gtao_radius(d: f32) -> f32 {
-    return min(p.params.x, 0.3 + 0.5 * d);
-}
-
 // The sky occlusion map (`passes/sky_map.rs`): tops in the left half, undersides facing down
 // in the right half, depth 0 at the top of its box.
 @group(0) @binding(3) var t_sky_map: texture_depth_2d;
@@ -103,14 +97,16 @@ fn sky_map_open(wp: vec3<f32>, wn: vec3<f32>, turn: f32) -> f32 {
     return mix(open / total, 1.0, edge);
 }
 
-const GTAO_SLICES: i32 = 3;
+// two slices turned by the pixel's 4x4 pattern (32 directions over the blur's window), eight
+// steps along each side
+const GTAO_SLICES: i32 = 2;
 const GTAO_STEPS: i32 = 8;
 const GTAO_PI: f32 = 3.14159265;
 
 @fragment
 fn fs_gtao(in: VsOut) -> @location(0) vec4<f32> {
     let px = vec2<i32>(in.clip.xy);
-    let d0 = textureLoad(t_depth, px * 2, 0);
+    let d0 = textureLoad(t_depth, px, 0);
     if (d0 <= 0.0) {
         return vec4<f32>(1.0, 60000.0, 0.0, 0.0); // sky
     }
@@ -127,14 +123,15 @@ fn fs_gtao(in: VsOut) -> @location(0) vec4<f32> {
     }
     let v = normalize(-pos);
     let dist = -pos.z;
-    let radius = gtao_radius(dist);
+    // The reach is the same metres wherever the camera is: a reach that shrank close to the
+    // camera gave a corner a shorter shade the nearer it was looked at from.
+    let radius = p.params.x;
     // the reach in pixels at this depth
     let right = project(pos + vec3<f32>(radius, 0.0, 0.0));
     let reach = abs(right.x - (f32(px.x) + 0.5));
     if (reach < 1.0) {
         return vec4<f32>(1.0, dist, 0.0, 0.0);
     }
-    let step = max(reach / f32(GTAO_STEPS), 1.0);
     let turn = hash(in.clip.xy);
     var vis = 0.0;
     for (var s = 0; s < GTAO_SLICES; s = s + 1) {
@@ -155,20 +152,25 @@ fn fs_gtao(in: VsOut) -> @location(0) vec4<f32> {
         // the highest horizon on each side, faded to the side's floor past the reach
         var h = vec2<f32>(-1.0, -1.0);
         for (var k = 1; k <= GTAO_STEPS; k = k + 1) {
-            let t = (f32(k) - 0.5 + turn) * step;
+            // (denser close to the point, where the shade of a corner lies: the share of the
+            // reach grows with the square of the step, and at least a pixel a step)
+            let share = (f32(k) - 1.0 + turn) / f32(GTAO_STEPS);
+            let t = max(share * share * reach, f32(k));
             for (var side = 0; side < 2; side = side + 1) {
                 let sgn = select(-1.0, 1.0, side == 1);
                 let q = vec2<i32>(in.clip.xy + d * t * sgn);
                 if (q.x < 0 || q.y < 0 || q.x >= i32(p.params.z) || q.y >= i32(p.params.w)) {
                     continue;
                 }
-                if (textureLoad(t_depth, q * 2, 0) <= 0.0) {
+                if (textureLoad(t_depth, q, 0) <= 0.0) {
                     continue;
                 }
                 let w = view_pos(q) - pos;
                 let l = length(w);
                 let c = dot(w / max(l, 1e-4), v);
-                // (full weight to three quarters of the reach, none past it)
+                // (full weight to three quarters of the reach, none past it: the distance
+                // in space, so what stands metres in front of the point, seen beside it
+                // on the screen, is out of reach)
                 let fade = clamp(4.0 - 4.0 * l / radius, 0.0, 1.0);
                 let ch = mix(-1.0, c, fade);
                 if (side == 1) {

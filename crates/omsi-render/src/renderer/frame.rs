@@ -489,10 +489,7 @@ impl Renderer {
                 .write_buffer(&self.light_map.lm_uniform, 0, bytemuck::cast_slice(&v));
         }
         let sky_map = self.ssao.sky_map.plan(
-            own_shading
-                && features.ao_on
-                && features.prepass_on
-                && !crate::gpu::debug().no_sky_map,
+            own_shading && features.ao_on && features.prepass_on && !crate::gpu::debug().no_sky_map,
             camera.position,
             ro,
             lead_view,

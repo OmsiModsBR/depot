@@ -56,20 +56,16 @@ impl TargetCache {
                     wgpu::TextureUsages::empty()
                 },
         );
-        // the AO itself at half size: four times fewer pixels, and the blur hides the rest
-        let half = wgpu::Extent3d {
-            width: w.div_ceil(2),
-            height: h.div_ceil(2),
-            depth_or_array_layers: 1,
-        };
         let mk = |label: &str| {
             target_2d(
                 device,
                 label,
-                half,
+                // the AO at the picture's own size: at half size its edges stood in 2x2-pixel
+                // steps and its shade was a soft blot beside the sharp shadows
+                size,
                 1,
                 // r the occlusion, g the view depth (m) it was worked out at: the main
-                // pass upsamples it by depth, not bilinearly (see `ao_at` in shader.wgsl)
+                // pass matches it by depth (see `ao_at` in shader.wgsl)
                 wgpu::TextureFormat::Rg16Float,
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             )
@@ -107,6 +103,11 @@ impl TargetCache {
         // the SSAO pass reads no AO texture, but the layout wants one: bind the blur target
         let ssao_bg = bg("ssao", &blur_view);
         let blur_bg = bg("ssao blur", &ao_view);
+        let half = wgpu::Extent3d {
+            width: w.div_ceil(2),
+            height: h.div_ceil(2),
+            depth_or_array_layers: 1,
+        };
         let fog_view = target_2d(
             device,
             "fog lamps",

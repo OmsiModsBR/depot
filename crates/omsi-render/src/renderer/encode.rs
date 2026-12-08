@@ -120,7 +120,9 @@ impl Renderer {
             camera,
             projection,
             vp_mat,
-            f.sky_map.as_ref().map(|m| (m, shadow_batches[5].as_slice())),
+            f.sky_map
+                .as_ref()
+                .map(|m| (m, shadow_batches[5].as_slice())),
             aspect,
             width,
             height,
