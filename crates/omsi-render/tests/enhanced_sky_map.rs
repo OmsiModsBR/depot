@@ -1,7 +1,9 @@
-//! Enhanced's ambient occlusion reaches a few metres (spec 009, US3, SC-008): under an
-//! overcast sky the pavement in a bus shelter (a roof, a back wall and two side panels) is at
-//! least half a stop darker than the open pavement beside it. In one frame: the ground under the roof against a patch of the
-//! open ground whose albedo is the ground's times 2^-0.5 (the tone curve keeps the order).
+//! Enhanced's sky occlusion map (spec 009, US3, SC-008): under an overcast sky the pavement in
+//! a bus shelter (a roof, a back wall and two side panels) is darker than the open pavement
+//! beside it, half a stop with the contact occlusion on, and still darker with it off (the
+//! map goes with the shadows setting, not with the ambient occlusion's). In one frame: the
+//! ground under the roof against a patch of the open ground whose albedo is the ground's
+//! times 2^-0.5 (the tone curve keeps the order).
 
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use omsi_geometry::MeshData;
@@ -69,9 +71,9 @@ fn brightness(img: &[u8], at: Vec3) -> f32 {
     sum / 9.0
 }
 
-#[test]
-#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
-fn the_pavement_under_a_shelter_roof_is_half_a_stop_darker_than_the_open() {
+/// The shelter drawn with the contact occlusion `ssao`: the brightness under its roof, of the
+/// patch half a stop down and of the open pavement.
+fn shelter(ssao: bool) -> (f32, f32, f32) {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let mut r = pollster::block_on(Renderer::new_with(
@@ -81,7 +83,7 @@ fn the_pavement_under_a_shelter_roof_is_half_a_stop_darker_than_the_open() {
         RenderOptions {
             path: ShadingPath::Hdr,
             msaa: 1,
-            ssao: true,
+            ssao,
             fxaa: false,
             shadow_size: 1024,
             render_scale: 1.0,
@@ -145,8 +147,25 @@ fn the_pavement_under_a_shelter_roof_is_half_a_stop_darker_than_the_open() {
         patch < open,
         "the ladder reads in order: patch {patch}, open {open}"
     );
+    (under, patch, open)
+}
+
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn the_pavement_under_a_shelter_roof_is_half_a_stop_darker_than_the_open() {
+    let (under, patch, open) = shelter(true);
     assert!(
         under <= patch,
+        "under the roof {under}, half a stop down {patch}, open {open}"
+    );
+}
+
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn without_the_ambient_occlusion_the_shelter_still_shades_the_pavement() {
+    let (under, patch, open) = shelter(false);
+    assert!(
+        under < open - 0.5 * (open - patch),
         "under the roof {under}, half a stop down {patch}, open {open}"
     );
 }

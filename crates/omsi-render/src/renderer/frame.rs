@@ -488,8 +488,15 @@ impl Renderer {
             self.queue
                 .write_buffer(&self.light_map.lm_uniform, 0, bytemuck::cast_slice(&v));
         }
+        // (the sky's shade under roofs and trees goes with the shadows setting, not with the
+        // ambient occlusion's: it is a shadow of the sky)
         let sky_map = self.ssao.sky_map.plan(
-            own_shading && features.ao_on && features.prepass_on && !crate::gpu::debug().no_sky_map,
+            own_shading
+                && features.with_overlays
+                && features.prepass_on
+                && self.options.sun_shadows
+                && lighting.shadows
+                && !crate::gpu::debug().no_sky_map,
             camera.position,
             ro,
             lead_view,
@@ -505,7 +512,7 @@ impl Renderer {
             grid,
             lamp_shadows: &lamp_shadows,
             schedule: &schedule,
-            sky_map: sky_map.map_or(Mat4::IDENTITY, |m| m.matrix),
+            sky_map: sky_map.map(|m| m.matrix),
         });
         self.queue
             .write_buffer(&self.camera_buf, 0, bytemuck::bytes_of(&cu));

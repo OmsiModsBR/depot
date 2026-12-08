@@ -4,7 +4,8 @@ struct SsaoParams {
     inv_proj: mat4x4<f32>,
     // x radius (m), y strength, z width, w height
     params: vec4<f32>,
-    // xy: the projection's off-centre shift (m20, m21), zero for a symmetric frustum
+    // xy: the projection's off-centre shift (m20, m21), zero for a symmetric frustum; z 1 when
+    // the contact occlusion is on (the mode's own AO entry may run for its sky map alone)
     shift: vec4<f32>,
     // view to render-origin relative world, and on to the sky occlusion map (Enhanced)
     inv_view: mat4x4<f32>,
@@ -48,16 +49,9 @@ fn hash(v: vec2<f32>) -> f32 {
     return (bayer[p.y * 4 + p.x] + 0.5) / 16.0;
 }
 
-@fragment
-fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
-    let px = vec2<i32>(in.clip.xy);
-    let d0 = textureLoad(t_depth, px, 0);
-    if (d0 <= 0.0) {
-        return vec4<f32>(1.0, 60000.0, 0.0, 0.0); // sky
-    }
-    let pos = view_pos(px);
-    // the normal from the depth neighbourhood (the smaller step of each pair, so an edge
-    // between two objects does not bend it)
+// The normal of the surface at a pixel from the depth neighbourhood (the smaller step of each
+// pair, so an edge between two objects does not bend it), facing the camera.
+fn depth_normal(px: vec2<i32>, pos: vec3<f32>) -> vec3<f32> {
     let dx1 = view_pos(px + vec2<i32>(1, 0)) - pos;
     let dx2 = pos - view_pos(px - vec2<i32>(1, 0));
     let dy1 = view_pos(px + vec2<i32>(0, 1)) - pos;
@@ -68,8 +62,14 @@ fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
     if (dot(n, -pos) < 0.0) {
         n = -n;
     }
+    return n;
+}
+
+// The contact occlusion at a pixel: its view-space position `pos`, normal `n`, and the pattern
+// cell `cell` (the pixel's position on the screen).
+fn contact_ao(pos: vec3<f32>, n: vec3<f32>, cell: vec2<f32>) -> f32 {
     // a hemisphere of samples around the normal, turned by a per-pixel angle
-    let a = hash(in.clip.xy) * 6.2831853;
+    let a = hash(cell) * 6.2831853;
     let rnd = vec3<f32>(cos(a), sin(a), 0.0);
     let t = normalize(rnd - n * dot(rnd, n));
     let b = cross(n, t);
@@ -87,9 +87,7 @@ fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
         let scale = mix(0.15, 1.0, r * r);
         let s = vec3<f32>(cos(ang) * r, sin(ang) * r, sqrt(max(0.0, 1.0 - r * r)));
         let sp = pos + (t * s.x + b * s.y + n * s.z) * radius * scale;
-        // back to the screen
-        // project: we only have inv_proj, so search the depth at the sample's screen position
-        // using the perspective relation x_ndc = x / (-z * tan) - reconstruct from two points
+        // back to the screen, through the projection the depth was made with
         let q = project(sp);
         if (q.x < 0.0 || q.y < 0.0 || q.x >= p.params.z || q.y >= p.params.w) {
             continue;
@@ -102,14 +100,26 @@ fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
             occ = occ + range;
         }
     }
-    var ao = 1.0 - p.params.y * occ / f32(count);
+    let ao = 1.0 - p.params.y * occ / f32(count);
     // far away a screen-space radius covers whole buildings: fade the effect out with
     // distance, where it only added shimmer
-    let dist = -pos.z;
-    ao = mix(ao, 1.0, clamp((dist - 60.0) / 140.0, 0.0, 1.0));
-    // (clamp of a NaN is not safe on every GPU: a black blotch of shade on Windows)
-    let ao_ok = select(1.0, clamp(ao, 0.0, 1.0), (bitcast<u32>(ao) & 0x7f800000u) != 0x7f800000u);
-    return vec4<f32>(ao_ok, dist, 0.0, 0.0);
+    return mix(ao, 1.0, clamp((-pos.z - 60.0) / 140.0, 0.0, 1.0));
+}
+
+// (clamp of a NaN is not safe on every GPU: a black blotch of shade on Windows)
+fn safe_ao(ao: f32) -> f32 {
+    return select(1.0, clamp(ao, 0.0, 1.0), (bitcast<u32>(ao) & 0x7f800000u) != 0x7f800000u);
+}
+
+@fragment
+fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
+    let px = vec2<i32>(in.clip.xy);
+    if (textureLoad(t_depth, px, 0) <= 0.0) {
+        return vec4<f32>(1.0, 60000.0, 0.0, 0.0); // sky
+    }
+    let pos = view_pos(px);
+    let ao = contact_ao(pos, depth_normal(px, pos), in.clip.xy);
+    return vec4<f32>(safe_ao(ao), -pos.z, 0.0, 0.0);
 }
 
 // pixel position of a view-space point, through the same projection the depth was made with

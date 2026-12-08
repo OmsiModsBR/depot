@@ -171,13 +171,12 @@ impl Renderer {
         let sky_shader = &builders.sky.module;
         let presenter = Presenter::new(&device, format, msaa);
         let gl = GL_BACKEND.load(std::sync::atomic::Ordering::Relaxed);
-        // (Enhanced's own: GTAO reaching up to 4 m and the sky occlusion map, spec 009 US3)
+        // (Enhanced's own: the contact occlusion with the sky occlusion map, spec 009 US3)
         let ssao = ao_pipelines(
             &device,
             gl,
-            (path == ShadingPath::Hdr).then(|| crate::passes::Gtao {
-                text: crate::modes::enhanced::gtao_text(),
-                radius: GTAO_RADIUS,
+            (path == ShadingPath::Hdr).then(|| crate::passes::SkyMapAo {
+                text: crate::modes::enhanced::sky_map_ao_text(),
                 sky_map: crate::passes::SkyMapParts {
                     shader: &shader,
                     shadow_layout: &shadows.shadow_layout,
@@ -283,10 +282,3 @@ impl Renderer {
         }
     }
 }
-
-/// Enhanced's ambient occlusion reach (m), the same at any distance from the camera. The depth
-/// picture shows only the front of things, so whatever stands within the reach in front of a
-/// surface counts as a solid block: at 4 m a post three metres before a wall laid a dark band
-/// round its silhouette on the wall that moved with the camera. What lies further off, a
-/// shelter's roof over the pavement, is the sky occlusion map's (spec 009, R-11, R-13).
-const GTAO_RADIUS: f32 = 2.0;

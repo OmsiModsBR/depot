@@ -17,7 +17,7 @@ pub mod snow;
 
 pub use corona::CoronaBuilder;
 pub use corona::{additive, screen};
-pub use depth::{ao_pipelines, prepass_pipelines, Gtao, PrepassPipelines, SsaoPass};
+pub use depth::{ao_pipelines, prepass_pipelines, PrepassPipelines, SkyMapAo, SsaoPass};
 pub use draw::{
     batch_items, culls_back_faces, depth_only_material, depth_prepass_kind, effective_render_phase,
     encode_batches, encode_batches_filtered, horizontal_sort_distance, in_scope,
