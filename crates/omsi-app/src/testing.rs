@@ -685,6 +685,12 @@ pub mod storm {
 pub mod lightning {
     pub use crate::weather::lightning::*;
 }
+pub mod thunder {
+    pub use crate::weather::thunder::*;
+}
+pub mod thunder_sound {
+    pub use crate::weather::thunder_sound::*;
+}
 pub mod weather_setup {
     pub use crate::weather::weather_setup::*;
 

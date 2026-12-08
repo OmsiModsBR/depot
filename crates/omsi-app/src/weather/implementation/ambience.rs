@@ -8,6 +8,8 @@
 //! path link the passenger walks on (its `paths.cfg`). The wet-road hiss (`Sounds\WetLane_1.wav`, `WetLane_2.wav`) belongs to
 //! the vehicles and comes out of their own sound configurations once `StreetCond` is fed.
 
+use crate::weather::thunder_sound::{self, thunder_clip};
+use crate::weather::thunder::Thunder;
 use glam::DVec3;
 use omsi_audio::{AudioEngine, Clip, VoiceId, VoiceParams};
 use std::path::{Path, PathBuf};
@@ -30,6 +32,8 @@ pub struct Ambience {
     /// `Sounds\rain_outside.wav`, the rain in the open.
     rain: Option<Arc<Clip>>,
     rain_voice: Option<VoiceId>,
+    /// The thunder, made by Depot (`thunder_sound`): the rumbles, then the cracks.
+    thunder: Vec<Arc<Clip>>,
     /// `Sounds\Passengers\`, the step samples read from it as the packs name them, and
     /// what the sound configuration there says about a step (volume, `[3d]` range).
     step_dir: PathBuf,
@@ -51,6 +55,7 @@ impl Ambience {
         let mut a = Ambience {
             rain: None,
             rain_voice: None,
+            thunder: Vec::new(),
             step_dir: PathBuf::new(),
             steps: hashbrown::HashMap::new(),
             step_volume: 1.0,
@@ -63,6 +68,11 @@ impl Ambience {
             return a;
         }
         a.rain = engine.load_clip(&omsi_cfg::resolve_path(root, "Sounds\\rain_outside.wav"));
+        a.thunder = [false, true]
+            .into_iter()
+            .flat_map(|crack| (0..thunder_sound::VARIANTS).map(move |v| thunder_clip(crack, v)))
+            .map(Arc::new)
+            .collect();
         let dir = omsi_cfg::resolve_path(root, "Sounds\\Passengers");
         // (the configuration's own file is only a stand-in: TSoundPack plays the pack's)
         if let Ok(cfg) = omsi_vehicle::SoundCfg::load(&dir.join("sound.cfg")) {
@@ -148,6 +158,39 @@ impl Ambience {
             (None, false) => {}
         }
         self.last = format!("rain {gain:.2}");
+    }
+
+    /// Play thunder `t`, heard from no one direction - it rolls around the sky. Its loudness
+    /// and how much of its high tones the air left come with it; in a vehicle it is heard at
+    /// half through the bodywork and duller, as the rain is.
+    pub fn thunder(&mut self, engine: &AudioEngine, t: &Thunder, inside: bool) {
+        if !engine.enabled || self.thunder.is_empty() {
+            return;
+        }
+        let variants = thunder_sound::VARIANTS as usize;
+        let pick = t.is_crack() as usize * variants + t.seed as usize % variants;
+        let Some(clip) = self.thunder.get(pick).cloned() else {
+            return;
+        };
+        let lowpass = t.lowpass_hz();
+        let params = VoiceParams {
+            gain: t.gain() * if inside { 0.5 } else { 1.0 },
+            // (a little higher or lower each time, so that two thunders of one clip differ)
+            pitch: 0.9 + 0.2 * ((t.seed >> 8) % 256) as f32 / 255.0,
+            looping: false,
+            position: None,
+            doppler: false,
+            range: 1.0,
+            lowpass_hz: if inside { lowpass.min(400.0) } else { lowpass },
+            important: false,
+        };
+        engine.play(clip, params);
+        self.last = format!(
+            "thunder {} {:.0} m gain {:.2}",
+            if t.is_crack() { "crack" } else { "rumble" },
+            t.distance,
+            params.gain
+        );
     }
 
     /// Footsteps. A step is a 3D one-shot at the foot, with the `[3d]` range of the

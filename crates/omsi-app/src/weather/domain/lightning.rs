@@ -178,4 +178,25 @@ impl Storm {
         }
         best.map(|(_, f)| f)
     }
+
+    /// Each flash of the near cell `c` begun in game time `from..to`, with where it is from
+    /// the camera (m, world x and y).
+    pub fn flashes_of(
+        &self,
+        c: &NearCell,
+        from: f64,
+        to: f64,
+        mut each: impl FnMut(Flash, [f64; 2]),
+    ) {
+        let first = (from / WINDOW).floor() as i64;
+        let last = (to / WINDOW).floor() as i64;
+        for w in first..=last {
+            let Some(f) = flash_in(self.seed, c.slot, &c.cell, self.base, c.presence, w) else {
+                continue;
+            };
+            if (from..to).contains(&f.start) {
+                each(f, [c.offset[0] + f.offset[0], c.offset[1] + f.offset[1]]);
+            }
+        }
+    }
 }

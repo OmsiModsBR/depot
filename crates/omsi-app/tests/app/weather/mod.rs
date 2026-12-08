@@ -6,6 +6,7 @@ mod metar_sync;
 mod puddles;
 mod rain;
 mod storm;
+mod thunder;
 mod weather_cycle;
 mod weather_model;
 mod weather_setup;
