@@ -18,10 +18,11 @@
 //!                            15     light thrown back per unit of mean sky irradiance (f32)
 //!                            16..18 where the sun on the vehicle is looked up: above its
 //!                                   roof (render-origin relative, f32)
-//!                            19     0
+//!                            19     how far each of the volume's moving parts stands open,
+//!                                   8 bits each (0..255), part 0 lowest
 //! ```
 
-use crate::lighting::vehicle_sky::domain::{SkyVolume, MARGIN};
+use crate::lighting::vehicle_sky::domain::{SkyVolume, MARGIN, MAX_PARTS};
 use glam::{DVec3, Mat4, Vec3};
 use std::sync::Arc;
 
@@ -32,10 +33,12 @@ pub const HEADER_WORDS: usize = 4;
 /// "No record" in the per-entry table.
 pub const NO_RECORD: u32 = u32::MAX;
 /// How strongly a vehicle's inside is shown darkened, as a power of the baked share (header
-/// word 3): half its stops. At the full share a seat in a city bus under an overcast sky
-/// stood at an eighth of the street's light, the bus as if under a closed roof by day; the
-/// eye in a saloon is adapted to it, not to the street outside (`OMSI_VEHICLE_SKY_STRENGTH`).
-pub const DARKENING: f32 = 0.5;
+/// word 3): 0.15, about a seventh of its stops. At the full share a seat in a city bus under
+/// an overcast sky stood at an eighth of the street's light, the bus as if under a closed roof
+/// by day, and at half its stops the inside still looked far darker than photographs of real
+/// buses in the game (Zane, 2026-12-07, who found 0.15 matched them); the eye in a saloon is
+/// adapted to it, not to the street outside (`OMSI_VEHICLE_SKY_STRENGTH`).
+pub const DARKENING: f32 = 0.15;
 
 /// The strength the shaders show the volumes at.
 fn darkening() -> f32 {
@@ -59,6 +62,9 @@ struct Record {
     ty: usize,
     origin: DVec3,
     rotation: Mat4,
+    /// How far each of the volume's moving parts stands open (0..1), in `SkyVolume::parts`
+    /// order.
+    open: [f32; MAX_PARTS],
 }
 
 /// See the module documentation.
@@ -111,6 +117,7 @@ impl VehicleSkyStore {
             ty,
             origin: DVec3::ZERO,
             rotation: Mat4::IDENTITY,
+            open: [0.0; MAX_PARTS],
         };
         Some(match self.records.iter().position(Option::is_none) {
             Some(i) => {
@@ -129,6 +136,29 @@ impl VehicleSkyStore {
         if let Some(Some(r)) = self.records.get_mut(rec as usize) {
             r.origin = origin;
             r.rotation = rotation;
+        }
+    }
+
+    /// The moving parts record `rec`'s volume holds the opening of (`SkyVolume::parts`).
+    pub fn parts(&self, rec: u32) -> &[u8] {
+        self.records
+            .get(rec as usize)
+            .and_then(|r| r.as_ref())
+            .and_then(|r| self.types.get(r.ty)?.as_ref())
+            .map_or(&[], |t| &t.volume.parts)
+    }
+
+    /// How far each of record `rec`'s moving parts stands open (0 closed, 1 fully), in the
+    /// order of `parts(rec)`.
+    pub fn set_open(&mut self, rec: u32, open: [f32; MAX_PARTS]) {
+        if let Some(Some(r)) = self.records.get_mut(rec as usize) {
+            r.open = open.map(|o| {
+                if o.is_finite() {
+                    o.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            });
         }
     }
 
@@ -243,5 +273,11 @@ fn record_words(r: &Record, t: &TypeSlot, ro: DVec3, sun: Vec3) -> [u32; RECORD_
     w[16] = probe.x.to_bits();
     w[17] = probe.y.to_bits();
     w[18] = probe.z.to_bits();
+    w[19] = r
+        .open
+        .iter()
+        .enumerate()
+        .map(|(k, o)| ((o * 255.0).round() as u32) << (8 * k))
+        .sum();
     w
 }

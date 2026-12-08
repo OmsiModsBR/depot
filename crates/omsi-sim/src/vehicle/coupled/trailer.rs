@@ -406,6 +406,11 @@ pub fn coupling_placement(
 }
 
 impl TrailerPart {
+    /// The meshes' animations (parallel to `ty.meshes`).
+    pub fn animators(&self) -> &[MeshAnimator] {
+        &self.animators
+    }
+
     /// Pitch (degrees, nose up), eased axle height and the track point it stands on (for
     /// the `OMSI_DEBUG_TRAILERS` trace).
     pub fn debug_pose(&self) -> (f32, Option<f64>, Option<DVec3>) {

@@ -137,13 +137,7 @@ impl MeshAnimator {
                 }
                 st.value = v;
             }
-            let local = match a.kind {
-                Some(AnimKind::Rot) => {
-                    Mat4::from_quat(Quat::from_rotation_x(-st.value.to_radians()))
-                }
-                Some(AnimKind::Trans) => Mat4::from_translation(Vec3::new(st.value, 0.0, 0.0)),
-                None => Mat4::IDENTITY,
-            };
+            let local = motion(a.kind, st.value);
             // The original multiplies its matrices the Direct3D way round (a row vector
             // times the matrix), so a mesh with several [newanim] blocks is transformed by
             // the first one first and the later ones act on the result; written with column
@@ -158,6 +152,39 @@ impl MeshAnimator {
         }
         m
     }
+
+    /// The mesh-space transform with every variable driving it at 0 (a door or a window
+    /// shut, as the vehicle stands when it is placed), the animations' offsets kept.
+    pub fn rest(&self) -> Mat4 {
+        self.anims.iter().fold(Mat4::IDENTITY, |m, (a, origin, _)| {
+            *origin * motion(a.kind, a.offset) * origin.inverse() * m
+        })
+    }
+
+    /// The variables that move the mesh by its own animations.
+    pub fn variables(&self) -> impl Iterator<Item = &str> {
+        self.anims
+            .iter()
+            .filter(|(a, _, _)| a.kind.is_some() && !a.variable.is_empty())
+            .map(|(a, _, _)| a.variable.as_str())
+    }
+}
+
+/// One animation's own movement at `value`: a turn about the origin frame's x axis (degrees)
+/// or a slide along it.
+fn motion(kind: Option<AnimKind>, value: f32) -> Mat4 {
+    match kind {
+        Some(AnimKind::Rot) => Mat4::from_quat(Quat::from_rotation_x(-value.to_radians())),
+        Some(AnimKind::Trans) => Mat4::from_translation(Vec3::new(value, 0.0, 0.0)),
+        None => Mat4::IDENTITY,
+    }
+}
+
+/// Every mesh's transform at rest (`MeshAnimator::rest`), its parents' applied.
+pub fn rest_transforms(animators: &[MeshAnimator]) -> Vec<Mat4> {
+    let mut out: Vec<Mat4> = animators.iter().map(MeshAnimator::rest).collect();
+    apply_parents(animators, &mut out);
+    out
 }
 
 /// `[animparent]`: a mesh hangs on the mesh whose `[mesh_ident]` it names and moves with
