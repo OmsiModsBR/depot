@@ -107,10 +107,12 @@ Renderer `crates/omsi-render/src/`, its tests `crates/omsi-render/tests/`; app
 
 ## Phase 6: User Story 3 - Scenery soft shade (P3)
 
-- [ ] T020 [US3] [ph 4] GTAO with bent normals at half resolution, radius up to 4 m, for Enhanced
-  only; Vanilla+ keeps SSAO (R-11).
-- [ ] T021 [US3] [ph 4] Enhanced ambient uses the GTAO bent normal the way the vehicle volume's is
-  used; GPU test of a shelter (SC-008).
+- [x] T020 [US3] [ph 4] Sky occlusion map round the camera (tops and undersides drawn from
+  above) and a sky grid worked out from it on each redraw; Enhanced only, Vanilla+ keeps SSAO
+  (R-11, R-13). GTAO was tried and dropped by the maintainer (R-13 outcome).
+- [x] T021 [US3] [ph 4] Enhanced AO = contact SSAO (the `ssao` setting) times the grid's open
+  sky (follows the shadows setting); AO at full resolution; GPU tests of a shelter (SC-008),
+  with SSAO off, and a cost bench.
 - [ ] T022 [US3] [ph 4] Performance measured and justified (principle VII); quickstart Q8; PR.
 
 ## Phase 7: Polish
