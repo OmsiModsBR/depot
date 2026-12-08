@@ -443,7 +443,10 @@ impl Renderer {
                     };
                     ranges.push((kind, ri as u32, *slot, mat_id, mat.look));
                 }
-                if inst.roof.is_none()
+                // (no vehicle: the map is kept for many pictures, and a car that had passed
+                // left its shade on the road and the walls until the next one, then it
+                // vanished - a black blotch that came and went)
+                if !inst.vehicle
                     && !inst.human
                     && !(m.bounds_radius > 0.0 && m.bounds_radius < 0.1)
                     && in_sky_map(c, r)
