@@ -14,7 +14,8 @@ fn volume() -> Arc<SkyVolume> {
         origin: Vec3::ZERO,
         cell: 0.2,
         dims: [1, 1, 1],
-        cells: vec![0, 0, 0],
+        // one cell of four words (visibility, direction, moving parts, clear-glass visibility)
+        cells: vec![0; 4],
         bounce: BounceModel::none(),
         parts: Vec::new(),
     })
