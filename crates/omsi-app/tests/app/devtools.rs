@@ -346,15 +346,22 @@ fn choosing_an_object_shows_its_variables_and_a_lost_one_gives_way_to_the_player
     assert!(rows[0].chosen && !rows[1].chosen);
     assert_eq!(rows[1].label, "AI vehicle: Golf/golf.ovh");
     assert_eq!(rows[1].distance, "20 m");
-    t.apply(DevEvent::Select(1));
+    t.apply(DevEvent::Select(Target::Traffic(7)));
     assert_eq!(t.target, Target::Traffic(7));
     assert_eq!(t.tab, Tab::Variables);
     assert_eq!(
         t.frame(0.0).panel.unwrap().title,
         "AI vehicle: Golf/golf.ovh"
     );
-    // (a place the list does not have chooses nothing)
-    t.apply(DevEvent::Select(40));
+    // (an object the list does not have chooses nothing)
+    t.apply(DevEvent::Select(Target::Traffic(40)));
+    assert_eq!(t.target, Target::Traffic(7));
+    // the list made again in another order between the click and its turn: the object
+    // clicked is chosen, not the one that took its line
+    t.targets.reverse();
+    t.apply(DevEvent::Select(Target::Player));
+    assert_eq!(t.target, Target::Player);
+    t.apply(DevEvent::Select(Target::Traffic(7)));
     assert_eq!(t.target, Target::Traffic(7));
     t.target_lost();
     assert_eq!(t.target, Target::Player);
@@ -415,7 +422,10 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
     let panel = panel_rect(SIZE);
     // (the second line of the list: below the title and the pages' buttons)
     let second = Vec2::new(panel.center().x, panel.y + 12.0 + 92.0 + 28.0 + 13.0);
-    assert_eq!(click(&frame, second), [DevEvent::Select(1)]);
+    assert_eq!(
+        click(&frame, second),
+        [DevEvent::Select(Target::Traffic(3))]
+    );
 }
 
 /// A snapshot of the record holds what changed in the reading it is made from, or all of
@@ -463,6 +473,48 @@ fn a_record_s_snapshot_holds_what_changed() {
         |_| String::new(),
     );
     assert!(snapshot(&s, 12, 0.7, 3.0, false).vars.is_empty());
+}
+
+/// What a reading holds that was not written (the game stood still) is in the next
+/// snapshot, and another vehicle under the same choice (the player changed buses) gets its
+/// own line and all its values.
+#[test]
+fn a_record_loses_nothing_over_a_pause_or_a_change_of_vehicle() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_pause_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    let none = |_: usize| String::new();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, none);
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+        .unwrap();
+    // paused: `a` changes in a reading that is not written
+    s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 2.0, none);
+    rec.stood_still();
+    // running again, nothing changes in this reading
+    s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 3.0, none);
+    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1, 3.0)
+        .unwrap();
+    // the player sits in another bus: the reading starts afresh
+    let other = strings(&["x"]);
+    s.take(&reading(2, &other, &[4.0], &[], &[]), 4.0, none);
+    rec.another_object();
+    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2, 4.0)
+        .unwrap();
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 6, "{text}");
+    assert_eq!(lines[3]["vars"]["a"], 7.0, "{text}");
+    assert_eq!(lines[3]["vars"]["b"], 2.0, "{text}");
+    assert_eq!(lines[4]["t"], "obj", "{text}");
+    assert_eq!(lines[5]["vars"]["x"], 4.0, "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A record is a file of JSON lines: its header, the object watched with all its values,
