@@ -54,6 +54,13 @@ stiffness of springs and anti-roll bars, roll gradient); Dixon, *The Shock Absor
 Wiley 2007 (rebound to bump damping ratio); Cebon, *Handbook of Vehicle-Road Interaction*, 1999.
 `/speckit-plan` research confirms the default values against these and bus data.
 
+## Clarifications
+
+### Session 2026-12-09
+
+- Q: May the damper pull the body down in a fast extension? → A: only on axles with the rebound
+  entry; files without it stay as today (FR-006).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A leaf-sprung bus sways as a real one does (Priority: P1)
@@ -177,10 +184,10 @@ values against the engine's (User Stories 1 and 2) and save.
 - **FR-005**: An optional per-axle `.bus` entry MUST set the share of the damping that acts in
   rebound (extension); `achse_daempfer` stays the mean of bump and rebound, so the average damping
   the calculator sets is unchanged. Without the entry the damper is the same both ways.
-- **FR-006**: [NEEDS CLARIFICATION: may the damper pull the body down in a fast extension (today
-  the strut's force never drops below zero, which cuts the rebound damping)? A: only on axles with
-  the rebound entry of FR-005; B: on every axle under Project Depot Physics, moving today's traces;
-  C: not changed.]
+- **FR-006**: On an axle with the rebound entry of FR-005, the damper MUST be able to pull the
+  body down in a fast extension: the strut's spring part keeps today's limits, its damping part
+  may take the strut's force below zero. On an axle without the entry the strut's force keeps
+  today's limit at zero.
 - **FR-007**: [NEEDS CLARIFICATION: on an axle that has `achse_suspension` but none of the new
   entries, which values apply? A: today's behaviour (the new entries only act when present, as spec
   008's type entry did); B: defaults by suspension type (leaf, air, mixed, coil), so files already

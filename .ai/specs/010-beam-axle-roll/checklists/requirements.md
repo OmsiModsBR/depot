@@ -31,8 +31,8 @@
 
 ## Notes
 
-- Two clarifications open: FR-006 (may the damper pull the body down) and FR-007 (defaults for
-  axles that already have `achse_suspension`). Both go to the maintainer before `/speckit-plan`.
+- FR-006 clarified 2026-12-09 (the damper pulls only with the rebound entry). One clarification
+  open: FR-007 (defaults for axles that already have `achse_suspension`).
 - The roll targets (roll per g, roll frequency, overshoot bound) and the defaults by type are left
   to `/speckit-plan` research on purpose, as spec 008 did with its defaults; SC-002 and SC-003 cite
   them.
