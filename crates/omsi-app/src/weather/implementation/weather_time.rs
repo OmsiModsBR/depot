@@ -1,7 +1,7 @@
 //! Changing the weather (by hand, the cycle, METAR) and the clock (real-time sync, jumps).
 
 use crate::core::app::App;
-use crate::weather::weather_setup::load_weather;
+use crate::weather::weather_setup::{load_weather, CustomWeather};
 
 impl App {
     /// Change the weather in force by hand: `f` changes a copy of it, which takes the place of
@@ -201,6 +201,14 @@ impl App {
             let c = &self.clock;
             let time = crate::weather::storm::storm_time(c.year, c.day_of_year, c.time);
             self.storm.advance(w, time, secs);
+            // (a storm set by hand stands over the camera, to be seen at once)
+            let by_hand = CustomWeather::parse(&w.path.to_string_lossy()).is_some();
+            if let Some(cam) = self.camera.as_ref().filter(|_| by_hand) {
+                if !self.storm.is_anchored() {
+                    let camera = [cam.position.x, cam.position.y];
+                    self.storm.anchor_over(time, camera, self.cloud_drift);
+                }
+            }
             let here = self
                 .camera
                 .as_ref()
@@ -211,6 +219,7 @@ impl App {
                     drift: self.cloud_drift,
                 });
             self.precip = crate::weather::weather_setup::precip_here(w, here);
+            self.hear_thunder(time);
         }
         let follows = self.is_lan_client();
         if follows || self.weather_blend.is_some() {
@@ -511,5 +520,24 @@ impl App {
             let day_time = t.day_time;
             s.restart(w, t, r, scene, day_time);
         }
+    }
+
+    /// Take in the storm's flashes since the last tick and play the thunders now due: as
+    /// outside sounds, duller in a vehicle. Without sound, or with the clouds off, none.
+    fn hear_thunder(&mut self, time: f64) {
+        let Some(cam) = self.camera.as_ref() else {
+            return;
+        };
+        let camera = [cam.position.x, cam.position.y, cam.position.z];
+        let clouds = crate::core::startup::CLOUDS.load(std::sync::atomic::Ordering::Relaxed);
+        let audible = clouds
+            && self.ambience.is_some()
+            && self.audio.as_ref().is_some_and(|a| a.enabled);
+        self.thunders.listen(&self.storm, time, camera, self.cloud_drift, audible);
+        let (Some(amb), Some(audio)) = (self.ambience.as_mut(), self.audio.as_ref()) else {
+            return;
+        };
+        let inside = self.in_cab;
+        self.thunders.take_due(time, |t| amb.thunder(audio, &t, inside));
     }
 }

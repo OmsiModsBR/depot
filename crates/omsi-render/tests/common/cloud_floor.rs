@@ -3,11 +3,16 @@
 
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use omsi_geometry::MeshData;
-use omsi_render::{AlphaMode, RenderOptions, Renderer, Scene};
+use omsi_render::{AlphaMode, RenderOptions, Renderer, Scene, ShadingPath};
 use omsi_texture::Image;
 
 /// The renderer and its scene (needs a graphics adapter).
 pub fn cloud_floor() -> (Renderer, Scene) {
+    cloud_floor_on(ShadingPath::Hdr)
+}
+
+/// `cloud_floor` with the renderer built for the graphics path `path`.
+pub fn cloud_floor_on(path: ShadingPath) -> (Renderer, Scene) {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let renderer = pollster::block_on(Renderer::new_with(
@@ -19,6 +24,7 @@ pub fn cloud_floor() -> (Renderer, Scene) {
             ssao: false,
             fxaa: false,
             render_scale: 1.0,
+            path,
             ..Default::default()
         },
     ))

@@ -2,6 +2,7 @@
 
 use crate::core::cli::Args;
 use crate::core::startup::{CLOUDS, FAIR_CLOUDS, STORM_CLOUDS};
+use crate::weather::lightning::{FlashKind, LitFlash};
 use crate::weather::storm::{NearCell, Storm, MAX_CELLS, NEAR};
 use crate::world::lights;
 use crate::world::scene;
@@ -472,13 +473,14 @@ pub fn cloud_drift_step(d: &mut [f64; 2], w: &omsi_content::weather::Weather, se
 
 /// What the renderer gets of the storm this frame (`Lighting::storm`): its cells within 60
 /// km of the camera (world position, m), nearest first, their anvils leaning downwind;
-/// whether `graphics` draws them (`storm_drawn`). `None` when the weather is no storm or the
+/// whether `graphics` draws them (`storm_drawn`); the flash lit now, which lights the scene
+/// in every mode (FR-014). `None` when the weather is no storm or the
 /// clouds are off.
 pub fn storm_light(
     storm: &Storm,
     w: &omsi_content::weather::Weather,
     time: f64,
-    camera: [f64; 2],
+    camera: [f64; 3],
     cloud_drift: [f64; 2],
     graphics: omsi_cfg::GraphicsMode,
 ) -> Option<omsi_render::StormLight> {
@@ -486,11 +488,15 @@ pub fn storm_light(
         return None;
     }
     let mut near = [NearCell::default(); MAX_CELLS];
-    let n = storm.cells_near(time, camera, cloud_drift, NEAR, &mut near);
+    let ground = [camera[0], camera[1]];
+    let n = storm.cells_near(time, ground, cloud_drift, NEAR, &mut near);
     let lean = downwind(w).map(|v| v as f32);
     let mut light = omsi_render::StormLight {
         count: n as u8,
         drawn: storm_drawn(graphics),
+        flash: storm
+            .flash_now(time, ground, cloud_drift)
+            .map(|f| flash_light(&f, storm.base, camera[2])),
         ..Default::default()
     };
     for (out, c) in light.cells.iter_mut().zip(&near[..n]) {
@@ -504,6 +510,39 @@ pub fn storm_light(
         };
     }
     Some(light)
+}
+
+/// The peak luminous intensity (cd) of a bolt to the ground, and of a flash inside the cloud
+/// as it comes out of it (the cloud spreads and dims it): a bolt 1 km off lights the street
+/// with some 4000 lux, one 10 km off with 40.
+const BOLT_CANDELA: f64 = 4.0e9;
+const IN_CLOUD_CANDELA: f64 = 1.2e9;
+
+/// What the renderer gets of a flash lit now, for a camera `camera_z` m above the map's height
+/// zero under a cloud base `base` m high: where it is from the camera, and the light it throws
+/// on it (`FlashLight`). A bolt's light comes from all its channel, from the ground up to the
+/// base: it falls from the channel's middle (from its foot it would only graze the street).
+fn flash_light(f: &LitFlash, base: f32, camera_z: f64) -> omsi_render::FlashLight {
+    let point = [f.offset[0], f.offset[1], f.flash.height as f64 - camera_z];
+    let d = (point[0] * point[0] + point[1] * point[1] + point[2] * point[2]).sqrt();
+    let to_ground = f.flash.kind == FlashKind::ToGround;
+    let (candela, from) = if to_ground {
+        let middle = 0.5 * (f.flash.height + base) as f64 - camera_z;
+        (BOLT_CANDELA, [point[0], point[1], middle])
+    } else {
+        (IN_CLOUD_CANDELA, point)
+    };
+    // (lux over 10 000: the renderer's units; never nearer than 300 m, inside the shaft)
+    let irradiance = candela * f.level as f64 / d.max(300.0).powi(2) / 10_000.0;
+    let length = (from[0] * from[0] + from[1] * from[1] + from[2] * from[2]).sqrt();
+    let unit = |v: f64| (v / length.max(1.0)) as f32;
+    omsi_render::FlashLight {
+        dir: [unit(from[0]), unit(from[1]), unit(from[2])],
+        irradiance: irradiance as f32,
+        point: point.map(|v| v as f32),
+        to_ground,
+        seed: f.flash.seed,
+    }
 }
 
 /// Where the wind blows to, a unit vector in world x and y (zero in no wind): the clouds

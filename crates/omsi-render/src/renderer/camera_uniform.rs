@@ -233,6 +233,15 @@ impl Renderer {
                 0.0,
             ],
             sky_map_view_proj: sky_map.unwrap_or(Mat4::IDENTITY).to_cols_array_2d(),
+            flash: lighting
+                .storm
+                .and_then(|s| s.flash)
+                // (Enhanced lights the scene with it itself, in its own units)
+                .filter(|f| !own_shading && f.dir.iter().all(|v| v.is_finite()))
+                .map_or([0.0; 4], |f| {
+                    let [x, y, z] = f.dir;
+                    [x, y, z, crate::sky::flash_classic(f.irradiance)]
+                }),
         }
     }
 }

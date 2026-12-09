@@ -312,3 +312,67 @@ fn the_weathers_own_precipitation_is_read_only_through_precip_here() {
         "precip_of is read outside precip_here"
     );
 }
+
+/// A storm set by hand stands over the camera at once: slot 0's cell grown over it, raining
+/// on it, wherever the camera is and however far the clouds drifted; it then lives out its
+/// life where it stands, and the slot's own cells give way to it without one popping up.
+#[test]
+fn a_storm_set_by_hand_stands_grown_over_the_camera() {
+    let w = Weather {
+        precip: vec![1.0, 200.0, 0.0, 0.0, 0.0],
+        ..storm_weather(Some(2))
+    };
+    let time = 4.0 * DAY + 1234.0;
+    let camera = [-81_234.5, 250_321.0];
+    let drift = [3.7, -12.2];
+    let mut s = Storm::default();
+    s.advance(&w, time, 0.0);
+    assert!(!s.is_anchored());
+    s.anchor_over(time, camera, drift);
+    assert!(s.is_anchored());
+    let mut near = [NearCell::default(); MAX_CELLS];
+    let n = s.cells_near(time, camera, drift, NEAR, &mut near);
+    assert!(n >= 1);
+    assert_eq!(near[0].slot, 0);
+    assert!(
+        near[0].distance < 1.0,
+        "over the camera: {}",
+        near[0].distance
+    );
+    assert_eq!(near[0].strength, 1.0, "grown at once");
+    let lean = w.clouds.1 as f64 * SHAFT_LEAN;
+    let wind = downwind(&w);
+    let foot = [camera[0] + wind[0] * lean, camera[1] + wind[1] * lean];
+    assert_eq!(s.precip_share(time, foot, drift, wind), 1.0);
+    // it stays, grown, as the storm goes on (the same weather), drifting with the clouds
+    let a = s.cells[0];
+    let mut t = time;
+    let mut last = 1.0;
+    while t < a.born + a.life as f64 + 2.0 * 3600.0 {
+        t += 1.0;
+        s.advance(&w, t, 1.0);
+        let strength = s.cells[0].strength(t);
+        if t < a.born + 0.75 * a.life as f64 {
+            assert_eq!(s.cells[0], a, "slot 0 keeps the cell over the camera");
+            assert_eq!(strength, 1.0);
+        }
+        assert!(
+            (strength - last).abs() < 0.02,
+            "slot 0 never jumps: {last} -> {strength} at {t}"
+        );
+        last = strength;
+    }
+    assert_ne!(s.cells[0], a, "the slot's next cell came, elsewhere");
+    // another weather: the storm is not over the camera until it is set there again
+    let mut other = w.clone();
+    other.path = "Weather/Other.owt".into();
+    s.advance(&other, t + 10.0, 10.0);
+    assert!(!s.is_anchored());
+    // a weather without a storm: nothing to set
+    let mut fair = w.clone();
+    fair.clouds.0 = "Cumulus 2".into();
+    let mut f = Storm::default();
+    f.advance(&fair, time, 0.0);
+    f.anchor_over(time, camera, drift);
+    assert!(!f.is_anchored());
+}

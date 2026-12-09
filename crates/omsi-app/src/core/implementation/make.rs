@@ -386,6 +386,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         precip: (0, 0.0),
         cloud_drift: [0.0; 2],
         storm: Default::default(),
+        thunders: Default::default(),
         menu_edit: None,
         menu_edit_icao: false,
         swap_pending: false,

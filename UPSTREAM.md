@@ -54,6 +54,10 @@ not a configuration imposed on users cloning the repository.
 | The game opens on the monitor the launcher is on | pull request #13 | An issue reported to openOMSI | Independent implementation |
 | An open door wins over a shut button door when passengers board | `3ec96874` | Same change as openOMSI `3bebe136`, MIT | Written in Depot, with a new test |
 
+Sounds made by Depot: the thunder of a `Cumulonimbus` storm is synthesized by Depot's own code
+(`crates/omsi-app/src/weather/implementation/thunder_sound.rs`) when the game starts; no recording is
+shipped or taken from anywhere.
+
 Verification:
 
 ```sh

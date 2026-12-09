@@ -353,6 +353,8 @@ pub(crate) struct App {
     pub(crate) cloud_drift: [f64; 2],
     /// The storm's cells (a `Cumulonimbus` weather), moved on frame by frame.
     pub(crate) storm: crate::weather::storm::Storm,
+    /// The storm's thunders still to be heard (spec 006, FR-015).
+    pub(crate) thunders: crate::weather::thunder::ThunderQueue,
     /// The precipitation where the camera is (`weather_setup::precip_here`): kind, rate.
     pub(crate) precip: (i32, f32),
     /// A change of weather coming in (see `weather_cycle`).

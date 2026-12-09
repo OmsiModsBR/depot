@@ -88,3 +88,73 @@ pub fn walker_target(base: usize, crowd: f32, curve: f32, pool: usize) -> usize 
     let want = (base as f32 * crowd * curve.max(0.0)).round() as usize;
     want.min(pool / 2)
 }
+
+/// How far back up the road (m) an arrival looks for a place nobody sees.
+pub const ARRIVAL_SEARCH: f32 = 1000.0;
+/// The step (m) by which an arrival goes back up the road.
+pub const ARRIVAL_STEP: f32 = 20.0;
+
+/// Where a lane's arrival comes onto the road (see [`arrival_spot`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ArrivalSpot {
+    /// In a player's range, at `(lane, s)`, where nobody sees it appear.
+    Road(usize, f32),
+    /// Out of every player's range, at `(lane, s)`: it comes as a car asleep that drives
+    /// in unseen.
+    Asleep(usize, f32),
+    /// Every place back to where the network starts is in sight: not now.
+    Nowhere,
+}
+
+/// Where an arrival due at `(lane, s)` comes onto the road without anybody seeing it
+/// appear: there if nobody sees the place, else the first place back up the road (the way
+/// the traffic comes, from lane to lane through `net.prev`) that is out of sight or out of
+/// range, at most [`ARRIVAL_SEARCH`] back. A car that would have popped up in front of the
+/// player comes from behind the corner, the building or the edge of the view instead; only
+/// where the road back to the network's own start is in sight all the way does it wait.
+/// `in_range` says whether a place is within a player's range, `seen` whether a car there
+/// would be seen appearing; `pick` chooses between the lanes that lead into one.
+pub fn arrival_spot(
+    net: &omsi_sim::traffic::Network,
+    lane: usize,
+    s: f32,
+    in_range: impl Fn(glam::DVec3) -> bool,
+    seen: impl Fn(glam::DVec3) -> bool,
+    mut pick: u64,
+) -> ArrivalSpot {
+    let (mut lane, mut s, mut back) = (lane, s, 0.0f32);
+    let mut start = false;
+    loop {
+        let p = net.lanes[lane].at(s).0;
+        if !in_range(p) {
+            return ArrivalSpot::Asleep(lane, s);
+        }
+        if !seen(p) {
+            return ArrivalSpot::Road(lane, s);
+        }
+        if start || back >= ARRIVAL_SEARCH {
+            return ArrivalSpot::Nowhere;
+        }
+        back += ARRIVAL_STEP;
+        s -= ARRIVAL_STEP;
+        while s < 0.0 {
+            let kind = net.lanes[lane].kind;
+            let feeders: Vec<usize> = net
+                .prev
+                .get(lane)
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|&f| net.lanes[f].kind == kind && !net.lanes[f].no_cars)
+                .collect();
+            if feeders.is_empty() {
+                // (the start of the network itself, the last place to look)
+                (s, start) = (1.0f32.min(net.lanes[lane].length() * 0.1), true);
+                break;
+            }
+            lane = feeders[(pick % feeders.len() as u64) as usize];
+            pick = pick.rotate_left(17) ^ 0x9E37_79B9_7F4A_7C15;
+            s += net.lanes[lane].length();
+        }
+    }
+}

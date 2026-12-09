@@ -72,6 +72,9 @@ pub struct CameraUniform {
     /// The sky occlusion map (Enhanced, spec 009 US3): render-origin relative world to the
     /// map's top-down orthographic box around the camera (`passes::sky_map`).
     pub sky_map_view_proj: [[f32; 4]; 4],
+    /// A lightning flash's light on the scene in Vanilla+ (`sky/flash.rs`): xyz towards it
+    /// (world), w what a surface facing it gets on the scale of the sun at noon (0: none).
+    pub flash: [f32; 4],
 }
 
 #[derive(Debug, Clone, Copy)]

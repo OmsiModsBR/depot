@@ -1,3 +1,4 @@
+mod arrival_out_of_sight;
 mod bicycle_cap;
 mod classic_ai;
 mod emergency_way;
@@ -9,6 +10,7 @@ mod junction_throughput;
 mod lane_permission;
 mod oncoming_curve;
 mod parked_lane;
+mod pass_player_at_red;
 mod signal_entry;
 mod spawn_density;
 mod way_user;

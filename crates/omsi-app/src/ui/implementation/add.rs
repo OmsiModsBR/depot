@@ -117,8 +117,7 @@ impl App {
             && self.new_ui.report.is_none()
             && self.game_menu.is_none()
             && self.menu.is_none()
-            && !self.vr_active()
-            && !self.settings.triple_screen()
+            && self.alt_bar_available()
     }
 
     /// Open the window (the Alt bar's "Add vehicle"), with the vehicles the place list has.
