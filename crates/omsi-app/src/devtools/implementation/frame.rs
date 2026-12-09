@@ -76,7 +76,13 @@ impl App {
     /// not started in developer mode).
     pub(crate) fn dev_frame(&self) -> Option<DevFrame> {
         let now = self.started.elapsed().as_secs_f64();
-        self.devtools.as_ref().map(|d| d.frame(now))
+        let mut frame = self.devtools.as_ref().map(|d| d.frame(now))?;
+        // (the Esc menu and its pages have the mouse while they show: the panel would lie
+        // over them and take no click, so only the badge stays)
+        if self.game_menu.is_some() {
+            frame.panel = None;
+        }
+        Some(frame)
     }
 
     /// The picture's size and the cursor in the interface's units, where the tools are
@@ -265,9 +271,20 @@ impl App {
         }
         let names = tools.sample.names.clone();
         let read = self.dev_read(tools.target, &mut tools.sample, now);
-        if !names.is_empty() && !std::sync::Arc::ptr_eq(&names, &tools.sample.names) {
+        // (the reading started afresh: the player sits in another vehicle, or in one now)
+        let afresh = !std::sync::Arc::ptr_eq(&names, &tools.sample.names)
+            && !(names.is_empty() && tools.sample.names.is_empty());
+        if afresh && !names.is_empty() {
             // (the lines are another vehicle's variables now)
             tools.reading_afresh();
+        }
+        if let Some(recording) = tools.recording.as_mut() {
+            if afresh {
+                recording.another_object();
+            }
+            if self.paused {
+                recording.stood_still();
+            }
         }
         if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)

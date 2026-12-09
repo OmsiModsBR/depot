@@ -82,6 +82,19 @@ impl Recording {
         self.record.commands()
     }
 
+    /// The lines that follow are of another object although the inspector's choice is the
+    /// same (the player's vehicle is another one now): it gets its line, and its values
+    /// are written whole.
+    pub fn another_object(&mut self) {
+        self.target = None;
+    }
+
+    /// A reading was taken and not written (the game stands still): what changed in it
+    /// would be in no snapshot, so the next one holds every value.
+    pub fn stood_still(&mut self) {
+        self.whole = false;
+    }
+
     /// Whether the record reached its size limit: it takes no more lines.
     pub fn full(&self) -> bool {
         self.record.truncated()

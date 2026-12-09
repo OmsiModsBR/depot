@@ -34,6 +34,9 @@ What holds in both cases:
   game's picture, and a line in `game.log`.
 - **Vanilla (DirectX 9) draws no developer tools**, the badge included. A game started in
   developer mode there logs that and runs as usual; choose Vanilla+ to use the tools.
+- **Another launcher** (`OMSI_LAUNCHER=<program>`) is a program with a command line of its
+  own: `depot --dev` opens it without handing the mode on, and logs that. A game started
+  with `--dev` has the tools whoever started it.
 - The Settings section is listed with the Depot engine only; in OMSI 2 mode it is not shown.
 - Nothing is sent anywhere. There is no telemetry and no network listener.
 
@@ -62,7 +65,7 @@ What it does and does not do:
   Everything else stays the game's, the keys included.
 - The names shown are the content's own (its `varlist` files and the game's built-in lists).
   The values are the Depot's; they carry no claim about OMSI 2's internals.
-- While the Esc menu is open the panel does not take the mouse.
+- While the Esc menu is open the panel is not drawn (the badge stays) and takes no click.
 
 ## Changing a variable
 
@@ -125,7 +128,10 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 
 - **Record** starts a record of the chosen object; **Stop** ends it. It goes on with the
   panel closed (the badge reads "Developer mode · REC"), writes nothing while the game is
-  paused, and ends by itself with the game or at the size limit.
+  paused, and ends by itself with the game or at the size limit. The first snapshot after
+  a pause holds every variable again, so what changed while the game stood still is not
+  lost; when the player's vehicle becomes another one, that vehicle gets its own `obj`
+  line and all its values.
 - Recording only reads, as looking does: a recorded run in which no command was applied is
   still a 1:1 comparison run.
 - Today a record holds the script variables (numbers and strings). The `ev` lines and the
