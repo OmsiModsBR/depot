@@ -176,3 +176,26 @@ pub(in crate::physics) fn roll_centre_torque(
         0.0,
     )
 }
+
+/// The torque (body frame) of taking the bend's pull `pull` (N along the body's right), which
+/// rolls a holding body at `[cog]` in place of its tyres' hold, up to the beams' roll centres: each
+/// beam's share by its sides' load at rest (`roll_centre_torque` for the tyres' own forces). The
+/// beams add it to the side force their sides' next step takes.
+pub(in crate::physics) fn bend_pull_torque(
+    beams: &mut [BeamAxle],
+    wheels: &[RigidWheel],
+    pull: f32,
+) -> Vec3 {
+    let all: f32 = wheels.iter().map(|w| w.rest_load.max(0.0)).sum();
+    if all <= 0.0 {
+        return Vec3::ZERO;
+    }
+    let mut y = 0.0;
+    for beam in beams.iter_mut() {
+        let (l, r) = beam.sides;
+        let share = (wheels[l].rest_load.max(0.0) + wheels[r].rest_load.max(0.0)) / all;
+        beam.lateral += pull * share;
+        y += beam.roll_centre * pull * share;
+    }
+    Vec3::new(0.0, y, 0.0)
+}

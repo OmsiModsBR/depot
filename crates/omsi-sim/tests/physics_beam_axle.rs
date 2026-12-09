@@ -9,7 +9,7 @@ use omsi_vehicle::{SuspensionType, Vehicle};
 use support::ground::flat;
 use support::manoeuvre::{bend_and_let_go, hold_speed};
 use support::model::{build, launch, step, DT};
-use support::vehicles::v1_physical;
+use support::vehicles::{v1_physical, v2_tag_steer};
 
 /// The leaf-sprung V1 with physical inertia (calculator springs at 1.8 Hz, ζ 0.35).
 fn leaf() -> Vec<Vehicle> {
@@ -244,4 +244,39 @@ fn any_frame_rate_rolls_alike() {
         (end - reference).abs() < 0.05,
         "{end} deg against {reference} deg at 60 fps"
     );
+}
+
+/// Checks: D-11. A 6x2 bus with a steered tag axle and beam entries on every axle, at full lock
+/// below 10 km/h (its tyres held, the bend's pull rolling the body), leans steadily into the
+/// turn: the tyres' scrubbing forces, whose roll the hold leaves out, are not taken up to the roll
+/// centres (they rocked it by ±6°).
+#[test]
+fn a_steered_tag_bus_at_full_lock_leans_steadily() {
+    let mut defs = v2_tag_steer();
+    defs[0].moment_of_inertia = [190.0, 17.0, 188.0];
+    for a in defs[0].axles.iter_mut() {
+        a.suspension = Some(SuspensionType::Air);
+        a.roll.spring_track = Some(1.1);
+        a.roll.roll_centre = Some(0.7);
+        a.roll.antiroll = Some(200.0);
+        a.roll.rebound_share = Some(0.75);
+    }
+    for kmh in [5.0f32, 8.0] {
+        let v = kmh / 3.6;
+        let (mut bodies, joints) = build(&defs, Engine::Depot);
+        launch(&mut bodies, v);
+        let brakes = [vec![0.0; bodies[0].wheels().len()]];
+        let mut banks = Vec::new();
+        for i in 0..(12.0 / DT) as usize {
+            let steer = (i as f32 * DT / 1.5).min(1.0);
+            let torque = hold_speed(&bodies, v);
+            step(&mut bodies, &joints, &brakes, torque, steer);
+            banks.push(bodies[0].heading_pitch_bank().2);
+        }
+        let tail = &banks[(6.0 / DT) as usize..];
+        let (lo, hi) = tail
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(*x), h.max(*x)));
+        assert!(hi - lo < 0.05, "{kmh} km/h: bank {lo}..{hi} deg");
+    }
 }
