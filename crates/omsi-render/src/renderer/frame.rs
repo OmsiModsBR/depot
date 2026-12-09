@@ -101,7 +101,7 @@ pub struct DrawLists {
     pub list: Vec<u32>,
     /// Near, far, close, the street lamps', the panes of the transmission map, and the sky
     /// occlusion map's scenery.
-    pub shadow_batches: [Vec<Batch>; 6],
+    pub shadow_batches: [Vec<Batch>; crate::passes::shadow::SHADOW_LISTS],
     pub prepass_batches: Vec<Batch>,
     pub main_batches: Vec<Batch>,
     pub cab_batches: Vec<Batch>,
