@@ -6,8 +6,9 @@
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, Reading, Sample, Target, TargetInfo, RECENT_S,
 };
+pub use super::super::domain::record::{snapshot, Recording};
 pub use super::super::domain::tools::{
     Availability, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, BADGE,
-    FILTER_MAX,
+    BADGE_RECORDING, FILTER_MAX,
 };
 pub use super::super::implementation::draw::{badge_rect, panel_rect};

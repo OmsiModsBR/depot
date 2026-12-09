@@ -6,13 +6,14 @@ use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
 use glam::Vec2;
 use omsi_ui::paint::Align;
 use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
-use omsi_ui::widgets::{id_of, Ui};
+use omsi_ui::widgets::{id_of, ButtonKind, Ui};
 use omsi_ui::{Rect, Weight};
 
 /// How far the tools stand from the picture's edges.
 const MARGIN: f32 = 12.0;
 const BADGE_H: f32 = 18.0;
-const BADGE_W: f32 = 104.0;
+/// (room for the badge's longer text while a record is written)
+const BADGE_W: f32 = 136.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
 const PANEL_W: f32 = 380.0;
@@ -88,13 +89,28 @@ impl PanelFrame {
         let inner = r.inset(PAD);
         let rest = ui.heading(inner, "Developer mode", None);
         // (the chosen object's name is the content's own text)
-        ui.text_in_as_is(
-            &self.title,
-            Rect::new(rest.x, rest.y, rest.w, 22.0),
-            13.0,
-            Weight::Medium,
-            TEXT,
-        );
+        let (button, title) = Rect::new(rest.x, rest.y, rest.w, 22.0).cut_right(72.0);
+        ui.text_in_as_is(&self.title, title.pad(0.0, 0.0), 13.0, Weight::Medium, TEXT);
+        // the Record button: a run record of the chosen object starts or ends
+        let (label, kind) = if self.recording {
+            ("Stop", ButtonKind::Danger)
+        } else {
+            ("Record", ButtonKind::Normal)
+        };
+        if ui.button("dev-record", button, label, None, kind) {
+            events.push(DevEvent::ToggleRecord);
+        }
+        if let Some(note) = &self.record_note {
+            // (over the heading's line, at its right: the record's file name)
+            ui.text_as_is(
+                note,
+                Vec2::new(inner.right(), inner.y + 14.0),
+                11.0,
+                Weight::Regular,
+                if self.recording { WARN } else { TEXT_DIM },
+                Align::Right,
+            );
+        }
         let mut tab = self.tab.index();
         let tabs = Rect::new(rest.x, rest.y + 30.0, rest.w, 28.0);
         if ui.segmented("dev-tabs", tabs, &mut tab, &Tab::LABELS) {

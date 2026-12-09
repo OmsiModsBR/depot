@@ -2687,6 +2687,8 @@ dependencies = [
  "omsi-audio",
  "omsi-cfg",
  "omsi-content",
+ "omsi-devtools-proto",
+ "omsi-devtools-record",
  "omsi-geometry",
  "omsi-integrity",
  "omsi-launcher-core",

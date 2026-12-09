@@ -100,6 +100,8 @@ pub struct Sample {
     pub changed_at: Vec<f64>,
     /// The string variables: name and text.
     pub strings: Vec<(String, String)>,
+    /// When each string last changed, as `changed_at`.
+    pub str_changed_at: Vec<f64>,
 }
 
 impl Sample {
@@ -134,10 +136,12 @@ impl Sample {
             self.strings = (0..m)
                 .map(|i| (reading.str_names[i].clone(), reading.str_values[i].clone()))
                 .collect();
+            self.str_changed_at = vec![-1.0; m];
         } else {
             for (i, (_, text)) in self.strings.iter_mut().enumerate() {
                 if *text != reading.str_values[i] {
                     text.clone_from(&reading.str_values[i]);
+                    self.str_changed_at[i] = now;
                 }
             }
         }

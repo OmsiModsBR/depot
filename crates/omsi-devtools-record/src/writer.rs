@@ -1,6 +1,8 @@
 //! A record being written: the messages of one session as lines, up to the cap.
 
-use crate::line::{command_line, event_line, header_line, snapshot_line, TRUNCATED_LINE};
+use crate::line::{
+    command_line, event_line, header_line, object_line, snapshot_line, TRUNCATED_LINE,
+};
 use omsi_devtools_proto::{Hello, ToLauncher};
 use std::io::{Result, Write};
 use std::time::SystemTime;
@@ -56,6 +58,13 @@ impl<W: Write> RunRecord<W> {
             ToLauncher::Hello(_) | ToLauncher::Rejected { .. } => {}
         }
         Ok(())
+    }
+
+    /// Records which object the snapshots that follow are of, from the frame `frame` on:
+    /// `name` is the object as the tools show it. Written when a record starts and whenever
+    /// another object is chosen.
+    pub fn object(&mut self, frame: u64, name: &str) -> Result<()> {
+        self.line(&object_line(frame, name))
     }
 
     /// How many applied commands the record holds. A record with any is of a run the tool
