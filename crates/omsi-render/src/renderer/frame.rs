@@ -177,6 +177,12 @@ impl Renderer {
         }
         let encoders = self.encode_frame(scene, &f, &mut clock, &lists);
         self.submit_frame(&f, clock, &lists, encoders);
+        if crate::gpu::debug().sky_map_dump {
+            if let Some(m) = f.sky_map.filter(|m| m.redraw) {
+                let centre = scene.render_origin + m.centre.as_dvec3();
+                self.ssao.sky_map.dump(&self.device, &self.queue, centre);
+            }
+        }
         // the draw list's capacity serves the next picture
         self.scratch.list = lists.list;
     }

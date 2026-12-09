@@ -139,6 +139,9 @@ pub struct SkyMap {
     /// The sky grid as the AO pass reads it (a stand-in texel outside Enhanced).
     pub grid_view: wgpu::TextureView,
     map_view: wgpu::TextureView,
+    map_texture: wgpu::Texture,
+    /// The map's depths at its last dump (`OMSI_SKY_MAP_DUMP`).
+    last_dump: std::cell::RefCell<Vec<f32>>,
     pipelines: Option<(SkyMapPipelines, SkyGridPass)>,
     /// The world centre it was last drawn round and the pictures since.
     last: std::cell::Cell<Option<(DVec3, u32)>>,
@@ -163,7 +166,7 @@ impl SkyMap {
         } else {
             (2, 1)
         };
-        let view = target_2d(
+        let map_texture = target_2d(
             device,
             "sky occlusion map",
             wgpu::Extent3d {
@@ -173,9 +176,11 @@ impl SkyMap {
             },
             1,
             DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        )
-        .create_view(&Default::default());
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+        );
+        let view = map_texture.create_view(&Default::default());
         let (side, layers) = if parts.is_some() {
             (SKY_GRID, SKY_GRID_LAYERS)
         } else {
@@ -256,6 +261,8 @@ impl SkyMap {
         });
         Self {
             map_view: view,
+            map_texture,
+            last_dump: Default::default(),
             grid_view,
             pipelines,
             last: std::cell::Cell::new(None),
@@ -281,6 +288,108 @@ impl SkyMap {
             centre,
             redraw,
         })
+    }
+
+    /// Read the map back and log what it holds and what changed since the last drawing
+    /// (`OMSI_SKY_MAP_DUMP`, a diagnosis: it waits for the GPU). `centre`: the world centre.
+    pub fn dump(&self, device: &wgpu::Device, queue: &wgpu::Queue, centre: DVec3) {
+        if self.pipelines.is_none() {
+            return;
+        }
+        let bytes = match crate::output::read_texture(
+            device,
+            queue,
+            &self.map_texture,
+            wgpu::TextureAspect::DepthOnly,
+        ) {
+            Ok(b) => b,
+            Err(e) => {
+                log::warn!("sky map dump: {e}");
+                return;
+            }
+        };
+        let depths: Vec<f32> = bytemuck::cast_slice(&bytes).to_vec();
+        let n = SKY_MAP_TEXELS as usize;
+        let t = 2.0 * SKY_MAP_HALF / SKY_MAP_TEXELS as f32;
+        let (cz, d) = (centre.z as f32, SKY_MAP_HEIGHT);
+        // a texel's height (m) and its place round the centre (m, x east, y north)
+        let height = |k: usize, v: f32| {
+            if k == 0 {
+                cz + d * (1.0 - 2.0 * v)
+            } else {
+                cz - d * (1.0 - 2.0 * v)
+            }
+        };
+        let place = |col: usize, row: usize| {
+            (
+                (col as f32 + 0.5) * t - SKY_MAP_HALF,
+                SKY_MAP_HALF - (row as f32 + 0.5) * t,
+            )
+        };
+        let mut last = self.last_dump.borrow_mut();
+        for (k, half) in ["tops", "undersides"].iter().enumerate() {
+            let (mut solid, mut sum) = (0usize, 0.0f64);
+            let (mut changed, mut worst, mut worst_at) = (0usize, 0.0f32, (0.0, 0.0, 0.0, 0.0));
+            let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for row in 0..n {
+                for col in 0..n {
+                    let i = row * 2 * n + k * n + col;
+                    let v = depths[i];
+                    if v < 1.0 {
+                        solid += 1;
+                        sum += height(k, v) as f64;
+                    }
+                    let Some(&was) = last.get(i) else {
+                        continue;
+                    };
+                    if was != v {
+                        changed += 1;
+                        let (x, y) = place(col, row);
+                        bounds = [
+                            bounds[0].min(x),
+                            bounds[1].min(y),
+                            bounds[2].max(x),
+                            bounds[3].max(y),
+                        ];
+                        let (a, b) = (
+                            if was < 1.0 { height(k, was) } else { f32::NAN },
+                            if v < 1.0 { height(k, v) } else { f32::NAN },
+                        );
+                        let gap = if a.is_nan() || b.is_nan() {
+                            f32::INFINITY
+                        } else {
+                            (a - b).abs()
+                        };
+                        if gap > worst || worst == 0.0 {
+                            worst = gap;
+                            worst_at = (x, y, a, b);
+                        }
+                    }
+                }
+            }
+            let mean = if solid > 0 { sum / solid as f64 } else { 0.0 };
+            if changed == 0 {
+                log::info!(
+                    "sky map dump {half} round {centre:?}: {solid} texels drawn, mean height \
+                     {mean:.2} m; none changed since the last drawing"
+                );
+            } else {
+                log::info!(
+                    "sky map dump {half} round {centre:?}: {solid} texels drawn, mean height \
+                     {mean:.2} m; {changed} changed since the last drawing within x {:.1}..{:.1} \
+                     y {:.1}..{:.1} m, biggest at ({:.2}, {:.2}): {:.2} -> {:.2} m",
+                    bounds[0],
+                    bounds[2],
+                    bounds[1],
+                    bounds[3],
+                    worst_at.0,
+                    worst_at.1,
+                    worst_at.2,
+                    worst_at.3
+                );
+            }
+        }
+        *last = depths;
     }
 
     /// Draw the map (the tops in the left half, the undersides in the right), then work out
