@@ -182,7 +182,13 @@ impl Renderer {
                 let centre = scene.render_origin + m.centre.as_dvec3();
                 let b = &lists.shadow_batches[5];
                 log::info!(
-                    "sky map dump: {} batches, {} draws; uniform matrix {:?}, plan {:?}",
+                    "sky map dump: near {} far {} shadows {} lamps {} panes {}; {} batches, {} draws; \
+                     uniform matrix {:?}, plan {:?}",
+                    f.redraw_near,
+                    f.redraw_far,
+                    f.draw_shadows,
+                    f.lamp_shadows.len(),
+                    lists.shadow_batches[4].len(),
                     b.len(),
                     b.iter().map(|b| b.instances.len()).sum::<usize>(),
                     f.cu.sky_map_view_proj[3],
