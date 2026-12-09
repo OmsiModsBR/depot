@@ -64,6 +64,48 @@ pub fn sky_map_matrix(centre: Vec3) -> Mat4 {
     )
 }
 
+/// One step of the map's schedule: from where it was last drawn and the pictures since
+/// (`last`), the camera's world position and whether this is the leading view, the new
+/// `last` and the centre the picture reads the map round, with whether it is drawn anew.
+/// None for a view other than the leading one before the map was first drawn. `hold`: drawn
+/// again only when the camera has moved (`OMSI_SKY_MAP_HOLD`).
+pub fn sky_map_step(
+    last: Option<(DVec3, u32)>,
+    camera: DVec3,
+    lead: bool,
+    hold: bool,
+) -> Option<((DVec3, u32), (DVec3, bool))> {
+    let moved = last.is_none_or(|(c, _)| {
+        (camera.truncate() - c.truncate()).length() > SKY_MAP_MOVE
+            || (camera.z - c.z).abs() > SKY_MAP_MOVE
+    });
+    match last {
+        Some((c, frames)) if !lead => Some(((c, frames), (c, false))),
+        None if !lead => None,
+        // drawn again where it was: a camera that shakes by a few centimetres (on a bus
+        // idling) must not move the map by a texel or a metre between two drawings, or the
+        // shade on the scenery flips with each of them
+        Some((c, frames)) if !moved => {
+            if frames >= SKY_MAP_FRAMES && !hold {
+                Some(((c, 0), (c, true)))
+            } else {
+                Some(((c, frames + 1), (c, false)))
+            }
+        }
+        _ => {
+            // (on the texel grid: the scenery falls on the same texels from one drawing to
+            // the next, and the shading does not shimmer)
+            let t = 2.0 * SKY_MAP_HALF as f64 / SKY_MAP_TEXELS as f64;
+            let c = DVec3::new(
+                (camera.x / t).round() * t,
+                (camera.y / t).round() * t,
+                camera.z.round(),
+            );
+            Some(((c, 0), (c, true)))
+        }
+    }
+}
+
 /// One picture's use of the map.
 #[derive(Clone, Copy, Debug)]
 pub struct SkyMapPlan {
@@ -227,36 +269,12 @@ impl SkyMap {
         if !on || self.pipelines.is_none() {
             return None;
         }
-        let last = self.last.get();
-        let stale = last.is_none_or(|(c, frames)| {
-            (camera.truncate() - c.truncate()).length() > SKY_MAP_MOVE
-                || (camera.z - c.z).abs() > SKY_MAP_MOVE
-                || frames >= SKY_MAP_FRAMES
-        });
-        let (centre, redraw) = match last {
-            Some((c, frames)) if !(lead && stale) => {
-                if lead {
-                    self.last.set(Some((c, frames + 1)));
-                }
-                (c, false)
-            }
-            _ if !lead => return None,
-            _ => {
-                // (on the texel grid: the scenery falls on the same texels from one drawing
-                // to the next, and the shading does not shimmer)
-                let t = 2.0 * SKY_MAP_HALF as f64 / SKY_MAP_TEXELS as f64;
-                let c = DVec3::new(
-                    (camera.x / t).round() * t,
-                    (camera.y / t).round() * t,
-                    camera.z.round(),
-                );
-                self.last.set(Some((c, 0)));
-                if crate::gpu::debug().debug_draws {
-                    log::info!("sky map: redraw round {c:?} (camera {camera:?}, origin {ro:?})");
-                }
-                (c, true)
-            }
-        };
+        let hold = crate::gpu::debug().sky_map_hold;
+        let (last, (centre, redraw)) = sky_map_step(self.last.get(), camera, lead, hold)?;
+        self.last.set(Some(last));
+        if redraw && crate::gpu::debug().debug_draws {
+            log::info!("sky map: redraw round {centre:?} (camera {camera:?}, origin {ro:?})");
+        }
         let centre = (centre - ro).as_vec3();
         Some(SkyMapPlan {
             matrix: sky_map_matrix(centre),

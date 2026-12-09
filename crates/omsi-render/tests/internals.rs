@@ -1343,3 +1343,39 @@ fn mirror_carries_the_smoke_of_omsi_without_the_spray() {
     renderer.prepare_smoke(&mut scene, eye, false);
     assert_eq!((scene.smoke_count, scene.frame_smoke().len()), (3, 2));
 }
+
+/// Enhanced's sky occlusion map is drawn again every so often where it was: a camera that
+/// shakes by a few centimetres across a texel's edge (on a bus idling) does not move it by a
+/// texel, which flipped the shade on the scenery with each drawing.
+#[test]
+fn the_sky_map_is_drawn_again_where_it_was_while_the_camera_shakes() {
+    use omsi_render::testing::internals::passes::sky_map::sky_map_step;
+    // 0.25 m texels: 158.62 rounds to 158.5, 158.63 to 158.75
+    let (a, b) = (
+        DVec3::new(158.62, 63.8, 37.2),
+        DVec3::new(158.63, 63.8, 37.2),
+    );
+    let (mut last, (first, drawn)) = sky_map_step(None, a, true, false).unwrap();
+    assert!(drawn);
+    let mut redraws = 0;
+    for k in 0..200 {
+        let cam = if k % 2 == 0 { b } else { a };
+        let (next, (centre, drawn)) = sky_map_step(Some(last), cam, true, false).unwrap();
+        assert_eq!(centre, first, "picture {k}: the map moved with a shake");
+        redraws += drawn as u32;
+        last = next;
+    }
+    assert!(redraws >= 5, "still drawn again for new scenery: {redraws}");
+    // a mirror reads it where it is and never draws it
+    let (_, (centre, drawn)) = sky_map_step(Some(last), b + DVec3::X * 30.0, false, false).unwrap();
+    assert_eq!((centre, drawn), (first, false));
+    // held: drawn again only once the camera has gone
+    let (mut last, _) = sky_map_step(None, a, true, true).unwrap();
+    for _ in 0..200 {
+        let (next, (_, drawn)) = sky_map_step(Some(last), b, true, true).unwrap();
+        assert!(!drawn);
+        last = next;
+    }
+    let (_, (centre, drawn)) = sky_map_step(Some(last), a + DVec3::X * 5.0, true, true).unwrap();
+    assert!(drawn && centre != first);
+}

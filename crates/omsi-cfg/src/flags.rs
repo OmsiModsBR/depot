@@ -633,6 +633,9 @@ flags! {
     /// Draw no Enhanced sky occlusion map: the ambient occlusion is the screen's alone (to
     /// compare the map's cost and look).
     NO_SKY_MAP = "OMSI_NO_SKY_MAP", Switch, Diagnostic, "omsi-render::gpu::debug";
+    /// Draw the Enhanced sky occlusion map once and keep it until the camera has moved (to
+    /// tell a map that changes from one drawing to the next from one read wrongly).
+    SKY_MAP_HOLD = "OMSI_SKY_MAP_HOLD", Switch, Diagnostic, "omsi-render::gpu::debug";
     /// The strength of the `[matl_envmap]` photo on reflections (default 1, 0 leaves it out).
     ENV_PHOTO = "OMSI_ENV_PHOTO", Number, Diagnostic, "omsi-render::gpu::debug";
     /// How strongly a vehicle's inside is darkened by the sky its glass hides (Enhanced; 1 the
