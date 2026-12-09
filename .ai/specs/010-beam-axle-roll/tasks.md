@@ -45,12 +45,12 @@ Physics paths are under `crates/omsi-sim/src/physics/`; `omsi-sim` test paths un
 **Purpose**: model document, OMSI 2 check, file entries, domain type, test vehicles. No behaviour
 changes.
 
-- [ ] T003 [ph 1] Add `D-11` (status planned) to `docs/physics/depot-model.md` per
+- [x] T003 [ph 1] Add `D-11` (status planned) to `docs/physics/depot-model.md` per
   [contracts/model-doc.md](contracts/model-doc.md): inputs, outputs, module, basis, equations,
   default tables of research R-4 to R-7
-- [ ] T004 [ph 1] In `docs/physics/depot-model.md` `D-10`: replace "Without a type entry ... the
+- [x] T004 [ph 1] In `docs/physics/depot-model.md` `D-10`: replace "Without a type entry ... the
   linear law" with the required type and the `air` fallback (planned under `D-11`)
-- [ ] T005 [P] [ph 1] In `.ai/specs/008-unsprung-mass/spec.md` mark FR-018 superseded by spec 010
+- [x] T005 [P] [ph 1] In `.ai/specs/008-unsprung-mass/spec.md` mark FR-018 superseded by spec 010
   FR-007 (one line)
 - [ ] T006 [ph 1] Maintainer: OMSI 2 load check of a stock bus copy with the five entries on every
   axle ([contracts/bus-entries.md](contracts/bus-entries.md)); record the result in this file

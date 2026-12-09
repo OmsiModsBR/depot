@@ -2,10 +2,12 @@
 
 Project Depot Physics runs every shared rule of [common-model.md](common-model.md) for the player's
 road vehicle, with the overrides listed here. It holds only changes that **override** a behaviour of
-OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are ten overrides: `D-1`
+OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are eleven overrides: `D-1`
 (the plan's decision D2), `D-2`, `D-3`, `D-4`, `D-5` to `D-7` for steerable axles, `D-8` for the
 tyres' forces from their slip (along and across the road), `D-9` for the damper of a
-pusher's joint, and `D-10` for the axles' own mass on tyre springs and the suspension types. The AI road vehicle is today's Depot AI, `DA-1` to `DA-6`.
+pusher's joint, `D-10` for the axles' own mass on tyre springs and the suspension types, and
+`D-11` for the roll of a beam axle (planned). The AI road vehicle is today's Depot AI, `DA-1` to
+`DA-6`.
 
 How to read an entry (inputs, outputs, module, basis, status) is explained in the [README](README.md).
 Module paths are under `crates/omsi-sim/src/`. Every rule that differs between the engines is chosen
@@ -27,6 +29,7 @@ themselves are in `physics/implementation/depot/`.
 | [D-8](#d-8-tyre-forces-from-slip-dugoff) | tyre forces from slip (Dugoff), along and across the road | physics, tuned |
 | [D-9](#d-9-the-joint-damper-of-a-pusher) | the joint damper of a pusher, hardening against jackknifing | physics, tuned |
 | [D-10](#d-10-unsprung-axles-tyre-springs-and-suspension-types) | the axles' own mass on tyre springs, and the suspension types (air, leaf, coil, mixed) | physics, estimated |
+| [D-11](#d-11-beam-axle-roll) | the roll of a beam axle: spring track, anti-roll bar, roll centre, rebound damping (planned) | physics, estimated |
 | [DA-1](#da-1-path-follower) | path follower | tuned |
 | [DA-2](#da-2-pure-pursuit) | pure pursuit steering | tuned |
 | [DA-3](#da-3-heading) | heading | physics |
@@ -716,7 +719,9 @@ pitch and roll. So the body moves along its up axis with `[mass]` less the axles
 `m_s · d²` about the centre of gravity (at least 0.3 of the file's, reported below); yaw keeps the
 file's.
 
-**Strut laws.** By `achse_suspension` (none, `coil`: the first line):
+**Strut laws.** By `achse_suspension` (none, `coil`: the first line; planned under `D-11`: the
+entry becomes required, an axle without it runs as `air` and is reported, and the linear law
+stays for `coil` only):
 
 ```text
 linear (none, coil)   law(s) = k · s_f · s − m_s · g
@@ -768,6 +773,67 @@ outside 0 to 1 is clamped, a design travel out of range falls back to 0.118 m, a
 rises later and more gently. The wheels move in their arches against the body. An air-suspended
 bus stands at its design height, sinks softly when people board, and its scripts level and kneel it;
 a leaf-sprung bus sinks with its load and feels stiff over small bumps and gives over large ones.
+
+## D-11. Beam axle roll
+
+- **Inputs:** per axle `achse_suspension`, the optional `achse_spring_track` (`t_s`, m),
+  `achse_roll_centre` (`h_rc`, m over the road), `achse_antiroll` (`K_bar`, kN·m/rad) and
+  `achse_rebound_share` (`r`), `achse_daempfer` (`c`), `achse_maxwidth` and `achse_minwidth` (the
+  tyre track `t_t`), the wheel radius; the two side states of `D-10`; the tyres' side forces (`D-8`).
+- **Outputs:** the strut force at each spring, on the body at `±t_s/2` and on the two sides by the
+  beam's lever; the bar's moment on body and axle; the tyres' side forces on the body at the roll
+  centre, and their moment on the axle's tyres.
+- **Module:** `physics/implementation/depot/beam_axle.rs`, chosen in
+  `physics/implementation/engine.rs`; the file entries in `omsi-vehicle` (`vehicle.rs`).
+- **Basis:** *physics* (beam statics, the roll centre of a solid axle: Gillespie, *Fundamentals of
+  Vehicle Dynamics*, SAE 1992), *estimated* (the defaults by type: generic steel values of the Main
+  Roads WA SRT Calculator user guide; Dixon, *The Shock Absorber Handbook*, 2007; Kong et al. 2014).
+- **Status:** planned (spec 010). Until it lands, `D-10` acts alone: each strut and damper at half
+  `achse_maxwidth`, the side forces at the ground, no bar, the damper the same both ways.
+
+**Why.** A real bus's beam axle carries its springs inboard of its tyres, passes the tyres' side
+forces to the body at its roll centre (the spring eyes, a Panhard rod or links, well above the
+road), usually has an anti-roll bar, and its dampers are stronger in rebound than in bump. With
+physical inertia and none of these, a leaf bus rolls back from a bend in about a quarter of a second
+and an air bus leans about 11° per g and swings past upright.
+
+**The beam.** The two sides of `D-10`, at the tyre track, are the beam's heave and roll:
+
+```text
+z      = (s_L + s_R) / 2            φ_a = (s_L − s_R) / t_t
+s_sp,L = z + (t_s/2) · φ_a          s_sp,R = z − (t_s/2) · φ_a
+```
+
+Each strut works on its spring's travel `s_sp` with the law of `D-10`. Its force reaches the body at
+`±t_s/2` and the two sides by the beam's lever: `F · (1/2 ± t_s/(2 t_t))` on the near and far side.
+With `t_s = t_t` this is `D-10` exactly.
+
+**The bar.** `M_bar = K_bar · (φ_body − φ_a)`, on the body and, opposite, on the axle's two sides
+(`±M_bar / t_t`). It passes no load at rest.
+
+**The roll centre.** Each tyre's side force `F_y` reaches the body at `h_rc` over the road instead
+of at the contact. Its moment about that point stays on the axle and moves load between the tyres:
+`±Σ F_y · h_rc / t_t`. The body rolls by `m · a_y · (h_cg − h_rc)`; the axle's total load transfer is
+unchanged.
+
+**The damper.** `achse_daempfer` is the mean: bump `2c · (1 − r)`, rebound `2c · r`. The damping part
+may take the strut's force below zero (it pulls the body down in a fast extension); the spring part
+keeps `D-10`'s limits.
+
+**Defaults** (each entry an axle lacks; all *estimated*):
+
+| Value | Steered axle | Other axles |
+|---|---|---|
+| spring track, leaf / coil / leaf_coil | 0.80 m | 0.97 m |
+| spring track, air / mixed | 0.75 of the tyre track | 0.75 of the tyre track |
+| roll centre | hub height | hub height + 0.20 m |
+| bar, leaf / coil / leaf_coil | 1.2 × the springs' roll stiffness | 0.1 × |
+| bar, air / mixed | 1.0 × | 1.0 × |
+| rebound share | 0.75 | 0.75 |
+
+The springs' roll stiffness is `2 · k · (t_s/2)²`. Out of range (spring track 0.3 m to `t_t`, roll
+centre 0 to the `[cog]` height less 0.1 m, bar 0 to 10 000 kN·m/rad, share 0.5 to 0.95): kept in
+range and reported once per vehicle.
 
 ## Further `D-*`
 
