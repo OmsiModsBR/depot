@@ -94,6 +94,10 @@ Releases are published manually after review; see [docs/VERSIONING.md](docs/VERS
 
 - **Added.** A vehicle script that calls a macro whose every definition sits above the call (higher in the same file, or in an earlier script of the list) now gets one warning per file and macro in the game log. OMSI 2 rejects such calls as invalid macro names, so the feature works in Depot but not in OMSI 2; Depot still runs the macro, and the warning tells the mod author to move the definition below its callers. Checked by automated tests and against one OMSI 2 log. (#968)
 
+### In-game interface (Esc menu, Alt bar, windows, loading, trip report)
+
+- **Removed.** The Esc menu's **Vehicle options** page no longer has the **Place a vehicle** line on the plain window: the Alt bar's **Add vehicle** window does the same (manufacturer, model, paint, depot file, then an entry point or the mouse cursor) without pausing the game. On a triple screen and in a headset, where the Alt bar is not shown, the line stays. **Swap for another vehicle** keeps its list, and the `menu place` line of an input script still works. The notices shown to a player on foot (after a start on foot, and after **Remove this vehicle**) now name the Alt bar's **Add vehicle** on the plain window. Checked by automated tests only; not yet in the game. (#976)
+
 ### Dependencies
 
 - **Security.** `url` 2.5.8 -> 2.5.9 (and `form_urlencoded` 1.2.2 -> 1.2.3, lockfile only) for RUSTSEC-2026-0592, a stack overflow in `Url::origin()` on deeply nested `blob:` URLs. Project Depot never calls `Url::origin()`; `url` only arrives indirectly through `ureq`, `ashpd` and `zvariant`, so nothing was reachable, and the bump is preventive. Source: crates.io `url` (servo/rust-url), MIT OR Apache-2.0. Checked only with `cargo check` of the crates that use it; the full workspace build needs system libraries missing from the review machine. (#846)

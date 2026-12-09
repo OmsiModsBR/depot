@@ -114,7 +114,8 @@ inside the bus the view narrows, as in OMSI; **Ctrl**+wheel outside narrows the 
 sign and roller blind keys as in OMSI, Ctrl+S quick save, F9 write the run into the personnel
 file, WASD+QE in the free camera (**Ctrl**+click on the ground there moves the bus to the
 nearest street), left click on cockpit elements. Esc opens the game menu: drive the next placed vehicle, place any vehicle of
-the installation in front of the camera (or beside the bus), couple what stands close behind
+the installation in front of the camera or beside the bus (on a triple screen and in a headset;
+on the plain window this is the Alt bar's **Add vehicle**), couple what stands close behind
 the bus and uncouple it again, save the situation or load the quicksave, the next weather, the clock an hour on or back, refuel and wash (only at a
 petrol station, as in OMSI), repair (the team needs the map's travel time when the bus stands
 in no depot yard), screenshot, timetable, skip the duty's next stop (also **Ctrl+Shift+H**: for a

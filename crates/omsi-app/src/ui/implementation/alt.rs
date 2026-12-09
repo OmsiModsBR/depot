@@ -105,8 +105,25 @@ impl App {
         self.new_ui.alt.open
             && self.menu.is_none()
             && self.game_menu.is_none()
-            && !self.vr_active()
-            && !self.settings.triple_screen()
+            && self.alt_bar_available()
+    }
+
+    /// Whether this session's picture can show the bar and its windows (the plain window; not
+    /// a headset or a triple screen). Where it can, the Esc menu leaves "Place a vehicle" to
+    /// the bar's "Add vehicle".
+    pub(crate) fn alt_bar_available(&self) -> bool {
+        super::super::domain::alt::available(self.vr_active(), self.settings.triple_screen())
+    }
+
+    /// Where a player who starts on foot gets a vehicle from (the bar, or the Esc menu where
+    /// there is no bar).
+    pub(crate) fn on_foot_hint(&self) -> &'static str {
+        super::super::domain::alt::on_foot_hint(self.alt_bar_available())
+    }
+
+    /// The same after the vehicle `name` was removed from under the player.
+    pub(crate) fn vehicle_removed_hint(&self, name: &str) -> String {
+        super::super::domain::alt::removed_hint(name, self.alt_bar_available())
     }
 
     fn alt_ctx(&self) -> AltCtx {
