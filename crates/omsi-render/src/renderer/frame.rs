@@ -180,6 +180,14 @@ impl Renderer {
         if crate::gpu::debug().sky_map_dump {
             if let Some(m) = f.sky_map.filter(|m| m.redraw) {
                 let centre = scene.render_origin + m.centre.as_dvec3();
+                let b = &lists.shadow_batches[5];
+                log::info!(
+                    "sky map dump: {} batches, {} draws; uniform matrix {:?}, plan {:?}",
+                    b.len(),
+                    b.iter().map(|b| b.instances.len()).sum::<usize>(),
+                    f.cu.sky_map_view_proj[3],
+                    m.matrix.w_axis
+                );
                 self.ssao.sky_map.dump(&self.device, &self.queue, centre);
             }
         }
