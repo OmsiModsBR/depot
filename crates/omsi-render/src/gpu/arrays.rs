@@ -64,7 +64,9 @@ impl GpuArray {
             return GpuArray::Buffer(device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size: size.max(16).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }));
         }
@@ -98,6 +100,14 @@ impl GpuArray {
             texture,
             view,
             texel,
+        }
+    }
+
+    /// The buffer under it (none for a texture or an unused array).
+    pub fn buffer(&self) -> Option<&wgpu::Buffer> {
+        match self {
+            GpuArray::Buffer(b) => Some(b),
+            _ => None,
         }
     }
 
