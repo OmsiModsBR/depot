@@ -5,9 +5,7 @@ use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
-use super::super::interface::output::{
-    records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
-};
+use super::super::interface::output::{records_dir, scale_for, App, Area, WinInput, BUILD};
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
 use winit::keyboard::KeyCode;
@@ -17,15 +15,11 @@ const TARGETS_EVERY_S: f32 = 0.5;
 
 impl DevTools {
     /// The tools of a game started with (`dev`) or without the developer mode's parameter,
-    /// its window drawn by `backend`; the log says when the mode is on and what it gives.
-    pub(crate) fn start(dev: bool, backend: Backend) -> Option<DevTools> {
-        let availability = Availability::of(dev, backend == Backend::D3d9);
-        match availability {
-            Availability::Off => {}
-            Availability::NotInVanilla => log::warn!(
-                "developer mode: its tools are not drawn in Vanilla (DirectX 9); choose Vanilla+ to use them"
-            ),
-            Availability::On => log::info!("developer mode: on for this run"),
+    /// in whichever graphics mode; the log says when the mode is on.
+    pub(crate) fn start(dev: bool) -> Option<DevTools> {
+        let availability = Availability::of(dev);
+        if availability == Availability::On {
+            log::info!("developer mode: on for this run");
         }
         DevTools::for_run(availability)
     }

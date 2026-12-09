@@ -13,20 +13,18 @@ use winit::keyboard::KeyCode;
 pub enum Availability {
     /// The game was not started in developer mode: nothing of the tools exists.
     Off,
-    /// Started in developer mode, but the window is drawn by Vanilla's Direct3D 9 renderer,
-    /// which draws none of the tools.
-    NotInVanilla,
     On,
 }
 
 impl Availability {
-    /// `dev`: the game was started with the developer mode's parameter; `vanilla`: its
-    /// window is drawn by the Direct3D 9 renderer.
-    pub fn of(dev: bool, vanilla: bool) -> Availability {
-        match (dev, vanilla) {
-            (false, _) => Availability::Off,
-            (true, true) => Availability::NotInVanilla,
-            (true, false) => Availability::On,
+    /// `dev`: the game was started with the developer mode's parameter. Nothing else
+    /// counts: the tools are the same in every graphics mode, Vanilla's Direct3D 9
+    /// renderer included, which draws them as it draws the rest of the interface.
+    pub fn of(dev: bool) -> Availability {
+        if dev {
+            Availability::On
+        } else {
+            Availability::Off
         }
     }
 }
