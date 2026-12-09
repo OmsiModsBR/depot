@@ -387,7 +387,8 @@ pub fn section_body(
     });
 }
 
-/// The sections on the left, with how many options each shows (a dot: one of them changed).
+/// The sections on the left, with how many options each shows (a dot: one of them changed);
+/// a section's part (Graphics' "Advanced") comes indented under it.
 /// Returns a section clicked.
 fn sections_card(
     ui: &mut Ui,
@@ -417,10 +418,12 @@ fn sections_card(
         } else if hover {
             ui.p().rounded(rr, 5.0, Color::WHITE.alpha(0.05));
         }
-        let name = crate::kit::fit_text(ui, name, 13.5, rr.w - 60.0);
+        // (a part of another section: under it, indented, with its short name)
+        let (name, indent) = section_parent(i).map_or((*name, 0.0), |(_, part)| (part, 16.0));
+        let name = crate::kit::fit_text(ui, name, 13.5, rr.w - 60.0 - indent);
         ui.text_in(
             &name,
-            Rect::new(rr.x + 10.0, rr.y, rr.w - 50.0, rr.h),
+            Rect::new(rr.x + 10.0 + indent, rr.y, rr.w - 50.0 - indent, rr.h),
             13.5,
             Weight::Medium,
             TEXT,
