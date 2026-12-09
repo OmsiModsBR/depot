@@ -688,7 +688,7 @@ fn the_menus_draw_on_the_centre_screen_and_into_the_headset_s_picture() {
         }
         img
     };
-    ui.set(None, None, None, None, None, away, Some(area));
+    ui.set(None, None, None, None, None, away, Some(area), None);
     let world = shoot(&mut scene);
     ui.set(
         Some(test_column(true)),
@@ -698,20 +698,21 @@ fn the_menus_draw_on_the_centre_screen_and_into_the_headset_s_picture() {
         None,
         away,
         Some(area),
+        None,
     );
     let menu = shoot(&mut scene);
     save("triple-5760x1080-menu", &menu, size);
     ui.page = Some(page.clone());
-    ui.set(None, None, None, None, None, away, Some(area));
+    ui.set(None, None, None, None, None, away, Some(area), None);
     let shown = shoot(&mut scene);
     save("triple-5760x1080-page", &shown, size);
     ui.page = None;
     // the end-of-trip report, on the centre screen too
     let report = testing::ui::report::ReportFrame::for_test();
-    ui.set(None, None, None, None, Some(report), away, Some(area));
+    ui.set(None, None, None, None, Some(report), away, Some(area), None);
     let reported = shoot(&mut scene);
     save("triple-5760x1080-report", &reported, size);
-    ui.set(None, None, None, None, None, away, Some(area));
+    ui.set(None, None, None, None, None, away, Some(area), None);
     // on the centre screen only: the side screens are the world's as they were
     for (name, img) in [("menu", &menu), ("page", &shown), ("report", &reported)] {
         assert_eq!(
@@ -756,7 +757,7 @@ fn the_menus_draw_on_the_centre_screen_and_into_the_headset_s_picture() {
         let mut range = 0..0;
         for _ in 0..3 {
             scene.overlays.truncate(range.start);
-            ui.set(menu.clone(), None, None, None, None, away, Some(area));
+            ui.set(menu.clone(), None, None, None, None, away, Some(area), None);
             range = ui
                 .headset_surface(r, scene, size)
                 .expect("the headset's picture");
@@ -767,7 +768,7 @@ fn the_menus_draw_on_the_centre_screen_and_into_the_headset_s_picture() {
         assert_eq!(scene.overlays[range.start + 1].1, plane);
         // (the window itself shows nothing of it: only the texture)
         let page = ui.page.take();
-        ui.set(None, None, None, None, None, away, Some(area));
+        ui.set(None, None, None, None, None, away, Some(area), None);
         let img = r
             .render_to_image(scene, size.0, size.1, &camera, &lighting)
             .unwrap();
@@ -782,7 +783,7 @@ fn the_menus_draw_on_the_centre_screen_and_into_the_headset_s_picture() {
     save("headset-1920x1080-page", &vr_page, size);
     // nothing open: no picture for the plane
     ui.page = None;
-    ui.set(None, None, None, None, None, away, Some(area));
+    ui.set(None, None, None, None, None, away, Some(area), None);
     assert!(ui.headset_surface(&mut r, &mut scene, size).is_none());
     let s = test_column(true).scale(size);
     let col = (pause_menu::COLUMN_W * s) as u32;

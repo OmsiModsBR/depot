@@ -163,6 +163,8 @@ pub(crate) struct App {
     pub(crate) game_menu: Option<usize>,
     /// The new interface's side of the overlay (`ui::NewUi`): the Esc menu and the Alt bar.
     pub(crate) new_ui: crate::ui::NewUi,
+    /// The developer tools: only in a game started in developer mode (`--dev`).
+    pub(crate) devtools: Option<crate::devtools::DevTools>,
     /// The first line of the game menu (or chooser) shown, when a finger has scrolled it
     /// (in lines, fractional while dragged); `None`: the chosen line is kept in view.
     pub(crate) menu_top: Option<f32>,

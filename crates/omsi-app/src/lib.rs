@@ -9,6 +9,7 @@
 //! calls `android_main` (see `core/implementation/android.rs`), which runs the launcher and
 //! the game in one window of one process.
 
+mod devtools;
 mod frame;
 mod gameplay;
 mod hud;
@@ -192,7 +193,8 @@ pub fn run() -> Result<()> {
     let args = Args::parse();
     // Started by a double click or with no arguments at all: that is the launcher's job.
     // The launcher itself runs the game with a full command line (--no-menu, --map, ...).
-    let bare = std::env::args().len() == 1;
+    // (the developer mode's parameter alone asks for nothing: the launcher, in that mode)
+    let bare = startup::bare(&args_now);
     let Some((args, server_cfg)) = prepare(args, bare)? else {
         return Ok(());
     };
@@ -209,6 +211,11 @@ pub fn run() -> Result<()> {
             startup::end_with(pid);
         }
         launcher_statics();
+        // (developer mode is this run's only: the games started from here get it too)
+        omsi_launcher_lib::set_dev_run(args.dev);
+        if args.dev {
+            log::info!("developer mode: on for this run and the games it starts");
+        }
         return launcher::run(graphics_instance());
     }
     let Some(app) = make_app(args, server_cfg)? else {

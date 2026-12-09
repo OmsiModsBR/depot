@@ -216,6 +216,8 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
     // (as the last session left it, #1164)
     let info_bar = settings.info_bar;
     let info_collapsed = settings.info_bar_collapsed;
+    // (the developer tools: only in a run started with the developer mode's parameter)
+    let devtools = crate::devtools::DevTools::start(args.dev, settings.backend());
     let mut app = App {
         args,
         instance: crate::core::startup::game_instance(),
@@ -364,6 +366,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         world_day: None,
         autosave_t: 0.0,
         new_ui: Default::default(),
+        devtools,
         timetable: false,
         dragging: false,
         html_pressed: None,
