@@ -187,6 +187,9 @@ impl SkyMap {
                     camera.z.round(),
                 );
                 self.last.set(Some((c, 0)));
+                if crate::gpu::debug().debug_draws {
+                    log::info!("sky map: redraw round {c:?} (camera {camera:?}, origin {ro:?})");
+                }
                 (c, true)
             }
         };

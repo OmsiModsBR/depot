@@ -452,6 +452,16 @@ impl Renderer {
                     && in_sky_map(c, r)
                 {
                     let cull = culls_back_faces(scene, inst) as u8;
+                    if debug_draws {
+                        log::info!(
+                            "sky map: mesh {} at {:?} r={r:.1} centre {:?} cull {cull} kinds {:?} lod {:?}",
+                            inst.mesh,
+                            inst.origin,
+                            c,
+                            ranges.iter().map(|x| x.0).collect::<Vec<_>>(),
+                            inst.lod
+                        );
+                    }
                     for &(kind, ri, slot, mat_id, look) in &ranges {
                         let (material, look) = depth_only_material(kind, mat_id, look);
                         out[5].push(DrawItem {
