@@ -247,18 +247,21 @@ impl VehicleType {
     /// `new` when it can take the place of the running program (see `recompiled_scripts`).
     pub fn fitting(&self, new: Program) -> Result<Program, ScriptReloadError> {
         let old: &Program = &self.program;
-        // (an error the running program has may have moved to another line)
-        let had = |e: &omsi_script::ScriptError| {
-            old.errors
+        // (an error the running program has may have moved to another line; one more of
+        // the same in the same file is a new one)
+        let mut had: Vec<&omsi_script::ScriptError> = old.errors.iter().collect();
+        let mut errors = Vec::new();
+        for e in &new.errors {
+            match had
                 .iter()
-                .any(|o| o.file == e.file && o.message == e.message)
-        };
-        let errors: Vec<String> = new
-            .errors
-            .iter()
-            .filter(|e| !had(e))
-            .map(|e| e.to_string())
-            .collect();
+                .position(|o| o.file == e.file && o.message == e.message)
+            {
+                Some(i) => {
+                    had.swap_remove(i);
+                }
+                None => errors.push(e.to_string()),
+            }
+        }
         if !errors.is_empty() {
             return Err(ScriptReloadError::Errors(errors));
         }

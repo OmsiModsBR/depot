@@ -100,6 +100,21 @@ pub fn apply_to_scenery(o: &mut omsi_sim::scenery::SceneryInstance, command: &Co
     }
 }
 
+/// Those of the vehicle types `loaded` that come from one of the files `paths`, each once
+/// (a type is met as often as it has holders).
+pub fn types_of_files<'a>(
+    paths: &[std::path::PathBuf],
+    loaded: impl IntoIterator<Item = &'a Arc<omsi_sim::VehicleType>>,
+) -> Vec<Arc<omsi_sim::VehicleType>> {
+    let mut types: Vec<Arc<omsi_sim::VehicleType>> = Vec::new();
+    for ty in loaded {
+        if paths.contains(&ty.def.path) && !types.iter().any(|t| Arc::ptr_eq(t, ty)) {
+            types.push(ty.clone());
+        }
+    }
+    types
+}
+
 /// Compile the scripts of the vehicle types `types` again from their files (the builtin
 /// variables from the game folder `root`) and put the results in the running programs'
 /// place. Whole or not at all: every type's new program is compiled and checked first, and
@@ -175,55 +190,37 @@ impl App {
     }
 
     /// Every vehicle type loaded from one of the files `paths`: those of the vehicles there
-    /// are (with their coupled parts) and those the traffic and the timetable draw their
-    /// vehicles from. The
-    /// player's copy of a bus and the traffic's are two types of one file.
+    /// are (with their coupled parts) and those the traffic and the timetable keep to draw
+    /// their vehicles from, with or without one on the road. The player's copy of a bus,
+    /// the traffic's and the timetable's are separate types of one file.
     fn dev_types_of(&self, paths: &[std::path::PathBuf]) -> Vec<Arc<omsi_sim::VehicleType>> {
-        let mut types: Vec<Arc<omsi_sim::VehicleType>> = Vec::new();
-        let mut take = |ty: &Arc<omsi_sim::VehicleType>| {
-            if paths.contains(&ty.def.path) && !types.iter().any(|t| Arc::ptr_eq(t, ty)) {
-                types.push(ty.clone());
-            }
-        };
-        let mut vehicle = |v: &omsi_sim::VehicleInstance| {
-            take(&v.ty);
-            for part in &v.trailers {
-                take(&part.ty);
-            }
-        };
+        let mut loaded: Vec<&Arc<omsi_sim::VehicleType>> = Vec::new();
+        fn vehicle(v: &omsi_sim::VehicleInstance) -> Vec<&Arc<omsi_sim::VehicleType>> {
+            let mut all = vec![&v.ty];
+            all.extend(v.trailers.iter().map(|part| &part.ty));
+            all
+        }
         if let Some(p) = self.player.as_ref() {
-            vehicle(&p.vehicle);
+            loaded.extend(vehicle(&p.vehicle));
         }
         for p in &self.placed {
-            vehicle(&p.vehicle);
+            loaded.extend(vehicle(&p.vehicle));
         }
         if let Some(t) = self.session.traffic.as_ref() {
             for car in &t.cars {
-                vehicle(&car.vehicle);
+                loaded.extend(vehicle(&car.vehicle));
             }
-            for ty in &t.types {
-                take(&ty.0);
-            }
-            for ty in t.trailer_types.values().flatten() {
-                take(ty);
-            }
+            loaded.extend(t.types.iter().map(|ty| &ty.0));
+            loaded.extend(t.trailer_types.values().flatten());
         }
         // (the timetable keeps its own: a bus it sends out later is of these)
         if let Some(sched) = self.session.schedule.as_ref() {
-            for (ty, _, _) in sched.depots.values().flatten() {
-                take(ty);
-            }
-            for (ty, _) in sched.trains.values().flatten().flatten() {
-                take(ty);
-            }
-            for ty in sched.pools.values().flatten() {
-                take(ty);
-            }
-            for ty in sched.fleet_reading.values() {
-                take(ty);
-            }
+            loaded.extend(sched.depots.values().flatten().map(|(ty, _, _)| ty));
+            loaded.extend(sched.trains.values().flatten().flatten().map(|(ty, _)| ty));
+            loaded.extend(sched.pools.values().flatten());
+            loaded.extend(sched.fleet_reading.values());
         }
-        types
+        types_of_files(paths, loaded)
     }
 
     /// Compile the scripts of the vehicle `target` again from their files and put them in

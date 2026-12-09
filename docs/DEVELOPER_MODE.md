@@ -112,13 +112,17 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
   the scripts it had. The status line and `game.log` say why.
 - **Refused: a new script error.** An error the running program does not have (as the log
   writes it, with file and line). Errors the vehicle already had when it was loaded do not
-  stand in the way.
+  stand in the way; one more of the same kind in the same file does.
 - **Refused: other variables.** The varlists and stringvarlists must name the same
   variables in the same order, because the running vehicles' values are kept by their
   place. To add or remove a variable, load the vehicle again.
 - **What is kept.** Every vehicle keeps the values of its variables; `{init}` does not run
-  again (a vehicle that appears after the reload runs the new `{init}`). What the game
-  worked out from the scripts when the vehicle was loaded stays as it was.
+  again (a vehicle that appears after the reload runs the new `{init}`).
+- **What stays from the scripts as they were.** What the game worked out when the vehicle
+  appeared or the player sat down: which keys open which doors, whether the gearbox is a
+  manual one, how the bus is started, constants read once. A text being typed into the
+  ticket printer or the destination unit by the game goes on with the old scripts until
+  it ends. To test changes to exactly these, load the vehicle again.
 - **Which files.** The script, varlist and constfile names the vehicle file listed when it
   was loaded; a changed list in the `.bus` file itself needs the vehicle loaded again.
   Sounds, models and the `.bus` values are not reloaded.

@@ -6,8 +6,8 @@ use glam::Vec2;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
-    apply_to_vehicle, command_text, parse_number, reload_scripts, Edit, Outcome, Pending,
-    BADGE_CHANGED, BADGE_CHANGED_RECORDING, NUMBER_MAX,
+    apply_to_vehicle, command_text, parse_number, reload_scripts, types_of_files, Edit, Outcome,
+    Pending, BADGE_CHANGED, BADGE_CHANGED_RECORDING, NUMBER_MAX,
 };
 use openomsi_game::testing::devtools::{
     badge_rect, order_targets, panel_rect, passes, read_vehicle, scenery_key, snapshot, value_text,
@@ -1139,6 +1139,108 @@ fn a_reload_with_other_variables_is_refused() {
         assert!(why.contains("variable lists changed"), "{why}");
         assert_eq!(ty.program.replaced(), 0);
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A reload reaches every loaded type of the vehicle's file, also one no vehicle on the
+/// road is of (the timetable's copy before its bus is sent out): the bus that appears
+/// later runs the new scripts and their `{init}`. Types of other files are left alone.
+#[test]
+fn a_reload_reaches_a_type_of_the_file_that_has_no_vehicle_yet() {
+    let (player_ty, dir) = file_vehicle_type("held", COUNT_BY_ONE, "count\nstart\n");
+    // (the timetable's copy: another type of the same file)
+    let timetable_ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def: player_ty.def.clone(),
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: omsi_sim::VehicleType::compile_scripts(&dir, &player_ty.def).into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    let (other_ty, other_dir) = file_vehicle_type("other", COUNT_BY_ONE, "count\nstart\n");
+    let mut player = instance(&player_ty);
+    // (each holder names its type: the player's is met twice)
+    let loaded = [&player.ty, &timetable_ty, &other_ty, &player_ty];
+    let types = types_of_files(&[player_ty.def.path.clone()], loaded);
+    assert_eq!(types.len(), 2);
+    std::fs::write(
+        dir.join("main.osc"),
+        "{init}\n99 (S.L.start)\n{end}\n{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    assert_eq!(reload_scripts(&types, &dir), Ok(2));
+    assert_eq!(
+        (
+            player_ty.program.replaced(),
+            timetable_ty.program.replaced(),
+            other_ty.program.replaced()
+        ),
+        (1, 1, 0)
+    );
+    player.update(1.0 / 60.0);
+    assert_eq!(player.var("count"), Some(10.0));
+    // the bus the timetable sends out afterwards
+    let mut later = instance(&timetable_ty);
+    assert_eq!(later.var("start"), Some(99.0));
+    later.update(1.0 / 60.0);
+    assert_eq!(later.var("count"), Some(10.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&other_dir).unwrap();
+}
+
+/// One more error of a kind the vehicle already had is a new error: the reload is refused.
+#[test]
+fn a_reload_with_one_more_of_a_known_error_is_refused() {
+    let with_error = "{frame}\n(L.L.count) (L.L.nope) + (S.L.count)\n{end}\n";
+    let dir = std::env::temp_dir().join(format!("depot_dev_reload_known_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.osc"), with_error).unwrap();
+    std::fs::write(dir.join("vars.txt"), "count\n").unwrap();
+    let def = omsi_vehicle::Vehicle {
+        path: dir.join("bus.bus"),
+        scripts: omsi_vehicle::vehicle::ScriptSet {
+            varlists: vec![dir.join("vars.txt")],
+            stringvarlists: Vec::new(),
+            scripts: vec![dir.join("main.osc")],
+            constfiles: Vec::new(),
+        },
+        ..Default::default()
+    };
+    let program = omsi_sim::VehicleType::compile_scripts(&dir, &def);
+    let known = program.errors.len();
+    assert!(known > 0);
+    let ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def,
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: program.into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    // the known error on another line passes
+    std::fs::write(dir.join("main.osc"), format!("\n\n{with_error}")).unwrap();
+    assert_eq!(reload_scripts(&[ty.clone()], &dir), Ok(1));
+    // the same error once more does not
+    std::fs::write(
+        dir.join("main.osc"),
+        format!("{with_error}{{macro:again}}\n(L.L.nope)\n{{end}}\n"),
+    )
+    .unwrap();
+    assert!(reload_scripts(&[ty.clone()], &dir).is_err());
+    assert_eq!(ty.program.replaced(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
