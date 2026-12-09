@@ -93,6 +93,17 @@ impl App {
                     .collect(),
                 selected: None,
             },
+            "swap" => {
+                let names = lists::other_vehicle_labels(self);
+                if names.is_empty() {
+                    self.service_msg = Some(("There is no other vehicle to drive".into(), 3.0));
+                    return;
+                }
+                ToolWindow::Swap {
+                    names,
+                    selected: None,
+                }
+            }
             "time" => {
                 let mut f = TimeForm::new(&self.clock, self.settings.time_sync);
                 f.quick = quick_times(&self.clock);
@@ -202,6 +213,15 @@ impl App {
                 ok: "Reposition".into(),
                 hint: "The bus is put at the entry point".into(),
                 empty: "This map has no entry points".into(),
+            }),
+            ToolWindow::Swap { names, selected } => View::Pick(aw::Pick {
+                title: "Switch vehicle".into(),
+                head: "Vehicle".into(),
+                rows: names.clone(),
+                selected: *selected,
+                ok: "Drive".into(),
+                hint: "You take its wheel; the vehicle you leave stays where it is".into(),
+                empty: "There is no other vehicle to drive".into(),
             }),
             ToolWindow::Time(f) => View::Time(f.view()),
             ToolWindow::Weather {
@@ -649,6 +669,15 @@ impl App {
                     if let Some(spot) = spot {
                         lists::run(self, &ListKind::Spots, &format!("spot {spot}"));
                     }
+                }
+                _ => {}
+            },
+            ToolWindow::Swap { selected, .. } => match e {
+                Event::Row(_, i) => *selected = Some(i),
+                Event::Ok => {
+                    let Some(i) = *selected else { return };
+                    self.new_ui.close_tool();
+                    self.take_placed(i);
                 }
                 _ => {}
             },

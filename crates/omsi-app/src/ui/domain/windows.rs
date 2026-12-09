@@ -240,6 +240,11 @@ pub enum ToolWindow {
         names: Vec<String>,
         selected: Option<usize>,
     },
+    /// The other vehicles standing in the world, to take the wheel of one.
+    Swap {
+        names: Vec<String>,
+        selected: Option<usize>,
+    },
     Time(TimeForm),
     Weather {
         /// (name, file) of the weather files.
@@ -285,6 +290,7 @@ impl ToolWindow {
     pub fn button(&self) -> &'static str {
         match self {
             ToolWindow::Reposition { .. } => "reposition",
+            ToolWindow::Swap { .. } => "swap",
             ToolWindow::Time(_) => "time",
             ToolWindow::Weather { .. } | ToolWindow::WeatherCustom(_) => "weather",
             ToolWindow::Controls => "controls",

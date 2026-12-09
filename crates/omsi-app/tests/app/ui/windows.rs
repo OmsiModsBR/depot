@@ -200,6 +200,13 @@ fn every_window_says_which_button_opened_it() {
             "reposition",
         ),
         (
+            ToolWindow::Swap {
+                names: vec![],
+                selected: None,
+            },
+            "swap",
+        ),
+        (
             ToolWindow::Time(TimeForm::new(&SimClock::default(), false)),
             "time",
         ),
