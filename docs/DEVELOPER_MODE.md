@@ -94,7 +94,10 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 
 - **Record** starts a record of the chosen object; **Stop** ends it. It goes on with the
   panel closed (the badge reads "Developer mode · REC"), writes nothing while the game is
-  paused, and ends by itself with the game or at the size limit.
+  paused, and ends by itself with the game or at the size limit. The first snapshot after
+  a pause holds every variable again, so what changed while the game stood still is not
+  lost; when the player's vehicle becomes another one, that vehicle gets its own `obj`
+  line and all its values.
 - Recording only reads, as the inspector does: a recorded run is still a 1:1 comparison run.
 - Today a record holds the script variables (numbers and strings). The `ev` lines and the
   `phys` part of a snapshot are in the format but not written yet.

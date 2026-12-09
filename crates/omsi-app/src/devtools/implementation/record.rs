@@ -19,6 +19,7 @@ impl Recording {
             record,
             path,
             target: None,
+            whole: false,
         })
     }
 
@@ -34,14 +35,34 @@ impl Recording {
         sim_s: f64,
         now: f64,
     ) -> std::io::Result<()> {
-        let first = self.target != Some(target);
-        if first {
-            self.record.object(frame, label)?;
-            self.target = Some(target);
-        }
+        self.name(target, label, frame)?;
+        let first = !std::mem::replace(&mut self.whole, true);
         self.record.message(&ToLauncher::Snapshot(snapshot(
             sample, frame, sim_s, now, first,
         )))
+    }
+
+    /// The object's line, when the lines that follow are of another object than before.
+    fn name(&mut self, target: Target, label: &str, frame: u64) -> std::io::Result<()> {
+        if self.target != Some(target) {
+            self.record.object(frame, label)?;
+            self.target = Some(target);
+            self.whole = false;
+        }
+        Ok(())
+    }
+
+    /// The lines that follow are of another object although the inspector's choice is the
+    /// same (the player's vehicle is another one now): it gets its line, and its values
+    /// are written whole.
+    pub fn another_object(&mut self) {
+        self.target = None;
+    }
+
+    /// A reading was taken and not written (the game stands still): what changed in it
+    /// would be in no snapshot, so the next one holds every value.
+    pub fn stood_still(&mut self) {
+        self.whole = false;
     }
 
     /// Whether the record reached its size limit: it takes no more lines.

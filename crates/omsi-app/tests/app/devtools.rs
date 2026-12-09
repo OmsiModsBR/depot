@@ -471,6 +471,48 @@ fn a_record_s_snapshot_holds_what_changed() {
     assert!(snapshot(&s, 12, 0.7, 3.0, false).vars.is_empty());
 }
 
+/// What a reading holds that was not written (the game stood still) is in the next
+/// snapshot, and another vehicle under the same choice (the player changed buses) gets its
+/// own line and all its values.
+#[test]
+fn a_record_loses_nothing_over_a_pause_or_a_change_of_vehicle() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_pause_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    let none = |_: usize| String::new();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, none);
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+        .unwrap();
+    // paused: `a` changes in a reading that is not written
+    s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 2.0, none);
+    rec.stood_still();
+    // running again, nothing changes in this reading
+    s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 3.0, none);
+    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1, 3.0)
+        .unwrap();
+    // the player sits in another bus: the reading starts afresh
+    let other = strings(&["x"]);
+    s.take(&reading(2, &other, &[4.0], &[], &[]), 4.0, none);
+    rec.another_object();
+    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2, 4.0)
+        .unwrap();
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 6, "{text}");
+    assert_eq!(lines[3]["vars"]["a"], 7.0, "{text}");
+    assert_eq!(lines[3]["vars"]["b"], 2.0, "{text}");
+    assert_eq!(lines[4]["t"], "obj", "{text}");
+    assert_eq!(lines[5]["vars"]["x"], 4.0, "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A record is a file of JSON lines: its header, the object watched with all its values,
 /// then what changes; another object chosen has its own line and all its values again.
 #[test]

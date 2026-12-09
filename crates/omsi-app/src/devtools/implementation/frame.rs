@@ -204,7 +204,20 @@ impl App {
             tools.targets_due = TARGETS_EVERY_S;
             tools.targets = self.dev_targets();
         }
-        if !self.dev_read(tools.target, &mut tools.sample, now) {
+        let names = tools.sample.names.clone();
+        let read = self.dev_read(tools.target, &mut tools.sample, now);
+        // (the reading started afresh: the player sits in another vehicle, or in one now)
+        let afresh = !std::sync::Arc::ptr_eq(&names, &tools.sample.names)
+            && !(names.is_empty() && tools.sample.names.is_empty());
+        if let Some(recording) = tools.recording.as_mut() {
+            if afresh {
+                recording.another_object();
+            }
+            if self.paused {
+                recording.stood_still();
+            }
+        }
+        if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)
             tools.target_lost();
         } else if !self.paused {
