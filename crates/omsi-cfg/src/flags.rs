@@ -708,7 +708,8 @@ flags! {
 
     // --- set by the program itself
 
-    /// The launcher's id for a game it started (the game's LAN files are named after it).
+    /// The launcher's id for a game it started (the game's LAN files and its "window shown"
+    /// file are named after it).
     INSTANCE = "OMSI_INSTANCE", Text, Internal, "omsi-launcher-core::instances";
     /// The commit and date the game was built from, set by `omsi-app`'s `build.rs` for the
     /// compiler (read with `env!`, not at run time).

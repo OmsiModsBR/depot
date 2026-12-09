@@ -960,11 +960,14 @@ impl Launcher {
             }
         }
         if self.tucked.is_none() {
+            // (the launcher stays until the game's window is there with its loading screen:
+            // leaving at once left the desktop, then the game's unpainted window, in between)
+            let now = now_secs();
             let mine = self.state.started_here.and_then(|pid| {
                 self.state
                     .instances
                     .iter()
-                    .find(|i| i.running && i.pid == pid)
+                    .find(|i| i.running && i.pid == pid && i.launcher_may_leave(now))
                     .cloned()
             });
             if let Some(i) = mine {

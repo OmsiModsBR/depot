@@ -4,6 +4,10 @@
 //! `--cli instances`) sees them. The game itself writes `~/.depot/lan/<id>.json`
 //! while a LAN session runs; its code and players are shown with the instance.
 //!
+//! The game opens its window hidden and shows it with its first picture in it (the loading
+//! screen); it then writes the empty file `~/.depot/instances/<id>.shown`. The launcher that
+//! started it keeps its own window until that file is there (see `Instance::window_shown`).
+//!
 //! A process id is reused once its process has ended, so an entry also keeps when its
 //! process started: a live process with that id is the game only if it started then too.
 //! Nothing is shown as running, and nothing is stopped, on the process id alone.
@@ -58,6 +62,53 @@ pub struct Instance {
     /// The last line of its log.
     #[serde(default)]
     pub last_line: String,
+    /// The game's window is on the screen with its first picture (its `<id>.shown` file is
+    /// there). Read from the folder each time, never kept in the registry file.
+    #[serde(skip)]
+    pub window_shown: bool,
+}
+
+/// How long the launcher that started a game waits for that game's window (seconds) before
+/// it leaves the screen anyway: a game that shows none, or cannot write its file.
+pub const WINDOW_WAIT: u64 = 20;
+
+impl Instance {
+    /// Should the launcher that started this game leave the screen now? Once the game's
+    /// window is there, or when it has not come within `WINDOW_WAIT`. (The file is looked for
+    /// here as well: the list of games is read anew only every few seconds.)
+    pub fn launcher_may_leave(&self, now: u64) -> bool {
+        self.window_shown
+            || now.saturating_sub(self.started) >= WINDOW_WAIT
+            || shown_file(&dir(), &self.id).is_some_and(|f| f.exists())
+    }
+}
+
+/// The file that says the window of the game `id` is on the screen, in `dir`. None for an id
+/// no launcher gives (theirs are digits and dashes): the id comes from the environment and
+/// becomes a file name.
+fn shown_file(dir: &Path, id: &str) -> Option<PathBuf> {
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && id.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    ok.then(|| dir.join(format!("{id}.shown")))
+}
+
+/// The game's side: its window is on the screen with its first picture. Nothing to do for a
+/// game no launcher started.
+pub fn mark_window_shown() {
+    let Some(id) = omsi_cfg::flags::INSTANCE.text() else {
+        return;
+    };
+    let Some(file) = shown_file(&dir(), &id) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(dir());
+    if let Err(e) = std::fs::write(&file, b"") {
+        log::warn!(
+            "the launcher is not told that the window is shown: {}: {e}",
+            file.display()
+        );
+    }
 }
 
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -257,6 +308,15 @@ pub fn list() -> Vec<Instance> {
             write(&inst);
         }
         inst.running = alive;
+        // (the game's "window shown" file goes with the game)
+        let shown = shown_file(&dir(), &inst.id);
+        match &shown {
+            Some(f) if alive => inst.window_shown = f.exists(),
+            Some(f) => {
+                let _ = std::fs::remove_file(f);
+            }
+            None => {}
+        }
         if !alive && now_secs().saturating_sub(inst.ended.unwrap_or(0)) > KEEP_ENDED {
             let _ = std::fs::remove_file(&p);
             continue;
@@ -709,5 +769,49 @@ mod tests {
             "the stuck game is gone"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod window_shown_tests {
+    use super::*;
+
+    #[test]
+    fn the_shown_file_is_named_only_after_a_launcher_id() {
+        let d = Path::new("inst");
+        assert_eq!(
+            shown_file(d, "1765286900-4242-0"),
+            Some(d.join("1765286900-4242-0.shown"))
+        );
+        // (the id comes from the environment: nothing that could leave the folder)
+        for bad in ["", "../x", "a/b", "1-2\\3", "1.2", "abc", &"1".repeat(65)] {
+            assert_eq!(shown_file(d, bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_launcher_leaves_when_the_window_is_there_or_after_the_wait() {
+        let mut i = Instance {
+            started: 1000,
+            ..Default::default()
+        };
+        assert!(!i.launcher_may_leave(1000));
+        assert!(!i.launcher_may_leave(1000 + WINDOW_WAIT - 1));
+        // a game that never says so (an older one, a window that cannot open)
+        assert!(i.launcher_may_leave(1000 + WINDOW_WAIT));
+        // (a clock set back does not wait for ever, nor leave early)
+        assert!(!i.launcher_may_leave(900));
+        i.window_shown = true;
+        assert!(i.launcher_may_leave(1000));
+    }
+
+    #[test]
+    fn the_shown_mark_is_not_written_into_the_registry_file() {
+        let i = Instance {
+            window_shown: true,
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&i).unwrap();
+        assert!(v.get("window_shown").is_none());
     }
 }

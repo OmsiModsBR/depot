@@ -292,4 +292,4 @@ The `OMSI_*` variables the game reads, as declared in `omsi_cfg::flags`. "env.tx
 | Variable | Value | Read by | env.txt | What it does |
 | --- | --- | --- | --- | --- |
 | `OMSI_BUILD` | text | `omsi-app::startup` |  | The commit and date the game was built from, set by `omsi-app`'s `build.rs` for the compiler (read with `env!`, not at run time). |
-| `OMSI_INSTANCE` | text | `omsi-launcher-core::instances` |  | The launcher's id for a game it started (the game's LAN files are named after it). |
+| `OMSI_INSTANCE` | text | `omsi-launcher-core::instances` |  | The launcher's id for a game it started (the game's LAN files and its "window shown" file are named after it). |
