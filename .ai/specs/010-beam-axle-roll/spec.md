@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-09
 
-**Status**: Draft (one clarification open, session 2026-12-09)
+**Status**: Clarified (session 2026-12-09)
 
 **Input**: User description (maintainer, 2026-12-09): "Review the suspension of Project Depot
 Physics: buses on leaf springs, set up with the physics calculator, sway sideways far too hard and
@@ -65,8 +65,9 @@ Wiley 2007 (rebound to bump damping ratio); Cebon, *Handbook of Vehicle-Road Int
   defaults of its suspension type (FR-007).
 - Q: What of an axle without `achse_suspension`? → A (maintainer, revised the same day):
   `achse_suspension` becomes required under Project Depot Physics, so there is no extra path for
-  today's values; each type uses its defaults for the new entries it lacks (FR-007). An axle that
-  still lacks the type is handled by FR-018.
+  today's values; each type uses its defaults for the new entries it lacks (FR-007).
+- Q: How does an axle without `achse_suspension` run under Project Depot Physics? → A: as `air`,
+  reported once in the log (FR-018).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -224,9 +225,9 @@ values against the engine's (User Stories 1 and 2) and save.
   and their basis) as for `D-10`.
 
 - **FR-018**: An axle without `achse_suspension` under Project Depot Physics MUST NOT crash the
-  game (constitution, Principle IV): the game reports it once per vehicle in the log and
-  [NEEDS CLARIFICATION: how does the axle run? A: as `coil`, the type whose law is today's linear
-  law (recommended); B: as `air`; C: the vehicle runs under OMSI Classic.]
+  game (constitution, Principle IV): it runs as `air`, with the air type's defaults and the design
+  travel of spec 008, and the game reports it once per vehicle in the log, naming the file and the
+  axle.
 - **FR-019**: The calculator MUST always write `achse_suspension` for every axle it saves.
 
 ### Key Entities

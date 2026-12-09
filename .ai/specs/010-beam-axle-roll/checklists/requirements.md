@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -33,7 +33,8 @@
 
 - Clarified 2026-12-09: FR-006 (the damper pulls only with a rebound share, from the entry or the
   type's default) and FR-007 (revised by the maintainer: `achse_suspension` is required under
-  Project Depot Physics; each type uses its defaults). Open: FR-018 (an axle that lacks the type).
+  Project Depot Physics; each type uses its defaults). FR-018: an axle that lacks the type runs as `air`, reported in the log. Ready for
+  `/speckit-plan`.
 - The roll targets (roll per g, roll frequency, overshoot bound) and the defaults by type are left
   to `/speckit-plan` research on purpose, as spec 008 did with its defaults; SC-002 and SC-003 cite
   them.
