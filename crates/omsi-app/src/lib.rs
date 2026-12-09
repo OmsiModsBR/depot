@@ -205,6 +205,12 @@ pub fn run() -> Result<()> {
         // the launcher window (the game started again by it with a full command line);
         // OMSI_LAUNCHER=<program> still opens another launcher instead
         if omsi_cfg::flags::LAUNCHER.is_set() && open_launcher()? {
+            if args.dev {
+                // (another program, with a command line of its own: nothing is handed on)
+                log::warn!(
+                    "developer mode: not handed to the launcher OMSI_LAUNCHER names; start the game with --dev to use it"
+                );
+            }
             return Ok(());
         }
         if let Some(pid) = args.parent_pid {
