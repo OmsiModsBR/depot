@@ -37,8 +37,15 @@ fn a_fallback_keeps_what_the_game_uploaded() {
     r.set_env_heading(Some(12.0));
     r.shadow_blobs = !r.shadow_blobs;
     r.blend_by_origin = true;
+    r.set_overlay_hook(Some(Box::new(|_, _, _, _, _| {})));
+    r.set_plan_sink(Some(Box::new(|_, _| {})));
+    r.set_asset_mirror(Some(Box::new(|_| {})));
     let blobs = r.shadow_blobs;
     r.fall_back_to_single_sample(&mut scene);
+    // (the hooks the game set once: the overlay draws the Esc menu and the Alt bar)
+    assert!(r.overlay_hook.is_some());
+    assert!(r.plan_sink.is_some());
+    assert!(r.mirroring());
     assert!(r
         .sprites
         .corona_textures

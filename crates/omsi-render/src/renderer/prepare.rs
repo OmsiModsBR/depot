@@ -228,7 +228,8 @@ impl Renderer {
 
     /// Put `rebuilt` (the same device, other options) in this renderer's place, with what the
     /// game handed this one: the coronas' and the smoke's pictures, the tile light maps and
-    /// where they lie, and the settings changed while it ran. The game uploads these once
+    /// where they lie, the settings changed while it ran, and the hooks it set (the overlay
+    /// drawn over the window's picture, the asset mirror and the frame plan sink). The game uploads these once
     /// (at the start, or as the tiles come), so a fresh renderer would draw the coronas
     /// without their pictures and the nights without the light pools from then on.
     fn take_over(&mut self, mut rebuilt: Renderer, scene: &mut Scene) {
@@ -249,6 +250,12 @@ impl Renderer {
         rebuilt.dynamic_scale.set(self.dynamic_scale.get());
         rebuilt.blend_by_origin = self.blend_by_origin;
         rebuilt.shadow_blobs = self.shadow_blobs;
+        // (the hooks the game set once go on: without the overlay hook the Esc menu, the Alt
+        // bar and the other windows of the new interface were no longer drawn after a
+        // fallback, and a second backend lost its asset mirror and frame plans)
+        rebuilt.overlay_hook = self.overlay_hook.take();
+        rebuilt.plan_sink = self.plan_sink.take();
+        std::mem::swap(&mut rebuilt.asset_mirror, &mut self.asset_mirror);
         *self = rebuilt;
         scene.dirty = true;
         scene.model_buf = None;
