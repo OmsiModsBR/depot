@@ -321,10 +321,13 @@ pub(crate) fn spawn_player(
                 // it is at the same place but on another level: an entry point under a bridge
                 // whose object came out on the deck put the bus on the bridge
                 if let Some(rec) = recorded_entry_pos(ep, pos) {
-                    let off = ((rec.x - pos.x).powi(2) + (rec.y - pos.y).powi(2)).sqrt();
-                    if off < 3.0 && (rec.z - pos.z).abs() > 1.5 {
-                        log::info!("entry point {}: the object stands at height {:.1}, the map recorded {:.1}: the recorded one", ep.index, pos.z, rec.z);
-                        vehicle.position.z = rec.z;
+                    if let Some(z) = recorded_entry_height(pos, rec, |near| {
+                        world.stand_height(rec.x, rec.y, near)
+                    }) {
+                        log::info!("entry point {}: the object stands at height {:.1}, the map recorded {:.1}: the recorded one", ep.index, pos.z, z);
+                        vehicle.position.z = z;
+                    } else if (rec.z - pos.z).abs() > 1.5 {
+                        log::info!("entry point {}: the map recorded height {:.1}, nothing to stand on there: the object's {:.1}", ep.index, rec.z, pos.z);
                     }
                 }
                 let pos = vehicle.position;
@@ -863,6 +866,22 @@ pub(crate) fn recorded_entry_pos(
         .iter()
         .all(|v| v.is_finite())
         .then(|| DVec3::new(tx * s + ep.pos[0], ty * s + ep.pos[1], ep.pos[2]))
+}
+
+/// The height the map's `global.cfg` recorded for an entry point (`recorded`), taken over its
+/// object's (`object`) when both are at the same place but on another level (an entry point
+/// under a bridge whose object came out on the deck), and only where something stands there
+/// (`stand`, the face a vehicle put down near a height stands on). A record left over a
+/// ground lowered since (the map's terrain edited, the object following it) has nothing
+/// under it within reach: the bus was put there and fell metres onto the ground at the start.
+pub fn recorded_entry_height(
+    object: DVec3,
+    recorded: DVec3,
+    stand: impl Fn(f64) -> Option<f64>,
+) -> Option<f64> {
+    let off = (recorded.truncate() - object.truncate()).length();
+    (off < 3.0 && (recorded.z - object.z).abs() > 1.5 && stand(recorded.z).is_some())
+        .then_some(recorded.z)
 }
 
 /// The poles a vehicle part's model draws (see `omsi_trolley::poles_in_model`): each pole's

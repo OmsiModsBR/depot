@@ -493,7 +493,7 @@ pub mod situation {
     pub use crate::core::implementation::situation::*;
 }
 pub mod spawn {
-    pub use crate::gameplay::spawn::load_coupled_parts;
+    pub use crate::gameplay::spawn::{load_coupled_parts, recorded_entry_height};
 }
 pub mod tiles {
     pub use crate::world::tiles::*;

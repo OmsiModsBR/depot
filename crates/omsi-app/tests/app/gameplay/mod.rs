@@ -10,5 +10,6 @@ mod on_foot;
 mod player;
 mod schedule;
 mod schedule_paper;
+mod spawn;
 mod traffic;
 mod wire_sounds;
