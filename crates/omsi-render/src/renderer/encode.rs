@@ -123,9 +123,6 @@ impl Renderer {
             f.sky_map
                 .as_ref()
                 .map(|m| (m, shadow_batches[5].as_slice())),
-            crate::gpu::debug()
-                .sky_map_in_shadows
-                .then_some(&mut shadow_encoder),
             aspect,
             width,
             height,

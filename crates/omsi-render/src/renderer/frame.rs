@@ -180,82 +180,11 @@ impl Renderer {
         if crate::gpu::debug().sky_map_dump {
             if let Some(m) = f.sky_map.filter(|m| m.redraw) {
                 let centre = scene.render_origin + m.centre.as_dvec3();
-                let b = &lists.shadow_batches[5];
-                log::info!(
-                    "sky map dump: near {} far {} shadows {} lamps {} panes {}; {} batches, {} draws; \
-                     uniform matrix {:?}, plan {:?}",
-                    f.redraw_near,
-                    f.redraw_far,
-                    f.draw_shadows,
-                    f.lamp_shadows.len(),
-                    lists.shadow_batches[4].len(),
-                    b.len(),
-                    b.iter().map(|b| b.instances.len()).sum::<usize>(),
-                    f.cu.sky_map_view_proj[3],
-                    m.matrix.w_axis
-                );
-                self.dump_sky_map_draws(scene, &lists.list, b);
                 self.ssao.sky_map.dump(&self.device, &self.queue, centre);
             }
         }
         // the draw list's capacity serves the next picture
         self.scratch.list = lists.list;
-    }
-
-    /// `OMSI_SKY_MAP_DUMP`: the sky map's draws as the CPU listed them and as the GPU's draw
-    /// list holds them (its entries, read back), each entry's instance and mesh.
-    fn dump_sky_map_draws(&self, scene: &Scene, list: &[u32], batches: &[Batch]) {
-        let owner = |e: u32| {
-            scene
-                .instances
-                .iter()
-                .position(|i| e >= i.base && e < i.base + i.materials.len().max(1) as u32)
-                .map(|k| (k, scene.instances[k].mesh, scene.instances[k].visible))
-        };
-        let gpu = scene
-            .draw_buf
-            .as_ref()
-            .and_then(|a| a.buffer())
-            .and_then(|b| {
-                let size = b.size();
-                let read = self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("draw list readback"),
-                    size,
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                });
-                let mut enc = self.device.create_command_encoder(&Default::default());
-                enc.copy_buffer_to_buffer(b, 0, &read, 0, size);
-                let idx = self.queue.submit([enc.finish()]);
-                crate::gpu::read_buffer_with(&read, || {
-                    crate::gpu::wait_gpu(&self.device, Some(idx))
-                })
-                .ok()
-                .map(|d| bytemuck::cast_slice::<u8, u32>(&d).to_vec())
-            });
-        log::info!(
-            "sky map dump list head: {:?}",
-            list.iter()
-                .take(2)
-                .map(|&e| (e, owner(e)))
-                .collect::<Vec<_>>()
-        );
-        for b in batches {
-            let cpu: Vec<u32> = list[b.instances.start as usize..b.instances.end as usize].to_vec();
-            let on_gpu: Option<Vec<u32>> = gpu
-                .as_ref()
-                .map(|g| g[b.instances.start as usize..b.instances.end as usize].to_vec());
-            log::info!(
-                "sky map dump draw: pipe {} mesh {} instances {:?}; entries {:?} (gpu {:?}) of {:?}; list {} long",
-                b.pipe,
-                b.mesh,
-                b.instances,
-                cpu,
-                on_gpu,
-                cpu.iter().map(|&e| owner(e)).collect::<Vec<_>>(),
-                list.len()
-            );
-        }
     }
 
     /// test hooks for a device the driver loses (`OMSI_FAKE_GPU_ERROR=lost`, `lost-poll`)

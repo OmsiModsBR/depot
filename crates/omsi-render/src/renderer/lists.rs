@@ -19,6 +19,12 @@ use crate::scene::{
 use glam::{DVec3, Mat4, Vec3};
 use std::collections::HashMap;
 
+/// The order the shadow passes' draws go into the frame's draw list: the sky occlusion
+/// map's first, at its start. On Direct3D 12 the map drawn from further down the list (after
+/// the near cascade's draws, every other frame) came out empty, and the sky's shade under
+/// roofs and trees flickered with each drawing; Vulkan drew the same draws right.
+pub const SHADOW_LIST_ORDER: [usize; 6] = [5, 0, 1, 2, 3, 4];
+
 /// How a material casts into the shadow maps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShadowCaster {
@@ -596,12 +602,7 @@ impl Renderer {
                     a.extend(b);
                 }
             }
-            let order = if crate::gpu::debug().sky_map_list_first {
-                [5, 0, 1, 2, 3, 4]
-            } else {
-                [0, 1, 2, 3, 4, 5]
-            };
-            for cascade in order {
+            for cascade in SHADOW_LIST_ORDER {
                 if cascade < 3 && !active[cascade] {
                     continue;
                 }

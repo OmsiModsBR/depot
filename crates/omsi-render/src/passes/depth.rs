@@ -241,7 +241,6 @@ impl SsaoPass {
         projection: Option<Mat4>,
         vp_mat: Mat4,
         sky_map: Option<(&SkyMapPlan, &[Batch])>,
-        map_encoder: Option<&mut wgpu::CommandEncoder>,
         aspect: f32,
         width: u32,
         height: u32,
@@ -275,8 +274,8 @@ impl SsaoPass {
                 },
             };
             if let Some((_, batches)) = sky_map.filter(|m| m.0.redraw) {
-                let encoder = map_encoder.unwrap_or(prepass_encoder);
-                self.sky_map.encode(encoder, scene, batches, tset, timed);
+                self.sky_map
+                    .encode(prepass_encoder, scene, batches, tset, timed);
             }
             queue.write_buffer(&self.ao_buf, 0, bytemuck::bytes_of(&u));
             let ao = targets.ao.as_ref().unwrap();

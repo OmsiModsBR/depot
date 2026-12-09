@@ -1379,3 +1379,15 @@ fn the_sky_map_is_drawn_again_where_it_was_while_the_camera_shakes() {
     let (_, (centre, drawn)) = sky_map_step(Some(last), a + DVec3::X * 5.0, true, true).unwrap();
     assert!(drawn && centre != first);
 }
+
+/// The sky occlusion map's draws open the frame's draw list, whatever shadow passes run with
+/// it: drawn after the near cascade's (every other frame) the map came out empty on
+/// Direct3D 12, and the sky's shade flickered.
+#[test]
+fn the_sky_map_draws_come_first_in_the_draw_list() {
+    use omsi_render::testing::SHADOW_LIST_ORDER;
+    assert_eq!(SHADOW_LIST_ORDER[0], 5);
+    let mut all = SHADOW_LIST_ORDER;
+    all.sort_unstable();
+    assert_eq!(all, [0, 1, 2, 3, 4, 5], "every shadow pass listed once");
+}
