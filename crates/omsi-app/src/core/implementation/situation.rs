@@ -98,6 +98,35 @@ pub(crate) fn apply_situation(args: &mut Args) -> Result<()> {
     Ok(())
 }
 
+/// The command line that starts the game again on the situation `file`, for a session
+/// running with `args`: the launcher's own for a saved situation
+/// (`omsi_launcher_lib::situation_args`), with this session's driver, traffic and people,
+/// so a situation loaded from the game comes back as one continued from the launcher does.
+/// Built by hand before, it left the traffic and the people out, and the passengers saved
+/// with the situation were not seated again. `duty_typed`: the duty typed by itself goes on
+/// being typed (`--autostart` with a situation).
+pub fn reload_args(args: &Args, file: &Path, duty_typed: bool) -> Vec<String> {
+    let mut a = omsi_launcher_lib::situation_args(&omsi_launcher_lib::SituationStart {
+        root: &args.root,
+        situation: &file.to_string_lossy(),
+        driver: args.driver.as_deref(),
+        traffic: args.traffic,
+        passengers: args.passengers,
+    });
+    if duty_typed {
+        a.push("--autostart".into());
+    }
+    // (on the screen the game was started on, and with its log level, as the launcher
+    // starts it; one token each: a value starting with a minus sign is no option)
+    if let Some(m) = args.monitor_at.as_deref().filter(|m| !m.trim().is_empty()) {
+        a.push(format!("--monitor-at={}", m.trim()));
+    }
+    if let Some(l) = args.log_level.as_deref().filter(|l| !l.trim().is_empty()) {
+        a.push(format!("--log-level={}", l.trim()));
+    }
+    a
+}
+
 /// Write the `[scripttexture]` images of the situation's vehicles (in the order
 /// `build_situation` wrote them) next to `osn`, as OMSI does: what the displays show
 /// (destination signs, the IBIS, the ticket printer) is drawn by the scripts only when
