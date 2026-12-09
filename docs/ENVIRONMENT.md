@@ -245,6 +245,7 @@ The `OMSI_*` variables the game reads, as declared in `omsi_cfg::flags`. "env.tx
 | `OMSI_SKY_MAP_DUMP` | switch | `omsi-render::gpu::debug` |  | Read the Enhanced sky occlusion map back at each drawing and log what changed since the last one (slow: waits for the GPU). |
 | `OMSI_SKY_MAP_HOLD` | switch | `omsi-render::gpu::debug` |  | Draw the Enhanced sky occlusion map once and keep it until the camera has moved (to tell a map that changes from one drawing to the next from one read wrongly). |
 | `OMSI_SKY_MAP_IN_SHADOWS` | switch | `omsi-render::gpu::debug` |  | Record the Enhanced sky occlusion map with the shadow maps' commands instead of the depth prepass's (a diagnosis). |
+| `OMSI_SKY_MAP_LIST_FIRST` | switch | `omsi-render::gpu::debug` |  | Put the Enhanced sky occlusion map's draws first in the frame's draw list (a diagnosis). |
 | `OMSI_SPOT_SELECT` | number | `omsi-app::lights` |  | Switch on this spotlight (as `Spot_Select` would), to check the headlights in a picture. |
 | `OMSI_SURFACE_BIAS` | number | `omsi-render::gpu::debug` |  | The depth bias of surfaces drawn on the ground (default -24). |
 | `OMSI_SURFACE_FLUSH` | number | `omsi-app::scene` |  | How far (m, 0.12 by default) the ground may stand over a flush surface before it is cut away. |

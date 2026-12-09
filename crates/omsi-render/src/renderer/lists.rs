@@ -596,7 +596,12 @@ impl Renderer {
                     a.extend(b);
                 }
             }
-            for cascade in 0..6 {
+            let order = if crate::gpu::debug().sky_map_list_first {
+                [5, 0, 1, 2, 3, 4]
+            } else {
+                [0, 1, 2, 3, 4, 5]
+            };
+            for cascade in order {
                 if cascade < 3 && !active[cascade] {
                     continue;
                 }

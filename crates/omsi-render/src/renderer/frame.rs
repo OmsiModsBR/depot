@@ -233,6 +233,13 @@ impl Renderer {
                 .ok()
                 .map(|d| bytemuck::cast_slice::<u8, u32>(&d).to_vec())
             });
+        log::info!(
+            "sky map dump list head: {:?}",
+            list.iter()
+                .take(2)
+                .map(|&e| (e, owner(e)))
+                .collect::<Vec<_>>()
+        );
         for b in batches {
             let cpu: Vec<u32> = list[b.instances.start as usize..b.instances.end as usize].to_vec();
             let on_gpu: Option<Vec<u32>> = gpu

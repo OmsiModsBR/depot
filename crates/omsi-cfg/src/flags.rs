@@ -642,6 +642,8 @@ flags! {
     /// Record the Enhanced sky occlusion map with the shadow maps' commands instead of the
     /// depth prepass's (a diagnosis).
     SKY_MAP_IN_SHADOWS = "OMSI_SKY_MAP_IN_SHADOWS", Switch, Diagnostic, "omsi-render::gpu::debug";
+    /// Put the Enhanced sky occlusion map's draws first in the frame's draw list (a diagnosis).
+    SKY_MAP_LIST_FIRST = "OMSI_SKY_MAP_LIST_FIRST", Switch, Diagnostic, "omsi-render::gpu::debug";
     /// The strength of the `[matl_envmap]` photo on reflections (default 1, 0 leaves it out).
     ENV_PHOTO = "OMSI_ENV_PHOTO", Number, Diagnostic, "omsi-render::gpu::debug";
     /// How strongly a vehicle's inside is darkened by the sky its glass hides (Enhanced; 1 the
