@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-09
 
-**Status**: Draft
+**Status**: Clarified (session 2026-12-09)
 
 **Input**: User description (maintainer, 2026-12-09): "Review the suspension of Project Depot
 Physics: buses on leaf springs, set up with the physics calculator, sway sideways far too hard and
@@ -59,7 +59,10 @@ Wiley 2007 (rebound to bump damping ratio); Cebon, *Handbook of Vehicle-Road Int
 ### Session 2026-12-09
 
 - Q: May the damper pull the body down in a fast extension? → A: only on axles with the rebound
-  entry; files without it stay as today (FR-006).
+  entry; files without it stay as today (FR-006). Under FR-007 a type's default rebound share
+  counts as the entry.
+- Q: On an axle with `achse_suspension` but none of the new entries, which values apply? → A: the
+  defaults of its suspension type (FR-007).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -151,8 +154,8 @@ values against the engine's (User Stories 1 and 2) and save.
 
 ### Edge Cases
 
-- An axle with only some of the new entries: each entry acts on its own; the missing ones keep
-  today's behaviour.
+- An axle with only some of the new entries: each entry acts on its own; the missing ones take
+  the type's default (FR-007), or today's behaviour without `achse_suspension`.
 - A spring place wider than the tyres, or less than a few centimetres from the centre: kept within
   a range and reported once in the log, never a crash (constitution, Principle IV).
 - A roll centre above the body's centre of gravity: kept below it and reported (a roll centre that
@@ -175,23 +178,23 @@ values against the engine's (User Stories 1 and 2) and save.
   `D-10`.
 - **FR-002**: An optional per-axle `.bus` entry MUST set the lateral distance between the axle's
   two springs (with their dampers). The strut's travel, force and damping act at that distance.
-  Without the entry the strut acts where it does today.
+  Without the entry the strut acts where it does today, unless FR-007 gives a default.
 - **FR-003**: An optional per-axle `.bus` entry MUST set the height of the axle's roll centre over
   the road, the point at which the tyres' side forces pass from the axle to the body. Without the
-  entry they pass at the ground as today.
+  entry they pass at the ground as today, unless FR-007 gives a default.
 - **FR-004**: An optional per-axle `.bus` entry MUST set the roll stiffness of the axle's anti-roll
-  bar, a moment per angle of roll between body and axle. Without the entry there is no bar.
+  bar, a moment per angle of roll between body and axle. Without the entry there is no bar, unless FR-007 gives a default.
 - **FR-005**: An optional per-axle `.bus` entry MUST set the share of the damping that acts in
   rebound (extension); `achse_daempfer` stays the mean of bump and rebound, so the average damping
-  the calculator sets is unchanged. Without the entry the damper is the same both ways.
+  the calculator sets is unchanged. Without the entry the damper is the same both ways, unless FR-007 gives a default.
 - **FR-006**: On an axle with the rebound entry of FR-005, the damper MUST be able to pull the
   body down in a fast extension: the strut's spring part keeps today's limits, its damping part
-  may take the strut's force below zero. On an axle without the entry the strut's force keeps
-  today's limit at zero.
-- **FR-007**: [NEEDS CLARIFICATION: on an axle that has `achse_suspension` but none of the new
-  entries, which values apply? A: today's behaviour (the new entries only act when present, as spec
-  008's type entry did); B: defaults by suspension type (leaf, air, mixed, coil), so files already
-  recalculated with `achse_suspension` change at once.]
+  may take the strut's force below zero. A rebound share taken from the type's default (FR-007)
+  counts as the entry. On an axle with neither the strut's force keeps today's limit at zero.
+- **FR-007**: An axle with `achse_suspension` (spec 008) MUST take, for each new entry it lacks,
+  the default of its suspension type (leaf, coil, air, mixed), so files already recalculated with
+  the type entry change at once. An axle without `achse_suspension` and without the new entries
+  keeps today's behaviour. An entry present on the axle always wins over the type's default.
 - **FR-008**: At rest on a level road the body's height, pitch and roll MUST be unchanged by the new
   entries (they act on motion, not on the static load share of `D-1`).
 - **FR-009**: The tyre loads passed to the tyre rules (`C-4`, `C-5`, `C-7`, `D-3`, `D-8`) MUST come
@@ -207,7 +210,7 @@ values against the engine's (User Stories 1 and 2) and save.
 - **FR-013**: The model MUST stay stable at every frame rate the game allows, through pauses and
   frame-time spikes.
 - **FR-014**: OMSI Classic MUST be unchanged, bit for bit, and so MUST Project Depot Physics for a
-  file without the new entries (subject to FR-006 and FR-007).
+  file with neither `achse_suspension` nor the new entries.
 - **FR-015**: The AI on its route keeps its own rules (`DA-*`); loose AI vehicles run by the rigid
   body follow the player's rules.
 - **FR-016**: The calculator MUST offer the new values per axle with defaults by suspension type,
@@ -229,8 +232,8 @@ values against the engine's (User Stories 1 and 2) and save.
 ### Measurable Outcomes
 
 - **SC-001**: Under OMSI Classic every physics trace is identical, bit for bit, to its state before
-  the feature; under Project Depot Physics every trace of a file without the new entries is too
-  (subject to FR-006 and FR-007).
+  the feature; under Project Depot Physics every trace of a file with neither `achse_suspension`
+  nor the new entries is too.
 - **SC-002**: The leaf, air and mixed test buses with default entries hold a 2.8 m/s² bend at a
   roll per g inside the research range for city buses.
 - **SC-003**: Let go after that bend, each test bus swings back at a frequency inside the research

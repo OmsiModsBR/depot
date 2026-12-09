@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,8 +31,9 @@
 
 ## Notes
 
-- FR-006 clarified 2026-12-09 (the damper pulls only with the rebound entry). One clarification
-  open: FR-007 (defaults for axles that already have `achse_suspension`).
+- Clarified 2026-12-09: FR-006 (the damper pulls only with a rebound share, from the entry or the
+  type's default) and FR-007 (axles with `achse_suspension` take the type's defaults). Ready for
+  `/speckit-plan`.
 - The roll targets (roll per g, roll frequency, overshoot bound) and the defaults by type are left
   to `/speckit-plan` research on purpose, as spec 008 did with its defaults; SC-002 and SC-003 cite
   them.
