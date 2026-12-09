@@ -6,7 +6,8 @@ use glam::Vec2;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
-    apply_to_vehicle, parse_number, Edit, Outcome, Pending, BADGE_CHANGED, NUMBER_MAX,
+    apply_to_vehicle, parse_number, Edit, Outcome, Pending, BADGE_CHANGED, BADGE_CHANGED_RECORDING,
+    NUMBER_MAX,
 };
 use openomsi_game::testing::devtools::{
     badge_rect, order_targets, panel_rect, passes, read_vehicle, scenery_key, snapshot, value_text,
@@ -575,7 +576,12 @@ fn the_record_button_and_the_badge_while_recording() {
     t.apply(DevEvent::TogglePanel);
     assert_eq!(t.sample.values, [1.0]);
     assert_eq!(t.frame(0.0).badge, BADGE_RECORDING);
+    // a changed run stays marked as one while it is recorded
+    t.applied = 1;
+    assert_eq!(t.frame(0.0).badge, BADGE_CHANGED_RECORDING);
+    assert!(BADGE_CHANGED_RECORDING.contains("changed") && BADGE_CHANGED_RECORDING.contains("REC"));
     t.recording.take().unwrap().end().unwrap();
+    assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -609,6 +615,7 @@ fn a_typed_value_becomes_a_checked_command() {
         index: 0,
         name: "throttle_in".into(),
         text: String::new(),
+        initial: String::new(),
     };
     e.type_text("0,8\n\u{7}");
     assert_eq!(e.text, "0,8");
@@ -625,6 +632,7 @@ fn a_typed_value_becomes_a_checked_command() {
         index: 0,
         name: "ident".into(),
         text: "B-AB 1234".into(),
+        initial: String::new(),
     };
     assert_eq!(
         t.command(),
@@ -756,6 +764,16 @@ fn a_value_is_typed_and_sent_with_enter() {
     assert!(t.status().contains("is not a number"));
     assert_eq!(t.key(KeyCode::Escape, true), KeyAnswer::Taken);
     assert!(t.edit.is_none());
+    // Enter on a value nobody typed over sends nothing (the field holds the shortened
+    // value, not the variable's own)
+    t.apply(DevEvent::EditVar(1));
+    t.key(KeyCode::Enter, true);
+    assert!(t.edit.is_none());
+    assert_eq!(t.pending.len(), 1);
+    // the lines became another vehicle's: a value being typed is dropped
+    t.apply(DevEvent::EditVar(1));
+    t.reading_afresh();
+    assert!(t.edit.is_none());
     // a click elsewhere drops a value being typed
     t.apply(DevEvent::EditText(0));
     assert_eq!(t.edit.as_ref().unwrap().text, "B-AB 1234");
@@ -797,6 +815,114 @@ fn an_applied_command_marks_the_run() {
     assert!(t.frame(0.0).panel.unwrap().changed);
     t.apply(DevEvent::TogglePanel);
     assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
+}
+
+/// The start of a frame hands each waiting command to its one object, once, after checking
+/// its shape again there; one that does not pass reaches no object. With nothing waiting
+/// nothing is handed on. (The game calls this from one place, with the tools it has only in
+/// developer mode.)
+#[test]
+fn the_frame_s_start_applies_each_waiting_command_to_its_object_only() {
+    use omsi_devtools_proto::{Command, VarValue};
+    let script = "{frame}\n(L.L.a) (S.L.b)\n{end}\n";
+    let mut player = script_test_vehicle(script, "a\nb\n", "label\n");
+    let mut other = script_test_vehicle(script, "a\nb\n", "label\n");
+    let mut t = tools();
+    let mut calls = 0;
+    t.begin_frame(1, |_, _| {
+        calls += 1;
+        Outcome::Applied
+    });
+    assert_eq!((calls, t.applied), (0, 0));
+    let wait = |target, command| Pending {
+        target,
+        label: "x".into(),
+        command,
+    };
+    t.pending = vec![
+        wait(Target::Placed(7), set("a", 0.5)),
+        // (queued by whoever: not finite, too long, a path for a name)
+        wait(Target::Placed(7), set("a", f32::NAN)),
+        wait(
+            Target::Placed(7),
+            Command::SetVariable {
+                name: "label".into(),
+                value: VarValue::Text("x".repeat(5000)),
+            },
+        ),
+        wait(Target::Placed(7), set("../a", 1.0)),
+        wait(Target::Placed(7), Command::Reload { file_index: 0 }),
+        wait(Target::Placed(8), set("a", 0.25)),
+    ];
+    let mut seen = Vec::new();
+    t.begin_frame(2, |target, command| {
+        seen.push(target);
+        match target {
+            Target::Player => apply_to_vehicle(&mut player, command),
+            Target::Placed(7) => apply_to_vehicle(&mut other, command),
+            _ => Outcome::Gone,
+        }
+    });
+    assert_eq!(seen, [Target::Placed(7), Target::Placed(8)]);
+    assert_eq!((other.var("a"), player.var("a")), (Some(0.5), Some(0.0)));
+    assert_eq!(other.str_var("label"), "");
+    assert_eq!(t.applied, 1);
+    assert!(t.pending.is_empty());
+}
+
+/// A record started after a command was applied says that the run was changed before it:
+/// its commands are no lines of that record.
+#[test]
+fn a_record_started_in_a_changed_run_is_marked() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_late_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    rec.changed_before(300, 2).unwrap();
+    assert_eq!(rec.commands(), 0);
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        last,
+        serde_json::from_str::<serde_json::Value>(r#"{"t":"changed","frame":300,"commands":2}"#)
+            .unwrap()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A value changed while the game stands still is in the next snapshot: after a command's
+/// line the object's values are written whole again.
+#[test]
+fn the_snapshot_after_a_command_holds_every_value() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_whole_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    let read = |s: &mut Sample, a: f32, now: f64| {
+        s.take(&reading(1, &names, &[a, 2.0], &[], &[]), now, |_| {
+            String::new()
+        });
+    };
+    read(&mut s, 0.0, 1.0);
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+        .unwrap();
+    // (paused: the command is applied and read back, and no snapshot is written)
+    rec.command(Target::Player, "Player's vehicle", 101, &set("a", 0.5))
+        .unwrap();
+    read(&mut s, 0.5, 1.5);
+    // (running again: nothing changed in this reading)
+    read(&mut s, 0.5, 3.0);
+    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.1, 3.0)
+        .unwrap();
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert_eq!(last["vars"]["a"], 0.5, "{text}");
+    assert_eq!(last["vars"]["b"], 2.0, "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// An applied command is a line of the run record, under its object's line, and marks the
@@ -953,6 +1079,12 @@ fn the_tools_draw_over_the_game_s_picture() {
     };
     t.command_done(&pending, Outcome::Applied, 5120);
     shoot("dev-7-changed", Some(t.frame(5.2)));
+    let dir = std::env::temp_dir().join(format!("depot_dev_shot2_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    shoot("dev-8-changed-recording", Some(t.frame(5.2)));
+    t.recording.take().unwrap().end().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
     t.apply(DevEvent::Tab(Tab::Text.index()));
     shoot("dev-3-text", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Objects.index()));

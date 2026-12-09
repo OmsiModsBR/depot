@@ -179,6 +179,7 @@ impl DevTools {
                         index: i,
                         name: name.clone(),
                         text: value_text(*v),
+                        initial: value_text(*v),
                     });
                 }
             }
@@ -190,6 +191,7 @@ impl DevTools {
                         index: i,
                         name: name.clone(),
                         text: text.clone(),
+                        initial: text.clone(),
                     });
                 }
             }
@@ -197,6 +199,12 @@ impl DevTools {
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
         }
+    }
+
+    /// The reading started afresh (the player sits in another vehicle now): a value being
+    /// typed was of a variable of the one before, and is dropped.
+    pub fn reading_afresh(&mut self) {
+        self.edit = None;
     }
 
     /// The chosen object is gone (its vehicle was removed, its tile unloaded): the
@@ -223,6 +231,11 @@ impl DevTools {
         let Some(edit) = self.edit.as_ref() else {
             return;
         };
+        // (Enter on a value nobody typed over changes nothing and marks nothing)
+        if edit.untouched() {
+            self.edit = None;
+            return;
+        }
         match edit.command() {
             Ok(command) => {
                 self.command_note = Some(format!(
@@ -252,6 +265,7 @@ impl DevTools {
             Outcome::UnknownName => format!("{text}: no such variable"),
             Outcome::Gone => format!("{text}: the object is gone"),
             Outcome::Unsupported => format!("{text}: not done from here"),
+            Outcome::Invalid => format!("{text}: not a value a variable takes"),
         });
     }
 
@@ -353,7 +367,8 @@ impl DevTools {
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
             badge: match (self.recording.is_some(), self.applied > 0) {
-                (true, _) => BADGE_RECORDING.to_string(),
+                (true, true) => BADGE_CHANGED_RECORDING.to_string(),
+                (true, false) => BADGE_RECORDING.to_string(),
                 (false, true) => BADGE_CHANGED.to_string(),
                 (false, false) => BADGE.to_string(),
             },
@@ -394,6 +409,8 @@ impl DevTools {
 pub const BADGE: &str = "Developer mode";
 /// The badge's text once a command changed the simulation in this run.
 pub const BADGE_CHANGED: &str = "Developer mode · changed";
+/// The badge's text while a run record is written of a run a command changed.
+pub const BADGE_CHANGED_RECORDING: &str = "Developer mode · changed · REC";
 /// The badge's text while a run record is written.
 pub const BADGE_RECORDING: &str = "Developer mode · REC";
 

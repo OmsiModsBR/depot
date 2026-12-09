@@ -49,6 +49,12 @@ pub(crate) fn object_line(frame: u64, name: &str) -> String {
     finish("obj", json!({ "frame": frame, "name": name }))
 }
 
+/// The line that marks a record of a run the tool had changed before the record began:
+/// `commands` were applied by the frame `frame`, none of them a line of this record.
+pub(crate) fn changed_line(frame: u64, commands: u64) -> String {
+    finish("changed", json!({ "frame": frame, "commands": commands }))
+}
+
 /// The line of a macro, trigger or toggle that fired, with the frame it fired in.
 pub(crate) fn event_line(event: &Event) -> String {
     finish(

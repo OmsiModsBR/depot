@@ -12,6 +12,6 @@ pub use super::super::domain::inspect::{
 pub use super::super::domain::record::{snapshot, Recording};
 pub use super::super::domain::tools::{
     Availability, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, BADGE,
-    BADGE_CHANGED, BADGE_RECORDING, FILTER_MAX,
+    BADGE_CHANGED, BADGE_CHANGED_RECORDING, BADGE_RECORDING, FILTER_MAX,
 };
 pub use super::super::implementation::draw::{badge_rect, panel_rect};

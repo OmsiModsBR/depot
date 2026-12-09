@@ -62,10 +62,19 @@ impl Recording {
         command: &Command,
     ) -> std::io::Result<()> {
         self.name(target, label, frame)?;
+        // (the next snapshot holds every value: one changed while the game stands still
+        // would otherwise be in no snapshot)
+        self.whole = false;
         self.record.message(&ToLauncher::Applied {
             frame,
             command: command.clone(),
         })
+    }
+
+    /// Mark the record as one of a run that `commands` commands had changed by the frame
+    /// `frame`, before the record began.
+    pub fn changed_before(&mut self, frame: u64, commands: u64) -> std::io::Result<()> {
+        self.record.changed_before(frame, commands)
     }
 
     /// How many applied commands the record holds.

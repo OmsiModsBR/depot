@@ -1,7 +1,7 @@
 //! A record being written: the messages of one session as lines, up to the cap.
 
 use crate::line::{
-    command_line, event_line, header_line, object_line, snapshot_line, TRUNCATED_LINE,
+    changed_line, command_line, event_line, header_line, object_line, snapshot_line, TRUNCATED_LINE,
 };
 use omsi_devtools_proto::{Hello, ToLauncher};
 use std::io::{Result, Write};
@@ -65,6 +65,13 @@ impl<W: Write> RunRecord<W> {
     /// another object is chosen.
     pub fn object(&mut self, frame: u64, name: &str) -> Result<()> {
         self.line(&object_line(frame, name))
+    }
+
+    /// Marks the record as one of a run the tool changed before it began: `commands` were
+    /// applied by the frame `frame`. Such a record is of no 1:1 comparison run although it
+    /// may hold no command's line.
+    pub fn changed_before(&mut self, frame: u64, commands: u64) -> Result<()> {
+        self.line(&changed_line(frame, commands))
     }
 
     /// How many applied commands the record holds. A record with any is of a run the tool

@@ -12,8 +12,8 @@ use omsi_ui::{Rect, Weight};
 /// How far the tools stand from the picture's edges.
 const MARGIN: f32 = 12.0;
 const BADGE_H: f32 = 18.0;
-/// (room for the badge's longer text while a record is written)
-const BADGE_W: f32 = 136.0;
+/// (room for the badge's longest text: a changed run while a record is written)
+const BADGE_W: f32 = 180.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
 const PANEL_W: f32 = 380.0;

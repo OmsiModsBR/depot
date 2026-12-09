@@ -1,6 +1,7 @@
 //! The objects of the running game the inspector can look at, and the reading of one:
 //! the player's vehicle, the vehicles placed, the AI traffic's and the scenery objects with
-//! scripts. All of it reads; nothing here changes an object.
+//! scripts. The readings change nothing; the one write is a command's (`apply_to_vehicle`,
+//! `apply_to_scenery`), which the game makes at the start of a frame.
 
 use super::super::domain::edit::Outcome;
 use super::super::domain::inspect::{

@@ -19,6 +19,8 @@ pub struct Edit {
     pub name: String,
     /// What has been typed.
     pub text: String,
+    /// What the field held when it opened (the value as the panel writes it).
+    pub initial: String,
 }
 
 /// The number `text` stands for: decimal point or comma, spaces around it left out. None
@@ -32,6 +34,12 @@ pub fn parse_number(text: &str) -> Option<f32> {
 }
 
 impl Edit {
+    /// Nothing was typed: the field holds what it opened with. Sending it would write the
+    /// value as the panel shortens it, so there is nothing to send.
+    pub fn untouched(&self) -> bool {
+        self.text == self.initial
+    }
+
     /// Take the typed `text` (no control characters; a number up to [`NUMBER_MAX`]
     /// characters, a string up to the protocol's limit).
     pub fn type_text(&mut self, text: &str) {
@@ -83,6 +91,9 @@ pub enum Outcome {
     Gone,
     /// Not a command the inspector sends.
     Unsupported,
+    /// The command does not pass the protocol's shape check (a number that is not finite,
+    /// a text too long or with control characters, a name that is none).
+    Invalid,
 }
 
 /// A command as the panel's status line and the log write it.

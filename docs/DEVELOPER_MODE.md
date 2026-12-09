@@ -74,7 +74,14 @@ value; **Enter** sends it, **Escape** or a click elsewhere drops it.
   This is the only place the developer tools change the simulation.
 - **Checked first.** A number must be a finite number (a decimal point or a comma); a text
   may have 1024 characters and no control characters; the name must be one the object has.
-  What does not pass is not applied, and the panel's status line says why.
+  What does not pass is not applied, and the panel's status line says why. The check is
+  made when the value is sent and again at the start of the frame, where the write happens.
+- **Enter on a value that was not typed over sends nothing**: the field shows the value as
+  the panel shortens it, and sending that would change the variable.
+- **While the game is paused** a command is applied the same way, at the start of the next
+  frame drawn, and is marked like any other; the panel shows the new value.
+- A value being typed is dropped when the lines become another vehicle's (the player sat
+  in another one).
 - **What it does.** The variable's slot gets the value, as the `--setvar` and `--setstr`
   parameters set one. A variable its script writes every frame holds the value for that
   frame and is then written again by the script; an input or a state the scripts only read
@@ -84,7 +91,9 @@ value; **Enter** sends it, **Escape** or a click elsewhere drops it.
 - **The run is marked.** A run in which a command was applied is **no 1:1 comparison run**.
   From the first one on, for the rest of the run, the badge reads "Developer mode · changed",
   the status line counts the commands, `game.log` has a line for each (the first with a
-  warning), and a run record being written gets a `cmd` line.
+  warning), and a run record being written gets a `cmd` line. While a record is written
+  the badge reads "Developer mode · changed · REC". A record started after a command was
+  applied begins with a `changed` line, since those commands are no lines of it.
 - A run in developer mode in which nothing was sent is unchanged by all this: the readings
   stay read-only.
 
@@ -136,11 +145,15 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 | Line | Fields | Meaning |
 |---|---|---|
 | `{"t":"run",...}` | `protocol`, `build`, `started` | the first line: the protocol version and the build the game named in its hello, and when the record started (RFC 3339, UTC) |
+| `{"t":"changed",...}` | `frame`, `commands` | the record began in a run the tool had already changed: `commands` were applied by that frame, none of them a line of this record |
 | `{"t":"obj",...}` | `frame`, `name` | the object the snapshots after it are of, as the panel names it ("Player's vehicle: MAN_SD200/MAN_SD80.bus"); written when the record starts and when another object is chosen. The snapshot after it holds every variable of the object |
 | `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (`position`, `velocity`, `wheels` with `load_n`, `slip`, `suspension_travel_m`). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
 | `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired, with the frame it fired in |
 | `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
 | `{"t":"truncated"}` | | the last line of a record that reached the limit |
 
-A record with a `cmd` line is of a run the tool changed. Such a run is not a 1:1 comparison
+After a `cmd` line the next snapshot holds every variable of the object again, so a value
+changed while the game stood still is in it.
+
+A record with a `cmd` or a `changed` line is of a run the tool changed. Such a run is not a 1:1 comparison
 run. CSV for graphs is an export made from a record later; the record is the only source.
