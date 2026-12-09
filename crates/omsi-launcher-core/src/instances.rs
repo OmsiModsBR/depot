@@ -4,6 +4,10 @@
 //! `--cli instances`) sees them. The game itself writes `~/.depot/lan/<id>.json`
 //! while a LAN session runs; its code and players are shown with the instance.
 //!
+//! The game opens its window hidden and shows it with its first picture in it (the loading
+//! screen); it then writes the empty file `~/.depot/instances/<id>.shown`. The launcher that
+//! started it keeps its own window until that file is there (see `Instance::window_shown`).
+//!
 //! A process id is reused once its process has ended, so an entry also keeps when its
 //! process started: a live process with that id is the game only if it started then too.
 //! Nothing is shown as running, and nothing is stopped, on the process id alone.
@@ -58,6 +62,70 @@ pub struct Instance {
     /// The last line of its log.
     #[serde(default)]
     pub last_line: String,
+    /// The game's window is on the screen with its first picture (its `<id>.shown` file is
+    /// there). Read from the folder each time, never kept in the registry file.
+    #[serde(skip)]
+    pub window_shown: bool,
+}
+
+/// How long the launcher that started a game waits for that game's window (seconds) before
+/// it leaves the screen anyway: a game that shows none, or cannot write its file.
+pub(crate) const WINDOW_WAIT: u64 = 20;
+
+impl Instance {
+    /// Should the launcher that started this game leave the screen now? Once the game's
+    /// window is there (`window_shown`, see `window_is_shown`), or when it has not come
+    /// within `WINDOW_WAIT`. Reads nothing: the launcher asks this every frame.
+    pub fn launcher_may_leave(&self, now: u64) -> bool {
+        self.window_shown || now.saturating_sub(self.started) >= WINDOW_WAIT
+    }
+}
+
+/// The file that says the window of the game `id` is on the screen, in `dir`. None for an id
+/// no launcher gives (theirs are digits and dashes): the id comes from the environment and
+/// becomes a file name.
+pub(crate) fn shown_file(dir: &Path, id: &str) -> Option<PathBuf> {
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && id.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    ok.then(|| dir.join(format!("{id}.shown")))
+}
+
+/// The registry's folder as it is, for a look into it (`dir` also makes the data folder).
+fn dir_as_is() -> Option<PathBuf> {
+    omsi_cfg::paths::data_dir().map(|d| d.join("instances"))
+}
+
+/// Has the game `id` said that its window is on the screen? The launcher that waits for it
+/// asks a few times a second: the list of games is read anew only every few seconds.
+pub fn window_is_shown(id: &str) -> bool {
+    dir_as_is()
+        .and_then(|d| shown_file(&d, id))
+        .is_some_and(|f| f.exists())
+}
+
+/// The game's side: its window is on the screen with its first picture. Nothing to do for a
+/// game no launcher started. (The folder is the launcher's, there since it listed the game.)
+pub fn mark_window_shown() {
+    let Some(id) = omsi_cfg::flags::INSTANCE.text() else {
+        return;
+    };
+    let Some(file) = dir_as_is().and_then(|d| shown_file(&d, &id)) else {
+        return;
+    };
+    if let Err(e) = std::fs::write(&file, b"") {
+        log::warn!(
+            "the launcher is not told that the window is shown: {}: {e}",
+            file.display()
+        );
+    }
+}
+
+/// The "window shown" file of a game that has ended goes, once.
+fn forget_shown(id: &str) {
+    if let Some(f) = dir_as_is().and_then(|d| shown_file(&d, id)) {
+        let _ = std::fs::remove_file(f);
+    }
 }
 
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -94,6 +162,7 @@ fn reap() {
                 inst.ended = Some(now_secs());
                 inst.exit_code = status.code();
                 write(&inst);
+                forget_shown(&inst.id);
             }
             false
         }
@@ -255,10 +324,14 @@ pub fn list() -> Vec<Instance> {
             inst.running = false;
             inst.ended = Some(now_secs());
             write(&inst);
+            forget_shown(&inst.id);
         }
         inst.running = alive;
+        inst.window_shown = alive && window_is_shown(&inst.id);
         if !alive && now_secs().saturating_sub(inst.ended.unwrap_or(0)) > KEEP_ENDED {
             let _ = std::fs::remove_file(&p);
+            // (and its "window shown" file, had another launcher's list not seen it end)
+            forget_shown(&inst.id);
             continue;
         }
         if inst.id.is_empty() {

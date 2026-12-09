@@ -18,6 +18,8 @@ pub mod original_engine;
 pub mod screenshots;
 pub mod settings;
 pub mod start;
+#[cfg(feature = "test-support")]
+pub mod testing;
 pub mod timetable;
 pub mod weather;
 
@@ -5555,7 +5557,10 @@ pub fn take_in_process_launch() -> Option<Vec<String>> {
 /// Whether games run inside the launcher's own process (a phone).
 pub const IN_PROCESS_GAMES: bool = cfg!(target_os = "android");
 
-pub use instances::{list as list_instances, log_tail, stop as stop_instance, Instance};
+pub use instances::{
+    list as list_instances, log_tail, mark_window_shown as mark_game_window_shown,
+    stop as stop_instance, Instance,
+};
 
 /// Terminal access to the same functions: `--cli lines '{"map":"maps/Grundorf/global.cfg"}'`.
 pub fn cli(cmd: &str, arg: &str) -> Result<Value> {

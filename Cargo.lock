@@ -2857,6 +2857,7 @@ dependencies = [
  "log",
  "omsi-cfg",
  "omsi-content",
+ "omsi-launcher-core",
  "omsi-map",
  "omsi-model",
  "omsi-timetable",
