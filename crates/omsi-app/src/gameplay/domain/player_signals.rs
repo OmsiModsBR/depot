@@ -221,6 +221,16 @@ pub fn merge_clear_of(
     }
 }
 
+/// From how far before a meeting place (m, from its front) a car weighs a vehicle the AI does
+/// not drive: 25 m, and its stopping distance from the speed it has more (so that a place
+/// weighed once stays weighed while the car brakes for it). With 25 m
+/// alone a car coming at 35 km/h and more had claimed its way through before it ever looked
+/// at the player's bus, and could not stop gently any more once it did: it gave way only
+/// when it came slowly.
+pub fn weigh_reach(st: &AiState) -> f32 {
+    (st.speed * st.speed / (2.0 * st.decel.max(0.5)) + 25.0).clamp(25.0, 70.0)
+}
+
 /// Does car `st` let the player's vehicle `u` go first at the meeting place `c` of its
 /// junction lane, `point` m from the car's origin, out of courtesy (the arguments as for
 /// `way_user_verdict`)? Only a car that has not decided to go yet, near enough to weigh it
@@ -241,9 +251,7 @@ pub fn turn_courtesy(
         return false;
     }
     let dj = dm + c.other_at;
-    if dj + c.other_after < -u.half_len - 0.3
-        || point - c.before - st.front > crate::gameplay::implementation::traffic::weigh_reach(st)
-    {
+    if dj + c.other_after < -u.half_len - 0.3 || point - c.before - st.front > weigh_reach(st) {
         return false;
     }
     dj - c.other_before - u.half_len < TURN_COURTESY_NEAR

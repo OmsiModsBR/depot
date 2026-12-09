@@ -9,6 +9,7 @@ const LONG_WAIT_CLAIM: f32 = 10.0;
 const GRIDLOCK_WAIT: f32 = 45.0;
 use crate::world::domain::vehicle_sky::SkyLink;
 use crate::gameplay::bus_service::{BusService, Phase};
+pub use crate::gameplay::domain::player_signals::weigh_reach;
 use crate::gameplay::domain::player_signals::{turn_courtesy, WAVE_MAX_SPEED};
 pub(crate) use crate::gameplay::domain::traffic::*;
 use crate::gameplay::traffic_density::{arrival_spot, ArrivalSpot};
@@ -829,16 +830,6 @@ pub fn merging_lead(net: &Network, me: &AiState, users: &[WayUser]) -> Option<Le
         from = next;
     }
     best
-}
-
-/// From how far before a meeting place (m, from its front) a car weighs a vehicle the AI does
-/// not drive: 25 m, and its stopping distance from the speed it has more (so that a place
-/// weighed once stays weighed while the car brakes for it). With 25 m
-/// alone a car coming at 35 km/h and more had claimed its way through before it ever looked
-/// at the player's bus, and could not stop gently any more once it did: it gave way only
-/// when it came slowly.
-pub fn weigh_reach(st: &AiState) -> f32 {
-    (st.speed * st.speed / (2.0 * st.decel.max(0.5)) + 25.0).clamp(25.0, 70.0)
 }
 
 /// `Traffic::junction_stop` for one vehicle the AI does not drive (`u`, its lane's start
