@@ -7,25 +7,25 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 
 /// A vehicle body's link to a sky volume.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum SkyLink {
     /// Not asked for yet (asked when the vehicle first comes near).
     #[default]
     Unasked,
-    /// Its volume (this key) is being baked on a worker; drawn in the open sky's light
+    /// Its volume (`key`) is being baked on a worker; drawn in the open sky's light
     /// meanwhile.
-    Waiting(u64),
-    /// Tied to this record of the renderer's store; its volume's key.
-    Linked(u32, u64),
+    Waiting { key: u64, parts: Arc<MovingParts> },
+    /// Tied to `record` of the renderer's store, with the body's moving parts.
+    Linked { record: u32, parts: Arc<MovingParts> },
     /// None: the bake failed, nothing casts a shadow, or the mode draws no volumes.
     Off,
 }
 
 impl SkyLink {
     /// The record, when linked.
-    pub fn record(self) -> Option<u32> {
+    pub fn record(&self) -> Option<u32> {
         match self {
-            SkyLink::Linked(r, _) => Some(r),
+            SkyLink::Linked { record, .. } => Some(*record),
             _ => None,
         }
     }
@@ -103,8 +103,6 @@ pub type BakeResult = (u64, Option<Arc<SkyVolume>>);
 /// gone, so the next one is linked at once) and the bakes still running.
 pub struct SkyBakes {
     pub(crate) done: HashMap<u64, Option<Arc<SkyVolume>>>,
-    /// The moving parts of the bodies linked to each volume.
-    pub(crate) parts: HashMap<u64, Arc<MovingParts>>,
     pub(crate) running: HashSet<u64>,
     pub(crate) tx: Sender<BakeResult>,
     pub(crate) rx: Receiver<BakeResult>,
@@ -115,7 +113,6 @@ impl Default for SkyBakes {
         let (tx, rx) = std::sync::mpsc::channel();
         SkyBakes {
             done: HashMap::new(),
-            parts: HashMap::new(),
             running: HashSet::new(),
             tx,
             rx,

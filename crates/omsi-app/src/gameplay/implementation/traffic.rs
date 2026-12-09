@@ -8468,7 +8468,7 @@ impl Traffic {
             let near = self
                 .camera
                 .is_none_or(|cam| (c.vehicle.position - cam).length() < SKY_RANGE);
-            if near || c.render.sky != SkyLink::Unasked {
+            if near || !matches!(c.render.sky, SkyLink::Unasked) {
                 link_car_sky(world, renderer, scene, &mut sky_paths, c);
             }
         }

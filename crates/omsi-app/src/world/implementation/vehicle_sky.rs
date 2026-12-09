@@ -92,12 +92,23 @@ struct SlotFiles {
 pub struct BakeJob {
     key: u64,
     ty: Arc<omsi_sim::VehicleType>,
-    /// The drawn meshes: index, transform at rest, slots and moving part (0 none).
-    meshes: Vec<(usize, Mat4, Vec<Option<SlotFiles>>, u8)>,
+    /// The drawn meshes.
+    meshes: Vec<BakeMesh>,
     coupling: Vec<CouplingFace>,
     files: Vec<PathBuf>,
     /// The disk cache's folder (None: no cache).
     cache: Option<PathBuf>,
+}
+
+/// One drawn mesh of a bake.
+struct BakeMesh {
+    /// Its index in the vehicle type's meshes.
+    index: usize,
+    /// Its transform at rest (body frame).
+    transform: Mat4,
+    slots: Vec<Option<SlotFiles>>,
+    /// Its moving part (0: none).
+    part: u8,
 }
 
 impl BakeJob {
@@ -145,20 +156,25 @@ impl BakeJob {
                 })
                 .collect();
             let xf = rest.get(i).copied().unwrap_or(Mat4::IDENTITY);
-            meshes.push((i, xf, slots, 0));
+            meshes.push(BakeMesh {
+                index: i,
+                transform: xf,
+                slots,
+                part: 0,
+            });
         }
         if meshes.is_empty() {
             return None;
         }
-        let included: Vec<usize> = meshes.iter().map(|m| m.0).collect();
+        let included: Vec<usize> = meshes.iter().map(|m| m.index).collect();
         let (part_of, parts) =
             moving_parts(body.animators, &body.ty.mesh_boxes, &included, &rest);
         for m in &mut meshes {
-            m.3 = part_of.get(&m.0).copied().unwrap_or(0);
+            m.part = part_of.get(&m.index).copied().unwrap_or(0);
         }
         let mut files: Vec<PathBuf> = meshes
             .iter()
-            .flat_map(|(_, _, s, _)| s.iter().flatten())
+            .flat_map(|m| m.slots.iter().flatten())
             .flat_map(|s| {
                 [
                     s.diffuse.clone().flatten(),
@@ -189,7 +205,7 @@ impl BakeJob {
         out.extend(
             self.meshes
                 .iter()
-                .map(|(i, _, _, _)| self.ty.meshes[*i].file.clone()),
+                .map(|m| self.ty.meshes[m.index].file.clone()),
         );
         out.extend(self.files.iter().cloned());
         out
@@ -233,12 +249,13 @@ impl BakeJob {
             .collect();
         let image = |p: &Option<PathBuf>| p.as_ref().and_then(|p| images.get(p).cloned().flatten());
         let mut set = BlockingSet::new();
-        for (i, xf, slots, part) in &self.meshes {
-            let slots: Vec<Option<BlockingSlot>> = slots
+        for m in &self.meshes {
+            let slots: Vec<Option<BlockingSlot>> = m
+                .slots
                 .iter()
                 .map(|s| s.as_ref().map(|s| blocking_slot(s, &image)))
                 .collect();
-            set.add_moving_mesh(&self.ty.meshes[*i].data, *xf, &slots, *part);
+            set.add_moving_mesh(&self.ty.meshes[m.index].data, m.transform, &slots, m.part);
         }
         for f in &self.coupling {
             set.add_coupling(*f);
@@ -329,7 +346,7 @@ pub fn link_body(
     link: &mut SkyLink,
     wait: bool,
 ) {
-    if *link == SkyLink::Unasked {
+    if matches!(link, SkyLink::Unasked) {
         *link = if sky_volumes_on(renderer) {
             let paths = paths.get_or_insert_with(all_paths);
             match BakeJob::of(renderer, scene, body, paths) {
@@ -337,7 +354,6 @@ pub fn link_body(
                 Some((job, parts)) => {
                     let key = job.key();
                     let mut bakes = bakes.lock();
-                    bakes.parts.insert(key, Arc::new(parts));
                     if renderer.vehicle_sky_type(scene, key).is_none()
                         && !bakes.done.contains_key(&key)
                     {
@@ -347,14 +363,18 @@ pub fn link_body(
                             bakes.start(job);
                         }
                     }
-                    SkyLink::Waiting(key)
+                    SkyLink::Waiting {
+                        key,
+                        parts: Arc::new(parts),
+                    }
                 }
             }
         } else {
             SkyLink::Off
         };
     }
-    if let SkyLink::Waiting(key) = *link {
+    if let SkyLink::Waiting { key, parts } = link {
+        let key = *key;
         let ty = match renderer.vehicle_sky_type(scene, key) {
             Some(t) => Some(t),
             None => {
@@ -372,24 +392,25 @@ pub fn link_body(
                 for &inst in body.instances {
                     renderer.set_sky_record(scene, inst, Some(rec));
                 }
-                SkyLink::Linked(rec, key)
+                SkyLink::Linked {
+                    record: rec,
+                    parts: parts.clone(),
+                }
             }
             None => SkyLink::Off,
         };
     }
-    if let SkyLink::Linked(rec, key) = *link {
+    if let SkyLink::Linked { record, parts } = link {
+        let rec = *record;
         renderer.set_vehicle_sky_pose(scene, rec, body.pose.0, body.pose.1);
-        let kept = renderer.vehicle_sky_parts(scene, rec);
-        if !kept.is_empty() {
-            let kept: Vec<u8> = kept.to_vec();
-            let parts = bakes.lock().parts.get(&key).cloned();
-            if let Some(parts) = parts {
-                let mut open = [0.0; VEHICLE_SKY_PARTS];
-                for (o, &p) in open.iter_mut().zip(&kept) {
-                    *o = parts.opening(p, body.mesh_transforms);
-                }
-                renderer.set_vehicle_sky_open(scene, rec, open);
-            }
+        // (copied out: the store's list borrows the scene the opening is then written to)
+        let mut kept = [0u8; VEHICLE_SKY_PARTS];
+        let listed = renderer.vehicle_sky_parts(scene, rec);
+        let n = listed.len().min(VEHICLE_SKY_PARTS);
+        kept[..n].copy_from_slice(&listed[..n]);
+        if n > 0 {
+            let open = kept.map(|p| parts.opening(p, body.mesh_transforms));
+            renderer.set_vehicle_sky_open(scene, rec, open);
         }
     }
 }
@@ -542,8 +563,8 @@ fn volume_key(ty: &omsi_sim::VehicleType, files: &[PathBuf]) -> u64 {
 
 /// A vehicle body has gone: its record goes back to the store (its type with its last user).
 pub fn unlink(renderer: &Renderer, scene: &mut Scene, link: &mut SkyLink) {
-    if let SkyLink::Linked(rec, _) = *link {
-        renderer.remove_vehicle_sky_record(scene, rec);
+    if let SkyLink::Linked { record, .. } = *link {
+        renderer.remove_vehicle_sky_record(scene, record);
     }
     *link = SkyLink::Off;
 }

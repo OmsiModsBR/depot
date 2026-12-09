@@ -183,7 +183,7 @@ fn doors_and_windows_are_grouped_by_what_moves_them_and_their_opening_follows_th
     use omsi_model::AnimKind;
     use omsi_sim::MeshAnimator;
     use openomsi_game::testing::vehicle_sky::moving_parts;
-    let defs = vec![
+    let defs = [
         // 0 the body, 1-2 the two leaves of door 0, 3 a ticket printer on leaf 1,
         // 4 a window, 5 a static mesh
         omsi_model::MeshDef::default(),
@@ -223,7 +223,7 @@ fn doors_and_windows_are_grouped_by_what_moves_them_and_their_opening_follows_th
         [1, 2, 3, 4].map(|m| part_of.get(&m).copied()),
         [Some(1), Some(1), Some(1), Some(2)]
     );
-    assert!(part_of.get(&0).is_none() && part_of.get(&5).is_none());
+    assert!(!part_of.contains_key(&0) && !part_of.contains_key(&5));
     // at rest both stand shut
     assert_eq!(parts.opening(1, &rest), 0.0);
     assert_eq!(parts.opening(2, &rest), 0.0);
