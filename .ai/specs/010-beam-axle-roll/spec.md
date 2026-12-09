@@ -188,7 +188,8 @@ values against the engine's (User Stories 1 and 2) and save.
   the road, the point at which the tyres' side forces pass from the axle to the body. Without the
   entry the type's default applies (FR-007).
 - **FR-004**: An optional per-axle `.bus` entry MUST set the roll stiffness of the axle's anti-roll
-  bar, a moment per angle of roll between body and axle. Without the entry the type's default applies (FR-007).
+  bar, a moment per angle of roll between body and axle. Without the entry the type's default
+  applies (FR-007).
 - **FR-005**: An optional per-axle `.bus` entry MUST set the share of the damping that acts in
   rebound (extension); `achse_daempfer` stays the mean of bump and rebound, so the average damping
   the calculator sets is unchanged. Without the entry the type's default applies (FR-007).
@@ -280,8 +281,8 @@ values against the engine's (User Stories 1 and 2) and save.
 - **Pitch**: unchanged; the leaf friction is corrected separately (pull request #988).
 - **Spec 008**: the unsprung masses, tyre springs, strut laws, design travel and script variables
   stay as they are, except that the type entry becomes required (FR-007; spec 008's FR-018, "an
-  axle without it keeps today's law", is superseded); this feature changes how the two sides of an axle are tied together and where
-  the forces reach the body.
+  axle without it keeps today's law", is superseded); this feature changes how the two sides of
+  an axle are tied together and where the forces reach the body.
 - **Out of scope**: roll steer, anti-dive and anti-squat geometry, a progressive (non-linear)
   damper curve, the leaf spring's own lateral and torsional stiffness beyond the anti-roll bar, and
   levelling or kneeling by the engine.
