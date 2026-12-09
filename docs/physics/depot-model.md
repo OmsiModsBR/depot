@@ -833,6 +833,10 @@ own spring's rate (`a · ṡ_near + b · ṡ_far`): the side's own rate is taken
 side's at the start of the substep. The bar is a spring `K_bar / t_t²` on the two sides' travel
 difference (their relative roll), taken in the side's new speed. The roll centre's moment is the
 tyres' side force of the substep before, as a force `±h_rc · F_y / t_t` on the two sides.
+While the tyres hold and the body follows them (the bend's pull at `[cog]` rolls it, `C-7`), the
+pull stands for the tyres' side force: it is shared over the beam axles by their load at rest and
+taken up to their roll centres, and the hold's own forces (which scrub against each other on a
+steered tag axle) are left out.
 
 **Defaults** (each entry an axle lacks; all *estimated*; phase 4):
 
