@@ -398,3 +398,39 @@ fn clicks_find_the_buttons_at_any_window_size() {
         frame.folded = false;
     }
 }
+
+#[test]
+fn the_bar_is_only_on_the_plain_window() {
+    // (the Esc menu's "Place a vehicle" is left out exactly where this is true)
+    assert!(available(false, false));
+    assert!(!available(true, false));
+    assert!(!available(false, true));
+    assert!(!available(true, true));
+}
+
+#[test]
+fn a_player_on_foot_is_sent_to_where_a_vehicle_can_be_had() {
+    // with the bar: its "Add vehicle"; without (headset, triple screen): the Esc menu's list
+    assert!(on_foot_hint(true).contains("Alt menu, Add vehicle"));
+    assert!(on_foot_hint(false).contains("Esc menu, Place a vehicle..."));
+    assert!(removed_hint("Bus 12", true).starts_with("Bus 12 removed"));
+    assert!(removed_hint("Bus 12", true).contains("Alt menu: Add vehicle"));
+    assert!(removed_hint("Bus 12", false).contains("Esc menu: Place a vehicle"));
+    // every text has its translation (the removed one by its template)
+    let removed = |menu: &str| {
+        format!("%{{name}} removed: you are on foot ({menu}, or G at a bus's driver's door)")
+    };
+    for key in [
+        on_foot_hint(true).to_string(),
+        on_foot_hint(false).to_string(),
+        removed("Alt menu: Add vehicle"),
+        removed("Esc menu: Place a vehicle"),
+    ] {
+        for lang in ["de", "pt", "ru", "zh"] {
+            assert!(
+                openomsi_game::testing::translate(lang, &key).is_some(),
+                "{lang}: {key}"
+            );
+        }
+    }
+}
