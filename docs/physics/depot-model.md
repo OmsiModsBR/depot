@@ -746,7 +746,7 @@ The leaves' friction follows the travel (Fancher's envelope):
 
 ```text
 F_f ← F_env + (F_f − F_env) · exp(−|Δs| / β)
-F_env = +F_c while s grows, −F_c while it shrinks;   F_c = 0.10 · P0
+F_env = +F_c while s grows, −F_c while it shrinks;   F_c = 0.05 · P0
 ```
 
 | Value | Default | Basis |
@@ -755,7 +755,7 @@ F_env = +F_c while s grows, −F_c while it shrinks;   F_c = 0.10 · P0
 | tyre damping ratio (`TYRE_ZETA`) | 0.05 | *estimated*: Cebon 1999 |
 | `m_axle` steered / driven / free twin / free single | 0.8 / 1.8 / 1.5 / 0.9 t, times the rated load (a side's `achse_maxforce` over g) over 7.5 / 11.5 / 10 / 7.5 t, within 0.6–1.4, within 0.2–2.5 t | *estimated* |
 | `t0` (`DESIGN_TRAVEL_REF`) | 0.118 m | *reference look* |
-| leaf friction share, length (`LEAF_FRICTION_SHARE`, `LEAF_BETA`) | 0.10, 2 mm | *estimated*: Fancher et al., SAE 800905, 1980; Hryciów et al. 2018 |
+| leaf friction share, length (`LEAF_FRICTION_SHARE`, `LEAF_BETA`) | 0.05, 10 mm | *estimated*: Fancher et al., SAE 800905, 1980; Hryciów et al. 2018; a bus's few-leaf (parabolic) pack. With a multi-leaf lorry pack's 0.10 over 2 mm the leaves stuck through a bus's whole pitch: about 2.4 Hz on springs of 1.8 Hz, stopped in one swing |
 | mixed steel share (`MIXED_STEEL_SHARE`) | 0.5 | *estimated* |
 
 The script variable `Axle_DesignTravel_<n>` reads `−t0` on an air or mixed axle and 0 on the
