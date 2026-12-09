@@ -31,9 +31,9 @@ Physics paths are under `crates/omsi-sim/src/physics/`; `omsi-sim` test paths un
 
 ## Phase 1: Setup (baseline, no code)
 
-- [ ] T001 [ph 3] As the first commit of the phase 3 branch, record the `--bench` baseline of
+- [x] T001 [ph 3] As the first commit of the phase 3 branch, record the `--bench` baseline of
   `crates/omsi-sim/examples/handling.rs` (V5 plus 10 loose bodies) for T031 (SC-008)
-- [ ] T002 [P] [ph 3] Run `scripts/physics-trace-diff.sh origin/main` on a clean branch: all
+- [x] T002 [P] [ph 3] Run `scripts/physics-trace-diff.sh origin/main` on a clean branch: all
   identical (SC-001 baseline)
 
 **Checkpoint**: baseline timing and a clean trace diff exist.
@@ -59,11 +59,11 @@ changes.
   `achse_suspension`; a bad number leaves `None`
 - [x] T008 [P] [ph 2] T10-11 in `crates/omsi-vehicle/tests/suspension_entries.rs`: each entry, any
   case, missing, bad number, positional `[newachse]` unaffected
-- [ ] T009 [ph 3] Add `BeamAxle` (data-model) in `physics/domain/beam_axle.rs`, export from
+- [x] T009 [ph 3] Add `BeamAxle` (data-model) in `physics/domain/beam_axle.rs`, export from
   `physics/domain/mod.rs`; `RigidBody.beams: Vec<BeamAxle>` in `physics/domain/body.rs`
-- [ ] T010 [P] [ph 3] Add the `D-11` ranges and type default constants (research R-4 to R-7, each
+- [x] T010 [P] [ph 3] Add the `D-11` ranges and type default constants (research R-4 to R-7, each
   `*estimated*`) to `physics/domain/params.rs`
-- [ ] T011 [P] [ph 3] Add `v1_physical(kind, hz, zeta)` (physical inertia `[130, 13, 128]`) and the
+- [x] T011 [P] [ph 3] Add `v1_physical(kind, hz, zeta)` (physical inertia `[130, 13, 128]`) and the
   bend/let-go manoeuvre helper to `tests/support/vehicles.rs` and `tests/support/manoeuvre.rs`
 
 **Checkpoint**: entries parse; domain type exists; traces identical.
@@ -76,22 +76,22 @@ changes.
 
 **Independent Test**: V1 leaf with entries through the bend and let-go (quickstart item 2).
 
-- [ ] T012 [US1] [ph 3] Build `BeamAxle`s in `fit_axles` (`implementation/depot/suspension.rs`):
+- [x] T012 [US1] [ph 3] Build `BeamAxle`s in `fit_axles` (`implementation/depot/suspension.rs`):
   pair the sides, tyre track from attach points, entries resolved and clamped (data-model), one log
   line per vehicle for clamps
-- [ ] T013 [US1] [ph 3] In `implementation/depot/beam_axle.rs` (NEW): spring travel and rate from the
+- [x] T013 [US1] [ph 3] In `implementation/depot/beam_axle.rs` (NEW): spring travel and rate from the
   two sides' travel at `t_s` (R-3), strut force through the side law, lever back to the sides and
   body force at `±t_s/2`
-- [ ] T014 [US1] [ph 3] Step sides by axle pair in `implementation/suspension.rs` `wheel_contacts`
+- [x] T014 [US1] [ph 3] Step sides by axle pair in `implementation/suspension.rs` `wheel_contacts`
   through the engine rule (`implementation/engine.rs`); Classic path unchanged
-- [ ] T015 [US1] [ph 3] Anti-roll bar moment `K_bar·(φ_body − φ_a)` on body and sides in
+- [x] T015 [US1] [ph 3] Anti-roll bar moment `K_bar·(φ_body − φ_a)` on body and sides in
   `depot/beam_axle.rs`, taken inside the implicit side step (R-10)
-- [ ] T016 [US1] [ph 3] Roll centre: in `implementation/tyre.rs` apply each tyre's side force to the
+- [x] T016 [US1] [ph 3] Roll centre: in `implementation/tyre.rs` apply each tyre's side force to the
   body at `h_rc`; add `±F_y·h_rc/t_t` to the axle's two tyre balances (R-4)
-- [ ] T017 [P] [US1] [ph 3] T10-1 in `tests/physics_beam_axle.rs`: neutral entries equal `D-10` frame
+- [x] T017 [P] [US1] [ph 3] T10-1 in `tests/physics_beam_axle.rs`: neutral entries equal `D-10` frame
   for frame
-- [ ] T018 [P] [US1] [ph 3] T10-7 in `tests/physics_beam_axle.rs`: wheel lift at the closed form
-- [ ] T019 [P] [US1] [ph 3] Leaf with explicit entries (R-4..R-6 leaf values) in
+- [x] T018 [P] [US1] [ph 3] T10-7 in `tests/physics_beam_axle.rs`: wheel lift at the closed form
+- [x] T019 [P] [US1] [ph 3] Leaf with explicit entries (R-4..R-6 leaf values) in
   `tests/physics_beam_axle.rs`: roll per g and let-go within T10-3/T10-4 bounds
 
 **Checkpoint**: entries work; files without them unchanged.
@@ -102,11 +102,11 @@ changes.
 
 **Goal**: bump/rebound split and the damping part that may pull.
 
-- [ ] T020 [US3] [ph 3] Split `achse_daempfer` into bump `2c(1−r)` and rebound `2c·r` by the
+- [x] T020 [US3] [ph 3] Split `achse_daempfer` into bump `2c(1−r)` and rebound `2c·r` by the
   spring's rate sign in `depot/beam_axle.rs`; the damping part may take the strut below zero on axles
   with a share, the spring part keeps `[0, F_max]` (FR-006)
-- [ ] T021 [P] [US3] [ph 3] T10-6 in `tests/physics_beam_axle.rs`: rise slower than fall within 10 %
-- [ ] T022 [P] [US3] [ph 3] T10-9 in `tests/physics_beam_axle.rs`: 20–300 fps, pauses, 0.5 s spikes
+- [x] T021 [P] [US3] [ph 3] T10-6 in `tests/physics_beam_axle.rs`: rise slower than fall within 10 %
+- [x] T022 [P] [US3] [ph 3] T10-9 in `tests/physics_beam_axle.rs`: 20–300 fps, pauses, 0.5 s spikes
 
 ---
 
@@ -167,3 +167,28 @@ changes.
 MVP = phases 1–3 (US1 + US3 on buses that carry the entries): no existing vehicle changes. Phase 4
 (US2) is the visible change for every Depot bus and needs the maintainer's in-game check (T033)
 before phase 5 closes the feature.
+
+## Phase 3 notes (feat/beam-axle-roll)
+
+- T001 / T031 (phase 3 part): `handling --bench` on a leaf V1 `.bus` with `[depot_physics]` (calculator
+  springs 1.8 Hz, physical inertia) and the same file with the four entries on both axles, ten loose
+  copies, no-LTO release build. Before: 100.1–101.5 µs median (both files). After: 100.2–102.0 µs
+  without entries, 104.4–104.9 µs with them (+3–4 % of the physics step on a bus with beams; noise
+  between runs is about ±1.5 %).
+- T002 / T10-10 (phase 3 part): `scripts/physics-trace-diff.sh` against the phase 2 head: all 188
+  traces identical (no trace vehicle has the entries).
+- T010: only the ranges were added; the type defaults are phase 4's (T023), where they are used.
+- T018 (T10-7): checked as the statics of the whole bus in a steady bend (tyre loads less the axles'
+  weight about `[cog]` against the pull at its height, 5 %): a wheel-lift threshold per axle depends
+  on the roll stiffness split between axles and has no closed form for V1. A roll centre's moment
+  handed to the tyres the wrong way misses it by about its own size (the leaf coach: 1.8 %).
+- T019: with the R-4..R-6 leaf defaults (bar 1.2 × front, 0.1 × rear) V1 rolls about 10°/g, above
+  SC-002's 8°/g (the springs alone at 0.80/0.97 m give 34°/g; OMSI's lever 4.8°/g). The test uses
+  bars of 3 × and 2 × the springs' roll stiffness (4.5°/g). Phase 4 must revisit R-6 (stiffer bars on
+  both axles, as Kong's coach has). The let-go overshoot of T10-4 (35 % with these entries, 13 % for
+  plain `D-10`) is driven by the tyres' force reversing before the yaw rate (it does not change with
+  the dampers' ratio); T019 checks only that the roll is under 0.1° within 3 s. SC-003 stays open for
+  phase 5.
+- T021 (T10-6): checked on a kicked standing V1 (`coil`, ζ 0.25): each half swing decays by its own
+  damping, so the rebound / bump decrement ratio is the closed form's (the stop of the contract
+  mixes pitch into the heave).
