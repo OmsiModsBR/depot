@@ -33,6 +33,9 @@ What holds in both cases:
   game's picture, and a line in `game.log`.
 - **Vanilla (DirectX 9) draws no developer tools**, the badge included. A game started in
   developer mode there logs that and runs as usual; choose Vanilla+ to use the tools.
+- **Another launcher** (`OMSI_LAUNCHER=<program>`) is a program with a command line of its
+  own: `depot --dev` opens it without handing the mode on, and logs that. A game started
+  with `--dev` has the tools whoever started it.
 - The Settings section is listed with the Depot engine only; in OMSI 2 mode it is not shown.
 - Nothing is sent anywhere. There is no telemetry and no network listener.
 
@@ -61,7 +64,7 @@ What it does and does not do:
   Everything else stays the game's, the keys included.
 - The names shown are the content's own (its `varlist` files and the game's built-in lists).
   The values are the Depot's; they carry no claim about OMSI 2's internals.
-- While the Esc menu is open the panel does not take the mouse.
+- While the Esc menu is open the panel is not drawn (the badge stays) and takes no click.
 
 ## What is planned (not in this version)
 
