@@ -291,25 +291,16 @@ impl SkyMap {
         })
     }
 
-    /// Read the map back and log what it holds and what changed since the last drawing
-    /// (`OMSI_SKY_MAP_DUMP`, a diagnosis: it waits for the GPU). `centre`: the world centre.
-    pub fn dump(&self, device: &wgpu::Device, queue: &wgpu::Queue, centre: DVec3) {
-        if self.pipelines.is_none() {
-            return;
-        }
-        let bytes = match crate::output::read_texture(
-            device,
-            queue,
-            &self.map_texture,
-            wgpu::TextureAspect::DepthOnly,
-        ) {
-            Ok(b) => b,
-            Err(e) => {
-                log::warn!("sky map dump: {e}");
-                return;
-            }
-        };
-        let depths: Vec<f32> = bytemuck::cast_slice(&bytes).to_vec();
+    /// The map's texture, for a diagnosis that reads it back (`OMSI_SKY_MAP_DUMP`); none
+    /// outside Enhanced.
+    pub fn texture(&self) -> Option<&wgpu::Texture> {
+        self.pipelines.as_ref().map(|_| &self.map_texture)
+    }
+
+    /// Log what the map holds and what changed since the last drawing (`OMSI_SKY_MAP_DUMP`),
+    /// from its depths as read back (`bytes`). `centre`: the world centre.
+    pub fn dump(&self, bytes: &[u8], centre: DVec3) {
+        let depths: Vec<f32> = bytemuck::cast_slice(bytes).to_vec();
         let n = SKY_MAP_TEXELS as usize;
         let t = 2.0 * SKY_MAP_HALF / SKY_MAP_TEXELS as f32;
         let (cz, d) = (centre.z as f32, SKY_MAP_HEIGHT);

@@ -180,7 +180,17 @@ impl Renderer {
         if crate::gpu::debug().sky_map_dump {
             if let Some(m) = f.sky_map.filter(|m| m.redraw) {
                 let centre = scene.render_origin + m.centre.as_dvec3();
-                self.ssao.sky_map.dump(&self.device, &self.queue, centre);
+                if let Some(texture) = self.ssao.sky_map.texture() {
+                    match crate::output::read_texture(
+                        &self.device,
+                        &self.queue,
+                        texture,
+                        wgpu::TextureAspect::DepthOnly,
+                    ) {
+                        Ok(bytes) => self.ssao.sky_map.dump(&bytes, centre),
+                        Err(e) => log::warn!("sky map dump: {e}"),
+                    }
+                }
             }
         }
         // the draw list's capacity serves the next picture
