@@ -54,10 +54,10 @@ changes.
   FR-007 (one line)
 - [ ] T006 [ph 1] Maintainer: OMSI 2 load check of a stock bus copy with the five entries on every
   axle ([contracts/bus-entries.md](contracts/bus-entries.md)); record the result in this file
-- [ ] T007 [ph 2] Parse `achse_spring_track`, `achse_roll_centre`, `achse_antiroll`,
+- [x] T007 [ph 2] Parse `achse_spring_track`, `achse_roll_centre`, `achse_antiroll`,
   `achse_rebound_share` into `Axle` (`Option<f32>`) in `crates/omsi-vehicle/src/vehicle.rs`, beside
   `achse_suspension`; a bad number leaves `None`
-- [ ] T008 [P] [ph 2] T10-11 in `crates/omsi-vehicle/tests/suspension_entries.rs`: each entry, any
+- [x] T008 [P] [ph 2] T10-11 in `crates/omsi-vehicle/tests/suspension_entries.rs`: each entry, any
   case, missing, bad number, positional `[newachse]` unaffected
 - [ ] T009 [ph 3] Add `BeamAxle` (data-model) in `physics/domain/beam_axle.rs`, export from
   `physics/domain/mod.rs`; `RigidBody.beams: Vec<BeamAxle>` in `physics/domain/body.rs`
