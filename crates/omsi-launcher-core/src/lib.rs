@@ -18,6 +18,8 @@ pub mod original_engine;
 pub mod screenshots;
 pub mod settings;
 pub mod start;
+#[cfg(feature = "test-support")]
+pub mod testing;
 pub mod timetable;
 pub mod weather;
 

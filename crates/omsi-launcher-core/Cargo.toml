@@ -13,6 +13,10 @@ path = "src/lib.rs"
 name = "depot-launcher"
 path = "src/main.rs"
 
+[features]
+# `omsi_launcher_lib::testing`: what the tests in `tests/` reach of the crate's insides.
+test-support = []
+
 [build-dependencies]
 winresource.workspace = true
 
@@ -31,6 +35,9 @@ omsi-vehicle = { path = "../omsi-vehicle" }
 omsi-timetable = { path = "../omsi-timetable" }
 omsi-content = { path = "../omsi-content" }
 omsi-model = { path = "../omsi-model" }
+
+[dev-dependencies]
+omsi-launcher-core = { path = ".", features = ["test-support"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

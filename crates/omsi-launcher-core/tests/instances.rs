@@ -1,7 +1,8 @@
 //! The games the launcher started (`omsi_launcher_lib::instances`): the file with which a game
 //! says that its window is on the screen, and how long the launcher waits for it.
 
-use omsi_launcher_lib::instances::{shown_file, Instance, WINDOW_WAIT};
+use omsi_launcher_lib::instances::Instance;
+use omsi_launcher_lib::testing::instances::{shown_file, WINDOW_WAIT};
 use std::path::Path;
 
 #[test]

@@ -100,7 +100,6 @@ impl App {
             window.focus_window();
         }
         self.window_event(event_loop, window.id(), WindowEvent::RedrawRequested);
-        window.request_redraw();
         log::info!(
             "window: shown with its first picture after {:.2} s",
             self.started.elapsed().as_secs_f64()
