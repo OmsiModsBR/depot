@@ -130,6 +130,7 @@ Renderer `crates/omsi-render/src/`, its tests `crates/omsi-render/tests/`; app
 ## Phase 7: Polish
 
 - [ ] T023 [ph 5] In-game quickstart Q1-Q11 with the maintainer; results in plan.md; SC ticks.
+  Done 2026-12-09: Q1, Q2, Q3, Q4, Q6, Q9, Q11 (plan.md, In-game results). Left: Q5, Q7, Q8, Q10.
 - [ ] T024 [ph 5] Remove any code left unused by the removal of the cab rule (principle X);
   documentation in `docs/` of the Enhanced lighting updated.
 
