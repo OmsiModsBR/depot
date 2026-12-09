@@ -122,9 +122,10 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
 - **Which files.** The script, varlist and constfile names the vehicle file listed when it
   was loaded; a changed list in the `.bus` file itself needs the vehicle loaded again.
   Sounds, models and the `.bus` values are not reloaded.
-- **Which vehicles.** Every loaded vehicle of the same vehicle file, the player's and the
-  traffic's copies alike, with the coupled parts of the chosen one. A scenery object's
-  scripts are not reloaded in this version.
+- **Which vehicles.** Every loaded vehicle of the same vehicle file, the player's, the
+  traffic's and the timetable's copies alike (also those the timetable sends out later),
+  with the coupled parts of the chosen one. A scenery object's scripts are not reloaded in
+  this version.
 - **The run is marked** as by a changed variable: the badge, the status line, `game.log`
   and a `cmd` line `{"reload":"scripts"}` in a run record being written.
 - A game that was not started in developer mode has no reload: its vehicles run the

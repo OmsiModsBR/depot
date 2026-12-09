@@ -175,7 +175,8 @@ impl App {
     }
 
     /// Every vehicle type loaded from one of the files `paths`: those of the vehicles there
-    /// are (with their coupled parts) and those the traffic draws its vehicles from. The
+    /// are (with their coupled parts) and those the traffic and the timetable draw their
+    /// vehicles from. The
     /// player's copy of a bus and the traffic's are two types of one file.
     fn dev_types_of(&self, paths: &[std::path::PathBuf]) -> Vec<Arc<omsi_sim::VehicleType>> {
         let mut types: Vec<Arc<omsi_sim::VehicleType>> = Vec::new();
@@ -204,6 +205,21 @@ impl App {
                 take(&ty.0);
             }
             for ty in t.trailer_types.values().flatten() {
+                take(ty);
+            }
+        }
+        // (the timetable keeps its own: a bus it sends out later is of these)
+        if let Some(sched) = self.session.schedule.as_ref() {
+            for (ty, _, _) in sched.depots.values().flatten() {
+                take(ty);
+            }
+            for (ty, _) in sched.trains.values().flatten().flatten() {
+                take(ty);
+            }
+            for ty in sched.pools.values().flatten() {
+                take(ty);
+            }
+            for ty in sched.fleet_reading.values() {
                 take(ty);
             }
         }
