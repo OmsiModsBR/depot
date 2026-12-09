@@ -20,9 +20,9 @@ code, addresses or internal names of any reference program. The distances and ti
 
 The traffic planner is shared by OMSI Classic and Project Depot Physics (see
 [../physics/classic-model.md](../physics/classic-model.md)), so all of the above is the same
-in both physics modes. Rows 3 and 4 are courtesies beyond the right-of-way rules: should
-OMSI 2 turn out not to have them, whether they stay in OMSI Classic is a maintenance decision
-(issue #677), not something this page settles.
+in both physics modes. Rows 3 and 4 are courtesies beyond the right-of-way rules. Maintenance
+decision (2026-12-09, under issue #677): they are on in both OMSI Classic and Project Depot
+Physics, whatever the comparison with OMSI 2 shows for them.
 
 ## What the Depot does
 
