@@ -1,8 +1,10 @@
 //! A vehicle's type: its definition, compiled scripts, model, meshes and paint schemes.
 
 mod paint_schemes;
+mod program_slot;
 
 pub use paint_schemes::{load_paint_schemes, PaintScheme};
+pub use program_slot::ProgramSlot;
 
 use super::builtins::{builtin_str_vars, builtin_vars};
 use super::winding::{winding_pack, WindingVotes};
@@ -15,7 +17,7 @@ use omsi_model::{MaterialDef, Model};
 use omsi_script::{compile, CompileInput, Program};
 use omsi_vehicle::Vehicle;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 /// A bone of a `[smoothskin]` mesh: the model mesh whose animation moves it (`[setbone]
 /// name id`, the id counting the meshes of the model's first level of detail - the GN92's and
@@ -94,7 +96,8 @@ pub struct VehicleType {
     pub def: Vehicle,
     pub model: Model,
     pub model_dir: PathBuf,
-    pub program: Arc<Program>,
+    /// The compiled scripts (see [`ProgramSlot`]).
+    pub program: ProgramSlot,
     pub meshes: Vec<VehicleMesh>,
     /// Paint schemes / adverts from the `[CTC]` folders' `.cti` files.
     pub paint_schemes: Vec<PaintScheme>,
@@ -177,7 +180,96 @@ struct LodMeshes {
     votes: std::collections::HashMap<String, WindingVotes>,
 }
 
+/// Why a vehicle type's scripts, compiled again, cannot take the place of the running ones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptReloadError {
+    /// The files have errors the running program does not have (each as the log writes it).
+    Errors(Vec<String>),
+    /// The variables are not the same ones in the same order (a varlist changed): the
+    /// running vehicles' values would not fit. What differs first.
+    Variables(String),
+}
+
+impl std::fmt::Display for ScriptReloadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ScriptReloadError::Errors(e) => match e.len() {
+                0 => write!(f, "script error"),
+                1 => write!(f, "{}", e[0]),
+                n => write!(f, "{} (and {} more)", e[0], n - 1),
+            },
+            ScriptReloadError::Variables(what) => {
+                write!(
+                    f,
+                    "the variable lists changed ({what}); load the vehicle again"
+                )
+            }
+        }
+    }
+}
+
+/// Where two lists of names first differ, for [`ScriptReloadError::Variables`].
+fn first_difference(kind: &str, old: &[String], new: &[String]) -> Option<String> {
+    if old == new {
+        return None;
+    }
+    Some(match old.iter().zip(new).position(|(a, b)| a != b) {
+        Some(i) => format!("{kind} {}: {} became {}", i + 1, old[i], new[i]),
+        None => format!("{} {kind}s became {}", old.len(), new.len()),
+    })
+}
+
 impl VehicleType {
+    /// The scripts of the vehicle `def`, compiled from their files (the builtin variables
+    /// from the game folder `root`).
+    pub fn compile_scripts(root: &Path, def: &Vehicle) -> Program {
+        let mut input = CompileInput {
+            builtin_vars: builtin_vars(root),
+            builtin_str_vars: builtin_str_vars(root),
+            ..Default::default()
+        };
+        input.varlists = def.scripts.varlists.clone();
+        input.stringvarlists = def.scripts.stringvarlists.clone();
+        input.constfiles = def.scripts.constfiles.clone();
+        input.scripts = def.scripts.scripts.clone();
+        compile(&input)
+    }
+
+    /// The type's scripts compiled again from their files as they are now (the files the
+    /// vehicle named when it was loaded), when the result can take the place of the running
+    /// program: no error the running program does not have, and the same variables in the
+    /// same order, so that every running vehicle's values keep their meaning. Nothing is
+    /// changed: [`ProgramSlot::replace`] puts the result in use.
+    pub fn recompiled_scripts(&self, root: &Path) -> Result<Program, ScriptReloadError> {
+        self.fitting(Self::compile_scripts(root, &self.def))
+    }
+
+    /// `new` when it can take the place of the running program (see `recompiled_scripts`).
+    pub fn fitting(&self, new: Program) -> Result<Program, ScriptReloadError> {
+        let old: &Program = &self.program;
+        // (an error the running program has may have moved to another line)
+        let had = |e: &omsi_script::ScriptError| {
+            old.errors
+                .iter()
+                .any(|o| o.file == e.file && o.message == e.message)
+        };
+        let errors: Vec<String> = new
+            .errors
+            .iter()
+            .filter(|e| !had(e))
+            .map(|e| e.to_string())
+            .collect();
+        if !errors.is_empty() {
+            return Err(ScriptReloadError::Errors(errors));
+        }
+        if let Some(what) = first_difference("variable", &old.var_names, &new.var_names)
+            .or_else(|| first_difference("string variable", &old.str_var_names, &new.str_var_names))
+        {
+            return Err(ScriptReloadError::Variables(what));
+        }
+        Ok(new)
+    }
+
     pub fn load(root: &Path, bus_file: &Path) -> Result<VehicleType> {
         Self::load_with(root, bus_file, true)
     }
@@ -253,16 +345,7 @@ impl VehicleType {
             .parent()
             .map(|p| p.to_path_buf())
             .unwrap_or_default();
-        let mut input = CompileInput {
-            builtin_vars: builtin_vars(root),
-            builtin_str_vars: builtin_str_vars(root),
-            ..Default::default()
-        };
-        input.varlists = def.scripts.varlists.clone();
-        input.stringvarlists = def.scripts.stringvarlists.clone();
-        input.constfiles = def.scripts.constfiles.clone();
-        input.scripts = def.scripts.scripts.clone();
-        let program = compile(&input);
+        let program = Self::compile_scripts(root, &def);
         for e in &program.errors {
             log::warn!("{e}");
         }
@@ -289,7 +372,7 @@ impl VehicleType {
             def,
             model,
             model_dir,
-            program: Arc::new(program),
+            program: program.into(),
             meshes,
             paint_schemes,
             texchanges,

@@ -10,6 +10,7 @@ use super::super::domain::inspect::{
 use super::super::interface::output::App;
 use glam::DVec3;
 use omsi_devtools_proto::{Command, VarValue};
+use std::sync::Arc;
 
 /// The most objects of one kind the list offers (the nearest ones).
 const MOST_OF_A_KIND: usize = 60;
@@ -39,7 +40,8 @@ fn file_name(path: &std::path::Path) -> String {
 pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64) {
     let program = &v.ty.program;
     let reading = Reading {
-        program: std::sync::Arc::as_ptr(program) as usize,
+        // (the type's slot: the same after a reload, whose variables are the same ones)
+        program: program as *const omsi_sim::ProgramSlot as usize,
         names: &program.var_names,
         values: &v.state.vars,
         str_names: &program.str_var_names,
@@ -98,6 +100,24 @@ pub fn apply_to_scenery(o: &mut omsi_sim::scenery::SceneryInstance, command: &Co
     }
 }
 
+/// Compile the scripts of the vehicle types `types` again from their files (the builtin
+/// variables from the game folder `root`) and put the results in the running programs'
+/// place. Whole or not at all: every type's new program is compiled and checked first, and
+/// one that does not fit leaves all of them as they were. How many types changed.
+pub fn reload_scripts(
+    types: &[Arc<omsi_sim::VehicleType>],
+    root: &std::path::Path,
+) -> Result<usize, String> {
+    let mut programs = Vec::with_capacity(types.len());
+    for ty in types {
+        programs.push(ty.recompiled_scripts(root).map_err(|e| e.to_string())?);
+    }
+    for (ty, program) in types.iter().zip(programs) {
+        ty.program.replace(Arc::new(program));
+    }
+    Ok(types.len())
+}
+
 impl App {
     /// Apply `command` to the object `target`. The game calls it at one point only, the
     /// start of a frame, before the input and the scripts of that frame.
@@ -133,6 +153,82 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The vehicle `target` is, when it is one and still there.
+    fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
+        match target {
+            Target::Player => self.player.as_ref().map(|p| &p.vehicle),
+            Target::Placed(uid) => self
+                .placed
+                .iter()
+                .find(|p| p.uid == uid)
+                .map(|p| &p.vehicle),
+            Target::Traffic(id) => self
+                .session
+                .traffic
+                .as_ref()
+                .and_then(|t| t.cars.iter().find(|c| c.id == id))
+                .map(|c| &c.vehicle),
+            Target::Scenery(_) => None,
+        }
+    }
+
+    /// Every vehicle type loaded from one of the files `paths`: those of the vehicles there
+    /// are (with their coupled parts) and those the traffic draws its vehicles from. The
+    /// player's copy of a bus and the traffic's are two types of one file.
+    fn dev_types_of(&self, paths: &[std::path::PathBuf]) -> Vec<Arc<omsi_sim::VehicleType>> {
+        let mut types: Vec<Arc<omsi_sim::VehicleType>> = Vec::new();
+        let mut take = |ty: &Arc<omsi_sim::VehicleType>| {
+            if paths.contains(&ty.def.path) && !types.iter().any(|t| Arc::ptr_eq(t, ty)) {
+                types.push(ty.clone());
+            }
+        };
+        let mut vehicle = |v: &omsi_sim::VehicleInstance| {
+            take(&v.ty);
+            for part in &v.trailers {
+                take(&part.ty);
+            }
+        };
+        if let Some(p) = self.player.as_ref() {
+            vehicle(&p.vehicle);
+        }
+        for p in &self.placed {
+            vehicle(&p.vehicle);
+        }
+        if let Some(t) = self.session.traffic.as_ref() {
+            for car in &t.cars {
+                vehicle(&car.vehicle);
+            }
+            for ty in &t.types {
+                take(&ty.0);
+            }
+            for ty in t.trailer_types.values().flatten() {
+                take(ty);
+            }
+        }
+        types
+    }
+
+    /// Compile the scripts of the vehicle `target` again from their files and put them in
+    /// the running programs' place, for every loaded type of the same vehicle file and of
+    /// its coupled parts' files, whole or not at all ([`reload_scripts`]). The vehicles keep
+    /// their variables' values; no `{init}` runs again. Called at the start of a frame
+    /// only. How many types changed.
+    pub(in crate::devtools) fn dev_reload_scripts(
+        &mut self,
+        target: Target,
+    ) -> Result<usize, String> {
+        let Some(v) = self.dev_vehicle(target) else {
+            return Err(match target {
+                Target::Scenery(_) => "only a vehicle's".to_string(),
+                _ => "the object is gone".to_string(),
+            });
+        };
+        let mut paths = vec![v.ty.def.path.clone()];
+        paths.extend(v.trailers.iter().map(|p| p.ty.def.path.clone()));
+        let types = self.dev_types_of(&paths);
+        reload_scripts(&types, &self.args.root)
     }
 
     /// The objects the inspector can choose from now, ordered for its list.

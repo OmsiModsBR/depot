@@ -79,6 +79,7 @@ pub(crate) fn command_line(frame: u64, command: &Command) -> String {
             json!({ "set": name, "value": value_json(value) })
         }
         Command::Reload { file_index } => json!({ "reload": file_index }),
+        Command::ReloadScripts => json!({ "reload": "scripts" }),
     };
     finish("cmd", json!({ "frame": frame, "cmd": cmd }))
 }

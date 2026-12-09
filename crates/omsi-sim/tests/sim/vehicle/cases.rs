@@ -36,7 +36,7 @@ pub(crate) fn coupling_test_type(boogies: Option<f32>) -> Arc<VehicleType> {
         },
         model: Model::default(),
         model_dir: PathBuf::new(),
-        program: Arc::new(Program::default()),
+        program: Program::default().into(),
         meshes: Vec::new(),
         paint_schemes: Vec::new(),
         texchanges: Vec::new(),
@@ -47,6 +47,37 @@ pub(crate) fn coupling_test_type(boogies: Option<f32>) -> Arc<VehicleType> {
         // Deliberately includes a protruding coupler beyond the declared joint.
         mesh_boxes: vec![(Vec3::new(-1.0, -6.2, 0.0), Vec3::new(1.0, 6.2, 3.0))],
     })
+}
+
+/// A type's program reads as the one in use; a replacement is read from then on by every
+/// holder of the type, and what was shared before stays whole.
+#[test]
+fn a_type_s_program_can_be_replaced_while_it_is_shared() {
+    let ty = coupling_test_type(None);
+    assert_eq!(ty.program.replaced(), 0);
+    let before = ty.program.clone();
+    assert!(ty.program.var_names.is_empty());
+    let other = ty.clone();
+    for n in 1..=3 {
+        let mut next = Program::default();
+        next.var_names = vec!["a".to_string(); n];
+        ty.program.replace(Arc::new(next));
+        assert_eq!(other.program.var_names.len(), n);
+        assert_eq!(other.program.clone().var_names.len(), n);
+        assert_eq!(ty.program.replaced(), n);
+    }
+    assert!(before.var_names.is_empty());
+    drop(other);
+    // (held alone, it is changed in place: the program in use, not the first one)
+    let mut ty = ty;
+    Arc::get_mut(&mut ty)
+        .unwrap()
+        .program
+        .make_mut()
+        .var_names
+        .clear();
+    assert!(ty.program.var_names.is_empty());
+    assert_eq!(ty.program.replaced(), 3);
 }
 
 #[test]
@@ -688,7 +719,7 @@ fn restored_display_vehicle() -> VehicleInstance {
         def: Default::default(),
         model,
         model_dir: dir.to_path_buf(),
-        program: Arc::new(program),
+        program: program.into(),
         meshes: Vec::new(),
         paint_schemes: Vec::new(),
         texchanges: Vec::new(),

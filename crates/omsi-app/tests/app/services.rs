@@ -25,7 +25,7 @@ fn scripted(script: &str, vars: &str) -> omsi_sim::VehicleInstance {
         def: Default::default(),
         model: Default::default(),
         model_dir: PathBuf::new(),
-        program: Arc::new(program),
+        program: program.into(),
         meshes: Vec::new(),
         paint_schemes: Vec::new(),
         texchanges: Vec::new(),

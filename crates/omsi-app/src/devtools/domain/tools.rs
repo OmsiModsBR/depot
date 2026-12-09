@@ -4,6 +4,7 @@
 use super::edit::{command_text, Edit, Outcome, Pending};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::record::Recording;
+use omsi_devtools_proto::Command;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
@@ -196,6 +197,7 @@ impl DevTools {
                 }
             }
             DevEvent::ClearFilter => self.filter.clear(),
+            DevEvent::ReloadScripts => self.ask_reload(),
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
         }
@@ -253,6 +255,37 @@ impl DevTools {
         }
     }
 
+    /// The Reload button: the chosen vehicle's scripts are compiled again at the start of
+    /// the next frame. A scenery object's are not reloaded.
+    pub fn ask_reload(&mut self) {
+        if !self.panel {
+            return;
+        }
+        if matches!(self.target, Target::Scenery(_)) {
+            self.command_note = Some("reload scripts: only a vehicle's".to_string());
+            return;
+        }
+        let command = Command::ReloadScripts;
+        // (one reload waits at a time)
+        if self.pending.iter().any(|p| p.command == command) {
+            return;
+        }
+        self.command_note = Some(format!(
+            "{}: at the next frame's start",
+            command_text(&command)
+        ));
+        self.pending.push(Pending {
+            target: self.target,
+            label: self.title(),
+            command,
+        });
+    }
+
+    /// The game refused `command` and says `why`: the status line says it.
+    pub fn command_refused(&mut self, command: &Command, why: &str) {
+        self.command_note = Some(format!("{}: {why}", command_text(command)));
+    }
+
     /// The game applied or refused `pending` at the frame `frame`: the count and the status
     /// line follow.
     pub fn command_done(&mut self, pending: &Pending, outcome: Outcome, frame: u64) {
@@ -266,6 +299,7 @@ impl DevTools {
             Outcome::Gone => format!("{text}: the object is gone"),
             Outcome::Unsupported => format!("{text}: not done from here"),
             Outcome::Invalid => format!("{text}: not a value a variable takes"),
+            Outcome::Refused => format!("{text}: refused"),
         });
     }
 
@@ -432,6 +466,8 @@ pub enum DevEvent {
     EditVar(usize),
     /// A string variable's line was clicked (its place in the strings).
     EditText(usize),
+    /// The Reload button: the chosen vehicle's scripts are compiled again from their files.
+    ReloadScripts,
 }
 
 /// A line of the objects' list.
