@@ -242,7 +242,9 @@ pub enum ToolWindow {
     },
     /// The other vehicles standing in the world, to take the wheel of one.
     Swap {
-        names: Vec<String>,
+        /// Each row's vehicle (`Player::uid`) and its label: the fleet can change while the
+        /// window is open, so a choice is found again by the uid, not by its place.
+        rows: Vec<(u64, String)>,
         selected: Option<usize>,
     },
     Time(TimeForm),
@@ -283,6 +285,11 @@ pub enum ToolWindow {
         names: Vec<String>,
         selected: Option<usize>,
     },
+}
+
+/// Where in the placed vehicles `uids` the one the window row named by `uid` stands now.
+pub fn placed_index(uids: &[u64], uid: u64) -> Option<usize> {
+    uids.iter().position(|u| *u == uid)
 }
 
 impl ToolWindow {
