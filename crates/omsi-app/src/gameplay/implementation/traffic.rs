@@ -8468,7 +8468,7 @@ impl Traffic {
             let near = self
                 .camera
                 .is_none_or(|cam| (c.vehicle.position - cam).length() < SKY_RANGE);
-            if near || c.render.sky != SkyLink::Unasked {
+            if near || !matches!(c.render.sky, SkyLink::Unasked) {
                 link_car_sky(world, renderer, scene, &mut sky_paths, c);
             }
         }
@@ -8507,6 +8507,7 @@ fn link_car_sky(
     let lead = SkyBody {
         ty: &v.ty,
         mesh_transforms: &v.mesh_transforms,
+        animators: &v.animators,
         visible: v.mesh_props.iter().map(|p| p.visible).collect(),
         instances: &c.render.instances,
         coupling: coupling_faces(&v.ty.def, 0, n),
@@ -8518,6 +8519,7 @@ fn link_car_sky(
         let body = SkyBody {
             ty: &t.ty,
             mesh_transforms: &t.mesh_transforms,
+            animators: t.animators(),
             visible: t.mesh_props.iter().map(|p| p.visible).collect(),
             instances: &r.instances,
             coupling: coupling_faces(&t.ty.def, k + 1, n),

@@ -14,8 +14,10 @@ fn volume() -> Arc<SkyVolume> {
         origin: Vec3::ZERO,
         cell: 0.2,
         dims: [1, 1, 1],
-        cells: vec![0, 0],
+        // one cell of four words (visibility, direction, moving parts, clear-glass visibility)
+        cells: vec![0; 4],
         bounce: BounceModel::none(),
+        parts: Vec::new(),
     })
 }
 
@@ -148,4 +150,97 @@ fn a_damaged_cache_file_is_deleted_and_nothing_panics() {
     write(&blocked, 6, &volume());
     assert!(read(&blocked, 6).is_none());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A mesh animated by `variable`: a turn about a vertical hinge at `hinge` (a door leaf), or
+/// a slide along y (a window), with an `[animparent]` when given.
+fn animated(variable: &str, kind: omsi_model::AnimKind, hinge: Vec3, parent: Option<&str>, ident: Option<&str>) -> omsi_model::MeshDef {
+    use omsi_model::{AnimOrigin, Animation};
+    omsi_model::MeshDef {
+        anim_parent: parent.map(str::to_string),
+        mesh_ident: ident.map(str::to_string),
+        animations: vec![Animation {
+            origins: vec![
+                AnimOrigin::Trans(hinge.to_array()),
+                // the x axis turned up (doors) or along the side (windows)
+                if kind == omsi_model::AnimKind::Rot {
+                    AnimOrigin::RotY(-90.0)
+                } else {
+                    AnimOrigin::RotZ(90.0)
+                },
+            ],
+            kind: Some(kind),
+            variable: variable.to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn doors_and_windows_are_grouped_by_what_moves_them_and_their_opening_follows_them() {
+    use glam::Mat4;
+    use omsi_model::AnimKind;
+    use omsi_sim::MeshAnimator;
+    use openomsi_game::testing::vehicle_sky::moving_parts;
+    let defs = [
+        // 0 the body, 1-2 the two leaves of door 0, 3 a ticket printer on leaf 1,
+        // 4 a window, 5 a static mesh
+        omsi_model::MeshDef::default(),
+        animated("door_0", AnimKind::Rot, Vec3::new(1.25, 1.0, 0.4), None, Some("leaf")),
+        animated("door_0", AnimKind::Rot, Vec3::new(1.25, 2.0, 0.4), None, None),
+        omsi_model::MeshDef {
+            anim_parent: Some("leaf".into()),
+            ..Default::default()
+        },
+        animated("window_3", AnimKind::Trans, Vec3::new(-1.25, -2.0, 1.6), None, None),
+        omsi_model::MeshDef::default(),
+    ];
+    let vars = ["door_0", "window_3"];
+    let mut anims: Vec<MeshAnimator> = defs
+        .iter()
+        .map(|d| {
+            MeshAnimator::new(d, Mat4::IDENTITY, |n| {
+                vars.iter().position(|v| *v == n).map(|i| i as _)
+            })
+        })
+        .collect();
+    let refs: Vec<&omsi_model::MeshDef> = defs.iter().collect();
+    omsi_sim::anim::link_parents(&mut anims, &refs);
+    let boxes = vec![
+        (Vec3::new(-1.25, -4.0, 0.4), Vec3::new(1.25, 4.0, 3.2)),
+        (Vec3::new(1.2, 1.0, 0.4), Vec3::new(1.25, 1.6, 2.6)),
+        (Vec3::new(1.2, 1.4, 0.4), Vec3::new(1.25, 2.0, 2.6)),
+        (Vec3::new(1.1, 1.2, 1.0), Vec3::new(1.2, 1.4, 1.3)),
+        (Vec3::new(-1.25, -2.0, 1.6), Vec3::new(-1.24, -1.2, 2.4)),
+        (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.1, 0.1, 0.1)),
+    ];
+    let rest = omsi_sim::anim::rest_transforms(&anims);
+    let (part_of, parts) = moving_parts(&anims, &boxes, &[0, 1, 2, 3, 4, 5], &rest);
+    // the door (with what rides on it) is one part and the biggest, the window the other
+    assert_eq!(parts.parts.len(), 2);
+    assert_eq!(
+        [1, 2, 3, 4].map(|m| part_of.get(&m).copied()),
+        [Some(1), Some(1), Some(1), Some(2)]
+    );
+    assert!(!part_of.contains_key(&0) && !part_of.contains_key(&5));
+    // at rest both stand shut
+    assert_eq!(parts.opening(1, &rest), 0.0);
+    assert_eq!(parts.opening(2, &rest), 0.0);
+    // the door's leaves swung right round, the window slid by its width: open
+    let mut drive = |values: [f32; 2]| {
+        let mut t: Vec<Mat4> = anims.iter_mut().map(|a| a.update(0.0, &values)).collect();
+        omsi_sim::anim::apply_parents(&anims, &mut t);
+        t
+    };
+    let open = drive([90.0, 0.8]);
+    assert!(parts.opening(1, &open) > 0.8, "{}", parts.opening(1, &open));
+    assert!(parts.opening(2, &open) > 0.8, "{}", parts.opening(2, &open));
+    // half way: about half
+    let half = drive([30.0, 0.3]);
+    let (d, w) = (parts.opening(1, &half), parts.opening(2, &half));
+    assert!(d > 0.2 && d < 0.8, "door {d}");
+    assert!(w > 0.2 && w < 0.6, "window {w}");
+    // a part the volume does not hold is shut
+    assert_eq!(parts.opening(9, &open), 0.0);
 }
