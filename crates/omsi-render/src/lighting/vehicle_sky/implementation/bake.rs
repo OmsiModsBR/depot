@@ -94,6 +94,25 @@ struct Raw {
     solid: bool,
 }
 
+impl Raw {
+    /// Add `w` times the values of `o` (all but `solid`): the one place a new value is
+    /// summed, for the blends between cells.
+    fn add_scaled(&mut self, o: &Raw, w: f32) {
+        self.v += o.v * w;
+        self.m += o.m * w;
+        self.z2 += o.z2 * w;
+        self.enclosure += o.enclosure * w;
+        self.vj += o.vj * w;
+        self.vo += o.vo * w;
+        self.voj += o.voj * w;
+        self.mj += o.mj * w;
+        self.z2j += o.z2j * w;
+        for (s, o) in self.dv.iter_mut().zip(o.dv) {
+            *s += o * w;
+        }
+    }
+}
+
 struct Tracer<'a> {
     set: &'a BlockingSet,
     tree: TriTree,
@@ -172,8 +191,9 @@ impl Tracer<'_> {
     }
 
     /// Trace a ray. Opaque faces of moving parts do not stop it: it goes on to the fixed
-    /// geometry so that what it gains with each part open is known.
-    fn trace(&self, o: Vec3, d: Vec3, crossed: &mut Crossed) -> Ray {
+    /// geometry so that what it gains with each part open is known (`gains`; without, the
+    /// gains are left at 0, for the sun's rays, which only ask what the closed body lets in).
+    fn trace(&self, o: Vec3, d: Vec3, crossed: &mut Crossed, gains: bool) -> Ray {
         let t_max = self.exit(o, d);
         let mut stopped = false;
         let mut nearest: Option<(f32, usize, bool)> = None;
@@ -234,6 +254,9 @@ impl Tracer<'_> {
             parts |= 1 << p;
         }
         parts &= !1;
+        if !gains {
+            parts = 0;
+        }
         while parts != 0 {
             let p = parts.trailing_zeros() as u8;
             parts &= parts - 1;
@@ -291,7 +314,7 @@ impl Tracer<'_> {
         let (mut open_geo, mut back) = (0usize, 0usize);
         for r in 0..RAYS {
             let d = rot * fibonacci(r, RAYS);
-            let ray = self.trace(centre, d, &mut crossed);
+            let ray = self.trace(centre, d, &mut crossed, true);
             if ray.nearest.is_some_and(|n| n.2) {
                 back += 1;
             }
@@ -523,41 +546,17 @@ fn fill_solids(raw: &mut [Raw], dims: [u32; 3]) {
                         if a < 0 || b < 0 || c < 0 || a >= nx || b >= ny || c >= nz {
                             continue;
                         }
-                        let o = raw[idx(a, b, c)];
+                        let o = &raw[idx(a, b, c)];
                         if o.solid {
                             continue;
                         }
-                        sum.v += o.v;
-                        sum.m += o.m;
-                        sum.z2 += o.z2;
-                        sum.enclosure += o.enclosure;
-                        sum.vj += o.vj;
-                        sum.vo += o.vo;
-                        sum.voj += o.voj;
-                        sum.mj += o.mj;
-                        sum.z2j += o.z2j;
-                        for (s, o) in sum.dv.iter_mut().zip(o.dv) {
-                            *s += o;
-                        }
+                        sum.add_scaled(o, 1.0);
                         n += 1.0;
                     }
                     if n > 0.0 {
-                        changed.push((
-                            i,
-                            Raw {
-                                v: sum.v / n,
-                                m: sum.m / n,
-                                z2: sum.z2 / n,
-                                enclosure: sum.enclosure / n,
-                                vj: sum.vj / n,
-                                vo: sum.vo / n,
-                                voj: sum.voj / n,
-                                mj: sum.mj / n,
-                                z2j: sum.z2j / n,
-                                dv: sum.dv.map(|s| s / n),
-                                solid: false,
-                            },
-                        ));
+                        let mut mean = Raw::default();
+                        mean.add_scaled(&sum, 1.0 / n);
+                        changed.push((i, mean));
                     }
                 }
             }
@@ -599,19 +598,7 @@ impl Grid<'_> {
                 * (if o.z > 0.0 { f.z } else { 1.0 - f.z });
             let i = q.x as usize
                 + self.dims[0] as usize * (q.y as usize + self.dims[1] as usize * q.z as usize);
-            let r = self.raw[i];
-            out.v += r.v * w;
-            out.m += r.m * w;
-            out.z2 += r.z2 * w;
-            out.enclosure += r.enclosure * w;
-            out.vj += r.vj * w;
-            out.vo += r.vo * w;
-            out.voj += r.voj * w;
-            out.mj += r.mj * w;
-            out.z2j += r.z2j * w;
-            for (o, r) in out.dv.iter_mut().zip(r.dv) {
-                *o += r * w;
-            }
+            out.add_scaled(&self.raw[i], w);
         }
         out
     }
@@ -702,11 +689,11 @@ fn sun_let_in(tracer: &Tracer, inside: &[bool]) -> Vec<f32> {
                         (u, v) = (1.0 - u, 1.0 - v);
                     }
                     let at = p(0) + (p(1) - p(0)) * u + (p(2) - p(0)) * v;
-                    let out = tracer.trace(at + s * 0.005, s, &mut crossed);
+                    let out = tracer.trace(at + s * 0.005, s, &mut crossed, false);
                     if out.transmission < 1.0 || out.glass {
                         continue;
                     }
-                    let inward = tracer.trace(at - s * 0.005, -s, &mut crossed);
+                    let inward = tracer.trace(at - s * 0.005, -s, &mut crossed, false);
                     let Some((_, hit, _)) = inward.nearest else {
                         continue;
                     };
