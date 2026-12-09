@@ -61,16 +61,6 @@ impl Traffic {
         let flash = self.signals.flash.step(lit, dt);
         // what earlier flashes started and is over now
         let now = self.time;
-        let done: Vec<u64> = self
-            .signals
-            .cars
-            .iter()
-            .filter(|(_, f)| f.desire.is_some() && now >= f.hurry_until)
-            .map(|(&id, _)| id)
-            .collect();
-        for id in done {
-            self.end_hurry(id);
-        }
         self.signals.cars.retain(|_, f| !f.over(now));
         let Some(p) = player else {
             return;
@@ -85,23 +75,13 @@ impl Traffic {
         }
     }
 
-    /// A driver stops hurrying: he likes to drive as fast as before the flash again.
-    fn end_hurry(&mut self, id: u64) {
-        let Some(desire) = self.signals.cars.get_mut(&id).and_then(|f| f.desire.take()) else {
-            return;
-        };
-        if let Some(car) = self.index_of.get(&id).and_then(|&i| self.cars.get_mut(i)) {
-            car.state.desire = desire;
-        }
-    }
-
     /// The player flashed: the driver ahead on its lane (up to `FLASH_REACH` m) is asked to
     /// let it by, and the drivers ahead within `WAVE_REACH` m are told not to wait for it.
     fn flash_seen(&mut self, p: &PlayerBox, by_lane: &ByLane) {
         let now = self.time;
         let (centre, heading, half_len, _, _) = *p;
         if let Some(j) = self.car_ahead_of(p, by_lane) {
-            let car = &mut self.cars[j];
+            let car = &self.cars[j];
             // (one that stands for a light, a junction or its stop cannot do anything about it)
             let free = !car.light_hold
                 && !car.yielding
@@ -112,10 +92,6 @@ impl Traffic {
                 let f = self.signals.cars.entry(car.id).or_default();
                 f.move_over_until = now + FLASH_MOVE_OVER_SECS;
                 f.hurry_until = now + FLASH_HURRY_SECS;
-                if f.desire.is_none() {
-                    f.desire = Some(car.state.desire);
-                    car.state.desire *= FLASH_HURRY;
-                }
                 if omsi_cfg::flags::DEBUG_TRAFFIC.is_set() {
                     log::info!(
                         "t={now:.1}: car {} is flashed at from behind: it lets the player by",
@@ -196,8 +172,8 @@ impl Traffic {
             // (on its way over already)
             if let Some(f) = self.signals.cars.get_mut(&id) {
                 f.move_over_until = now;
+                f.hurry_until = now;
             }
-            self.end_hurry(id);
             return;
         }
         if !st.route.is_empty()
@@ -232,8 +208,8 @@ impl Traffic {
                 self.cars[i].state.start_change(net, side, dir);
                 if let Some(f) = self.signals.cars.get_mut(&id) {
                     f.move_over_until = now;
+                    f.hurry_until = now;
                 }
-                self.end_hurry(id);
                 if omsi_cfg::flags::DEBUG_TRAFFIC.is_set() {
                     log::info!(
                         "t={now:.1}: car {id} moves over for the player's flash: lane {} -> {side}",
@@ -248,15 +224,23 @@ impl Traffic {
     /// The most car `i` accelerates while it makes room for the lane change the player
     /// indicates (see `lane_courtesy_gap`): the acceleration that keeps its distance behind
     /// the player, never a harder brake than `LANE_COURTESY_DECEL`. None for a car that is
-    /// not asked, or that drives no slower for it.
-    pub(super) fn lane_courtesy(&mut self, i: usize) -> Option<f32> {
+    /// not asked, or that drives no slower for it. (Whoever applies it marks the indication
+    /// as used, `PlayerSignals::used`.)
+    pub(super) fn lane_courtesy(&self, i: usize) -> Option<f32> {
         let w = self.signals.lane_wish?;
         let car = &self.cars[i];
         let st = &car.state;
         if st.emergency || car.is_rail() || self.signals.waved(car.id, self.time) {
             return None;
         }
-        let way = self.way_lanes(st, LANE_COURTESY_REACH + w.half_len + st.front + 10.0);
+        let reach = LANE_COURTESY_REACH + w.half_len + st.front + 10.0;
+        // (most of the fleet is nowhere near: as the crow flies the player is never further
+        // than along the lanes, the lane beside it a lane's width more)
+        let far = (reach + 10.0) as f64;
+        if (car.vehicle.position - self.player?.0).length_squared() > far * far {
+            return None;
+        }
+        let way = self.way_lanes(st, reach);
         let along = way.iter().find(|x| x.0 == w.to)?.1 + w.s_to;
         let gap = lane_courtesy_gap(along, st.front, st.speed, &w)?;
         let lead = Lead {
@@ -271,7 +255,6 @@ impl Traffic {
         if acc >= free - 0.05 {
             return None;
         }
-        self.signals.used = true;
         Some(acc)
     }
 

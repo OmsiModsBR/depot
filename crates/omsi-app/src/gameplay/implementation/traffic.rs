@@ -9,8 +9,7 @@ const LONG_WAIT_CLAIM: f32 = 10.0;
 const GRIDLOCK_WAIT: f32 = 45.0;
 use crate::world::domain::vehicle_sky::SkyLink;
 use crate::gameplay::bus_service::{BusService, Phase};
-pub use crate::gameplay::domain::player_signals::weigh_reach;
-use crate::gameplay::domain::player_signals::{turn_courtesy, WAVE_MAX_SPEED};
+use crate::gameplay::domain::player_signals::{turn_courtesy, weigh_reach, WAVE_MAX_SPEED};
 pub(crate) use crate::gameplay::domain::traffic::*;
 use crate::gameplay::traffic_density::{arrival_spot, ArrivalSpot};
 use crate::world::scene::{VehicleRender, World};
@@ -764,6 +763,16 @@ pub fn way_user_on(
 /// if it were ahead in its own lane. Before, the car only saw the bus once its box was in
 /// the car's way, and pulled out in front of it.
 pub fn merging_lead(net: &Network, me: &AiState, users: &[WayUser]) -> Option<Lead> {
+    merging_lead_of(net, me, users, |_| true)
+}
+
+/// `merging_lead` among the `users` that `counts` is true for.
+pub fn merging_lead_of(
+    net: &Network,
+    me: &AiState,
+    users: &[WayUser],
+    counts: impl Fn(&WayUser) -> bool,
+) -> Option<Lead> {
     if users.is_empty() || me.change.is_some() {
         return None;
     }
@@ -784,7 +793,7 @@ pub fn merging_lead(net: &Network, me: &AiState, users: &[WayUser]) -> Option<Le
             if f == from || net.crossings[from].iter().any(|c| c.other == f && c.merge) {
                 continue;
             }
-            for u in users {
+            for u in users.iter().filter(|u| counts(u)) {
                 let (Some(&(_, df)), true) = (
                     u.lanes.iter().find(|x| x.0 == f),
                     u.lanes.iter().any(|x| x.0 == next),
@@ -4992,13 +5001,17 @@ impl Traffic {
         // the vehicle when it claimed, with the patience of its wait, which is gone the
         // moment it is let go.)
         let decided = committed && (cannot_stop_gently || v <= 1.0);
-        // a light at this junction (on its paths or on the lanes into them) says who goes
-        let signalled = jn.lanes.iter().any(|x| {
-            self.net.lanes[x.0].traffic_light.is_some()
-                || self.net.prev[x.0]
-                    .iter()
-                    .any(|&p| self.net.lanes[p].traffic_light.is_some())
-        });
+        // The player may be let go first out of courtesy (looked at only while it asks): by a
+        // car that can still stop gently, where no light says who goes (on the junction's
+        // paths or on the lanes into them).
+        let courtesy_open = self.signals.asks_way
+            && !cannot_stop_gently
+            && !jn.lanes.iter().any(|x| {
+                self.net.lanes[x.0].traffic_light.is_some()
+                    || self.net.prev[x.0]
+                        .iter()
+                        .any(|&p| self.net.lanes[p].traffic_light.is_some())
+            });
         for &(l, dl) in &jn.lanes {
             for c in &self.net.crossings[l] {
                 let point = dl + c.at;
@@ -5178,8 +5191,7 @@ impl Traffic {
                             verdict = Verdict::Free;
                         }
                     } else if verdict == Verdict::Free
-                        && !signalled
-                        && !cannot_stop_gently
+                        && courtesy_open
                         && turn_courtesy(st, u, dm, c, point, jn.inside, decided, me_prio)
                     {
                         // the player waits there with its indicator on: after you (at a
@@ -6156,6 +6168,7 @@ impl Traffic {
             self.cars[i].state.ramp_lead = lead;
             self.plan_lane_change(i, &by_lane);
             self.flash_move_over(i, &by_lane);
+            self.cars[i].state.hurry = self.signals.hurry(self.cars[i].id, self.time);
             // waved on by the player's flash: it does not wait for the player's vehicle while
             // that stands or creeps (in its way, the vehicle still holds it)
             let waved = self.signals.waved(self.cars[i].id, self.time);
@@ -6183,16 +6196,11 @@ impl Traffic {
                 }
             }
             // (or coming to the joint where this car's lane runs into its own)
-            let merging_users: std::borrow::Cow<[WayUser]> = if waved {
-                self.way_users
-                    .iter()
-                    .filter(|u| !u.player || u.speed >= WAVE_MAX_SPEED)
-                    .cloned()
-                    .collect()
-            } else {
-                std::borrow::Cow::Borrowed(&self.way_users)
-            };
-            if let Some(l) = merging_lead(&self.net, &self.cars[i].state, &merging_users) {
+            // (waved on, it does not wait for the player there)
+            let counts = |u: &WayUser| !waved || !u.player || u.speed >= WAVE_MAX_SPEED;
+            if let Some(l) =
+                merging_lead_of(&self.net, &self.cars[i].state, &self.way_users, counts)
+            {
                 if lead.map(|x| l.gap < x.0.gap).unwrap_or(true) {
                     lead = Some((l, Some(usize::MAX)));
                 }
@@ -6890,6 +6898,7 @@ impl Traffic {
                 .map(|j| self.cars[j].id);
             // making room for the lane change the player indicates
             let courtesy = self.lane_courtesy(i);
+            self.signals.used |= courtesy.is_some();
             let car = &mut self.cars[i];
             car.lead_car = lead_id;
             if car.state.speed.abs() < 0.1 && !car.at_stop() {

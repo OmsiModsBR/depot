@@ -139,9 +139,8 @@ pub struct LaneWish {
 pub struct Flashed {
     /// Until this time it looks for room on a lane beside to let the player by.
     pub move_over_until: f32,
-    /// Until this time it drives faster; `desire` is what its `AiState::desire` was before.
+    /// Until this time it drives faster (`FLASH_HURRY`).
     pub hurry_until: f32,
-    pub desire: Option<f32>,
     /// Until this time it does not wait for the player (it was waved on).
     pub waved_until: f32,
 }
@@ -149,7 +148,7 @@ pub struct Flashed {
 impl Flashed {
     /// Nothing of it is left at `now`.
     pub fn over(&self, now: f32) -> bool {
-        now >= self.move_over_until && now >= self.waved_until && self.desire.is_none()
+        now >= self.move_over_until && now >= self.waved_until && now >= self.hurry_until
     }
 }
 
@@ -159,7 +158,7 @@ pub struct PlayerSignals {
     /// The player's high beam is lit, set before each `Traffic::tick`.
     pub high_beam: bool,
     pub flash: FlashWatch,
-    /// Flashes seen so far (for the tests and the log).
+    /// Flashes seen so far (the tests check that a flash was read as one).
     pub flashes: u32,
     /// The left and the right indicator.
     pub sides: [SideSignal; 2],
@@ -177,6 +176,16 @@ impl PlayerSignals {
     /// Was car `id` waved on, and is the wave still good at `now`?
     pub fn waved(&self, id: u64, now: f32) -> bool {
         self.cars.get(&id).is_some_and(|f| now < f.waved_until)
+    }
+
+    /// The factor on the speed car `id` likes to drive at, at `now`: `FLASH_HURRY` while it
+    /// hurries for a flash from behind, 1 otherwise.
+    pub fn hurry(&self, id: u64, now: f32) -> f32 {
+        if self.cars.get(&id).is_some_and(|f| now < f.hurry_until) {
+            FLASH_HURRY
+        } else {
+            1.0
+        }
     }
 }
 
