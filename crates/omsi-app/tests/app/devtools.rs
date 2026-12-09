@@ -342,15 +342,22 @@ fn choosing_an_object_shows_its_variables_and_a_lost_one_gives_way_to_the_player
     assert!(rows[0].chosen && !rows[1].chosen);
     assert_eq!(rows[1].label, "AI vehicle: Golf/golf.ovh");
     assert_eq!(rows[1].distance, "20 m");
-    t.apply(DevEvent::Select(1));
+    t.apply(DevEvent::Select(Target::Traffic(7)));
     assert_eq!(t.target, Target::Traffic(7));
     assert_eq!(t.tab, Tab::Variables);
     assert_eq!(
         t.frame(0.0).panel.unwrap().title,
         "AI vehicle: Golf/golf.ovh"
     );
-    // (a place the list does not have chooses nothing)
-    t.apply(DevEvent::Select(40));
+    // (an object the list does not have chooses nothing)
+    t.apply(DevEvent::Select(Target::Traffic(40)));
+    assert_eq!(t.target, Target::Traffic(7));
+    // the list made again in another order between the click and its turn: the object
+    // clicked is chosen, not the one that took its line
+    t.targets.reverse();
+    t.apply(DevEvent::Select(Target::Player));
+    assert_eq!(t.target, Target::Player);
+    t.apply(DevEvent::Select(Target::Traffic(7)));
     assert_eq!(t.target, Target::Traffic(7));
     t.target_lost();
     assert_eq!(t.target, Target::Player);
@@ -411,7 +418,10 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
     let panel = panel_rect(SIZE);
     // (the second line of the list: below the title and the pages' buttons)
     let second = Vec2::new(panel.center().x, panel.y + 12.0 + 92.0 + 28.0 + 13.0);
-    assert_eq!(click(&frame, second), [DevEvent::Select(1)]);
+    assert_eq!(
+        click(&frame, second),
+        [DevEvent::Select(Target::Traffic(3))]
+    );
 }
 
 /// The developer tools over a picture, into PNGs (`DEPOT_DEV_PNG`: the folder; else they

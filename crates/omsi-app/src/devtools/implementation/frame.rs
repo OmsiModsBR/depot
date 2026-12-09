@@ -30,7 +30,13 @@ impl App {
     /// not started in developer mode).
     pub(crate) fn dev_frame(&self) -> Option<DevFrame> {
         let now = self.started.elapsed().as_secs_f64();
-        self.devtools.as_ref().map(|d| d.frame(now))
+        let mut frame = self.devtools.as_ref().map(|d| d.frame(now))?;
+        // (the Esc menu and its pages have the mouse while they show: the panel would lie
+        // over them and take no click, so only the badge stays)
+        if self.game_menu.is_some() {
+            frame.panel = None;
+        }
+        Some(frame)
     }
 
     /// The picture's size and the cursor in the interface's units, where the tools are

@@ -233,7 +233,7 @@ impl PanelFrame {
                     continue;
                 }
                 if ui.row(&format!("dev-object-{k}"), line, t.chosen) {
-                    events.push(DevEvent::Select(k));
+                    events.push(DevEvent::Select(t.target));
                 }
                 let (distance, label) = line.pad(8.0, 0.0).cut_right(60.0);
                 ui.text_in_as_is(&t.label, label, 12.5, Weight::Medium, TEXT);

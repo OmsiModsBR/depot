@@ -128,8 +128,9 @@ impl DevTools {
                 self.filter_focus = false;
                 self.targets_due = 0.0;
             }
-            DevEvent::Select(i) => {
-                if let Some(t) = self.targets.get(i) {
+            DevEvent::Select(target) => {
+                // (by the object itself: the list may have been made again since the click)
+                if let Some(t) = self.targets.iter().find(|t| t.target == target) {
                     self.target = t.target;
                     self.chosen = Some(t.clone());
                     self.sample.clear();
@@ -222,6 +223,7 @@ impl DevTools {
                     .targets
                     .iter()
                     .map(|t| TargetRow {
+                        target: t.target,
                         label: t.label(),
                         distance: format!("{:.0} m", t.distance_m),
                         chosen: t.target == self.target,
@@ -243,7 +245,7 @@ pub enum DevEvent {
     /// A page of the panel was chosen (its place in [`Tab::ALL`]).
     Tab(usize),
     /// An object of the list was chosen (its place in the list).
-    Select(usize),
+    Select(Target),
     /// The filter's field takes or lets go of the keyboard.
     FocusFilter(bool),
     ClearFilter,
@@ -252,6 +254,8 @@ pub enum DevEvent {
 /// A line of the objects' list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TargetRow {
+    /// The object the line is of.
+    pub target: Target,
     pub label: String,
     pub distance: String,
     pub chosen: bool,

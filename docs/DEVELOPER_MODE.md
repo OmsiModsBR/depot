@@ -64,7 +64,7 @@ What it does and does not do:
   Everything else stays the game's, the keys included.
 - The names shown are the content's own (its `varlist` files and the game's built-in lists).
   The values are the Depot's; they carry no claim about OMSI 2's internals.
-- While the Esc menu is open the panel does not take the mouse.
+- While the Esc menu is open the panel is not drawn (the badge stays) and takes no click.
 
 ## What is planned (not in this version)
 
