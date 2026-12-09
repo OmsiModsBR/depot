@@ -127,7 +127,8 @@ struct SkyMapPipelines {
 
 /// The pass that works out the sky grid from the map, and its bind group.
 struct SkyGridPass {
-    pipeline: wgpu::RenderPipeline,
+    /// One pipeline for each pass, its first layer a constant of the pipeline.
+    pipelines: Vec<wgpu::RenderPipeline>,
     bind_group: wgpu::BindGroup,
     /// Each layer of the grid, as a target.
     layers: Vec<wgpu::TextureView>,
@@ -484,27 +485,35 @@ impl SkyGridPass {
             write_mask: wgpu::ColorWrites::ALL,
         });
         let targets = vec![target; SKY_GRID_PASS as usize];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sky grid"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_sky_grid"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs_sky_grid"),
-                targets: &targets,
-                compilation_options: Default::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipelines = (0..SKY_GRID_LAYERS.div_ceil(SKY_GRID_PASS))
+            .map(|k| {
+                let constants = [("SKY_GRID_FIRST", f64::from(k * SKY_GRID_PASS))];
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("sky grid"),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs_sky_grid"),
+                        buffers: &[],
+                        compilation_options: Default::default(),
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some("fs_sky_grid"),
+                        targets: &targets,
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            constants: &constants,
+                            ..Default::default()
+                        },
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            })
+            .collect();
         let layers = (0..SKY_GRID_LAYERS)
             .map(|l| {
                 grid.create_view(&wgpu::TextureViewDescriptor {
@@ -516,7 +525,7 @@ impl SkyGridPass {
             })
             .collect();
         Self {
-            pipeline,
+            pipelines,
             bind_group,
             layers,
         }
@@ -556,9 +565,9 @@ impl SkyGridPass {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(&self.pipelines[k]);
             pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.draw(0..3, k as u32..k as u32 + 1);
+            pass.draw(0..3, 0..1);
         }
     }
 }

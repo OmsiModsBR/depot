@@ -1391,3 +1391,24 @@ fn the_sky_map_draws_come_first_in_the_draw_list() {
     all.sort_unstable();
     assert_eq!(all, [0, 1, 2, 3, 4, 5], "every shadow pass listed once");
 }
+
+/// The sky grid's passes take their first layer from their pipeline, not from the draw's
+/// instance: on Direct3D 12 the instance comes through a root constant, and the grid the
+/// ambient occlusion reads flickered with each drawing of the sky map.
+#[test]
+fn the_sky_grid_passes_do_not_read_their_layers_from_the_instance() {
+    let shader = include_str!("../src/modes/enhanced/shaders/sky_grid.wgsl");
+    assert!(
+        !shader.contains("instance_index"),
+        "the grid reads no instance"
+    );
+    assert!(
+        shader.contains("override SKY_GRID_FIRST"),
+        "each pass's first layer is a constant"
+    );
+    let pass = include_str!("../src/passes/sky_map.rs");
+    assert!(
+        pass.contains("pass.draw(0..3, 0..1);"),
+        "each grid pass draws one instance, 0"
+    );
+}

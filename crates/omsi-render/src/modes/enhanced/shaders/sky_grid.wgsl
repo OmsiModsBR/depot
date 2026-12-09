@@ -18,18 +18,21 @@ const SKY_GROWTH: f32 = 1.65;
 const SKY_BANDS: u32 = 8u;
 const SKY_PI: f32 = 3.14159265;
 
+// The first layer this pass writes: a constant of each pass's pipeline. (Not the draw's
+// instance: on Direct3D 12 that comes through a root constant, and the grid came out from the
+// wrong layers in some frames.)
+override SKY_GRID_FIRST: f32 = 0.0;
+
 struct GridVertex {
     @builtin(position) clip: vec4<f32>,
-    // the first layer this pass writes
-    @location(0) @interpolate(flat) first: u32,
 };
 
-// One triangle over the grid's columns; the instance is the pass (four layers each).
+// One triangle over the grid's columns.
 @vertex
-fn vs_sky_grid(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> GridVertex {
+fn vs_sky_grid(@builtin(vertex_index) i: u32) -> GridVertex {
     let x = f32(i32(i & 1u) * 4 - 1);
     let y = f32(i32(i >> 1u) * 4 - 1);
-    return GridVertex(vec4<f32>(x, y, 0.0, 1.0), k * u32(SKY_GRID_PASS));
+    return GridVertex(vec4<f32>(x, y, 0.0, 1.0));
 }
 
 struct GridOut {
@@ -76,7 +79,7 @@ fn fs_sky_grid(in: GridVertex) -> GridOut {
     var up: array<f32, 4>;
     var side: array<vec4<f32>, 4>;
     for (var l = 0; l < SKY_GRID_PASS; l = l + 1) {
-        z[l] = p.sky.y + SKY_GRID_Z0 + (f32(in.first) + f32(l) + 0.5) * SKY_GRID_DZ;
+        z[l] = p.sky.y + SKY_GRID_Z0 + (SKY_GRID_FIRST + f32(l) + 0.5) * SKY_GRID_DZ;
         up[l] = 0.0;
         side[l] = vec4<f32>(0.0);
     }
