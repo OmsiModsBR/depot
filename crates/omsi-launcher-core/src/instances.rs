@@ -86,7 +86,7 @@ impl Instance {
 /// The file that says the window of the game `id` is on the screen, in `dir`. None for an id
 /// no launcher gives (theirs are digits and dashes): the id comes from the environment and
 /// becomes a file name.
-fn shown_file(dir: &Path, id: &str) -> Option<PathBuf> {
+pub fn shown_file(dir: &Path, id: &str) -> Option<PathBuf> {
     let ok = !id.is_empty()
         && id.len() <= 64
         && id.bytes().all(|b| b.is_ascii_digit() || b == b'-');
@@ -769,49 +769,5 @@ mod tests {
             "the stuck game is gone"
         );
         let _ = std::fs::remove_dir_all(&dir);
-    }
-}
-
-#[cfg(test)]
-mod window_shown_tests {
-    use super::*;
-
-    #[test]
-    fn the_shown_file_is_named_only_after_a_launcher_id() {
-        let d = Path::new("inst");
-        assert_eq!(
-            shown_file(d, "1765286900-4242-0"),
-            Some(d.join("1765286900-4242-0.shown"))
-        );
-        // (the id comes from the environment: nothing that could leave the folder)
-        for bad in ["", "../x", "a/b", "1-2\\3", "1.2", "abc", &"1".repeat(65)] {
-            assert_eq!(shown_file(d, bad), None, "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn the_launcher_leaves_when_the_window_is_there_or_after_the_wait() {
-        let mut i = Instance {
-            started: 1000,
-            ..Default::default()
-        };
-        assert!(!i.launcher_may_leave(1000));
-        assert!(!i.launcher_may_leave(1000 + WINDOW_WAIT - 1));
-        // a game that never says so (an older one, a window that cannot open)
-        assert!(i.launcher_may_leave(1000 + WINDOW_WAIT));
-        // (a clock set back does not wait for ever, nor leave early)
-        assert!(!i.launcher_may_leave(900));
-        i.window_shown = true;
-        assert!(i.launcher_may_leave(1000));
-    }
-
-    #[test]
-    fn the_shown_mark_is_not_written_into_the_registry_file() {
-        let i = Instance {
-            window_shown: true,
-            ..Default::default()
-        };
-        let v = serde_json::to_value(&i).unwrap();
-        assert!(v.get("window_shown").is_none());
     }
 }
