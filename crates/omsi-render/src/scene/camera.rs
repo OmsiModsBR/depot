@@ -69,6 +69,9 @@ pub struct CameraUniform {
     /// Sunlight through glass (Enhanced): x 1 when the transmission map beside the close
     /// shadow cascade is drawn this picture, y its size in texels a side.
     pub glass: [f32; 4],
+    /// The sky occlusion map (Enhanced, spec 009 US3): render-origin relative world to the
+    /// map's top-down orthographic box around the camera (`passes::sky_map`).
+    pub sky_map_view_proj: [[f32; 4]; 4],
 }
 
 #[derive(Debug, Clone, Copy)]

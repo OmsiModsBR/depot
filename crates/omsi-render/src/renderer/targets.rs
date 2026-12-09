@@ -46,6 +46,7 @@ impl Renderer {
             },
             self.own_mode.as_ref().and_then(|m| m.fog_lamps_group()),
             self.puddles.is_some(),
+            &self.ssao.sky_map.grid_view,
             w,
             h,
         )

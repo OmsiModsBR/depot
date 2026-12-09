@@ -209,6 +209,7 @@ The `OMSI_*` variables the game reads, as declared in `omsi_cfg::flags`. "env.tx
 | `OMSI_NO_PUDDLE_REFLECTIONS` | switch | `omsi-app::settings` |  | Wet roads reflect no scene. |
 | `OMSI_NO_PUDDLE_VEHICLE` | switch | `omsi-render::gpu::debug` |  | Puddles reflect no vehicles. |
 | `OMSI_NO_RENDER_POOL` | switch | `omsi-render::gpu::debug` |  | The draw lists encoded on the frame's own thread, not on a pool. |
+| `OMSI_NO_SKY_MAP` | switch | `omsi-render::gpu::debug` |  | Draw no Enhanced sky occlusion map: the ambient occlusion is the screen's alone (to compare the map's cost and look). |
 | `OMSI_NO_SMOKE` | switch | `omsi-app::settings` |  | No smoke. |
 | `OMSI_NO_SNOWFALL` | switch | `omsi-app::settings` |  | No falling snow. |
 | `OMSI_NO_SPLINE_BATCHING` | switch | `omsi-app::scene` |  | The splines drawn one by one. |
@@ -241,6 +242,8 @@ The `OMSI_*` variables the game reads, as declared in `omsi_cfg::flags`. "env.tx
 | `OMSI_SHADOW_NEAR_EVERY_FRAME` | switch | `omsi-render::gpu::debug` |  | The near shadow map drawn again every frame. |
 | `OMSI_SKIP_OBJECT` | text | `omsi-app::scene` |  | Leave out the scenery objects whose file name contains this text. |
 | `OMSI_SKIP_PIPE` | text | `omsi-render::gpu::debug` |  | The pipelines of these kinds left out (comma-separated numbers), to time what each costs. |
+| `OMSI_SKY_MAP_DUMP` | switch | `omsi-render::gpu::debug` |  | Read the Enhanced sky occlusion map back at each drawing and log what changed since the last one (slow: waits for the GPU). |
+| `OMSI_SKY_MAP_HOLD` | switch | `omsi-render::gpu::debug` |  | Draw the Enhanced sky occlusion map once and keep it until the camera has moved (to tell a map that changes from one drawing to the next from one read wrongly). |
 | `OMSI_SPOT_SELECT` | number | `omsi-app::lights` |  | Switch on this spotlight (as `Spot_Select` would), to check the headlights in a picture. |
 | `OMSI_SURFACE_BIAS` | number | `omsi-render::gpu::debug` |  | The depth bias of surfaces drawn on the ground (default -24). |
 | `OMSI_SURFACE_FLUSH` | number | `omsi-app::scene` |  | How far (m, 0.12 by default) the ground may stand over a flush surface before it is cut away. |

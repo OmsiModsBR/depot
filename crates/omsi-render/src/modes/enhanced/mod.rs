@@ -22,7 +22,9 @@ use glam::Vec3;
 pub use fog_lamps::{fog_lamps_pipelines, FogLampsPass};
 #[cfg(feature = "test-support")]
 pub use fog_lamps::{fog_lamps_shader_source, FogLampUniform};
-pub use scene_shader::{corona_text, scene_text, sky_text, snow_text};
+pub use scene_shader::{
+    corona_text, scene_text, sky_grid_text, sky_map_ao_text, sky_text, snow_text,
+};
 
 pub struct Enhanced;
 

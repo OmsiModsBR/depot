@@ -1509,3 +1509,56 @@ fn fs_puddle_vehicle(input: FsIn) -> @location(0) vec4<f32> {
 fn fs_puddle_chassis() -> @location(0) vec4<f32> {
     return vec4<f32>(sh_irradiance(vec3<f32>(0.0, 0.0, -1.0)) * enh.exposure.x * 0.025, 1.0);
 }
+
+// The sky occlusion map (spec 009 US3, `passes/sky_map.rs`): the scenery seen straight down,
+// the highest surface of each column in the left half and the lowest one facing down in the
+// right half (depth turned round: the nearest from below is kept). `out.normal` is the
+// world normal, for the undersides of one-sided meshes.
+fn sky_map_vertex(in: VsIn) -> VsOut {
+    let e = draw_list[in.inst];
+    let m = model_matrix(e);
+    let wp = m * vec4<f32>(in.pos, 1.0) + vec4<f32>(tree_sway(in.pos, m), 0.0);
+    var out: VsOut;
+    out.clip = camera.sky_map_view_proj * wp;
+    out.world = wp.xyz;
+    out.normal = (m * vec4<f32>(in.normal, 0.0)).xyz;
+    out.spec_sun = vec3<f32>(0.0);
+    out.spec_sky = vec3<f32>(0.0);
+    let pr = inst_params[e * 2u];
+    out.uv = in.uv + pr.zw;
+    out.params = pr;
+    out.params2 = inst_params[e * 2u + 1u];
+    if (pr.y < 0.5) {
+        out.clip = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+    }
+    return out;
+}
+
+@vertex
+fn vs_sky_map_top(in: VsIn) -> VsOut {
+    return sky_map_vertex(in);
+}
+
+@vertex
+fn vs_sky_map_under(in: VsIn) -> VsOut {
+    var out = sky_map_vertex(in);
+    out.clip.z = out.clip.w - out.clip.z;
+    return out;
+}
+
+// A one-sided mesh's faces turned up are no underside (the ground under a roof, a roof's
+// top): only its faces turned down are kept.
+@fragment
+fn fs_sky_map_under(in: FsIn) {
+    if (in.normal.z > 0.0) {
+        discard;
+    }
+}
+
+@fragment
+fn fs_sky_map_under_test(in: FsIn) {
+    let hole = shadow_cut_out(in);
+    if (hole || in.normal.z > 0.0) {
+        discard;
+    }
+}

@@ -12,11 +12,12 @@ pub mod post;
 pub mod scene_pipelines;
 pub mod shadow;
 pub mod sky;
+pub mod sky_map;
 pub mod snow;
 
 pub use corona::CoronaBuilder;
 pub use corona::{additive, screen};
-pub use depth::{ao_pipelines, prepass_pipelines, PrepassPipelines, SsaoPass};
+pub use depth::{ao_pipelines, prepass_pipelines, PrepassPipelines, SkyMapAo, SsaoPass};
 pub use draw::{
     batch_items, culls_back_faces, depth_only_material, depth_prepass_kind, effective_render_phase,
     encode_batches, encode_batches_filtered, horizontal_sort_distance, in_scope,
@@ -36,4 +37,5 @@ pub use shadow::{
 };
 pub use shadow::{SHADOW_RANGE, SHADOW_RANGE_CLOSE, SHADOW_RANGE_FAR};
 pub use sky::SkyBuilder;
+pub use sky_map::{SkyMapParts, SkyMapPlan};
 pub use snow::{snow_layout, SnowBuilder};

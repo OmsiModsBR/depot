@@ -12744,6 +12744,7 @@ impl World {
                 renderer.set_roof(scene, i, vt.def.bounding_box.map(|b| b[5] + b[2] * 0.5));
                 i
             };
+            renderer.set_vehicle(scene, inst, true);
             instances.push(if key.is_some() {
                 gpu.instance(renderer, scene, inst)
             } else {

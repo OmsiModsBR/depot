@@ -128,6 +128,7 @@ impl Renderer {
             mirror_only: false,
             player: false,
             human: false,
+            vehicle: false,
             omsi_caster: false,
             ordered: false,
             sky_record: crate::lighting::vehicle_sky::NO_RECORD,
@@ -185,6 +186,7 @@ impl Renderer {
             mirror_only: false,
             player: false,
             human: false,
+            vehicle: false,
             omsi_caster: false,
             ordered: false,
             sky_record: crate::lighting::vehicle_sky::NO_RECORD,
@@ -386,6 +388,13 @@ impl Renderer {
     pub fn set_human(&self, scene: &mut Scene, instance: usize, on: bool) {
         if let Some(i) = scene.instances.get_mut(instance) {
             i.human = on;
+        }
+    }
+
+    /// Mark an instance as part of a vehicle (see [`Instance::vehicle`]).
+    pub fn set_vehicle(&self, scene: &mut Scene, instance: usize, on: bool) {
+        if let Some(i) = scene.instances.get_mut(instance) {
+            i.vehicle = on;
         }
     }
 
