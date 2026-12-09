@@ -128,3 +128,22 @@ P1 is shippable alone. P4 depends only on P1's bent-normal lookup.
 ## Complexity Tracking
 
 No constitution violations to justify.
+
+## In-game results (P5)
+
+Checked by the maintainer in game on Windows (Enhanced) on 2026-12-09, against `main` with
+phases P1 to P4 merged (#971). The items below passed; the maintainer reported no defect on them.
+
+| Quickstart | Covers | Result |
+|------------|--------|--------|
+| Q1 | US1, SC-001, SC-009 | passed |
+| Q2 | SC-002 | passed |
+| Q3 | US1 sc. 3-4, SC-003, SC-004 | passed |
+| Q4 | US1 sc. 5 | passed |
+| Q6 | SC-005, SC-006 | passed (no figures recorded) |
+| Q9 | SC-007 (Vanilla+, Vanilla unchanged) | passed |
+| Q11 | FR-014 (disk cache) | passed |
+
+Still to check in game: Q5 (articulated bus through the joint), Q7 (AI bus of the same type, US2),
+Q8 (bus shelter, US3, SC-008; the sky-map flicker on Direct3D 12 was already checked fixed during
+P4) and Q10 (tinted side windows, FR-015, SC-010). T023 stays open until they are done.
