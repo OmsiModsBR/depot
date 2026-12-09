@@ -1356,28 +1356,33 @@ fn the_sky_map_is_drawn_again_where_it_was_while_the_camera_shakes() {
         DVec3::new(158.62, 63.8, 37.2),
         DVec3::new(158.63, 63.8, 37.2),
     );
-    let (mut last, (first, drawn)) = sky_map_step(None, a, true, false).unwrap();
-    assert!(drawn);
+    let start = sky_map_step(None, a, true, false).unwrap();
+    assert!(start.redraw);
+    let (first, mut last) = (start.state.centre, start.state);
     let mut redraws = 0;
     for k in 0..200 {
         let cam = if k % 2 == 0 { b } else { a };
-        let (next, (centre, drawn)) = sky_map_step(Some(last), cam, true, false).unwrap();
-        assert_eq!(centre, first, "picture {k}: the map moved with a shake");
-        redraws += drawn as u32;
-        last = next;
+        let step = sky_map_step(Some(last), cam, true, false).unwrap();
+        assert_eq!(
+            step.state.centre, first,
+            "picture {k}: the map moved with a shake"
+        );
+        redraws += step.redraw as u32;
+        last = step.state;
     }
     assert!(redraws >= 5, "still drawn again for new scenery: {redraws}");
     // a mirror reads it where it is and never draws it
-    let (_, (centre, drawn)) = sky_map_step(Some(last), b + DVec3::X * 30.0, false, false).unwrap();
-    assert_eq!((centre, drawn), (first, false));
+    let step = sky_map_step(Some(last), b + DVec3::X * 30.0, false, false).unwrap();
+    assert_eq!((step.state.centre, step.redraw), (first, false));
     // held: drawn again only once the camera has gone
-    let (mut last, _) = sky_map_step(None, a, true, true).unwrap();
+    let mut last = sky_map_step(None, a, true, true).unwrap().state;
     for _ in 0..200 {
-        let (next, (_, drawn)) = sky_map_step(Some(last), b, true, true).unwrap();
-        assert!(!drawn);
-        last = next;
+        let step = sky_map_step(Some(last), b, true, true).unwrap();
+        assert!(!step.redraw);
+        last = step.state;
     }
-    let (_, (centre, drawn)) = sky_map_step(Some(last), a + DVec3::X * 5.0, true, true).unwrap();
+    let step = sky_map_step(Some(last), a + DVec3::X * 5.0, true, true).unwrap();
+    let (centre, drawn) = (step.state.centre, step.redraw);
     assert!(drawn && centre != first);
 }
 
@@ -1386,8 +1391,8 @@ fn the_sky_map_is_drawn_again_where_it_was_while_the_camera_shakes() {
 /// Direct3D 12, and the sky's shade flickered.
 #[test]
 fn the_sky_map_draws_come_first_in_the_draw_list() {
-    use omsi_render::testing::SHADOW_LIST_ORDER;
-    assert_eq!(SHADOW_LIST_ORDER[0], 5);
+    use omsi_render::testing::{SHADOW_LIST_ORDER, SHADOW_SKY_MAP};
+    assert_eq!(SHADOW_LIST_ORDER[0], SHADOW_SKY_MAP);
     let mut all = SHADOW_LIST_ORDER;
     all.sort_unstable();
     assert_eq!(all, [0, 1, 2, 3, 4, 5], "every shadow pass listed once");

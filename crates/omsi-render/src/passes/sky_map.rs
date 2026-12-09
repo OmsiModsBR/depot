@@ -64,32 +64,52 @@ pub fn sky_map_matrix(centre: Vec3) -> Mat4 {
     )
 }
 
-/// One step of the map's schedule: from where it was last drawn and the pictures since
-/// (`last`), the camera's world position and whether this is the leading view, the new
-/// `last` and the centre the picture reads the map round, with whether it is drawn anew.
-/// None for a view other than the leading one before the map was first drawn. `hold`: drawn
-/// again only when the camera has moved (`OMSI_SKY_MAP_HOLD`).
+/// Where the map was last drawn: its world centre, and the pictures since.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyMapState {
+    pub centre: DVec3,
+    pub frames: u32,
+}
+
+/// One step of the map's schedule: the new state, and whether the map is drawn anew this
+/// picture (round `state.centre`, which the picture reads it round either way).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyMapStep {
+    pub state: SkyMapState,
+    pub redraw: bool,
+}
+
+/// One step of the map's schedule from where it was last drawn (`last`), the camera's world
+/// position and whether this is the leading view. None for a view other than the leading one
+/// before the map was first drawn. `hold`: drawn again only when the camera has moved
+/// (`OMSI_SKY_MAP_HOLD`).
 pub fn sky_map_step(
-    last: Option<(DVec3, u32)>,
+    last: Option<SkyMapState>,
     camera: DVec3,
     lead: bool,
     hold: bool,
-) -> Option<((DVec3, u32), (DVec3, bool))> {
-    let moved = last.is_none_or(|(c, _)| {
-        (camera.truncate() - c.truncate()).length() > SKY_MAP_MOVE
-            || (camera.z - c.z).abs() > SKY_MAP_MOVE
+) -> Option<SkyMapStep> {
+    let moved = last.is_none_or(|l| {
+        (camera.truncate() - l.centre.truncate()).length() > SKY_MAP_MOVE
+            || (camera.z - l.centre.z).abs() > SKY_MAP_MOVE
     });
+    let step = |centre, frames, redraw| {
+        Some(SkyMapStep {
+            state: SkyMapState { centre, frames },
+            redraw,
+        })
+    };
     match last {
-        Some((c, frames)) if !lead => Some(((c, frames), (c, false))),
+        Some(l) if !lead => step(l.centre, l.frames, false),
         None if !lead => None,
         // drawn again where it was: a camera that shakes by a few centimetres (on a bus
         // idling) must not move the map by a texel or a metre between two drawings, or the
         // shade on the scenery flips with each of them
-        Some((c, frames)) if !moved => {
-            if frames >= SKY_MAP_FRAMES && !hold {
-                Some(((c, 0), (c, true)))
+        Some(l) if !moved => {
+            if l.frames >= SKY_MAP_FRAMES && !hold {
+                step(l.centre, 0, true)
             } else {
-                Some(((c, frames + 1), (c, false)))
+                step(l.centre, l.frames + 1, false)
             }
         }
         _ => {
@@ -101,7 +121,7 @@ pub fn sky_map_step(
                 (camera.y / t).round() * t,
                 camera.z.round(),
             );
-            Some(((c, 0), (c, true)))
+            step(c, 0, true)
         }
     }
 }
@@ -145,7 +165,7 @@ pub struct SkyMap {
     last_dump: std::cell::RefCell<Vec<f32>>,
     pipelines: Option<(SkyMapPipelines, SkyGridPass)>,
     /// The world centre it was last drawn round and the pictures since.
-    last: std::cell::Cell<Option<(DVec3, u32)>>,
+    last: std::cell::Cell<Option<SkyMapState>>,
 }
 
 /// What the map's pipelines are built from: the scene shader and the shadow pass's layouts,
@@ -226,7 +246,7 @@ impl SkyMap {
                     vertex: wgpu::VertexState {
                         module: parts.shader,
                         entry_point: Some(vs),
-                        buffers: &[parts.vertex_layout.clone()],
+                        buffers: std::slice::from_ref(parts.vertex_layout),
                         compilation_options: Default::default(),
                     },
                     // (both sides: a face's winding says nothing of which way it faces here,
@@ -278,8 +298,9 @@ impl SkyMap {
             return None;
         }
         let hold = crate::gpu::debug().sky_map_hold;
-        let (last, (centre, redraw)) = sky_map_step(self.last.get(), camera, lead, hold)?;
-        self.last.set(Some(last));
+        let step = sky_map_step(self.last.get(), camera, lead, hold)?;
+        self.last.set(Some(step.state));
+        let (centre, redraw) = (step.state.centre, step.redraw);
         if redraw && crate::gpu::debug().debug_draws {
             log::info!("sky map: redraw round {centre:?} (camera {camera:?}, origin {ro:?})");
         }
@@ -300,8 +321,20 @@ impl SkyMap {
     /// Log what the map holds and what changed since the last drawing (`OMSI_SKY_MAP_DUMP`),
     /// from its depths as read back (`bytes`). `centre`: the world centre.
     pub fn dump(&self, bytes: &[u8], centre: DVec3) {
-        let depths: Vec<f32> = bytemuck::cast_slice(bytes).to_vec();
         let n = SKY_MAP_TEXELS as usize;
+        // (copied, not cast in place: the bytes read back need not be aligned to a float)
+        let depths: Vec<f32> = bytes
+            .chunks_exact(4)
+            .map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
+            .collect();
+        if depths.len() < 2 * n * n {
+            log::warn!(
+                "sky map dump: {} depths read back, {} expected",
+                depths.len(),
+                2 * n * n
+            );
+            return;
+        }
         let t = 2.0 * SKY_MAP_HALF / SKY_MAP_TEXELS as f32;
         let (cz, d) = (centre.z as f32, SKY_MAP_HEIGHT);
         // a texel's height (m) and its place round the centre (m, x east, y north)
