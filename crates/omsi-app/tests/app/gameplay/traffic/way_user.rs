@@ -71,6 +71,8 @@ fn user(lanes: Vec<(usize, f32)>, speed: f32, still: f32) -> WayUser {
         half_len: 6.0,
         still,
         prio: false,
+        courtesy: false,
+        player: false,
     }
 }
 

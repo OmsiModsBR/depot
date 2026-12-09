@@ -166,6 +166,7 @@ pub(crate) fn traffic_step(
     t.player_blinker = player
         .map(|p| crate::gameplay::traffic_link::indicator(&p.vehicle))
         .unwrap_or(0);
+    t.signals.high_beam = player.is_some_and(|p| crate::gameplay::traffic_link::high_beam(&p.vehicle));
     t.tick(
         dt,
         player.map(crate::gameplay::traffic_link::player_outline),
