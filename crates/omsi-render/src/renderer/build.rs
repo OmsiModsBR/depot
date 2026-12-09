@@ -178,6 +178,7 @@ impl Renderer {
             (path == ShadingPath::Hdr).then(|| crate::passes::SkyMapAo {
                 text: crate::modes::enhanced::sky_map_ao_text(),
                 sky_map: crate::passes::SkyMapParts {
+                    grid_text: crate::modes::enhanced::sky_grid_text(),
                     shader: &shader,
                     shadow_layout: &shadows.shadow_layout,
                     material_layout: &layouts.material_layout,

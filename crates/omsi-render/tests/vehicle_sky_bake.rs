@@ -17,7 +17,7 @@ use std::sync::Arc;
 /// The cell holding `p` (vehicle frame).
 /// Cell `i` of the volume, unpacked.
 fn cell_word(vol: &SkyVolume, i: usize) -> Cell {
-    unpack_cell([vol.cells[i * CELL_WORDS], vol.cells[i * CELL_WORDS + 1]])
+    unpack_cell(std::array::from_fn(|k| vol.cells[i * CELL_WORDS + k]))
 }
 
 fn cell_at(vol: &SkyVolume, p: Vec3) -> Cell {
@@ -353,18 +353,24 @@ fn a_cell_packs_and_unpacks_to_its_resolution() {
             enclosure: 0.0,
             m: Vec3::ZERO,
             z2: -0.5,
+            opened: [0.0; 4],
+            v_clear: 0.0,
         },
         Cell {
             v: 1.0,
             enclosure: 1.0,
             m: Vec3::new(0.5, -0.5, 0.25),
             z2: 1.0,
+            opened: [1.0, 0.0, 0.5, 0.25],
+            v_clear: 1.0,
         },
         Cell {
             v: 0.37,
             enclosure: 0.8,
             m: Vec3::new(-0.1, 0.2, 0.05),
             z2: 0.12,
+            opened: [0.03, 0.9, 0.0, 1.0],
+            v_clear: 0.61,
         },
     ] {
         let u = unpack_cell(pack_cell(c));
@@ -374,6 +380,16 @@ fn a_cell_packs_and_unpacks_to_its_resolution() {
             "{c:?} {u:?}"
         );
         assert!((u.z2 - c.z2).abs() <= 0.75 / 4095.0 + 1e-6, "{c:?} {u:?}");
+        assert!(
+            (u.v_clear - c.v_clear).abs() <= 0.5 / 4095.0 + 1e-6,
+            "{c:?} {u:?}"
+        );
+        for k in 0..4 {
+            assert!(
+                (u.opened[k] - c.opened[k]).abs() <= 0.5 / 255.0 + 1e-6,
+                "{c:?} {u:?}"
+            );
+        }
         assert!(
             (u.m - c.m).abs().max_element() <= 0.5 / 1022.0 + 1e-6,
             "{c:?} {u:?}"
@@ -401,8 +417,8 @@ fn the_store_lays_out_header_cells_and_records() {
     let r0 = words[0] as usize;
     assert_eq!(words[1], 2);
     assert_eq!(words[2] as usize, vol.cells.len());
-    // (the strength the inside is shown darkened at: half its stops by default)
-    assert_eq!(f32::from_bits(words[3]), 0.5);
+    // (the strength the inside is shown darkened at: 0.15 by default)
+    assert_eq!(f32::from_bits(words[3]), 0.15);
     assert_eq!(r0, 4 + vol.cells.len());
     assert_eq!(words.len(), r0 + 2 * 20);
     // record b maps its body's origin (10 m from the render origin) to the grid corner's
@@ -431,7 +447,7 @@ fn the_store_lays_out_header_cells_and_records() {
     store.remove_record(b);
     assert!(store.cells_dirty());
     let words = store.pack_all(glam::DVec3::ZERO, Vec3::Z);
-    assert_eq!(words, vec![4, 0, 0, 0.5f32.to_bits()]);
+    assert_eq!(words, vec![4, 0, 0, 0.15f32.to_bits()]);
 }
 
 /// The shader's lookup, on the CPU: the share a face of normal `n` gets at `p` (read a cell
@@ -607,7 +623,11 @@ fn types_come_and_go_and_the_buffer_holds_only_the_live_ones() {
 #[test]
 fn a_volume_reads_back_from_its_bytes_and_damaged_bytes_are_refused() {
     use omsi_render::{volume_from_bytes, volume_to_bytes, VolumeFileError};
-    let vol = bake(&BoxBus::default());
+    let vol = bake(&BoxBus {
+        moving_parts: true,
+        ..Default::default()
+    });
+    assert!(!vol.parts.is_empty());
     let bytes = volume_to_bytes(&vol, 42);
     assert_eq!(volume_from_bytes(&bytes, 42), Ok(vol.clone()));
     assert_eq!(
@@ -631,4 +651,84 @@ fn a_volume_reads_back_from_its_bytes_and_damaged_bytes_are_refused() {
         volume_from_bytes(&other, 42),
         Err(VolumeFileError::OtherVersion(_))
     ));
+}
+
+#[test]
+fn an_open_door_lets_in_what_the_doorway_does_and_a_part_that_hides_no_sky_is_left_out() {
+    let moving = bake(&BoxBus {
+        moving_parts: true,
+        ..Default::default()
+    });
+    let closed = bake(&BoxBus::default());
+    let doorway = bake(&BoxBus {
+        doorway: true,
+        ..Default::default()
+    });
+    // the door lets in the most, then the sliding window; the hatch on the floor nothing
+    assert_eq!(moving.parts, vec![1, 2], "{:?}", moving.parts);
+    // by the door, on the aisle, at a standing passenger's chest
+    let by_door = Vec3::new(0.6, 1.4, 1.3);
+    let shut = cell_at(&moving, by_door);
+    let open = cell_at(&doorway, by_door);
+    // closed, the opaque leaf stops the sky the band's glass let in there
+    assert!(shut.v < cell_at(&closed, by_door).v, "{shut:?}");
+    assert!(shut.opened[0] > 0.05, "{shut:?}");
+    // closed share plus the door's opening: the share with the leaf gone
+    assert!(
+        (shut.v + shut.opened[0] - open.v).abs() < 0.01,
+        "shut {shut:?} doorway {open:?}"
+    );
+    // the far end of the saloon gains far less from the door
+    let far = cell_at(&moving, Vec3::new(0.0, -3.2, 1.3));
+    assert!(
+        far.opened[0] < shut.opened[0] * 0.5,
+        "far {far:?} near {shut:?}"
+    );
+    // the window, a pane that lets most through, gains only what its glass stopped
+    assert!(
+        shut.opened[1] > 0.0 && shut.opened[1] < shut.opened[0],
+        "{shut:?}"
+    );
+}
+
+#[test]
+fn the_store_carries_each_records_opening() {
+    let vol = Arc::new(bake(&BoxBus {
+        moving_parts: true,
+        ..Default::default()
+    }));
+    let mut store = VehicleSkyStore::default();
+    let t = store.register(1, vol.clone());
+    let a = store.add_record(t).unwrap();
+    let b = store.add_record(t).unwrap();
+    assert_eq!(store.parts(a), &[1, 2]);
+    store.set_open(b, [1.0, 0.5, f32::NAN, 2.0]);
+    let words = store.pack_all(glam::DVec3::ZERO, Vec3::Z);
+    let r0 = words[0] as usize;
+    assert_eq!(words[r0 + 19], 0, "a new record stands closed");
+    assert_eq!(words[r0 + 20 + 19], 255 | 128 << 8 | 255 << 24);
+}
+
+#[test]
+fn the_share_with_clear_panes_holds_what_the_glass_takes_off() {
+    let dark = cell_at(
+        &bake(&BoxBus {
+            side: Panes::Glass {
+                alpha: 0.8,
+                tint: [0, 0, 0],
+            },
+            ..Default::default()
+        }),
+        SALOON,
+    );
+    let light = cell_at(&bake(&BoxBus::default()), SALOON);
+    // the same body: the same share with the panes clear
+    assert!(
+        (dark.v_clear - light.v_clear).abs() < 0.01,
+        "{dark:?} {light:?}"
+    );
+    assert!(
+        dark.v < light.v && light.v < light.v_clear,
+        "{dark:?} {light:?}"
+    );
 }

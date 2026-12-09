@@ -369,7 +369,8 @@ fn sky_word(i: u32) -> f32 {
 // What a vehicle's grid says of a surface at `world` facing `n`, drawn by draw entry
 // `entry`: none (`found` false, the open sky) where the entry belongs to no vehicle or the
 // point lies outside its grid; else the grid's visibility `v` and mean open direction `m`
-// (blended between the eight nearest cells) give the share the surface gets, `v + 2 m.n` (the
+// (blended between the eight nearest cells), plus what each of the vehicle's open moving
+// parts (doors, windows: record word 19, how far each stands open) lets in, give the share the surface gets, `v + 2 m.n` (the
 // first two orders of the visibility's harmonics against the cosine), shown at the chosen
 // strength, the direction bent towards the openings, and how closed round the point is.
 // (Reads the volume alone: the plain shading of the mirrors asks it too.)
@@ -419,7 +420,12 @@ fn vehicle_sky_share(world: vec3<f32>, n: vec3<f32>, entry: u32) -> SkyShare {
     let f = gc - b;
     let bi = vec3<u32>(b);
     let off = vehicle_sky[r + 13u];
+    let ow = vehicle_sky[r + 19u];
+    let opening = vec4<f32>(
+        f32(ow & 255u), f32((ow >> 8u) & 255u), f32((ow >> 16u) & 255u), f32(ow >> 24u)
+    ) / 255.0;
     var v = 0.0;
+    var v_clear = 0.0;
     var enc = 0.0;
     var z2 = 0.0;
     var m = vec3<f32>(0.0);
@@ -429,11 +435,22 @@ fn vehicle_sky_share(world: vec3<f32>, n: vec3<f32>, entry: u32) -> SkyShare {
         let fo = vec3<f32>(o);
         let wv = mix(vec3<f32>(1.0) - f, f, fo);
         let w = wv.x * wv.y * wv.z;
-        // two words a cell (`pack_cell`)
-        let at = off + 2u * (q.x + dims.x * (q.y + dims.y * q.z));
+        // four words a cell (`pack_cell`)
+        let at = off + 4u * (q.x + dims.x * (q.y + dims.y * q.z));
         let w0 = vehicle_sky[at];
         let w1 = vehicle_sky[at + 1u];
         v = v + w * f32(w0 & 4095u) / 4095.0;
+        v_clear = v_clear + w * f32(vehicle_sky[at + 3u] & 4095u) / 4095.0;
+        if (ow != 0u) {
+            let w2 = vehicle_sky[at + 2u];
+            let opened = vec4<f32>(
+                f32(w2 & 255u), f32((w2 >> 8u) & 255u), f32((w2 >> 16u) & 255u), f32(w2 >> 24u)
+            ) / 255.0;
+            // (an open part takes its pane away as well)
+            let gain = w * dot(opened, opening);
+            v = v + gain;
+            v_clear = v_clear + gain;
+        }
         enc = enc + w * f32((w0 >> 12u) & 255u) / 255.0;
         z2 = z2 + w * (f32(w0 >> 20u) / 4095.0 * 1.5 - 0.5);
         let mq = vec3<f32>(f32(w1 & 1023u), f32((w1 >> 10u) & 1023u), f32((w1 >> 20u) & 1023u));
@@ -446,9 +463,14 @@ fn vehicle_sky_share(world: vec3<f32>, n: vec3<f32>, entry: u32) -> SkyShare {
     let nz = dot(n, r2.xyz) * cell;
     let share = clamp(v + 2.0 * dot(mw, n) + 1.25 * z2 * (1.5 * nz * nz - 0.5), 0.0, 1.0);
     out.found = true;
-    // shown at the chosen strength (`DARKENING`, header word 3): 1 the share as baked, 0.5
-    // half its stops (the eye in a saloon is not adapted to the street's light outside)
-    out.open = pow(max(share, 1e-4), sky_word(3u));
+    // shown at the chosen strength (`DARKENING`, header word 3; 1 the share as baked, 0.15 the
+    // default: the eye in a saloon is adapted to it, not to the street's light outside) - the
+    // darkening by the body, the seats and the roof; what the glass takes off (`v` against
+    // `v_clear`, the share with every pane clear) is kept whole, so a light glazing lets in
+    // more than a dark one by as much as its panes say (FR-015)
+    let through = clamp(v / max(v_clear, 1e-4), 0.0, 1.0);
+    let blocked = clamp(share / max(through, 1e-4), 0.0, 1.0);
+    out.open = pow(max(blocked, 1e-4), sky_word(3u)) * select(1.0, through, v_clear > 1e-3);
     out.bend = 2.0 * mw;
     out.enclosure = enc;
     out.record = r;
@@ -1265,9 +1287,20 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         // (fogged) trees behind the glass - outlines of trees that are not there
         let clear_air = exp(-enh.fog.x * 150.0);
         let shown = mix(photo_avg, photo, mix(0.25, 1.0, sharpness) * clear_air * enh.debug.z);
-        let day_white = (sh_irradiance(vec3<f32>(0.0, 0.0, 1.0))
-            + enh.sun.rgb * max(camera.sun_dir.z, 0.0)
-            + enh.moon_light.rgb * max(enh.moon.z, 0.0)) / PI;
+        // Inside a vehicle the light on what it mirrors is what gets in there: the sky and
+        // the moon through its glass and openings (the sky volume's share, as the probe's
+        // reflection below), the sun only where it reaches the surface itself. (Lit by the
+        // sun whatever shaded it, the instruments' glass under a dashboard's hood lay as a
+        // milky veil over the dark gauges on a sunny day, several times brighter than the
+        // sky's share alone; under an overcast sky the two are the same light.)
+        var sun_here = 1.0;
+        if (vsky.inside > 0.0 && enh.lights.w > 0.0) {
+            sun_here = mix(1.0, sun_shadow_hard(in.world, n) * glass_sun(in.world), vsky.inside);
+        }
+        let sky_in = mix(1.0, vsky.open, vsky.inside);
+        let day_white = ((sh_irradiance(vec3<f32>(0.0, 0.0, 1.0))
+            + enh.moon_light.rgb * max(enh.moon.z, 0.0)) * sky_in
+            + enh.sun.rgb * max(camera.sun_dir.z, 0.0) * sun_here) / PI;
         env = shown * day_white;
     } else {
         env = textureSampleLevel(t_probe, s_lin, to_cube(r), lod).rgb * enh.fog_color.w;
@@ -1278,8 +1311,9 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let surround = enh.fog_color.rgb * (0.25 / 0.9);
         let open = smoothstep(-0.05, 0.35, r.z);
         env = mix(surround, env, mix(open, 1.0, 0.25));
-        // inside a vehicle the probe's sky shows only through its glass and openings (an
-        // envmap's photo above is the model's own and stays as the vanilla picture lays it)
+        // Inside a vehicle the probe's sky shows only through its glass and openings. (An
+        // envmap's photo above - the model's own picture, kept as the vanilla picture lays
+        // it - is lit by the light in there instead, not by the open day's.)
         env = env * mix(1.0, vsky.open, vsky.inside);
     }
     // what the SSAO darkens, it also keeps reflections out of

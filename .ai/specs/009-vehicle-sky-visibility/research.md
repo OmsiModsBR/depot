@@ -238,7 +238,7 @@ What changed from the decisions above while building phase 1:
   file-system lookups instead of reading every texture before the cache can be asked. Files are
   `<key>.vsky` in `<depot user dir>/cache/vehicle-sky/`, with a checksum over the whole file.
 
-## R-13 What GTAO cannot see, and a sky occlusion map from above (P4 addendum, proposed)
+## R-13 What GTAO cannot see, and a sky occlusion map from above (P4 addendum, adopted)
 
 **Finding** (P4, 2026-12-06): with GTAO reaching 4 m, the pavement in a bus shelter (roof 2.5 m
 up, 4 m by 2 m, back wall and side panels) reads about a third of a stop darker than the open
@@ -256,3 +256,16 @@ metres through the maps for the sky's share, and takes the lower of it and GTAO'
 are left out of the maps (their inside has its own volume, R-1). Cost: two depth passes of the
 scene within 45 m every few frames and a few dozen texture reads per pixel; to be measured
 against R-12's budget.
+
+**Outcome** (P4, 2026-12-08): GTAO is dropped. In game it left pixel-sized dark blotches on
+models, and at 4 m it drew halos round objects standing metres in front of a wall; the
+maintainer chose the sky map alone, times today's contact SSAO (which the `ssao` setting still
+switches; the map follows the shadows setting, being the sky's shade). Marching the map for
+every pixel cost 23 ms a picture on lavapipe at 640 x 360 (73.3 ms against 50.0 ms without),
+while drawing the map itself cost nothing measurable. The march now runs once for a grid of
+points round the camera each time the map is drawn: 128 by 128 points half a metre apart, 24
+layers a metre apart from 8 m below the camera to 16 m above, 8 azimuths by 8 steps; each
+point keeps its open sky facing up and, as a mean and a swing toward +x and +y, facing
+sideways (one Rgba8 texel; a point inside a solid is marked and left out of the lookup). The
+AO pass reads the grid's eight nearest points 0.3 m off the surface. The bench then reads
+49.5 ms against 50.0 ms without the map, and the shelter test (SC-008) passes.

@@ -204,6 +204,15 @@ darker than the open pavement next to it.
   material's alpha) at the point where the light crosses it: a lighter windscreen lets more in than
   darker side windows on the same bus, and a dark tint lets in little, whatever the texture's
   average is.
+- **FR-016**: The moving parts of a vehicle (doors, windows: meshes its scripts move) MUST let the
+  sky in as far as they stand open: the volume is made with every part shut, holds for up to four
+  parts per section (those that let the most sky in) what the inside gains with each part out of
+  the way, and each vehicle adds that gain by how far each of its parts stands open in the frame
+  (Zane, 2026-12-06: "inclua as peças móveis no cálculo"). Parts are found from the model's
+  animations, one part per set of variables moving the meshes (with their `[animparent]` chain);
+  how far one stands open is how far its meshes have moved from their place at rest against
+  their width. Opening only adds to the share of open sky; the sky's direction and the light
+  thrown back stay those of the shut vehicle.
 
 ### Key Entities
 
@@ -224,8 +233,10 @@ darker than the open pavement next to it.
   whose side windows let 80 % through shows between 5 % and 25 % of the brightness of a mid-grey
   horizontal surface on the street; with other glass the share scales with the panes'
   transmission (measured in a test scene and checked in the game). This is the baked share; the
-  game shows it at a strength that keeps half its stops (between 22 % and 50 %), after the first
-  look in the game made the bus seem to stand under a closed roof by day (Zane, 2026-12-06;
+  game shows the darkening by the body, seats and roof at a strength of 0.15 of its stops and
+  what the glass takes off whole (between 54 % and 68 % with 80 % glass; Zane, 2026-12-07: a light
+  glazing must let in more than a dark one by as much as its panes say, FR-015), after the first
+  look in the game made the bus seem to stand under a closed roof by day (Zane, 2026-12-06; 0.15 from photographs of real buses, Zane, 2026-12-07;
   `OMSI_VEHICLE_SKY_STRENGTH` sets another strength, 1 the full share).
 - **SC-002**: Overcast, noon: switching the saloon lights on raises the average brightness of the
   saloon by at least half a stop (in the game, a bus whose lamps are at their usual strength).
@@ -245,11 +256,15 @@ darker than the open pavement next to it.
 - **SC-010**: In a test bus whose side windows let 20 % through and whose windscreen lets 90 %
   through, a seat behind a side window gets at most half the sky light of the same seat with 80 %
   side windows, and the driver's area behind the windscreen is brighter than the saloon.
+- **SC-011**: In the test bus with a door as a moving part, a floor plate by the door is
+  at least a fifth lighter with the door open than shut, and the plate at the far end gains less
+  than half as much; with the door fully open the share by it is that of the bus with no door
+  leaf at all, within 0.01.
 
 ## Assumptions
 
-- The sky visibility volume is made from the vehicle at rest (doors closed, no animation). Open doors and
-  windows do not change it.
+- The sky visibility volume is made from the vehicle at rest (doors closed, every animation's
+  variable at 0). Open doors and windows add their share on top of it (FR-016).
 - The exposure stays as it is today (the outdoor light sets it; the metering corrects 40 % of the
   difference). If the darker inside makes the metering brighten the cab view too much, that is
   tuned in this feature's in-game checks, not with a cab rule.

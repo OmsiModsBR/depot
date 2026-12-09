@@ -1,7 +1,9 @@
 //! The depth prepass and the ambient occlusion (SSAO), with their pipelines and uniform.
 
 use super::draw::{encode_batches, one_sided_primitive, Batch, PostPass};
-use super::sky_map::{SkyMap, SkyMapParts, SkyMapPlan, SKY_MAP_HEIGHT, SKY_MAP_TEXELS};
+use super::sky_map::{
+    sky_grid_consts, SkyMap, SkyMapParts, SkyMapPlan, SKY_MAP_HEIGHT, SKY_MAP_TEXELS,
+};
 use crate::gpu::{
     depth_texture_entry, fullscreen_pipeline, pass_timer, uniform_entry, DEPTH_FORMAT,
 };
@@ -130,7 +132,10 @@ pub fn ao_pipelines(device: &wgpu::Device, gl: bool, sky_map_ao: Option<SkyMapAo
             with_fullscreen(&format!(
                 "{}\n{}",
                 include_str!("../shaders/post/ssao.wgsl"),
-                sky_map_ao.as_ref().map(|g| g.text).unwrap_or("")
+                sky_map_ao
+                    .as_ref()
+                    .map(|g| format!("{}\n{}", sky_grid_consts(), g.text))
+                    .unwrap_or_default()
             ))
             .into(),
         ),
@@ -150,7 +155,16 @@ pub fn ao_pipelines(device: &wgpu::Device, gl: bool, sky_map_ao: Option<SkyMapAo
                 },
                 count: None,
             },
-            depth_texture_entry(3),
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
         ],
     });
     let ao_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -194,7 +208,11 @@ pub fn ao_pipelines(device: &wgpu::Device, gl: bool, sky_map_ao: Option<SkyMapAo
         })
     });
     let blur_pipeline = (!gl).then(|| make_ao("fs_blur"));
-    let sky_map = SkyMap::new(device, sky_map_ao.filter(|_| !gl).map(|g| g.sky_map));
+    let sky_map = SkyMap::new(
+        device,
+        sky_map_ao.filter(|_| !gl).map(|g| g.sky_map),
+        &ao_buf,
+    );
     SsaoPass {
         sky_map,
         ao_sampler,
