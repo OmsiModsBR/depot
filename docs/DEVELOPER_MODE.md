@@ -2,7 +2,8 @@
 
 Status: **in progress**. The mode can be switched on, a game in it says so, and the first
 tool, the inspector, shows the script variables of any vehicle or scripted object and can
-record them to a file. Editing and reloading follow. The design is in
+record them to a file, and a variable can be changed from it. Reloading and the editors
+for physics, mirrors and cameras follow. The design is in
 [#500](https://github.com/OmsiModsBR/depot/issues/500).
 
 Developer mode is for people who make or test vehicles and maps: a live view of a running
@@ -53,7 +54,7 @@ click closes it. The panel has three pages:
 
 What it does and does not do:
 
-- **It only reads.** Once a frame, after the scripts ran, the values of the chosen object are
+- **Looking only reads.** Once a frame, after the scripts ran, the values of the chosen object are
   copied for the panel. Nothing is written back, and nothing is read while the panel is
   closed. A run with the panel open is still a 1:1 comparison run.
 - **The mouse over the panel is the panel's**, and while the filter's field has the keyboard
@@ -63,6 +64,30 @@ What it does and does not do:
   The values are the Depot's; they carry no claim about OMSI 2's internals.
 - While the Esc menu is open the panel does not take the mouse.
 
+## Changing a variable
+
+A click on a line of the Variables or the Text page puts its value in a field. Type the new
+value; **Enter** sends it, **Escape** or a click elsewhere drops it.
+
+- **One point of the frame.** What was sent waits, and the game applies it at the start of
+  the next frame, before that frame's input and scripts, so no frame sees half of a change.
+  This is the only place the developer tools change the simulation.
+- **Checked first.** A number must be a finite number (a decimal point or a comma); a text
+  may have 1024 characters and no control characters; the name must be one the object has.
+  What does not pass is not applied, and the panel's status line says why.
+- **What it does.** The variable's slot gets the value, as the `--setvar` and `--setstr`
+  parameters set one. A variable its script writes every frame holds the value for that
+  frame and is then written again by the script; an input or a state the scripts only read
+  keeps it.
+- **Any object.** The player's vehicle, a placed vehicle, an AI vehicle or a scripted scenery
+  object, whichever is chosen.
+- **The run is marked.** A run in which a command was applied is **no 1:1 comparison run**.
+  From the first one on, for the rest of the run, the badge reads "Developer mode · changed",
+  the status line counts the commands, `game.log` has a line for each (the first with a
+  warning), and a run record being written gets a `cmd` line.
+- A run in developer mode in which nothing was sent is unchanged by all this: the readings
+  stay read-only.
+
 ## What is planned (not in this version)
 
 In order, one change each (see #500):
@@ -70,8 +95,8 @@ In order, one change each (see #500):
 1. The launcher-owned local socket and the game's side of it, behind a trait. The message types
    and framing already exist in the `omsi-devtools-proto` crate. Only a tool window in the
    launcher needs it; the tools drawn in the game do not.
-2. Variable viewer (done, read-only: the inspector above), then editing and the macro/toggle
-   status bar.
+2. Variable viewer with editing (done: the inspector and "Changing a variable" above), then
+   the macro/toggle status bar.
 3. Physics view and editor, save to `.bus` with a backup of the original.
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
@@ -92,7 +117,8 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 - **Record** starts a record of the chosen object; **Stop** ends it. It goes on with the
   panel closed (the badge reads "Developer mode · REC"), writes nothing while the game is
   paused, and ends by itself with the game or at the size limit.
-- Recording only reads, as the inspector does: a recorded run is still a 1:1 comparison run.
+- Recording only reads, as looking does: a recorded run in which no command was applied is
+  still a 1:1 comparison run.
 - Today a record holds the script variables (numbers and strings). The `ev` lines and the
   `phys` part of a snapshot are in the format but not written yet.
 - One file per recording, next to `game.log`: `run-<date>-<time>.jsonl` (UTC), for instance

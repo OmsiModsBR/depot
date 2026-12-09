@@ -545,6 +545,9 @@ impl ApplicationHandler for App {
                 if !self.drive_start(event_loop) {
                     return;
                 }
+                // the developer tools' commands, before this frame's input and scripts (a game
+                // that was not started in developer mode has none)
+                self.dev_begin_frame();
                 let __t = Instant::now();
                 self.drive_streaming();
                 *self.profile.entry("streaming").or_default() += __t.elapsed().as_secs_f64();

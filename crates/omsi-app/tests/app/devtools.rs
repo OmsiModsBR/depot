@@ -6,6 +6,9 @@ use glam::Vec2;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
+    apply_to_vehicle, parse_number, Edit, Outcome, Pending, BADGE_CHANGED, NUMBER_MAX,
+};
+use openomsi_game::testing::devtools::{
     badge_rect, order_targets, panel_rect, passes, read_vehicle, scenery_key, snapshot, value_text,
     Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Reading, Recording, Sample, Tab, Target,
     TargetInfo, BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
@@ -576,6 +579,268 @@ fn the_record_button_and_the_badge_while_recording() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+fn set(name: &str, value: f32) -> omsi_devtools_proto::Command {
+    omsi_devtools_proto::Command::SetVariable {
+        name: name.into(),
+        value: omsi_devtools_proto::VarValue::Float(value),
+    }
+}
+
+#[test]
+fn a_typed_number_takes_a_point_or_a_comma_and_must_be_finite() {
+    assert_eq!(parse_number("0.8"), Some(0.8));
+    assert_eq!(parse_number(" 0,8 "), Some(0.8));
+    assert_eq!(parse_number("-3"), Some(-3.0));
+    assert_eq!(parse_number("1e3"), Some(1000.0));
+    assert_eq!(parse_number(""), None);
+    assert_eq!(parse_number("abc"), None);
+    assert_eq!(parse_number("NaN"), None);
+    assert_eq!(parse_number("inf"), None);
+    assert_eq!(parse_number("1e99"), None);
+}
+
+/// What is typed becomes the protocol's command only when it passes its check: a number
+/// for a numeric variable, a text without control characters, a name that is no path.
+#[test]
+fn a_typed_value_becomes_a_checked_command() {
+    use omsi_devtools_proto::{Command, VarValue};
+    let mut e = Edit {
+        text_var: false,
+        index: 0,
+        name: "throttle_in".into(),
+        text: String::new(),
+    };
+    e.type_text("0,8\n\u{7}");
+    assert_eq!(e.text, "0,8");
+    assert_eq!(e.command(), Ok(set("throttle_in", 0.8)));
+    e.type_text(&"9".repeat(100));
+    assert_eq!(e.text.chars().count(), NUMBER_MAX);
+    e.text = "fast".into();
+    assert_eq!(e.command(), Err("\"fast\" is not a number".to_string()));
+    e.text = "1".into();
+    e.name = "../x".into();
+    assert!(e.command().is_err());
+    let t = Edit {
+        text_var: true,
+        index: 0,
+        name: "ident".into(),
+        text: "B-AB 1234".into(),
+    };
+    assert_eq!(
+        t.command(),
+        Ok(Command::SetVariable {
+            name: "ident".into(),
+            value: VarValue::Text("B-AB 1234".into())
+        })
+    );
+}
+
+/// A command sets the one variable it names, and nothing when the object has none of that
+/// name.
+#[test]
+fn a_command_sets_the_variable_it_names() {
+    use omsi_devtools_proto::{Command, VarValue};
+    let mut v = script_test_vehicle("{frame}\n{end}\n", "speed\nother\n", "label\n");
+    let before = v.state.vars.clone();
+    assert_eq!(
+        apply_to_vehicle(&mut v, &set("other", 7.5)),
+        Outcome::Applied
+    );
+    assert_eq!(v.var("other"), Some(7.5));
+    let changed: Vec<usize> = (0..before.len())
+        .filter(|&i| before[i].to_bits() != v.state.vars[i].to_bits())
+        .collect();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(
+        apply_to_vehicle(&mut v, &set("nothing", 1.0)),
+        Outcome::UnknownName
+    );
+    let text = Command::SetVariable {
+        name: "label".into(),
+        value: VarValue::Text("92".into()),
+    };
+    assert_eq!(apply_to_vehicle(&mut v, &text), Outcome::Applied);
+    assert_eq!(v.str_var("label"), "92");
+    let no_text = Command::SetVariable {
+        name: "speed".into(),
+        value: VarValue::Text("92".into()),
+    };
+    assert_eq!(apply_to_vehicle(&mut v, &no_text), Outcome::UnknownName);
+    assert_eq!(
+        apply_to_vehicle(&mut v, &Command::Reload { file_index: 0 }),
+        Outcome::Unsupported
+    );
+}
+
+/// The readings of the inspector leave a vehicle's run as it is: two vehicles of the same
+/// script and seed, one of them read every frame, hold the same values after the same
+/// frames. (What a 1:1 run needs of the tools while no command is sent; the reading borrows
+/// the vehicle without the right to change it, so the compiler holds it to that too.)
+#[test]
+fn a_vehicle_read_every_frame_runs_as_one_that_is_not() {
+    let script =
+        "{frame}\n(L.L.speed) 1.5 + (S.L.speed)\n(L.L.speed) (L.L.other) * (S.L.other)\n{end}\n";
+    let mut plain = script_test_vehicle(script, "speed\nother\n", "label\n");
+    let mut watched = script_test_vehicle(script, "speed\nother\n", "label\n");
+    plain.set_var("other", 1.0);
+    watched.set_var("other", 1.0);
+    let mut s = Sample::default();
+    for frame in 0..120 {
+        plain.update(1.0 / 60.0);
+        watched.update(1.0 / 60.0);
+        read_vehicle(&watched, &mut s, frame as f64 / 60.0);
+    }
+    // (the script's own variables; the built-in ones that differ from one vehicle to the
+    // next, such as its random numbers, are no part of the comparison)
+    for name in ["speed", "other"] {
+        assert_eq!(
+            plain.var(name).unwrap().to_bits(),
+            watched.var(name).unwrap().to_bits(),
+            "{name}"
+        );
+    }
+    assert_eq!(plain.state.str_vars, watched.state.str_vars);
+    assert!(plain.var("speed").unwrap() > 0.0);
+}
+
+/// A click on a line starts typing its value; Enter makes it a command that waits for the
+/// start of the next frame; Escape or a click elsewhere drops it. Nothing waits until Enter.
+#[test]
+fn a_value_is_typed_and_sent_with_enter() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["door", "throttle_in"]);
+    let text_names = strings(&["ident"]);
+    let texts = strings(&["B-AB 1234"]);
+    t.sample.take(
+        &reading(1, &names, &[1.0, 0.42], &text_names, &texts),
+        0.0,
+        |_| String::new(),
+    );
+    // (the second line of the list: below the filter's field)
+    let panel = panel_rect(SIZE);
+    let second = Vec2::new(panel.center().x, panel.y + 12.0 + 92.0 + 36.0 + 22.0 + 11.0);
+    assert_eq!(click(&t.frame(0.0), second), [DevEvent::EditVar(1)]);
+    t.apply(DevEvent::EditVar(1));
+    let edit = t.edit.clone().unwrap();
+    assert_eq!(
+        (edit.name.as_str(), edit.text.as_str()),
+        ("throttle_in", "0.42")
+    );
+    assert_eq!(t.frame(0.0).panel.unwrap().edit, Some(edit));
+    // (the field has the keyboard: the keys are not the game's)
+    assert_eq!(t.key(KeyCode::KeyW, true), KeyAnswer::Taken);
+    for _ in 0..4 {
+        assert_eq!(t.key(KeyCode::Backspace, true), KeyAnswer::Taken);
+    }
+    assert!(t.type_text("0.8"));
+    assert!(t.pending.is_empty());
+    assert_eq!(t.key(KeyCode::Enter, true), KeyAnswer::Taken);
+    assert!(t.edit.is_none());
+    assert_eq!(
+        t.pending,
+        [Pending {
+            target: Target::Player,
+            label: "Player's vehicle".into(),
+            command: set("throttle_in", 0.8),
+        }]
+    );
+    assert_eq!(t.applied, 0);
+    assert_eq!(t.frame(0.0).badge, BADGE);
+    // a value that is no number stays in its field, and nothing more waits
+    t.apply(DevEvent::EditVar(0));
+    t.edit.as_mut().unwrap().text = "open".into();
+    t.key(KeyCode::Enter, true);
+    assert!(t.edit.is_some());
+    assert_eq!(t.pending.len(), 1);
+    assert!(t.status().contains("is not a number"));
+    assert_eq!(t.key(KeyCode::Escape, true), KeyAnswer::Taken);
+    assert!(t.edit.is_none());
+    // a click elsewhere drops a value being typed
+    t.apply(DevEvent::EditText(0));
+    assert_eq!(t.edit.as_ref().unwrap().text, "B-AB 1234");
+    assert!(t.edit.as_ref().unwrap().text_var);
+    t.unfocus(false);
+    assert!(t.edit.is_none());
+    assert_eq!(t.pending.len(), 1);
+    // (a line the list does not have starts nothing)
+    t.apply(DevEvent::EditVar(40));
+    assert!(t.edit.is_none());
+}
+
+/// Once the game applied a command the run is marked: the badge and the status line say
+/// it is no 1:1 run, for the rest of the run. A refused command marks nothing.
+#[test]
+fn an_applied_command_marks_the_run() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.status(), "Click a value to change it");
+    let pending = Pending {
+        target: Target::Player,
+        label: "Player's vehicle".into(),
+        command: set("throttle_in", 0.8),
+    };
+    t.command_done(&pending, Outcome::UnknownName, 5119);
+    assert_eq!(t.applied, 0);
+    assert_eq!(t.status(), "throttle_in = 0.8: no such variable");
+    assert_eq!(t.frame(0.0).badge, BADGE);
+    assert!(!t.frame(0.0).panel.unwrap().changed);
+    t.command_done(&pending, Outcome::Gone, 5119);
+    assert_eq!(t.applied, 0);
+    t.command_done(&pending, Outcome::Applied, 5120);
+    assert_eq!(t.applied, 1);
+    assert_eq!(
+        t.status(),
+        "Commands applied: 1 · not a 1:1 run · throttle_in = 0.8 at frame 5120"
+    );
+    assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
+    assert!(t.frame(0.0).panel.unwrap().changed);
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
+}
+
+/// An applied command is a line of the run record, under its object's line, and marks the
+/// record; the object's values are still written whole after it.
+#[test]
+fn an_applied_command_is_in_the_run_record() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_cmd_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    assert_eq!(rec.commands(), 0);
+    rec.command(Target::Player, "Player's vehicle", 100, &set("a", 0.5))
+        .unwrap();
+    assert_eq!(rec.commands(), 1);
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    s.take(&reading(1, &names, &[0.5, 2.0], &[], &[]), 1.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+        .unwrap();
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+    assert_eq!(lines.len(), 4, "{text}");
+    assert_eq!(
+        lines[1],
+        json(r#"{"t":"obj","frame":100,"name":"Player's vehicle"}"#)
+    );
+    assert_eq!(
+        lines[2],
+        json(r#"{"t":"cmd","frame":100,"cmd":{"set":"a","value":0.5}}"#)
+    );
+    assert_eq!(
+        lines[3],
+        json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":0.5,"b":2.0}}"#)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The developer tools over a picture, into PNGs (`DEPOT_DEV_PNG`: the folder; else they
 /// are only drawn): the badge alone, and the panel's pages.
 #[test]
@@ -677,6 +942,17 @@ fn the_tools_draw_over_the_game_s_picture() {
     shoot("dev-5-recording", Some(t.frame(5.2)));
     t.recording.take().unwrap().end().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
+    t.apply(DevEvent::EditVar(1));
+    t.edit.as_mut().unwrap().text = "1200".into();
+    shoot("dev-6-editing", Some(t.frame(5.2)));
+    t.edit = None;
+    let pending = Pending {
+        target: Target::Player,
+        label: "Player's vehicle".into(),
+        command: set("Engine_RPM", 1200.0),
+    };
+    t.command_done(&pending, Outcome::Applied, 5120);
+    shoot("dev-7-changed", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Text.index()));
     shoot("dev-3-text", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Objects.index()));

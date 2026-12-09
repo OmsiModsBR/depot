@@ -15,6 +15,8 @@ pub struct Recording {
     pub path: PathBuf,
     /// The object the last line written was of (none: no line yet).
     pub(in crate::devtools) target: Option<Target>,
+    /// That object's every value has been written since its line.
+    pub(in crate::devtools) whole: bool,
 }
 
 impl std::fmt::Debug for Recording {

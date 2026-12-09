@@ -1,6 +1,7 @@
 //! The tools' side of the game's frame: the mouse and the keys they take, what their clicks
 //! ask for, and the reading of the chosen object after the frame's scripts.
 
+use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
@@ -80,10 +81,9 @@ impl App {
         };
         if pressed {
             tools.pressed = over;
-            // (a click anywhere but in the filter's field lets go of the keyboard)
-            if !over_filter {
-                tools.filter_focus = false;
-            }
+            // (a click anywhere but in the filter's field lets go of the keyboard, and a
+            // value being typed is dropped: a click on a line starts typing its value)
+            tools.unfocus(over_filter);
             if !over {
                 return false;
             }
@@ -178,6 +178,47 @@ impl App {
                 log::warn!("developer mode: the run record could not be started: {e}");
             }
         }
+    }
+
+    /// At the start of a frame, before its input and its scripts: apply the commands the
+    /// panel sent since the last one. This is the only place the developer tools change the
+    /// simulation, and a game that was not started in developer mode has no command. A run
+    /// in which one was applied is no 1:1 comparison run: the badge, the log and the run
+    /// record say so.
+    pub(crate) fn dev_begin_frame(&mut self) {
+        if self.devtools.as_ref().is_none_or(|t| t.pending.is_empty()) {
+            return;
+        }
+        let mut tools = self.devtools.take().expect("checked above");
+        let frame = u64::from(self.total_frames);
+        for pending in std::mem::take(&mut tools.pending) {
+            let outcome = self.dev_apply(pending.target, &pending.command);
+            let text = command_text(&pending.command);
+            if outcome == Outcome::Applied {
+                if tools.applied == 0 {
+                    log::warn!(
+                        "developer mode: a command changed the simulation; this run is no 1:1 comparison run"
+                    );
+                }
+                log::info!("developer mode: {}: {text} at frame {frame}", pending.label);
+                if let Some(recording) = tools.recording.as_mut() {
+                    if let Err(e) =
+                        recording.command(pending.target, &pending.label, frame, &pending.command)
+                    {
+                        log::warn!(
+                            "developer mode: the command was not written to the run record: {e}"
+                        );
+                    }
+                }
+            } else {
+                log::info!(
+                    "developer mode: {}: {text} not applied ({outcome:?})",
+                    pending.label
+                );
+            }
+            tools.command_done(&pending, outcome, frame);
+        }
+        self.devtools = Some(tools);
     }
 
     /// After the frame's scripts ran: read the chosen object for the panel, and list the

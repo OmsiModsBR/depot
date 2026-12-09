@@ -2,11 +2,13 @@
 //! the player's vehicle, the vehicles placed, the AI traffic's and the scenery objects with
 //! scripts. All of it reads; nothing here changes an object.
 
+use super::super::domain::edit::Outcome;
 use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
 use super::super::interface::output::App;
 use glam::DVec3;
+use omsi_devtools_proto::{Command, VarValue};
 
 /// The most objects of one kind the list offers (the nearest ones).
 const MOST_OF_A_KIND: usize = 60;
@@ -50,7 +52,88 @@ pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64
     });
 }
 
+/// Set a vehicle's variable as `command` says. The only write the developer tools make to
+/// a vehicle: the variable's slot gets the value, as `--setvar` and `--setstr` set one.
+pub fn apply_to_vehicle(v: &mut omsi_sim::VehicleInstance, command: &Command) -> Outcome {
+    let Command::SetVariable { name, value } = command else {
+        return Outcome::Unsupported;
+    };
+    let done = match value {
+        VarValue::Float(number) => v.set_var(name, *number),
+        VarValue::Text(text) => match v.ty.program.str_var(name) {
+            Some(i) => {
+                v.state.str_vars[i as usize] = text.clone();
+                true
+            }
+            None => false,
+        },
+    };
+    if done {
+        Outcome::Applied
+    } else {
+        Outcome::UnknownName
+    }
+}
+
+/// Set a scenery object's variable as `command` says.
+pub fn apply_to_scenery(o: &mut omsi_sim::scenery::SceneryInstance, command: &Command) -> Outcome {
+    let Command::SetVariable { name, value } = command else {
+        return Outcome::Unsupported;
+    };
+    let done = match value {
+        VarValue::Float(number) => o.set_var(name, *number),
+        VarValue::Text(text) => match o.program.str_var(name) {
+            Some(i) => {
+                o.state.str_vars[i as usize] = text.clone();
+                true
+            }
+            None => false,
+        },
+    };
+    if done {
+        Outcome::Applied
+    } else {
+        Outcome::UnknownName
+    }
+}
+
 impl App {
+    /// Apply `command` to the object `target`. The game calls it at one point only, the
+    /// start of a frame, before the input and the scripts of that frame.
+    pub(in crate::devtools) fn dev_apply(&mut self, target: Target, command: &Command) -> Outcome {
+        match target {
+            Target::Player => match self.player.as_mut() {
+                Some(p) => apply_to_vehicle(&mut p.vehicle, command),
+                None => Outcome::Gone,
+            },
+            Target::Placed(uid) => match self.placed.iter_mut().find(|p| p.uid == uid) {
+                Some(p) => apply_to_vehicle(&mut p.vehicle, command),
+                None => Outcome::Gone,
+            },
+            Target::Traffic(id) => {
+                let car = self
+                    .session
+                    .traffic
+                    .as_mut()
+                    .and_then(|t| t.cars.iter_mut().find(|c| c.id == id));
+                match car {
+                    Some(car) => apply_to_vehicle(&mut car.vehicle, command),
+                    None => Outcome::Gone,
+                }
+            }
+            Target::Scenery(key) => {
+                let Some(w) = self.world.as_ref() else {
+                    return Outcome::Gone;
+                };
+                let mut scripted = w.scripted.lock();
+                match scripted.iter_mut().find(|o| scenery_key(o.pos) == key) {
+                    Some(o) => apply_to_scenery(&mut o.inst, command),
+                    None => Outcome::Gone,
+                }
+            }
+        }
+    }
+
     /// The objects the inspector can choose from now, ordered for its list.
     pub(in crate::devtools) fn dev_targets(&self) -> Vec<TargetInfo> {
         let eye = self.camera.as_ref().map_or(DVec3::ZERO, |c| c.position);

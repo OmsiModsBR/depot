@@ -2,7 +2,7 @@
 
 use super::super::domain::inspect::{Sample, Target};
 use super::super::domain::record::{snapshot, Recording};
-use omsi_devtools_proto::{Hello, ToLauncher, PROTOCOL_VERSION};
+use omsi_devtools_proto::{Command, Hello, ToLauncher, PROTOCOL_VERSION};
 use std::path::Path;
 
 impl Recording {
@@ -19,6 +19,7 @@ impl Recording {
             record,
             path,
             target: None,
+            whole: false,
         })
     }
 
@@ -34,14 +35,42 @@ impl Recording {
         sim_s: f64,
         now: f64,
     ) -> std::io::Result<()> {
-        let first = self.target != Some(target);
-        if first {
-            self.record.object(frame, label)?;
-            self.target = Some(target);
-        }
+        self.name(target, label, frame)?;
+        let first = !std::mem::replace(&mut self.whole, true);
         self.record.message(&ToLauncher::Snapshot(snapshot(
             sample, frame, sim_s, now, first,
         )))
+    }
+
+    /// The object's line, when the lines that follow are of another object than before.
+    fn name(&mut self, target: Target, label: &str, frame: u64) -> std::io::Result<()> {
+        if self.target != Some(target) {
+            self.record.object(frame, label)?;
+            self.target = Some(target);
+            self.whole = false;
+        }
+        Ok(())
+    }
+
+    /// Write the command the game applied to `target` (shown as `label`) at the start of
+    /// the frame `frame`. A record with such a line is of a run that was changed.
+    pub fn command(
+        &mut self,
+        target: Target,
+        label: &str,
+        frame: u64,
+        command: &Command,
+    ) -> std::io::Result<()> {
+        self.name(target, label, frame)?;
+        self.record.message(&ToLauncher::Applied {
+            frame,
+            command: command.clone(),
+        })
+    }
+
+    /// How many applied commands the record holds.
+    pub fn commands(&self) -> u64 {
+        self.record.commands()
     }
 
     /// Whether the record reached its size limit: it takes no more lines.
