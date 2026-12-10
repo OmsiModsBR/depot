@@ -149,6 +149,11 @@ What holds for every drawing:
 - **No drawing, no work.** With every switch off nothing is copied or drawn.
 - **One window only.** With three screens or a headset the drawings are not made, and the
   page says so.
+- **Bounded.** The drawings together hold at most 12 000 lines, 2 000 dots and 64 texts
+  a frame, in the order of the page's switches; a drawing cut short by that says so under
+  its switch. A line is drawn only as far as it shows (cut at the camera and a little past
+  the picture's sides), and a value that is not a number (a vehicle whose physics blew up)
+  is not drawn at all.
 
 ## Changing a variable
 
