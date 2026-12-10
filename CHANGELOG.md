@@ -21,6 +21,10 @@ Releases are published manually after review; see [docs/VERSIONING.md](docs/VERS
 
 ## Unreleased
 
+### Privacy
+
+- **Removed.** The Steam integration: the game no longer connects to the Steam client, so Steam no longer shows the session as playing, no longer counts it as OMSI 2 playtime and the Steam overlay is no longer available in the game. The Steam library (`steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`) is no longer shipped, and the game no longer needs it beside the program. Nothing else changes for the player. The libraries' origin and redistribution terms were never documented, and this removes that gap. Decided in #732 by the four team members; record in [docs/removed/STEAM_REMOVED.md](docs/removed/STEAM_REMOVED.md). Checked by a Linux x64 build and the tests; not yet run in the game on Windows, Linux and macOS. (#1011)
+
 ### Settings
 
 - **Changed.** The launcher's Settings page lists **Advanced graphics** as a part of **Graphics**: it comes right under it in the list of sections, indented, as **Advanced** (a narrow window's dropdown and a search keep its full name). The shadow and reflection options moved from Graphics into it: **Sun shadows**, **Shadow map**, **Ambient occlusion**, **Shadows cast by** and **OMSI's shadow meshes** (card *Light and shadows*), and **Reflection maps**, **Mirrors**, **Real-time reflections**, **Rain reflections** and **People in rain reflections** (new card *Reflections*), beside the textures and the LED displays. **Night brightness** stays in Graphics, now in the *View* card. No option is added, removed or renamed, and every one keeps its key, values, default and the graphics modes that offer it, so saved settings and profiles read as before. The in-game menu's graphics list follows the launcher's order, so its shadow and reflection rows now come after the effects. Checked by automated tests and in a software-rendered launcher window; not yet on a real graphics card. (#977)
