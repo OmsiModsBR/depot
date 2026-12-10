@@ -384,6 +384,9 @@ pub(crate) struct App {
     /// Frames the window was hidden for (they are not drawn) and whether the exit is under way.
     pub(crate) hidden_frames: u32,
     pub(crate) exiting: bool,
+    /// The Esc menu asks whether to end the session (its "End the session" or "Leave the
+    /// server" was chosen): the game goes on only with the answer.
+    pub(crate) quit_ask: bool,
     /// Stand-in for the window's frame while the window is hidden (OMSI_RENDER_OCCLUDED).
     pub(crate) stand_in: Option<wgpu::Texture>,
     /// OMSI_PROFILE: process CPU seconds, time and frame count once the start-up is over,

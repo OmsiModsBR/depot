@@ -1,10 +1,10 @@
 //! The keyboard: a key press in the game, the menus, the choosers and the text fields.
 
 use crate::core::app::App;
+use crate::core::situation::apply_situation;
 use crate::core::startup::shift_held_now;
 use crate::gameplay::player::{digit_of, fallback_action};
 use crate::input::keys;
-use crate::core::situation::apply_situation;
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
 
@@ -1117,6 +1117,16 @@ impl App {
 
     pub(crate) fn menu_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode) {
         self.menu_kbd = true;
+        // the question whether to end the session: Enter ends it, Esc takes it back (and
+        // only it: the menu stays open), the other keys wait for the answer
+        if self.quit_ask {
+            match code {
+                KeyCode::Enter | KeyCode::NumpadEnter => self.answer_quit(event_loop, true),
+                KeyCode::Escape => self.answer_quit(event_loop, false),
+                _ => {}
+            }
+            return;
+        }
         if self.key_capture.is_some() {
             match code {
                 KeyCode::ShiftLeft
