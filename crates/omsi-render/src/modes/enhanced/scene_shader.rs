@@ -75,6 +75,16 @@ pub fn corona_text() -> String {
     }
 }
 
+/// The WGSL of Enhanced's ambient occlusion (`fs_sky_map_ao`), appended to the AO module.
+pub fn sky_map_ao_text() -> &'static str {
+    include_str!("shaders/sky_map_ao.wgsl")
+}
+
+/// The WGSL of Enhanced's sky grid (`fs_sky_grid`), for the grid pass's module.
+pub fn sky_grid_text() -> &'static str {
+    include_str!("shaders/sky_grid.wgsl")
+}
+
 /// The WGSL of Enhanced's snowfall (`fs_snow_enhanced`), for the snow module.
 pub fn snow_text() -> &'static str {
     include_str!("shaders/snow.wgsl")

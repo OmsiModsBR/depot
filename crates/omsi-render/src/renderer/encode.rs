@@ -119,6 +119,13 @@ impl Renderer {
             &prepass_batches,
             camera,
             projection,
+            vp_mat,
+            f.sky_map.as_ref().map(|m| {
+                (
+                    m,
+                    shadow_batches[crate::passes::shadow::SHADOW_SKY_MAP].as_slice(),
+                )
+            }),
             aspect,
             width,
             height,
