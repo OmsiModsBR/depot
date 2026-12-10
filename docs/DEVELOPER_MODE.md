@@ -104,7 +104,14 @@ click closes it. The panel has seven pages:
   and no pass carries one until the page asks. Vanilla's DirectX 9 renderer does not time its
   passes ("not in DirectX 9"), nor does a card without timestamp queries ("not on this
   graphics card"). `OMSI_GPU_TIMERS` still times every frame's passes from the start, for the
-  log. Draw counts and texture memory are not on the page yet.
+  log.
+  Then **Memory, as the game counts it**: what the scene keeps on the graphics card, made
+  anew with the other numbers twice a second: the textures (against their budget, the
+  setting or what the card is taken to hold, past which the far scenery textures lose their
+  finest level), the meshes' buffers and the per-draw data, and the card's own memory where
+  the system tells it. These are the sizes the game put up, not what the driver reports: the
+  render targets and the driver's own memory are not in them, and under DirectX 9 they are
+  the game's own books of what it handed the device. Draw counts are not on the page yet.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's
   vehicle, the vehicles placed in the world, the 60 nearest vehicles of the AI traffic and the
   60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to

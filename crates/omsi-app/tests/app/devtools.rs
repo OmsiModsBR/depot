@@ -19,7 +19,7 @@ use openomsi_game::testing::devtools::{
     Target, TargetInfo, TyreReading, WheelReading, BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
 use openomsi_game::testing::devtools::{
-    gpu_times, perf_lines, GpuTimes, PerfMeter, PerfReading, PERF_STAGES_MOST,
+    gpu_times, mb, perf_lines, GpuTimes, MemoryReading, PerfMeter, PerfReading, PERF_STAGES_MOST,
 };
 use openomsi_game::testing::devtools::{thin, History, GRAPHED_MOST, HISTORY_S};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
@@ -936,6 +936,13 @@ fn perf_reading() -> PerfReading {
                 ("mirrors: main".into(), 0.7),
             ],
         }),
+        memory: Some(MemoryReading {
+            textures: 812_400_000,
+            meshes: 143_000_000,
+            draw_data: 6_300_000,
+            budget: Some(1_600_000_000),
+            card: Some(8_192_000_000),
+        }),
     }
 }
 
@@ -1037,6 +1044,16 @@ fn the_perf_meter_gives_the_gpu_s_time_per_pass() {
     assert!(m.frame(&totals, 1.8, 60.0, None));
     m.gpu(Some(sums(2.0, 1.0, 40)), true);
     assert_eq!(m.shown.as_ref().unwrap().gpu, Some(GpuTimes::NotInDx9));
+    // what the scene keeps on the card goes with the numbers too
+    let memory = MemoryReading {
+        textures: 1,
+        ..Default::default()
+    };
+    m.memory(memory.clone());
+    assert_eq!(m.shown.as_ref().unwrap().memory, Some(memory));
+    let mut fresh = PerfMeter::default();
+    fresh.memory(MemoryReading::default());
+    assert_eq!(fresh.shown, None);
 }
 
 /// The Perf page writes the frame's numbers and the stages, and waits for the first ones.
@@ -1088,6 +1105,34 @@ fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
         ..perf_reading()
     };
     assert!(perf_lines(&r).iter().all(|l| !l.label.starts_with("GPU")));
+    // what the scene keeps on the card, with the textures' budget, before the stages
+    assert_eq!(value("Textures"), "812 MB of 1600 MB");
+    assert_eq!(value("Meshes"), "143 MB");
+    assert_eq!(value("Draw data"), "6.3 MB");
+    assert_eq!(value("Card's own memory"), "8192 MB");
+    assert!(at("Memory, as the game counts it") < at("Stages, per frame"));
+    let r = PerfReading {
+        memory: Some(MemoryReading {
+            textures: 50_000_000,
+            budget: None,
+            card: None,
+            ..Default::default()
+        }),
+        ..perf_reading()
+    };
+    let small = perf_lines(&r);
+    let textures = small.iter().find(|l| l.label == "Textures").unwrap();
+    assert_eq!(textures.value, "50 MB");
+    assert!(small.iter().all(|l| l.label != "Card's own memory"));
+    let r = PerfReading {
+        memory: None,
+        ..perf_reading()
+    };
+    assert!(perf_lines(&r).iter().all(|l| l.label != "Textures"));
+    assert_eq!(
+        (mb(0), mb(9_960_000), mb(10_400_000)),
+        ("0.0 MB".into(), "10.0 MB".into(), "10 MB".into())
+    );
     let mut t = tools();
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::Tab(Tab::Perf.index()));

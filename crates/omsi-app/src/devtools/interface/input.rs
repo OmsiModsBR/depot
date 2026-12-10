@@ -15,8 +15,8 @@ pub use super::super::domain::inspect::{
     TargetInfo, RECENT_S,
 };
 pub use super::super::domain::performance::{
-    gpu_times, perf_lines, GpuTimes, GpuTotals, PerfMeter, PerfReading, PERF_EVERY_S,
-    PERF_STAGES_MOST,
+    gpu_times, mb, perf_lines, GpuTimes, GpuTotals, MemoryReading, PerfMeter, PerfReading,
+    PERF_EVERY_S, PERF_STAGES_MOST,
 };
 pub use super::super::domain::physics::{
     physics_lines, PhysicsLine, PhysicsReading, TyreReading, WheelReading,

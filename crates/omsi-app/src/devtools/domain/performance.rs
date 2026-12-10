@@ -26,6 +26,24 @@ pub struct PerfReading {
     pub stages: Vec<(String, f32)>,
     /// The GPU's time per pass (none: not asked yet).
     pub gpu: Option<GpuTimes>,
+    /// What the scene keeps on the graphics card (none: not read yet).
+    pub memory: Option<MemoryReading>,
+}
+
+/// What the scene keeps on the graphics card, as the game counts it (the sizes it put up;
+/// the driver's own and the render targets are not in it), in bytes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MemoryReading {
+    pub textures: u64,
+    /// The meshes' buffers.
+    pub meshes: u64,
+    /// The per-draw, light and grid buffers.
+    pub draw_data: u64,
+    /// The textures' budget (the setting, or what the card is taken to hold; none: no
+    /// budget): past it the far scenery textures lose their finest level.
+    pub budget: Option<u64>,
+    /// The graphics card's own memory where the system tells it.
+    pub card: Option<u64>,
 }
 
 /// What the graphics card's passes took, as the page shows it.
@@ -103,11 +121,20 @@ impl PerfMeter {
             fps_low,
             stages,
             gpu: None,
+            memory: None,
         });
         self.from = Some(totals.clone());
         self.frames = 0;
         self.since_s = now_s;
         true
+    }
+
+    /// What the scene keeps on the graphics card as a time to measure starts (`frame` said
+    /// so): the new numbers show it.
+    pub fn memory(&mut self, memory: MemoryReading) {
+        if let Some(shown) = self.shown.as_mut() {
+            shown.memory = Some(memory);
+        }
     }
 
     /// The GPU's sums as a time to measure starts (`frame` said so): `totals` is none where
@@ -165,6 +192,16 @@ pub fn gpu_times(from: &[(String, f64, u32)], to: &[(String, f64, u32)]) -> GpuT
     GpuTimes::Passes { frames, passes }
 }
 
+/// Bytes as the page writes them: in MB (10^6 bytes), one decimal below 10.
+pub fn mb(bytes: u64) -> String {
+    let v = bytes as f64 / 1e6;
+    if v < 10.0 {
+        format!("{v:.1} MB")
+    } else {
+        format!("{v:.0} MB")
+    }
+}
+
 /// The lines the page writes of `r`.
 pub fn perf_lines(r: &PerfReading) -> Vec<PhysicsLine> {
     let mut all = vec![
@@ -196,6 +233,21 @@ pub fn perf_lines(r: &PerfReading) -> Vec<PhysicsLine> {
             for (name, ms) in passes {
                 all.push(line(name, format!("{ms:.2} ms")));
             }
+        }
+    }
+    if let Some(m) = &r.memory {
+        all.push(line("Memory, as the game counts it", String::new()));
+        all.push(line(
+            "Textures",
+            match m.budget {
+                Some(b) => format!("{} of {}", mb(m.textures), mb(b)),
+                None => mb(m.textures),
+            },
+        ));
+        all.push(line("Meshes", mb(m.meshes)));
+        all.push(line("Draw data", mb(m.draw_data)));
+        if let Some(card) = m.card {
+            all.push(line("Card's own memory", mb(card)));
         }
     }
     all.push(line("Stages, per frame", String::new()));
