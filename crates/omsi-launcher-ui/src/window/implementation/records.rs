@@ -76,10 +76,13 @@ pub fn start_export(view: &mut RecordsView, record: &RecordFile, out: PathBuf, r
     let (tx, rx) = channel();
     let path = record.path.clone();
     std::thread::spawn(move || {
-        let done: ExportOutcome =
-            run_record::export_redacted(&path, &out, |text| redactor.redact(text))
-                .map(|e| (e.path, e.changed_lines))
-                .map_err(|e| e.to_string());
+        let done: ExportOutcome = run_record::export_redacted(
+            &path,
+            &out,
+            |text| redactor.redact(text),
+            |line| redactor.holds_a_name(line),
+        )
+        .map_err(|e| e.to_string());
         let _ = tx.send(done);
     });
     view.exported = None;
@@ -139,7 +142,13 @@ pub fn developer_tab(f: &mut Frame, view: &mut RecordsView, area: Rect) {
         match rx.try_recv() {
             Ok(done) => {
                 match &done {
-                    Ok((path, _)) => log::info!("run record {name} copied to {}", path.display()),
+                    Ok(e) => log::info!(
+                        "run record {name} copied to {} ({} lines changed, {} left out, {} with a name)",
+                        e.path.display(),
+                        e.changed_lines,
+                        e.left_out_lines,
+                        e.suspect_lines
+                    ),
                     Err(e) => log::warn!("run record {name} not copied: {e}"),
                 }
                 view.exported = Some(done);
@@ -180,6 +189,15 @@ pub fn developer_tab(f: &mut Frame, view: &mut RecordsView, area: Rect) {
         Weight::Regular,
         MUTED,
     );
+    y += h + 6.0;
+    let h = f.ui.paragraph(
+        "Text that scripts wrote (string variables, trigger names) is copied as it is: look through a copy before you send it.",
+        Vec2::new(area.x, y),
+        area.w.min(900.0),
+        12.5 * TEXT_SCALE,
+        Weight::Regular,
+        WARN,
+    );
     y += h + 12.0;
     // the folders
     let open = Rect::new(area.x, y, 200.0, 32.0);
@@ -215,17 +233,27 @@ pub fn developer_tab(f: &mut Frame, view: &mut RecordsView, area: Rect) {
             .as_ref()
             .map(|e| (format!("{} {e}", omsi_ui::tr("Not read:")), WARN)),
         (Some((name, _)), _) => Some((format!("{} {name}…", omsi_ui::tr("Copying")), MUTED)),
-        (None, Some(Ok((path, changed)))) => Some((
-            format!(
+        (None, Some(Ok(done))) => {
+            let mut text = format!(
                 "{} {} · {}",
                 omsi_ui::tr("Copied to"),
-                path.file_name()
+                done.path
+                    .file_name()
                     .map(|n| n.to_string_lossy().to_string())
                     .unwrap_or_default(),
-                omsi_ui::tr("lines changed: %{n}").replace("%{n}", &changed.to_string())
-            ),
-            OK,
-        )),
+                omsi_ui::tr("lines changed: %{n}").replace("%{n}", &done.changed_lines.to_string())
+            );
+            if done.suspect_lines > 0 {
+                text.push_str(" · ");
+                text.push_str(
+                    &omsi_ui::tr(
+                        "%{n} lines still hold your account's or computer's name: look through the copy",
+                    )
+                    .replace("%{n}", &done.suspect_lines.to_string()),
+                );
+            }
+            Some((text, if done.suspect_lines > 0 { WARN } else { OK }))
+        }
         (None, Some(Err(e))) => Some((format!("{} {e}", omsi_ui::tr("Not copied:")), WARN)),
         (None, None) => None,
     };

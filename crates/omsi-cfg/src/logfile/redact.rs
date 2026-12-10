@@ -131,6 +131,20 @@ impl Redactor {
         })
     }
 
+    /// Whether `text` still holds the account's or the computer's name anywhere, in either
+    /// letter case: a text the redaction leaves as it is because the name is no piece of a
+    /// path there ("by <name>"), which someone should look at before it is handed out.
+    pub fn holds_a_name(&self, text: &str) -> bool {
+        if self.names.is_empty() {
+            return false;
+        }
+        let lower = text.to_lowercase();
+        self.names.iter().any(|(name, _)| {
+            let name: String = name.iter().collect::<String>().to_lowercase();
+            lower.contains(&name)
+        })
+    }
+
     /// `text` with the user's folder replaced by `USER_FOLDER` (the rest of a path stays),
     /// and the account's and the computer's names, where they are a piece of a path, by
     /// their placeholders. A text that holds none of them comes back as it is, with nothing

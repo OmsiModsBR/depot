@@ -239,6 +239,10 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
     with the stop's name.
   - **By hand** (`manual`): the Mark button, numbered in the record.
 
+  While hard braking or skids are on, the vehicle's physics is read every frame of the
+  record to watch them (the file still gets it every 0.1 s); reading it changes nothing in
+  the simulation. A switch to another vehicle of the same type starts the watch afresh.
+
   A marker is written when something starts, not while it lasts, and the first reading of
   a vehicle only sets where things stand (doors open when the record starts are no marker).
   The watch reads only what the record reads already; the choices are not kept for the
@@ -261,8 +265,10 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
   to the records (`run-<date>-<time>-shared.jsonl`), each line with the computer's private
   names replaced as in the logs: the user's folder by `USER_FOLDER`, the account's and the
   computer's names (where they are a piece of a path) by `USER_NAME` and `COMPUTER_NAME`,
-  and the OMSI 2 folder by `GAME_FOLDER`; the rest of a path stays. Lines that are not JSON
-  are left out. The record itself is not changed, and the copies are not counted among the
+  and the OMSI 2 folder by `GAME_FOLDER`; the rest of a path stays. Each text of a line
+  (keys too) is redacted as it reads, decoded, so a path after a `\n` or `\t` in a text is
+  found like any other; the line keeps its order. Lines that are not JSON or not UTF-8 are
+  left out. The record itself is not changed, and the copies are not counted among the
   5 records kept. Buttons open the records' and the copies' folders.
 - **Viewing a record.** **Open** on a record of that list reads it (on a thread of its own;
   a 50 MB record takes about half a second) and shows it in place of the list, one object at
@@ -284,6 +290,12 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
     read up to its last whole line).
 
   The viewer only reads the record; **Copy to share** is also at its top.
+
+  What it does not catch: the account's and the computer's names are replaced only where
+  they are a piece of a path, so a text a script wrote ("made by <name>") is copied as it
+  is; the tab says so, and after a copy it counts the lines that still hold either name, in
+  any letter case, to look through. Names written percent-encoded (`%C3%A9`) or in another
+  Unicode normal form than the system's are not recognised either.
 
 | Line | Fields | Meaning |
 |---|---|---|

@@ -34,7 +34,7 @@ mod read;
 mod sessions;
 mod writer;
 
-pub use export::{export_redacted, Exported, EXPORTS_DIR, EXPORT_SUFFIX};
+pub use export::{export_redacted, redact_line, Exported, EXPORTS_DIR, EXPORT_SUFFIX};
 pub use line::TRUNCATED_LINE;
 pub use read::{
     read_record, read_record_file, Moment, RecordPart, RecordView, Series, PHYSICS_SERIES,

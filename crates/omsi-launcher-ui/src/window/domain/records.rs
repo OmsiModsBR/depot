@@ -2,7 +2,7 @@
 //! game wrote in developer mode, a copy being made to hand to someone else, and the record
 //! open in the viewer.
 
-use omsi_devtools_record::{RecordPart, RecordView};
+use omsi_devtools_record::{Exported, RecordPart, RecordView};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
@@ -43,9 +43,9 @@ impl RecordFile {
     }
 }
 
-/// What became of the last copy asked for: its file and how many lines the redaction
-/// changed, or why there is none.
-pub type ExportOutcome = Result<(PathBuf, u64), String>;
+/// What became of the last copy asked for: its file, how many lines the redaction changed
+/// and how many still hold a private name, or why there is none.
+pub type ExportOutcome = Result<Exported, String>;
 
 /// The Developer tab's state.
 #[derive(Default)]
