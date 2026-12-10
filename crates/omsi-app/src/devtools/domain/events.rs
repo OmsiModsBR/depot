@@ -2,6 +2,7 @@
 //! the vehicle's trace at the start of each frame ([`EventLog`]). The latest are kept; the
 //! page shows them newest first.
 
+use super::inspect::Target;
 use std::collections::VecDeque;
 
 /// The most events the page keeps; older ones leave as newer ones come.
@@ -76,5 +77,21 @@ impl EventRow {
             name: e.name.clone(),
             ran: e.ran,
         }
+    }
+}
+
+/// The vehicle left behind with a trace when the player's vehicle is traced and the player
+/// now sits in another: `traced` is what the trace was asked for, `traced_uid` the player's
+/// vehicle then and `player_uid` the one now (`Player::uid`). The one left stands among the
+/// placed vehicles under its own number; its trace must end and its events be dropped.
+/// None when the traced vehicle is still the same one.
+pub fn left_behind(
+    traced: Option<Target>,
+    traced_uid: Option<u64>,
+    player_uid: Option<u64>,
+) -> Option<Target> {
+    match (traced, traced_uid) {
+        (Some(Target::Player), Some(old)) if player_uid != Some(old) => Some(Target::Placed(old)),
+        _ => None,
     }
 }
