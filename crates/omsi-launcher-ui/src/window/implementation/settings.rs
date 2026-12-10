@@ -180,13 +180,15 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
         }
     }
     for o in OPTS {
+        // (the advanced graphics are counted with Graphics, where they are)
+        let at = if o.sec == ADVANCED { GRAPHICS } else { o.sec };
         if shown(o, &st) == Shown::Row {
             let c = changed(o, &st);
-            per_sec[o.sec].0 += 1;
-            per_sec[o.sec].1 |= c;
+            per_sec[at].0 += 1;
+            per_sec[at].1 |= c;
             n_changed += c as usize;
         } else if matches!(shown(o, &st), Shown::Locked(_)) {
-            per_sec[o.sec].0 += 1;
+            per_sec[at].0 += 1;
         }
     }
     let sw = if narrow {
@@ -284,7 +286,17 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
     let sec = view.sec.min(SECTIONS.len() - 1);
     let opts = listed(sec, &q, view.changed_only, &st);
     section_body(
-        ui, content, sec, mixed, narrow, &opts, &mut st, &mut out, &root, f.host,
+        ui,
+        content,
+        sec,
+        mixed,
+        narrow,
+        &opts,
+        &mut view.advanced_open,
+        &mut st,
+        &mut out,
+        &root,
+        f.host,
     );
     // (the launcher speaks the chosen language at once)
     f.host
@@ -328,7 +340,8 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
 }
 
 /// The section `sec` (or, `mixed`, what a search or "changed only" lists: `opts`) in `content`,
-/// scrolled: its cards in two columns, one on a narrow window.
+/// scrolled: its cards in two columns, one on a narrow window. Graphics ends with an area
+/// that unfolds its advanced options (`advanced_open`).
 #[allow(clippy::too_many_arguments)]
 pub fn section_body(
     ui: &mut Ui,
@@ -337,15 +350,23 @@ pub fn section_body(
     mixed: bool,
     narrow: bool,
     opts: &[&Opt],
+    advanced_open: &mut bool,
     st: &mut Store,
     out: &mut Outside,
     root: &std::path::Path,
     host: &dyn Host,
 ) {
     let id = format!("set-page-{sec}-{mixed}");
+    // (Graphics' advanced options, in the area at its end; a search lists them among the rest)
+    let advanced: Vec<&Opt> = if sec == GRAPHICS && !mixed {
+        listed(ADVANCED, "", false, st)
+    } else {
+        Vec::new()
+    };
     ui.scroll_area(&id, content, &mut |ui, v| {
         let w = v.w - 8.0;
-        let list = cards(opts, sec, mixed, st.omsi2);
+        let st_omsi2 = st.omsi2;
+        let list = cards(opts, sec, mixed, st_omsi2);
         if list.is_empty() {
             let text = if mixed {
                 "Nothing matches. A search looks through every section."
@@ -366,34 +387,75 @@ pub fn section_body(
         let cols = if narrow { 1 } else { 2 };
         let cw = (w - GAP * (cols - 1) as f32) / cols as f32;
         let mut tops = vec![v.y; cols];
-        for c in &list {
-            let h = c.height();
-            let r = if c.wide() || cols == 1 {
-                let top = tops.iter().cloned().fold(v.y, f32::max);
-                tops.iter_mut().for_each(|t| *t = top + h + GAP);
-                Rect::new(v.x, top, w, h)
-            } else {
-                let k = if tops[1] < tops[0] { 1 } else { 0 };
-                let r = Rect::new(v.x + k as f32 * (cw + GAP), tops[k], cw, h);
-                tops[k] += h + GAP;
-                r
-            };
-            match c {
-                Card::Group(title, rows) => group_card(ui, r, title, rows, st),
-                Card::Mode(o) => mode_card(ui, r, o, st),
-                Card::Accent(o) => accent_card(ui, r, o, st),
-                Card::Own(name) => {
-                    let used = own_card(ui, r, name, st, out, root, host);
-                    OWN_H.with(|m| m.borrow_mut().insert(name, used));
+        let mut lay = |ui: &mut Ui, list: &[Card], tops: &mut Vec<f32>| {
+            for c in list {
+                let h = c.height();
+                let r = if c.wide() || cols == 1 {
+                    let top = tops.iter().cloned().fold(v.y, f32::max);
+                    tops.iter_mut().for_each(|t| *t = top + h + GAP);
+                    Rect::new(v.x, top, w, h)
+                } else {
+                    let k = if tops[1] < tops[0] { 1 } else { 0 };
+                    let r = Rect::new(v.x + k as f32 * (cw + GAP), tops[k], cw, h);
+                    tops[k] += h + GAP;
+                    r
+                };
+                match c {
+                    Card::Group(title, rows) => group_card(ui, r, title, rows, st),
+                    Card::Mode(o) => mode_card(ui, r, o, st),
+                    Card::Accent(o) => accent_card(ui, r, o, st),
+                    Card::Own(name) => {
+                        let used = own_card(ui, r, name, st, out, root, host);
+                        OWN_H.with(|m| m.borrow_mut().insert(name, used));
+                    }
                 }
+            }
+        };
+        lay(ui, &list, &mut tops);
+        // the area that unfolds the advanced options, across the page under the other cards
+        if !advanced.is_empty() {
+            let top = tops.iter().cloned().fold(v.y, f32::max);
+            let bar = Rect::new(v.x, top, w, 40.0);
+            if ui.row("set-advanced-toggle", bar, false) {
+                *advanced_open = !*advanced_open;
+            }
+            ui.icon(
+                if *advanced_open {
+                    "expand_less"
+                } else {
+                    "expand_more"
+                },
+                Vec2::new(bar.x + 18.0, bar.center().y),
+                20.0,
+                TEXT_DIM,
+            );
+            ui.text_in(
+                "Advanced graphics",
+                Rect::new(bar.x + 38.0, bar.y, bar.w - 120.0, bar.h),
+                13.5,
+                Weight::Medium,
+                TEXT,
+                Align::Left,
+            );
+            ui.text_in(
+                &advanced.len().to_string(),
+                Rect::new(bar.right() - 60.0, bar.y, 48.0, bar.h),
+                12.0,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Right,
+            );
+            tops.iter_mut().for_each(|t| *t = top + bar.h + GAP);
+            if *advanced_open {
+                let more = cards(&advanced, ADVANCED, false, st_omsi2);
+                lay(ui, &more, &mut tops);
             }
         }
         tops.iter().cloned().fold(v.y, f32::max) - v.y - GAP
     });
 }
 
-/// The sections on the left, with how many options each shows (a dot: one of them changed);
-/// a section's part (Graphics' "Advanced") comes indented under it.
+/// The sections on the left, with how many options each shows (a dot: one of them changed).
 /// Returns a section clicked.
 fn sections_card(
     ui: &mut Ui,
@@ -423,12 +485,10 @@ fn sections_card(
         } else if hover {
             ui.p().rounded(rr, 5.0, Color::WHITE.alpha(0.05));
         }
-        // (a part of another section: under it, indented, with its short name)
-        let (name, indent) = section_parent(i).map_or((*name, 0.0), |(_, part)| (part, 16.0));
-        let name = crate::kit::fit_text(ui, name, 13.5, rr.w - 60.0 - indent);
+        let name = crate::kit::fit_text(ui, name, 13.5, rr.w - 60.0);
         ui.text_in(
             &name,
-            Rect::new(rr.x + 10.0 + indent, rr.y, rr.w - 50.0 - indent, rr.h),
+            Rect::new(rr.x + 10.0, rr.y, rr.w - 50.0, rr.h),
             13.5,
             Weight::Medium,
             TEXT,
