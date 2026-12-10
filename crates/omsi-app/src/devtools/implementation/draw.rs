@@ -1,7 +1,7 @@
 //! The tools' drawing, with the interface's own widgets, over the game's picture: the badge
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
-use super::super::domain::inspect::{passes, value_text};
+use super::super::domain::inspect::{value_text, variable_rows};
 use super::super::domain::physics::PhysicsLine;
 use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
 use glam::Vec2;
@@ -22,6 +22,8 @@ const PANEL_W: f32 = 440.0;
 const PAD: f32 = 12.0;
 /// A line of a list.
 const LINE: f32 = 22.0;
+/// The pin's room at the left of a variable's line.
+const PIN_W: f32 = 18.0;
 /// The status line at the panel's foot.
 const STATUS_H: f32 = 16.0;
 
@@ -201,9 +203,8 @@ impl PanelFrame {
             body.w,
             (body.bottom() - field.bottom() - 8.0).max(0.0),
         );
-        let rows: Vec<usize> = (0..self.values.len())
-            .filter(|&i| self.names.get(i).is_some_and(|n| passes(n, &self.filter)))
-            .collect();
+        let is_pinned = |i: usize| self.pinned.get(i).copied().unwrap_or(false);
+        let rows = variable_rows(&self.names, &self.pinned, &self.filter, self.values.len());
         if rows.is_empty() {
             let note = if self.values.is_empty() {
                 "This object has no script variables"
@@ -226,6 +227,18 @@ impl PanelFrame {
                 // (only the lines in sight are written out)
                 if !ui.rect_visible(line) {
                     continue;
+                }
+                // the pin at the line's left: a click pins the variable to the top, or lets
+                // it go
+                let (pin, line) = line.cut_left(PIN_W);
+                let dot = Rect::new(pin.center().x - 4.0, pin.center().y - 4.0, 8.0, 8.0);
+                if is_pinned(i) {
+                    ui.p().rounded(dot, 4.0, accent());
+                } else {
+                    ui.p().rounded_border(dot, 4.0, 1.0, TEXT_FAINT);
+                }
+                if ui.interact(id_of(&format!("dev-pin-{i}")), pin).2 {
+                    events.push(DevEvent::PinVar(i));
                 }
                 // (a click on the line: its value is typed, and sent with Enter)
                 if ui.row(&format!("dev-var-{i}"), line, false) {

@@ -49,6 +49,10 @@ click closes it. The panel has seven pages:
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
   name). A value that changed within the last second is shown in amber.
+  A click on the small ring at the left of a line pins that variable to the top of the list,
+  where it stays whatever the filter says; another click lets it go. Up to 32 can be pinned.
+  The pins are names and last for the run: another object with a variable of a pinned name
+  shows it at the top too.
 - **Text**: the object's string variables.
 - **Physics**: the chosen vehicle's motion as the physics left it after the frame, read
   only: what moves it (its rigid body or the kinematic model), the physics mode, mass,

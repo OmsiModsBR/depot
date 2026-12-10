@@ -19,6 +19,7 @@ use openomsi_game::testing::devtools::{
     BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
+use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
 
@@ -917,6 +918,92 @@ fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::TogglePanel);
     assert_eq!(t.frame(0.0).panel.unwrap().perf, None);
+}
+
+/// A click on a variable's pin pins it to the top of the list, whatever the filter says,
+/// and another lets it go; the pins are names, and stay when another object is chosen.
+#[test]
+fn a_pinned_variable_stays_at_the_top_of_the_list() {
+    let mut t = tools();
+    let names = strings(&["Door_Front", "Engine_RPM", "Velocity", "Wiper"]);
+    let take = |t: &mut DevTools, program: usize| {
+        t.sample.take(
+            &reading(program, &names, &[1.0, 850.5, 12.0, 0.0], &[], &[]),
+            0.0,
+            |_| String::new(),
+        )
+    };
+    take(&mut t, 1);
+    // (the panel is closed: a click that comes late pins nothing)
+    t.apply(DevEvent::PinVar(2));
+    assert!(t.pinned.is_empty());
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::PinVar(2));
+    t.apply(DevEvent::PinVar(9));
+    assert_eq!(t.pinned, ["velocity"]);
+    let panel = t.frame(0.0).panel.unwrap();
+    assert_eq!(panel.pinned, [false, false, true, false]);
+    assert_eq!(
+        variable_rows(&panel.names, &panel.pinned, "", 4),
+        [2, 0, 1, 3]
+    );
+    assert_eq!(
+        variable_rows(&panel.names, &panel.pinned, "door", 4),
+        [2, 0]
+    );
+    assert_eq!(variable_rows(&panel.names, &panel.pinned, "zzz", 4), [2]);
+    // another object with a variable of that name has it pinned too
+    t.sample.clear();
+    take(&mut t, 2);
+    assert_eq!(
+        t.frame(0.0).panel.unwrap().pinned,
+        [false, false, true, false]
+    );
+    t.apply(DevEvent::PinVar(0));
+    assert_eq!(t.pinned, ["velocity", "door_front"]);
+    let panel = t.frame(0.0).panel.unwrap();
+    assert_eq!(
+        variable_rows(&panel.names, &panel.pinned, "", 4),
+        [0, 2, 1, 3]
+    );
+    t.apply(DevEvent::PinVar(2));
+    assert_eq!(t.pinned, ["door_front"]);
+    // no more than the most are pinned
+    let many: Vec<String> = (0..PINS_MOST + 5).map(|i| format!("v{i}")).collect();
+    let values = vec![0.0; many.len()];
+    t.sample.clear();
+    t.sample
+        .take(&reading(3, &many, &values, &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    for i in 0..many.len() {
+        t.apply(DevEvent::PinVar(i));
+    }
+    assert_eq!(t.pinned.len(), PINS_MOST);
+}
+
+/// A click on the pin at a line's left pins, and one on the rest of the line edits.
+#[test]
+fn the_pin_and_the_line_take_their_own_clicks() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["Door_Front", "Engine_RPM"]);
+    t.sample
+        .take(&reading(1, &names, &[1.0, 850.5], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    let frame = t.frame(0.0);
+    let panel = panel_rect(SIZE);
+    // (the first line of the list: below the title, the pages' buttons and the filter)
+    let y = panel.y + 12.0 + 92.0 + 28.0 + 8.0 + 11.0;
+    assert_eq!(
+        click(&frame, Vec2::new(panel.x + 12.0 + 9.0, y)),
+        [DevEvent::PinVar(0)]
+    );
+    assert_eq!(
+        click(&frame, Vec2::new(panel.center().x, y)),
+        [DevEvent::EditVar(0)]
+    );
 }
 
 /// A snapshot of the record holds what changed in the reading it is made from, or all of
@@ -1934,6 +2021,10 @@ fn the_tools_draw_over_the_game_s_picture() {
         |_| String::new(),
     );
     let variables = shoot("dev-2-variables", Some(t.frame(5.2)));
+    t.apply(DevEvent::PinVar(2));
+    t.apply(DevEvent::PinVar(40));
+    shoot("dev-14-pinned", Some(t.frame(5.2)));
+    t.pinned.clear();
     assert_ne!(variables, badge);
     let dir = std::env::temp_dir().join(format!("depot_dev_shot_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -95,6 +95,10 @@ pub struct DevTools {
     pub chosen: Option<TargetInfo>,
     /// What the variables' names are filtered by.
     pub filter: String,
+    /// The names of the variables pinned to the top of the Variables page (lower case), in
+    /// the order they were pinned. They stay for the run, whatever object is chosen: an
+    /// object that has a variable of a pinned name shows it first, filter or not.
+    pub pinned: Vec<String>,
     /// The filter's field has the keyboard.
     pub filter_focus: bool,
     /// Keys the field took: their release is its too.
@@ -140,6 +144,7 @@ impl Default for DevTools {
             targets_due: 0.0,
             chosen: None,
             filter: String::new(),
+            pinned: Vec::new(),
             filter_focus: false,
             taken: Default::default(),
             pressed: false,
@@ -158,6 +163,9 @@ impl Default for DevTools {
         }
     }
 }
+
+/// The most variables that can be pinned.
+pub const PINS_MOST: usize = 32;
 
 /// The longest filter the field takes.
 pub const FILTER_MAX: usize = 48;
@@ -243,6 +251,18 @@ impl DevTools {
                 }
             }
             DevEvent::ClearFilter => self.filter.clear(),
+            DevEvent::PinVar(i) => {
+                if let (true, Some(name)) = (self.panel, self.sample.names.get(i)) {
+                    let name = name.to_lowercase();
+                    match self.pinned.iter().position(|p| *p == name) {
+                        Some(at) => {
+                            self.pinned.remove(at);
+                        }
+                        None if self.pinned.len() < PINS_MOST => self.pinned.push(name),
+                        None => {}
+                    }
+                }
+            }
             DevEvent::ReloadScripts => self.ask_reload(),
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
@@ -487,6 +507,12 @@ impl DevTools {
                 filter_focus: self.filter_focus,
                 names: self.sample.names.clone(),
                 values: self.sample.values.clone(),
+                pinned: self
+                    .sample
+                    .names
+                    .iter()
+                    .map(|n| self.pinned.contains(&n.to_lowercase()))
+                    .collect(),
                 recent: (0..self.sample.values.len())
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
@@ -532,6 +558,9 @@ pub enum DevEvent {
     /// The filter's field takes or lets go of the keyboard.
     FocusFilter(bool),
     ClearFilter,
+    /// The pin at the left of a numeric variable's line was clicked (its place in the
+    /// values): the variable is pinned to the top of the list, or let go.
+    PinVar(usize),
     /// The Record button: a run record starts, or the one being written ends.
     ToggleRecord,
     /// A numeric variable's line was clicked (its place in the values): its value is typed.
@@ -574,6 +603,8 @@ pub struct PanelFrame {
     pub values: Vec<f32>,
     /// Per value: it changed a moment ago.
     pub recent: Vec<bool>,
+    /// Per value: its variable is pinned to the top of the list.
+    pub pinned: Vec<bool>,
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<PhysicsLine>>,
