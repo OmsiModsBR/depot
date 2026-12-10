@@ -565,7 +565,11 @@ impl VehiclesView {
             ui,
             r,
             "Vehicle library",
-            Some(&format!("{} of {}", shown.len(), list.len())),
+            Some(
+                &omsi_ui::tr("%{shown} of %{total}")
+                    .replace("%{shown}", &shown.len().to_string())
+                    .replace("%{total}", &list.len().to_string()),
+            ),
         );
         let search = Rect::new(r.x + 15.0, r.y + 44.0, r.w - 30.0, 36.0);
         ui.text_input(
@@ -573,7 +577,7 @@ impl VehiclesView {
             search,
             &mut self.query,
             "Search vehicles...",
-            Some("search"),
+            Some("o-search"),
         );
         let area = Rect::new(r.x + 8.0, r.y + 92.0, r.w - 16.0, r.h - 100.0);
         let mut picked = None;

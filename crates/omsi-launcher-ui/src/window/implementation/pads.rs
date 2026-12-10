@@ -183,7 +183,7 @@ pub fn tab(f: &mut Frame, pv: &mut PadsView, pads: &mut dyn Pads, body: Rect) {
             }
             for c in connected.iter().filter(|c| !devices.iter().any(|d| core::controllers::names_match(&d.name, &c.name))) {
                 let r = Rect::new(v.x + 6.0, y, v.w - 12.0, 38.0);
-                if ui.button(&format!("pad-add-{}", c.name), r, &omsi_ui::tr("Set up %{name}").replace("%{name}", &c.name), Some("add"), ButtonKind::Primary) {
+                if ui.button(&format!("pad-add-{}", c.name), r, &omsi_ui::tr("Set up %{name}").replace("%{name}", &c.name), Some("o-plus"), ButtonKind::Primary) {
                     add = Some(c.name.clone());
                 }
                 y += 44.0;
@@ -248,7 +248,7 @@ pub fn tab(f: &mut Frame, pv: &mut PadsView, pads: &mut dyn Pads, body: Rect) {
         "pad-save",
         save_r,
         if pv.dirty { "Save" } else { "Saved" },
-        Some("save"),
+        Some("o-save"),
         if pv.dirty {
             ButtonKind::Primary
         } else {
@@ -728,7 +728,7 @@ pub fn tab(f: &mut Frame, pv: &mut PadsView, pads: &mut dyn Pads, body: Rect) {
         } else {
             "Add a button"
         },
-        Some("add"),
+        Some("o-plus"),
         ButtonKind::Normal,
     ) {
         pv.capturing = !pv.capturing;
@@ -746,7 +746,7 @@ pub fn tab(f: &mut Frame, pv: &mut PadsView, pads: &mut dyn Pads, body: Rect) {
         } else {
             "Remove this device"
         },
-        Some("delete"),
+        Some("o-trash"),
         ButtonKind::Danger,
     ) {
         if armed {
@@ -993,7 +993,7 @@ pub fn feedback_setup(
                       "Test strength", &|v| format!("{:.0}%", v * 100.0));
             y += ROW + 8.0;
             y += ui.paragraph("If the wheel barely moves, increase Test strength and retry. Keep your hands clear.", Vec2::new(r.x, y), r.w, 13.0, Weight::Regular, TEXT_DIM) + 10.0;
-            if ui.button("wiz-ff-test", Rect::new(r.x, y, 180.0, 36.0), "Start test", Some("play_arrow"), ButtonKind::Primary) {
+            if ui.button("wiz-ff-test", Rect::new(r.x, y, 180.0, 36.0), "Start test", Some("o-play"), ButtonKind::Primary) {
                 if device.is_none() || axis.is_none() {
                     w.error = Some("The wheel is unavailable. Reconnect it and try again.".into());
                 } else {
@@ -1032,7 +1032,7 @@ pub fn feedback_setup(
             "wiz-ff-finish",
             Rect::new(r.right() - 140.0, by, 140.0, 36.0),
             "Finish",
-            Some("check"),
+            Some("o-check"),
             ButtonKind::Primary,
         )
     {

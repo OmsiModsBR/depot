@@ -802,6 +802,12 @@ fn draw_control(
                 0.07,
             );
             ui.p().rounded(track, th * 0.5, TRACK_OFF.mix(accent(), a));
+            if a < 1.0 {
+                // (off, the track is close to a row's own grey and is lost on the row under
+                // the mouse: an outline keeps the switch's shape at 3:1, as the launcher's has)
+                ui.p()
+                    .rounded_border(track, th * 0.5, 1.0, MUTED.alpha(0.7 * (1.0 - a)));
+            }
             let kx = track.x + th * 0.5 + (tw - th) * a;
             ui.p().circle(Vec2::new(kx, cy), th * 0.5 - 3.0, KNOB);
             track.x

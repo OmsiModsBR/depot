@@ -218,26 +218,61 @@ pub fn chosen<'a, T>(list: &'a [T], shown: &[usize], selected: usize) -> Option<
 }
 
 /// The accent button at the foot of a "Launch preparation" card, with a quiet line under it.
-/// A dim one when `enabled` is false. True when it was clicked.
+/// A dim one when `enabled` is false. True when it was clicked. A page has one of these: its
+/// other cards end in [`action_quiet`].
 pub fn action(ui: &mut Ui, id: &str, b: Rect, label: &str, note: &str, enabled: bool) -> bool {
+    action_of(ui, id, b, label, note, enabled, true)
+}
+
+/// [`action`] for what is not the page's main thing to do: the same place and size, in the
+/// grey of an ordinary button.
+pub fn action_quiet(
+    ui: &mut Ui,
+    id: &str,
+    b: Rect,
+    label: &str,
+    note: &str,
+    enabled: bool,
+) -> bool {
+    action_of(ui, id, b, label, note, enabled, false)
+}
+
+fn action_of(
+    ui: &mut Ui,
+    id: &str,
+    b: Rect,
+    label: &str,
+    note: &str,
+    enabled: bool,
+    main: bool,
+) -> bool {
     let (hover, down, clicked) = if enabled {
         ui.interact_key(omsi_ui::widgets::id_of(id), b)
     } else {
         (false, false, false)
     };
-    let fill = match (enabled, hover || down) {
-        (false, _) => PANEL_2,
-        (true, true) => accent().mix(Color::WHITE, 0.12),
-        (true, false) => accent(),
+    let fill = match (enabled, main, hover || down) {
+        (false, _, _) => PANEL_2,
+        (true, true, true) => accent().mix(Color::WHITE, 0.12),
+        (true, true, false) => accent(),
+        (true, false, true) => omsi_ui::theme::HOVER,
+        (true, false, false) => PANEL_2,
     };
     ui.solid(b);
     ui.p().rounded(b, CONTROL_RADIUS, fill);
+    if !main {
+        ui.p().rounded_border(b, CONTROL_RADIUS, 1.0, LINE);
+    }
     ui.text_in(
         label,
         b,
         14.0 * TEXT_SCALE,
         Weight::Bold,
-        if enabled { on_accent() } else { MUTED },
+        match (enabled, main) {
+            (false, _) => MUTED,
+            (true, true) => on_accent(),
+            (true, false) => FG,
+        },
         Align::Center,
     );
     clipped(
