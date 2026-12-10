@@ -8,6 +8,7 @@ use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
 use super::super::domain::physics::{PhysicsReading, TyreReading, WheelReading};
+use super::super::domain::world::{ahead_m, DutyReading, LaneReading, WorldReading};
 use super::super::interface::output::App;
 use glam::DVec3;
 use omsi_devtools_proto::{Command, VarValue};
@@ -17,6 +18,13 @@ use std::sync::Arc;
 const MOST_OF_A_KIND: usize = 60;
 /// How far from the camera a scenery object is still listed, in metres.
 const SCENERY_REACH_M: f64 = 400.0;
+
+/// How far from an object a street lane still counts as its nearest, in metres.
+const LANE_REACH_M: f64 = 60.0;
+/// How far ahead, and how far to either side of its line of travel, a vehicle looks for
+/// the one in front of it on the World page, in metres.
+const AHEAD_REACH_M: f64 = 150.0;
+const AHEAD_HALF_WIDTH_M: f64 = 2.0;
 
 /// A vehicle's name for the list: its folder and its file.
 fn vehicle_name(v: &omsi_sim::VehicleInstance) -> String {
@@ -301,6 +309,100 @@ impl App {
             .into_iter()
             .map(|t| (t.name, t.ran))
             .collect()
+    }
+
+    /// Where `target` stands: its place and, for a vehicle, its heading.
+    fn dev_place(&self, target: Target) -> Option<(DVec3, Option<f64>)> {
+        if let Target::Scenery(key) = target {
+            let w = self.world.as_ref()?;
+            let scripted = w.scripted.lock();
+            let o = scripted.iter().find(|o| scenery_key(o.pos) == key)?;
+            return Some((o.pos, None));
+        }
+        let v = self.dev_vehicle(target)?;
+        Some((v.position, Some(v.heading)))
+    }
+
+    /// The world around `target` after the last frame, when it is there. Reads only.
+    pub(in crate::devtools) fn dev_read_world(&self, target: Target) -> Option<WorldReading> {
+        let (pos, heading) = self.dev_place(target)?;
+        let size = omsi_map::tile_size();
+        let traffic = self.session.traffic.as_ref();
+        let lane = traffic.and_then(|t| {
+            let (lane, along_m, away_m) = t
+                .net
+                .nearest_lane(pos, omsi_sim::traffic::LaneKind::Street)
+                .filter(|(_, _, d)| *d <= LANE_REACH_M)?;
+            let l = t.net.lanes.get(lane)?;
+            Some(LaneReading {
+                lane,
+                along_m,
+                length_m: l.dist.last().copied().unwrap_or(0.0),
+                away_m,
+                width_m: l.width,
+                limit_kmh: l.speed_limit_kmh,
+                limit_from_map: l.limit_from_map,
+                next: l.next.len(),
+                light: l.traffic_light.map(|(c, li)| (c, li, t.light_state(c, li))),
+            })
+        });
+        // the nearest other vehicle in the object's line of travel
+        let ahead = heading.and_then(|heading| {
+            let from = [pos.x, pos.y];
+            let mut others: Vec<(Target, &omsi_sim::VehicleInstance)> = Vec::new();
+            if let Some(p) = self.player.as_ref() {
+                others.push((Target::Player, &p.vehicle));
+            }
+            others.extend(
+                self.placed
+                    .iter()
+                    .map(|p| (Target::Placed(p.uid), &p.vehicle)),
+            );
+            if let Some(t) = traffic {
+                others.extend(t.cars.iter().map(|c| (Target::Traffic(c.id), &c.vehicle)));
+            }
+            others
+                .into_iter()
+                .filter(|(other, _)| *other != target)
+                .filter_map(|(_, v)| {
+                    let to = [v.position.x, v.position.y];
+                    ahead_m(from, heading, to, AHEAD_REACH_M, AHEAD_HALF_WIDTH_M)
+                        .map(|far| (vehicle_name(v), far))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+        });
+        let player = target == Target::Player;
+        let duty = self.session.duty.as_ref().filter(|_| player).map(|d| {
+            let stop = d
+                .trips
+                .get(d.trip_index)
+                .and_then(|trip| trip.stops.get(d.next_stop));
+            DutyReading {
+                line: d.line.clone(),
+                tour: d.tour.clone(),
+                trip: d.trip_index + 1,
+                trips: d.trips.len(),
+                next_stop: stop.map(|s| s.name.clone()),
+                next_stop_m: stop
+                    .and_then(|s| s.position)
+                    .map(|at| (at - pos).truncate().length() as f32),
+                at_stop: d.at_stop,
+            }
+        });
+        Some(WorldReading {
+            position: pos.to_array(),
+            tile: ((pos.x / size).floor() as i32, (pos.y / size).floor() as i32),
+            lane,
+            ai_vehicles: traffic.map_or(0, |t| t.cars.len()),
+            ahead,
+            passengers: self
+                .session
+                .humans
+                .as_ref()
+                .filter(|_| player)
+                .map(|h| h.riding()),
+            duty,
+        })
     }
 
     /// The vehicle `target` is, when it is one and still there.

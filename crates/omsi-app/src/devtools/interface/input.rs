@@ -18,4 +18,7 @@ pub use super::super::domain::tools::{
     Availability, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, BADGE,
     BADGE_CHANGED, BADGE_CHANGED_RECORDING, BADGE_RECORDING, FILTER_MAX,
 };
+pub use super::super::domain::world::{
+    ahead_m, world_lines, DutyReading, LaneReading, WorldReading,
+};
 pub use super::super::implementation::draw::{badge_rect, panel_rect};

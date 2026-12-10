@@ -44,7 +44,7 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has five pages:
+click closes it. The panel has six pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -59,6 +59,17 @@ click closes it. The panel has five pages:
   slips or is locked, the ground's friction and its surface kind. Engine, gearbox and brake
   values are the vehicle's script variables and are on the Variables page. The values are
   copied once a frame while the page is shown; a scenery object has no physics to show.
+- **World**: where the chosen object stands and what is around it, read only: its position
+  and tile; the nearest street lane of the traffic's network within 60 m (its number, how far
+  along it and away from its line the object is, its width, its speed limit and whether the
+  map or the street's default gave it, how many lanes go on from its end, and the traffic
+  light at its entry with the state it shows and the seconds it keeps it); how many AI
+  vehicles there are and, for a vehicle, the nearest other vehicle in its line of travel
+  (within 150 m ahead and 2 m to either side of the line through its origin). For the
+  player's vehicle also how many ride in it and the duty (line, tour, trip, next stop and its
+  distance, whether it stands at the stop). The light's state is the number its phase gives
+  its lamps. The values are copied once a frame while the page is shown. Collisions and the
+  doors' state are not on this page (the doors are script variables).
 - **Events**: the triggers asked of the chosen vehicle (a key, a click in the cab, the game
   itself), newest first, each with the simulation's time and the frame at whose start the
   game took it. A trigger the vehicle's scripts have no block for is written dim. The latest

@@ -2,6 +2,7 @@
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
 use super::super::domain::inspect::{passes, value_text};
+use super::super::domain::physics::PhysicsLine;
 use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
 use glam::Vec2;
 use omsi_ui::paint::Align;
@@ -143,6 +144,7 @@ impl PanelFrame {
             Tab::Variables => self.draw_variables(ui, body, filter, events),
             Tab::Text => self.draw_strings(ui, body, events),
             Tab::Physics => self.draw_physics(ui, body),
+            Tab::World => self.draw_world(ui, body),
             Tab::Events => self.draw_events(ui, body),
             Tab::Objects => self.draw_targets(ui, body, events),
         }
@@ -325,40 +327,24 @@ impl PanelFrame {
 
     /// The Physics page: the chosen vehicle's motion, a line a value, read only.
     fn draw_physics(&self, ui: &mut Ui, body: Rect) {
-        let Some(lines) = self.physics.as_ref() else {
-            ui.text_in(
-                "Only a vehicle has physics to show",
-                Rect::new(body.x, body.y, body.w, LINE),
-                12.5,
-                Weight::Regular,
-                TEXT_DIM,
-                Align::Left,
-            );
-            return;
-        };
-        ui.scroll_area("dev-physics", body, &mut |ui, at| {
-            for (k, l) in lines.iter().enumerate() {
-                let line = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
-                if !ui.rect_visible(line) {
-                    continue;
-                }
-                let inner = line.pad(4.0, 0.0);
-                if l.is_head() {
-                    ui.text_in_as_is(&l.label, inner, 12.5, Weight::Bold, TEXT);
-                    continue;
-                }
-                ui.text_in_as_is(&l.label, inner, 12.5, Weight::Regular, TEXT_DIM);
-                ui.text_as_is(
-                    &l.value,
-                    Vec2::new(inner.right(), inner.center().y + 4.5),
-                    12.5,
-                    Weight::Medium,
-                    TEXT,
-                    Align::Right,
-                );
-            }
-            lines.len() as f32 * LINE
-        });
+        draw_lines(
+            ui,
+            body,
+            "dev-physics",
+            self.physics.as_deref(),
+            "Only a vehicle has physics to show",
+        );
+    }
+
+    /// The World page: where the chosen object stands and what is around it, read only.
+    fn draw_world(&self, ui: &mut Ui, body: Rect) {
+        draw_lines(
+            ui,
+            body,
+            "dev-world",
+            self.world.as_deref(),
+            "The object is not in the world now",
+        );
     }
 
     fn draw_targets(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
@@ -386,6 +372,45 @@ impl PanelFrame {
             self.targets.len() as f32 * 28.0
         });
     }
+}
+
+/// A page of lines, a label and its value each, the groups' heads in bold; `none` in their
+/// place when there are no lines.
+fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[PhysicsLine]>, none: &str) {
+    let Some(lines) = lines else {
+        ui.text_in(
+            none,
+            Rect::new(body.x, body.y, body.w, LINE),
+            12.5,
+            Weight::Regular,
+            TEXT_DIM,
+            Align::Left,
+        );
+        return;
+    };
+    ui.scroll_area(id, body, &mut |ui, at| {
+        for (k, l) in lines.iter().enumerate() {
+            let line = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
+            if !ui.rect_visible(line) {
+                continue;
+            }
+            let inner = line.pad(4.0, 0.0);
+            if l.is_head() {
+                ui.text_in_as_is(&l.label, inner, 12.5, Weight::Bold, TEXT);
+                continue;
+            }
+            ui.text_in_as_is(&l.label, inner, 12.5, Weight::Regular, TEXT_DIM);
+            ui.text_as_is(
+                &l.value,
+                Vec2::new(inner.right(), inner.center().y + 4.5),
+                12.5,
+                Weight::Medium,
+                TEXT,
+                Align::Right,
+            );
+        }
+        lines.len() as f32 * LINE
+    });
 }
 
 /// The field a value is typed into, in place of the value on its line.

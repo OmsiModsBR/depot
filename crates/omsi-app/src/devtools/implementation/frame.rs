@@ -322,6 +322,10 @@ impl App {
         tools.physics = (tools.panel && tools.tab == Tab::Physics)
             .then(|| self.dev_read_physics(tools.target))
             .flatten();
+        // (the World page: read while it is shown only)
+        tools.world = (tools.panel && tools.tab == Tab::World)
+            .then(|| self.dev_read_world(tools.target))
+            .flatten();
         if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)
             tools.target_lost();

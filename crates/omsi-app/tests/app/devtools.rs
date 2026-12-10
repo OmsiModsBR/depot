@@ -6,6 +6,9 @@ use glam::Vec2;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
+    ahead_m, world_lines, DutyReading, EventRow, LaneReading, WorldReading, EVENTS_KEPT,
+};
+use openomsi_game::testing::devtools::{
     apply_to_vehicle, command_text, parse_number, reload_scripts, types_of_files, Edit, Outcome,
     Pending, BADGE_CHANGED, BADGE_CHANGED_RECORDING, NUMBER_MAX,
 };
@@ -15,7 +18,6 @@ use openomsi_game::testing::devtools::{
     PhysicsReading, Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading, WheelReading,
     BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
-use openomsi_game::testing::devtools::{EventRow, EVENTS_KEPT};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
 
@@ -688,6 +690,128 @@ fn the_events_page_keeps_the_latest_triggers_newest_first() {
     // the panel closed: no trace is wanted
     t.apply(DevEvent::TogglePanel);
     assert_eq!(t.wants_trace(), None);
+}
+
+/// A reading of the world around the player's bus on a duty, on a lane with a light.
+fn world_reading() -> WorldReading {
+    WorldReading {
+        position: [1204.25, -310.5, 41.02],
+        tile: (4, -2),
+        lane: Some(LaneReading {
+            lane: 318,
+            along_m: 42.5,
+            length_m: 120.0,
+            away_m: 0.35,
+            width_m: 3.5,
+            limit_kmh: 50.0,
+            limit_from_map: true,
+            next: 2,
+            light: Some((3, 1, Some((2, 7.5)))),
+        }),
+        ai_vehicles: 14,
+        ahead: Some(("VW_Golf_2/Golf.ovh".into(), 23.4)),
+        passengers: Some(12),
+        duty: Some(DutyReading {
+            line: "92".into(),
+            tour: "01".into(),
+            trip: 2,
+            trips: 6,
+            next_stop: Some("Stadtmitte".into()),
+            next_stop_m: Some(310.0),
+            at_stop: false,
+        }),
+    }
+}
+
+/// The World page writes a reading in groups, each value with its unit, and leaves out
+/// what the object does not have.
+#[test]
+fn the_world_page_writes_a_reading_with_its_units() {
+    let lines = world_lines(&world_reading());
+    let value = |lines: &[openomsi_game::testing::devtools::PhysicsLine], label: &str| {
+        lines
+            .iter()
+            .find(|l| l.label == label)
+            .unwrap_or_else(|| panic!("no line {label}"))
+            .value
+            .clone()
+    };
+    assert_eq!(value(&lines, "Tile"), "4  -2");
+    assert_eq!(value(&lines, "Lane"), "#318");
+    assert_eq!(value(&lines, "Along it"), "42.5 of 120.0 m");
+    assert_eq!(value(&lines, "Speed limit"), "50 km/h (map)");
+    assert_eq!(value(&lines, "Traffic light"), "controller 3, light 1");
+    assert_eq!(value(&lines, "Light state"), "2, 7.5 s left");
+    assert_eq!(value(&lines, "AI vehicles"), "14");
+    assert_eq!(value(&lines, "Vehicle ahead"), "VW_Golf_2/Golf.ovh, 23.4 m");
+    assert_eq!(value(&lines, "Aboard"), "12");
+    assert_eq!(value(&lines, "Trip"), "2 of 6");
+    assert_eq!(value(&lines, "Next stop"), "Stadtmitte, 310 m");
+    let heads: Vec<&str> = lines
+        .iter()
+        .filter(|l| l.is_head())
+        .map(|l| l.label.as_str())
+        .collect();
+    assert_eq!(
+        heads,
+        ["Place", "Street lane", "Traffic", "Passengers", "Duty"]
+    );
+    // an object away from every street, with nobody aboard and no duty
+    let bare = WorldReading {
+        position: [0.0, 0.0, 0.0],
+        tile: (0, 0),
+        ..Default::default()
+    };
+    let lines = world_lines(&bare);
+    assert_eq!(value(&lines, "Nearest"), "none near");
+    assert_eq!(value(&lines, "Vehicle ahead"), "none");
+    for absent in ["Lane", "Aboard", "Next stop", "Passengers", "Duty"] {
+        assert!(lines.iter().all(|l| l.label != absent), "{absent}");
+    }
+    // a lane with the street's default limit and no light
+    let mut plain = world_reading();
+    let lane = plain.lane.as_mut().unwrap();
+    lane.limit_from_map = false;
+    lane.light = None;
+    let lines = world_lines(&plain);
+    assert_eq!(value(&lines, "Speed limit"), "50 km/h (street default)");
+    assert_eq!(value(&lines, "Traffic light"), "none");
+    assert!(lines.iter().all(|l| l.label != "Light state"));
+}
+
+/// The vehicle ahead is one in front, within reach and within the line of travel's width.
+#[test]
+fn a_vehicle_is_ahead_only_in_front_and_in_line() {
+    // heading 0 is north (+y), 90 east (+x)
+    assert_eq!(
+        ahead_m([0.0, 0.0], 0.0, [0.0, 30.0], 150.0, 2.0),
+        Some(30.0)
+    );
+    assert_eq!(
+        ahead_m([0.0, 0.0], 0.0, [1.5, 30.0], 150.0, 2.0),
+        Some(30.0)
+    );
+    assert_eq!(ahead_m([0.0, 0.0], 0.0, [2.5, 30.0], 150.0, 2.0), None);
+    assert_eq!(ahead_m([0.0, 0.0], 0.0, [0.0, -30.0], 150.0, 2.0), None);
+    assert_eq!(ahead_m([0.0, 0.0], 0.0, [0.0, 151.0], 150.0, 2.0), None);
+    let east = ahead_m([10.0, 5.0], 90.0, [50.0, 5.5], 150.0, 2.0).unwrap();
+    assert!((east - 40.0).abs() < 1e-4);
+    assert_eq!(ahead_m([10.0, 5.0], 90.0, [10.0, 45.0], 150.0, 2.0), None);
+}
+
+/// The World page shows the reading it has, and says so when the object is not there.
+#[test]
+fn the_world_page_shows_the_reading_it_has() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::World.index()));
+    assert_eq!(t.tab, Tab::World);
+    assert_eq!(t.frame(0.0).panel.unwrap().world, None);
+    t.world = Some(world_reading());
+    assert_eq!(
+        t.frame(0.0).panel.unwrap().world.unwrap(),
+        world_lines(&world_reading())
+    );
 }
 
 /// A snapshot of the record holds what changed in the reading it is made from, or all of
@@ -1734,6 +1858,9 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.apply(DevEvent::Tab(Tab::Physics.index()));
     t.physics = Some(physics_reading());
     shoot("dev-10-physics", Some(t.frame(5.2)));
+    t.apply(DevEvent::Tab(Tab::World.index()));
+    t.world = Some(world_reading());
+    shoot("dev-12-world", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Events.index()));
     t.triggers_taken(
         5120,
