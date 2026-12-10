@@ -558,6 +558,7 @@ impl App {
                             | crate::hud::lists::ListKind::RouteNumbers
                             | crate::hud::lists::ListKind::Hofs
                             | crate::hud::lists::ListKind::Spots
+                            | crate::hud::lists::ListKind::Others
                     ) =>
                 {
                     self.close_game_menu()

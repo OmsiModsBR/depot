@@ -839,6 +839,7 @@ impl App {
             "dest" => self.open_list(crate::hud::lists::ListKind::Destinations),
             "hof" => self.open_list(crate::hud::lists::ListKind::Hofs),
             "tplist" => self.open_list(crate::hud::lists::ListKind::Spots),
+            "others" => self.open_list(crate::hud::lists::ListKind::Others),
             "editor" => {
                 self.close_game_menu();
                 self.toggle_editor();

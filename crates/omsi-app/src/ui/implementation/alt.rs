@@ -202,7 +202,7 @@ impl App {
     fn alt_do(&mut self, id: &str) {
         match id {
             "add" => self.open_add_vehicle(),
-            "swap" => self.switch_vehicle(),
+            "swap" => self.open_tool("swap"),
             "remove" => self.remove_driven_vehicle(),
             "repair" => self.run_service(id),
             "accident" => self.clear_accident(),
