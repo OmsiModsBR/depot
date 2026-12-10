@@ -29,36 +29,76 @@ const STATUS_H: f32 = 16.0;
 
 /// Where the badge stands in a picture of `size` (the interface's units): bottom left.
 pub fn badge_rect(size: Vec2) -> Rect {
-    Rect::new(MARGIN, size.y - MARGIN - BADGE_H, BADGE_W, BADGE_H)
+    badge_rect_clear(size, None)
 }
 
 /// Where the inspector's panel stands in a picture of `size`: down the left side, above
 /// the badge.
 pub fn panel_rect(size: Vec2) -> Rect {
+    panel_rect_clear(size, None)
+}
+
+/// Whether `clear` (`[x0, y0, x1, y1]`) takes some of the tools' column at the left.
+fn in_column(size: Vec2, clear: [f32; 4]) -> bool {
+    let w = PANEL_W.max(BADGE_W) + MARGIN;
+    clear[0] < w && clear[2] > 0.0 && clear[1] < size.y && clear[3] > 0.0
+}
+
+/// [`badge_rect`] standing clear of `clear`: above it, when it is in the bottom left corner
+/// (where the navigator is by default).
+pub fn badge_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> Rect {
+    let mut y = size.y - MARGIN - BADGE_H;
+    if let Some(c) = clear.filter(|&c| in_column(size, c) && c[3] > y) {
+        y = (c[1] - 8.0 - BADGE_H).max(MARGIN);
+    }
+    Rect::new(MARGIN, y, BADGE_W, BADGE_H)
+}
+
+/// [`panel_rect`] standing clear of `clear`: from below it when it is in the top left
+/// corner, down to the badge, which already stands above it in the bottom left one.
+pub fn panel_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> Rect {
     let w = PANEL_W.min((size.x - 2.0 * MARGIN).max(0.0));
-    let h = (badge_rect(size).y - 8.0 - PANEL_TOP).max(0.0);
-    Rect::new(MARGIN, PANEL_TOP, w, h)
+    let mut top = PANEL_TOP;
+    let mut bottom = badge_rect_clear(size, clear).y - 8.0;
+    if let Some(c) = clear.filter(|&c| in_column(size, c)) {
+        if c[3] <= bottom && c[1] < size.y * 0.5 {
+            top = top.max(c[3] + 8.0);
+        } else if c[1] > top && c[1] - 8.0 < bottom {
+            bottom = c[1] - 8.0;
+        }
+    }
+    Rect::new(MARGIN, top, w, (bottom - top).max(0.0))
 }
 
 impl DevFrame {
+    fn badge_rect(&self, size: Vec2) -> Rect {
+        badge_rect_clear(size, self.clear)
+    }
+
+    fn panel_rect(&self, size: Vec2) -> Rect {
+        panel_rect_clear(size, self.clear)
+    }
+
     /// Whether the point `p` of a picture of `size` is over the tools: a click there is
     /// theirs and not the game's.
     pub fn over(&self, size: Vec2, p: Vec2) -> bool {
-        badge_rect(size).contains(p) || (self.panel.is_some() && panel_rect(size).contains(p))
+        self.badge_rect(size).contains(p)
+            || (self.panel.is_some() && self.panel_rect(size).contains(p))
     }
 
     /// Whether `p` is over the filter's field.
     pub fn over_filter(&self, size: Vec2, p: Vec2) -> bool {
+        let filter = filter_rect(self.panel_rect(size));
         self.panel
             .as_ref()
-            .is_some_and(|panel| panel.tab == Tab::Variables && filter_rect(size).contains(p))
+            .is_some_and(|panel| panel.tab == Tab::Variables && filter.contains(p))
     }
 
     /// Draw the tools in a picture of `size` (in the interface's units). Returns what the
     /// clicks of this frame asked for.
     pub fn draw(&self, ui: &mut Ui, size: Vec2) -> Vec<DevEvent> {
         let mut events = Vec::new();
-        let badge = badge_rect(size);
+        let badge = self.badge_rect(size);
         // (a dark plate under it: the badge is read over any picture, a bright sky included)
         ui.p().rounded(badge, 4.0, PANEL.alpha(0.9));
         ui.p().rounded_border(badge, 4.0, 1.0, WARN.alpha(0.6));
@@ -67,22 +107,23 @@ impl DevFrame {
             events.push(DevEvent::TogglePanel);
         }
         if let Some(panel) = &self.panel {
-            panel.draw(ui, panel_rect(size), filter_rect(size), &mut events);
+            let r = self.panel_rect(size);
+            panel.draw(ui, r, filter_rect(r), &mut events);
         }
         events
     }
 }
 
-/// The panel's inside, below its title and its pages' buttons.
-fn body_rect(size: Vec2) -> Rect {
-    let r = panel_rect(size).inset(PAD);
+/// The inside of the panel `panel`, below its title and its pages' buttons.
+fn body_rect(panel: Rect) -> Rect {
+    let r = panel.inset(PAD);
     let top = 26.0 + 22.0 + 8.0 + 28.0 + 8.0;
     Rect::new(r.x, r.y + top, r.w, (r.h - top).max(0.0))
 }
 
-/// The filter's field, at the top of the Variables page.
-fn filter_rect(size: Vec2) -> Rect {
-    let b = body_rect(size);
+/// The filter's field, at the top of the Variables page of the panel `panel`.
+fn filter_rect(panel: Rect) -> Rect {
+    let b = body_rect(panel);
     Rect::new(b.x, b.y, b.w, 28.0)
 }
 

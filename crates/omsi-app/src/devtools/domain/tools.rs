@@ -537,6 +537,7 @@ impl DevTools {
                     })
                     .collect(),
             }),
+            clear: None,
         }
     }
 }
@@ -631,4 +632,7 @@ pub struct DevFrame {
     pub badge: String,
     /// The inspector's panel, while it is open.
     pub panel: Option<PanelFrame>,
+    /// What the tools stand clear of, in the interface's units (`[x0, y0, x1, y1]`): the
+    /// navigator, so that the badge and the panel never lie over it.
+    pub clear: Option<[f32; 4]>,
 }

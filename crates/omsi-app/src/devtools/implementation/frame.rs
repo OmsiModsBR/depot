@@ -72,6 +72,7 @@ impl App {
     pub(crate) fn dev_frame(&self) -> Option<DevFrame> {
         let now = self.started.elapsed().as_secs_f64();
         let mut frame = self.devtools.as_ref().map(|d| d.frame(now))?;
+        frame.clear = self.dev_clear();
         // (the Esc menu and its pages have the mouse while they show: the panel would lie
         // over them and take no click, so only the badge stays)
         if self.game_menu.is_some() {
@@ -104,7 +105,27 @@ impl App {
         let (Some(tools), Some((size, at))) = (self.devtools.as_ref(), self.dev_units()) else {
             return false;
         };
-        tools.frame(0.0).over(size, at)
+        let mut frame = tools.frame(0.0);
+        frame.clear = self.dev_clear();
+        frame.over(size, at)
+    }
+
+    /// The navigator, in the interface's units, for the tools to stand clear of (none while
+    /// it is not drawn).
+    fn dev_clear(&self) -> Option<[f32; 4]> {
+        let r = self.navigator.as_ref()?.panel_rect;
+        if r[2] <= r[0] || r[3] <= r[1] {
+            return None;
+        }
+        let s = self.surface.as_ref()?;
+        let whole = (s.config.width, s.config.height);
+        let area = self
+            .new_ui_area()
+            .map_or(Area::whole(whole), |a| a.within(whole));
+        let scale = scale_for(area.size.0, area.size.1);
+        let a = area.local(Vec2::new(r[0], r[1])) / scale;
+        let b = area.local(Vec2::new(r[2], r[3])) / scale;
+        Some([a.x, a.y, b.x, b.y])
     }
 
     /// A press or release of the left button. True when the tools take it: a press over
@@ -118,7 +139,11 @@ impl App {
             && self
                 .dev_units()
                 .zip(self.devtools.as_ref())
-                .is_some_and(|((size, at), tools)| tools.frame(0.0).over_filter(size, at));
+                .is_some_and(|((size, at), tools)| {
+                    let mut frame = tools.frame(0.0);
+                    frame.clear = self.dev_clear();
+                    frame.over_filter(size, at)
+                });
         let Some(tools) = self.devtools.as_mut() else {
             return false;
         };

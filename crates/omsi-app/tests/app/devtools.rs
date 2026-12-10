@@ -13,10 +13,10 @@ use openomsi_game::testing::devtools::{
     Pending, BADGE_CHANGED, BADGE_CHANGED_RECORDING, NUMBER_MAX,
 };
 use openomsi_game::testing::devtools::{
-    badge_rect, order_targets, panel_rect, passes, physics_lines, read_physics, read_vehicle,
-    scenery_key, snapshot, value_text, Availability, DevEvent, DevFrame, DevTools, KeyAnswer,
-    PhysicsReading, Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading, WheelReading,
-    BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
+    badge_rect, badge_rect_clear, order_targets, panel_rect, panel_rect_clear, passes,
+    physics_lines, read_physics, read_vehicle, scenery_key, snapshot, value_text, Availability,
+    DevEvent, DevFrame, DevTools, KeyAnswer, PhysicsReading, Reading, Recording, Sample, Tab,
+    Target, TargetInfo, TyreReading, WheelReading, BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
@@ -159,6 +159,41 @@ fn a_click_on_the_badge_opens_and_closes_the_panel() {
     t.apply(DevEvent::TogglePanel);
     assert!(!t.panel);
     assert!(!t.frame(0.0).over(SIZE, panel_rect(SIZE).center()));
+}
+
+/// The badge and the panel never lie over the navigator: above it in the bottom left corner,
+/// below it in the top left one, where they were when it stands elsewhere; and a click on
+/// the moved badge still opens the panel.
+#[test]
+fn the_tools_stand_clear_of_the_navigator() {
+    let apart = |a: omsi_ui::Rect, c: [f32; 4]| {
+        a.right() <= c[0] || a.x >= c[2] || a.bottom() <= c[1] || a.y >= c[3]
+    };
+    let bottom_left = [10.0, SIZE.y - 300.0, 370.0, SIZE.y - 10.0];
+    let top_left = [10.0, 70.0, 370.0, 330.0];
+    let right = [SIZE.x - 370.0, SIZE.y - 300.0, SIZE.x - 10.0, SIZE.y - 10.0];
+    for c in [bottom_left, top_left] {
+        let badge = badge_rect_clear(SIZE, Some(c));
+        let panel = panel_rect_clear(SIZE, Some(c));
+        assert!(apart(badge, c), "{badge:?} over {c:?}");
+        assert!(apart(panel, c), "{panel:?} over {c:?}");
+        assert!(apart(panel, [badge.x, badge.y, badge.right(), badge.bottom()]));
+        assert!(panel.h > 160.0, "{panel:?} too short to show");
+    }
+    assert_eq!(badge_rect_clear(SIZE, Some(right)), badge_rect(SIZE));
+    assert_eq!(panel_rect_clear(SIZE, Some(right)), panel_rect(SIZE));
+
+    let mut t = tools();
+    let mut frame = t.frame(0.0);
+    frame.clear = Some(bottom_left);
+    let badge = badge_rect_clear(SIZE, Some(bottom_left)).center();
+    assert_eq!(click(&frame, badge), [DevEvent::TogglePanel]);
+    t.apply(DevEvent::TogglePanel);
+    let mut frame = t.frame(0.0);
+    frame.clear = Some(bottom_left);
+    assert!(frame.over(SIZE, panel_rect_clear(SIZE, Some(bottom_left)).center()));
+    // (the navigator under the old place of the badge is the game's)
+    assert!(!frame.over(SIZE, badge_rect(SIZE).center()));
 }
 
 /// A reading marks what changed since the one before, for a moment, and marks nothing in
