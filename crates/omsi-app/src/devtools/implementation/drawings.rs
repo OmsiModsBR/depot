@@ -9,6 +9,8 @@ use super::super::domain::inspect::Target;
 use super::super::interface::output::App;
 use glam::{DVec3, Mat4, Vec3};
 
+/// A drawing cut short: the sketch holds no more lines.
+const CUT: &str = "Not all drawn: too many lines; switch another drawing off";
 /// Why a drawing that is on shows nothing: the picture is not one window's.
 const NOT_THIS_VIEW: &str = "Not drawn with three screens or a headset";
 
@@ -102,6 +104,8 @@ impl App {
             };
             if let Err(why) = drawn {
                 none[d.index()] = Some(why);
+            } else if sketch.is_full() {
+                none[d.index()] = Some(CUT);
             }
         }
         let aspect = size.x / size.y.max(1.0);
