@@ -1,0 +1,13 @@
+//! What the game reaches of the developer tools: their state (`DevTools`, which a game has
+//! only in developer mode), whether a run has them (`Availability`), what the overlay draws
+//! of them (`DevFrame`) and what its clicks ask for (`DevEvent`), and the inspector's
+//! objects and readings.
+
+pub use super::super::domain::inspect::{
+    order_targets, passes, scenery_key, value_text, Reading, Sample, Target, TargetInfo, RECENT_S,
+};
+pub use super::super::domain::tools::{
+    Availability, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, BADGE,
+    FILTER_MAX,
+};
+pub use super::super::implementation::draw::{badge_rect, panel_rect};
