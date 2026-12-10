@@ -20,6 +20,8 @@ const BADGE_W: f32 = 230.0;
 const PANEL_TOP: f32 = 72.0;
 /// (wide enough for the pages' buttons side by side)
 const PANEL_W: f32 = 440.0;
+/// The smallest panel worth drawing: below it the panel is not drawn and takes no click.
+const PANEL_MIN: Vec2 = Vec2::new(120.0, 160.0);
 const PAD: f32 = 12.0;
 /// A line of a list.
 const LINE: f32 = 22.0;
@@ -67,8 +69,25 @@ pub fn panel_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> Rect {
         } else if c[1] > top && c[1] - 8.0 < bottom {
             bottom = c[1] - 8.0;
         }
+        // (a tall navigator in a small picture leaves too little above or below it: the
+        // panel then stands beside it, at the right, its whole height; where there is no
+        // room there either, it goes back to its own place, over the navigator)
+        if bottom - top < PANEL_MIN.y {
+            let x = c[2] + 8.0;
+            let side = PANEL_W.min((size.x - MARGIN - x).max(0.0));
+            let bottom = size.y - MARGIN - BADGE_H - 8.0;
+            if side >= PANEL_MIN.x && bottom - PANEL_TOP >= PANEL_MIN.y {
+                return Rect::new(x, PANEL_TOP, side, bottom - PANEL_TOP);
+            }
+            return panel_rect_clear(size, None);
+        }
     }
     Rect::new(MARGIN, top, w, (bottom - top).max(0.0))
+}
+
+/// Whether the panel `r` is large enough to be drawn (and so to take clicks).
+fn usable(r: Rect) -> bool {
+    r.w >= PANEL_MIN.x && r.h >= PANEL_MIN.y
 }
 
 /// One of the tools' texts in the interface's language. They are kept in English (a record
@@ -112,7 +131,10 @@ impl DevFrame {
     /// theirs and not the game's.
     pub fn over(&self, size: Vec2, p: Vec2) -> bool {
         self.badge_rect(size).contains(p)
-            || (self.panel.is_some() && self.panel_rect(size).contains(p))
+            || (self.panel.is_some() && {
+                let r = self.panel_rect(size);
+                usable(r) && r.contains(p)
+            })
     }
 
     /// Whether `p` is over the filter's field.
@@ -165,7 +187,7 @@ fn filter_rect(panel: Rect) -> Rect {
 
 impl PanelFrame {
     fn draw(&self, ui: &mut Ui, r: Rect, filter: Rect, events: &mut Vec<DevEvent>) {
-        if r.w < 120.0 || r.h < 160.0 {
+        if !usable(r) {
             return;
         }
         ui.panel(r);

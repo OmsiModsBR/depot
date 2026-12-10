@@ -199,6 +199,28 @@ fn the_tools_stand_clear_of_the_navigator() {
     assert!(!frame.over(SIZE, badge_rect(SIZE).center()));
 }
 
+/// A tall navigator in a small picture (1280 x 720 at 1.5) leaves too little room above it:
+/// the panel stands beside it instead, still clear of it and tall enough to be drawn. A
+/// panel too small to be drawn anywhere takes no click.
+#[test]
+fn a_tall_navigator_puts_the_panel_beside_it() {
+    let small = Vec2::new(853.0, 480.0);
+    let nav = [10.0, 140.0, 370.0, 470.0];
+    let panel = panel_rect_clear(small, Some(nav));
+    assert!(panel.x >= nav[2], "{panel:?} over {nav:?}");
+    assert!(
+        panel.h >= 160.0 && panel.w >= 120.0,
+        "{panel:?} too small to show"
+    );
+    assert!(panel.right() <= small.x && panel.bottom() <= small.y);
+
+    let tiny = Vec2::new(400.0, 220.0);
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let frame = t.frame(0.0);
+    assert!(!frame.over(tiny, panel_rect(tiny).center()));
+}
+
 /// The tools' texts are kept in English and shown in parts: a name or a file name stays as
 /// it is, the rest is the interface's text (here, with no language set, the English one).
 #[test]
