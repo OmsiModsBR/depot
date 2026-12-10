@@ -556,7 +556,7 @@ fn kind_name(kind: MarkerKind) -> &'static str {
         MarkerKind::HardBrake => "Hard braking",
         MarkerKind::Skid => "Skid",
         MarkerKind::Doors => "Doors",
-        MarkerKind::Stop => "Stop",
+        MarkerKind::Stop => "Bus stop",
     }
 }
 
