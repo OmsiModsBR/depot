@@ -49,6 +49,12 @@ const SHAPES_REACH_M: f64 = 40.0;
 const SHAPES_MOST: usize = 800;
 
 /// A box of the collisions as the drawing shows it.
+/// Whether the collisions still test `b`: not one of the posts in `knocked` (the map ids
+/// of the posts the player's vehicle knocked over, which it no longer collides with).
+pub fn still_collides(b: &omsi_sim::collision::Obb, knocked: &[i64]) -> bool {
+    !(b.id >= 0 && knocked.contains(&b.id))
+}
+
 pub fn shape_of(b: &omsi_sim::collision::Obb, kind: ShapeKind) -> Shape {
     Shape {
         corners: b.corners(),
@@ -416,7 +422,17 @@ impl App {
                 shapes.push((d.max(0.0), shape_of(b, kind)));
             }
         };
+        // posts the player's vehicle knocked over: it no longer collides with them, and the
+        // scene has laid them down
+        let knocked: Vec<i64> = self
+            .player
+            .as_ref()
+            .map(|p| p.vehicle.knocked.clone())
+            .unwrap_or_default();
         for b in collision.obstacles_near(&reach) {
+            if !still_collides(&b, &knocked) {
+                continue;
+            }
             let kind = if b.pole.is_some() {
                 ShapeKind::Pole
             } else {

@@ -2850,7 +2850,22 @@ mod path_drawings {
 mod shape_drawings {
     use glam::{DVec2, DVec3};
     use omsi_sim::collision::Obb;
-    use openomsi_game::testing::devtools::{shape_of, sketch_shapes, Ink, ShapeKind, Sketch};
+    use openomsi_game::testing::devtools::{
+        shape_of, sketch_shapes, still_collides, Ink, ShapeKind, Sketch,
+    };
+
+    /// A post the player's vehicle knocked over is no longer drawn: the vehicle no longer
+    /// collides with it. A box without a map id (a mesh part, -1) always is.
+    #[test]
+    fn a_knocked_over_post_is_not_drawn() {
+        let mut post = Obb::point(DVec3::ZERO, 0.2);
+        post.id = 7;
+        assert!(still_collides(&post, &[]));
+        assert!(still_collides(&post, &[3, 8]));
+        assert!(!still_collides(&post, &[3, 7]));
+        post.id = -1;
+        assert!(still_collides(&post, &[-1]));
+    }
 
     /// A collision box is drawn where the collisions have it: its footprint turned with
     /// its heading, from its floor to its top.

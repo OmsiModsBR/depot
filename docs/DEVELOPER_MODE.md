@@ -151,7 +151,8 @@ bus's body, and are left out while the Esc menu is open.
   camera (the 800 nearest), each its twelve edges: the scenery objects' boxes and the parts
   of their collision meshes white, posts that break off when hit amber, the AI vehicles'
   boxes blue, and the box of the player's vehicle (and of its coupled parts that have a body
-  of their own) green. A box is drawn upright from its foot to its top, turned as it lies on
+  of their own) green. A post the player's vehicle knocked over is left out, as the vehicle no
+  longer collides with it. A box is drawn upright from its foot to its top, turned as it lies on
   the ground; a body's pitch and roll are not drawn. The drawing needs a map.
 
 What holds for every drawing:

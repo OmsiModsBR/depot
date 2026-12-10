@@ -145,7 +145,7 @@ pub mod core {
 }
 pub mod devtools {
     pub use crate::devtools::implementation::drawings::{
-        body_masses, near_stretch, shape_of, way_along, wheel_forces,
+        body_masses, near_stretch, shape_of, still_collides, way_along, wheel_forces,
     };
     pub use crate::devtools::implementation::targets::{
         apply_to_scenery, apply_to_vehicle, read_physics, read_vehicle, reload_scripts,
