@@ -94,6 +94,9 @@ pub struct DevTools {
     pub events: EventLog,
     /// The vehicle the game keeps a trace of the triggers of, for the Events page.
     pub(in crate::devtools) traced: Option<Target>,
+    /// The player's vehicle (`Player::uid`) when the trace was put on it: the player's
+    /// vehicle is another one after a change of vehicle.
+    pub(in crate::devtools) traced_uid: Option<u64>,
     /// The run record, while the Record button is on.
     pub recording: Option<Recording>,
     /// What the panel says of the record last ended or refused (its file, or why not).
@@ -126,6 +129,7 @@ impl Default for DevTools {
             physics: None,
             events: EventLog::default(),
             traced: None,
+            traced_uid: None,
             recording: None,
             record_note: None,
             edit: None,
