@@ -190,8 +190,8 @@ impl VehicleInstance {
             for (w, a) in lead.wheels.iter_mut().zip(&lead.wheel_axle) {
                 w.rest_load = loads.get(*a).copied().unwrap_or(w.rest_load);
             }
-            let defs: Vec<&Vehicle> = std::iter::once(&self.ty.def)
-                .chain(self.trailers.iter().map(|t| &t.ty.def))
+            let defs: Vec<&Vehicle> = std::iter::once(&*self.ty.def)
+                .chain(self.trailers.iter().map(|t| &*t.ty.def))
                 .collect();
             crate::physics::support_rest_loads(&mut bodies, &joints, &defs);
         }

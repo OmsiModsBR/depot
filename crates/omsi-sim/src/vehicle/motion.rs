@@ -174,6 +174,19 @@ impl VehicleInstance {
         self.dynamics = Dynamics::Rigid(rb);
     }
 
+    /// The rigid body made again from the type's definition as it is now (the developer
+    /// mode put changed file values in its place, `DefSlot::replace`), where it stands and
+    /// as it moves (see [`crate::physics::RigidBody::refit`]). True when the vehicle has no
+    /// rigid body (nothing to make again) or it was made again; false, with the body as it
+    /// was, when the definition gives it another number of wheels.
+    pub fn refit_rigid_body(&mut self) -> bool {
+        let ty = self.ty.clone();
+        match self.rigid_mut() {
+            Some(rb) => rb.refit(&ty.def),
+            None => true,
+        }
+    }
+
     /// The axle that steers: the frontmost, as the rigid body takes it (the simple model
     /// took the first listed, which is not always the front one).
     fn steered_axle(&self) -> usize {

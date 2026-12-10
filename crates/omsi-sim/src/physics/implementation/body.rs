@@ -201,6 +201,77 @@ impl RigidBody {
         }
     }
 
+    /// The body made again from `def` (the developer mode gave a value of its file another
+    /// one) where it stands and as it moves. What the file gives is the new file's: mass,
+    /// inertia, centre of gravity, the axles' places, springs, dampers and wheels, the
+    /// turning line. The motion is the body's own: the model origin stays where it is, with
+    /// the heading, tilt and speeds, and each wheel keeps its spin, spring travel and ground.
+    /// The payload's mass stays on (where it sits is the next `set_payload`'s, a frame on).
+    /// False, with the body untouched, when `def` gives it another number of wheels.
+    pub fn refit(&mut self, def: &Vehicle) -> bool {
+        let mut fresh = RigidBody::for_engine(def, &[], self.engine());
+        if fresh.wheels.len() != self.wheels.len() {
+            return false;
+        }
+        if self.leading {
+            fresh.lead();
+        }
+        // (the motion as it is, then the centre moved to the new `[cog]`: the new centre is
+        // where the body's point at it is, moving as that point moves)
+        let cog = fresh.cog;
+        fresh.cog = self.cog;
+        fresh.position = self.position;
+        fresh.orientation = self.orientation;
+        fresh.velocity = self.velocity;
+        fresh.omega = self.omega;
+        fresh.last_position = self.last_position;
+        fresh.last_orientation = self.last_orientation;
+        fresh.move_cog(cog);
+        fresh.unstepped = self.unstepped;
+        fresh.steer_deg = self.steer_deg;
+        fresh.kappa = self.kappa;
+        fresh.holding = self.holding;
+        fresh.joint_across = self.joint_across;
+        fresh.accel_body = self.accel_body;
+        fresh.friction = self.friction;
+        fresh.road = self.road;
+        fresh.wheel_walls = self.wheel_walls;
+        fresh.spawned_inside = self.spawned_inside.take();
+        fresh.wheel_impacts = std::mem::take(&mut self.wheel_impacts);
+        fresh.coupled = std::mem::take(&mut self.coupled);
+        for (new, old) in fresh.wheels.iter_mut().zip(self.wheels.iter_mut()) {
+            new.spin = old.spin;
+            new.slipping = old.slipping;
+            new.locked = old.locked;
+            new.steer = old.steer;
+            new.spring_factor = old.spring_factor;
+            new.compression = old.compression;
+            new.compression_rate = old.compression_rate;
+            new.touch = old.touch;
+            new.on_ground = old.on_ground;
+            new.rotation_deg = old.rotation_deg;
+            new.rpm = old.rpm;
+            new.load = old.load;
+            new.ground_z = old.ground_z;
+            new.ground_seen = old.ground_seen;
+            new.surface = old.surface;
+            new.mu = old.mu;
+            new.walls = std::mem::take(&mut old.walls);
+            new.step_force = old.step_force;
+            new.point_v_up = old.point_v_up;
+            new.leaf_friction = old.leaf_friction;
+        }
+        if self.payload > 0.0 {
+            fresh.set_payload(Payload {
+                kg: self.payload,
+                centre: fresh.empty_cog,
+                spread: Vec3::ZERO,
+            });
+        }
+        *self = fresh;
+        true
+    }
+
     /// Each tyre's grip from the ground it last stood on and the road's weather `road` (`C-5`,
     /// [`surface_grip`]); the body's own value, for the parts coupled behind it, is the mean of
     /// its tyres'.

@@ -1,0 +1,336 @@
+//! Developer mode: the player's vehicle's file values, changed in the running game from the
+//! Physics page, put back, and saved to the file with a copy of it kept.
+
+use omsi_devtools_proto::Command;
+use omsi_vehicle::Vehicle;
+use openomsi_game::testing::devtools::{
+    command_text, file_view, revert_file_values, set_file_value, write_file, DevEvent, DevTools,
+    FileBase, FileView, Outcome, Pending, PhysicsView, Tab, Target,
+};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use winit::keyboard::KeyCode;
+
+const BUS: &str = "Made-up bus for the tests\r\n\
+    \r\n\
+    [friendlyname]\r\n\
+    Maker\r\n\
+    Bus\r\n\
+    Paint\r\n\
+    \r\n\
+    [mass]\r\n\
+    11.2\r\n\
+    \r\n\
+    [momentofintertia]\r\n\
+    14\r\n\
+    61\r\n\
+    58\r\n\
+    \r\n\
+    [cog]\r\n\
+    0\r\n\
+    -1\r\n\
+    0.92\r\n\
+    \r\n\
+    [rot_pnt_long]\r\n\
+    -2.5\r\n\
+    \r\n\
+    [inv_min_turnradius]\r\n\
+    0.11\r\n\
+    \r\n\
+    [newachse]\r\n\
+    achse_long\r\n\
+    2.75\r\n\
+    achse_maxwidth\r\n\
+    2.5\r\n\
+    achse_minwidth\r\n\
+    1.8\r\n\
+    achse_raddurchmesser\r\n\
+    1\r\n\
+    achse_feder\r\n\
+    300000\r\n\
+    achse_maxforce\r\n\
+    100000\r\n\
+    achse_daempfer\r\n\
+    30000\r\n\
+    achse_antrieb\r\n\
+    0\r\n\
+    \r\n\
+    [newachse]\r\n\
+    achse_long\r\n\
+    -3.25\r\n\
+    achse_maxwidth\r\n\
+    2.5\r\n\
+    achse_minwidth\r\n\
+    1.8\r\n\
+    achse_raddurchmesser\r\n\
+    1\r\n\
+    achse_feder\r\n\
+    400000\r\n\
+    achse_maxforce\r\n\
+    150000\r\n\
+    achse_daempfer\r\n\
+    40000\r\n\
+    achse_antrieb\r\n\
+    1\r\n";
+
+/// A folder of its own with the bus file in it; the folder comes with it.
+fn bus_folder(name: &str) -> (PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("depot_dev_file_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("bus.bus");
+    std::fs::write(&path, BUS).unwrap();
+    (dir, path)
+}
+
+/// The player's vehicle of the file at `path`, on its rigid body.
+fn player_of(path: &Path) -> omsi_sim::VehicleInstance {
+    let def = Vehicle::load(path).unwrap();
+    let ty = Arc::new(omsi_sim::VehicleType {
+        def: def.into(),
+        model: Default::default(),
+        model_dir: path.parent().unwrap().to_path_buf(),
+        program: omsi_script::Program::default().into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    let mut v = omsi_sim::VehicleInstance::new(ty, omsi_sim::VehicleHost::new(Default::default()));
+    v.teleport(glam::DVec3::new(100.0, 200.0, 5.0), 30.0);
+    v.enable_rigid_body();
+    v
+}
+
+/// The tools with the panel open on the Physics page's file values of `def`.
+fn tools_on_file(def: &Vehicle, base: Option<&FileBase>) -> DevTools {
+    let mut t = DevTools::for_run(openomsi_game::testing::devtools::Availability::On).unwrap();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Physics.index()));
+    t.apply(DevEvent::PhysicsView(PhysicsView::File.index()));
+    t.file = Some(file_view(def, base, None));
+    t
+}
+
+fn rows_of(t: &DevTools) -> Vec<String> {
+    match &t.file {
+        Some(FileView::Rows { rows, .. }) => rows.iter().map(|r| r.label()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The page lists the file's values a number a line, in the file's order: the body's,
+/// then each axle's; a value the file does not give is not offered.
+#[test]
+fn the_page_lists_the_file_s_numbers_in_its_order() {
+    let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
+    let t = tools_on_file(&def, None);
+    let rows = rows_of(&t);
+    assert_eq!(
+        rows[..9],
+        [
+            "[mass]",
+            "[momentofintertia] x",
+            "[momentofintertia] y",
+            "[momentofintertia] z",
+            "[cog] x",
+            "[cog] y",
+            "[cog] z",
+            "[schwerpunkt]",
+            "[rollwiderstand]",
+        ]
+    );
+    assert!(!rows.iter().any(|r| r.starts_with("[boundingbox]")));
+    // (what the file leaves out runs with its default: shown, and marked so)
+    let file = omsi_cfg::CfgFile::from_str("bus.bus", BUS);
+    let keys = omsi_vehicle::edit::physics_keys(&def);
+    let given = omsi_vehicle::edit::keys_in_file(&file, &keys);
+    let FileView::Rows { rows: marked, .. } = file_view(&def, None, Some(&given)) else {
+        panic!();
+    };
+    let defaults: Vec<String> = marked
+        .iter()
+        .filter(|r| !r.in_file)
+        .map(|r| r.label())
+        .collect();
+    assert_eq!(defaults, ["[schwerpunkt]", "[rollwiderstand]"]);
+    assert_eq!(rows.iter().filter(|r| *r == "achse_feder").count(), 2);
+    assert_eq!(rows.len(), 11 + 14);
+}
+
+/// A number of the file is typed on its line and sent with Enter: a command for the
+/// player's vehicle with the key's numbers, the typed one in its place. A number the
+/// physics cannot take is not sent, and the status line says why.
+#[test]
+fn a_file_number_is_typed_and_sent_for_the_player_s_vehicle() {
+    let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
+    let mut t = tools_on_file(&def, None);
+    // (the chosen object is another: the file's values are the player's vehicle's still)
+    t.target = Target::Traffic(4);
+    let cog_y = rows_of(&t).iter().position(|r| r == "[cog] y").unwrap();
+    t.apply(DevEvent::EditFile(cog_y));
+    assert_eq!(t.edit.as_ref().unwrap().text, "-1");
+    t.key(KeyCode::Backspace, true);
+    t.key(KeyCode::Backspace, true);
+    t.type_text("-0,5");
+    t.key(KeyCode::Enter, true);
+    assert!(t.edit.is_none());
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].target, Target::Player);
+    assert_eq!(
+        t.pending[0].command,
+        Command::SetFileValue {
+            key: "cog".into(),
+            values: vec![0.0, -0.5, 0.92],
+        }
+    );
+    assert_eq!(command_text(&t.pending[0].command), "cog = 0 -0.5 0.92");
+    t.pending.clear();
+    t.apply(DevEvent::EditFile(0));
+    t.edit.as_mut().unwrap().text = "0".into();
+    t.key(KeyCode::Enter, true);
+    assert!(t.pending.is_empty());
+    assert!(t.edit.is_some());
+    assert_eq!(t.command_note.as_deref(), Some("mass: out of range"));
+}
+
+/// A changed value reaches the running vehicle at once: its type's definition has it and
+/// its body is made again from it where it stands. A revert puts the file's values back.
+#[test]
+fn a_changed_value_reaches_the_running_vehicle_and_a_revert_puts_it_back() {
+    let (dir, path) = bus_folder("live");
+    let mut v = player_of(&path);
+    let origin = v.rigid().unwrap().origin();
+    let (heading, _, _) = v.rigid().unwrap().heading_pitch_bank();
+    assert!((v.mass_kg() - 11200.0).abs() < 0.5);
+    let mut base = None;
+    set_file_value(&mut v, "mass", &[12.5], &mut base).unwrap();
+    assert_eq!(v.ty.def.mass, 12.5);
+    assert!((v.mass_kg() - 12500.0).abs() < 0.5);
+    set_file_value(&mut v, "cog", &[0.0, -0.5, 0.92], &mut base).unwrap();
+    let rb = v.rigid().unwrap();
+    assert!((rb.empty_cog().y - -0.5).abs() < 1e-6);
+    // (the model origin and the heading stay where they were)
+    assert!((rb.origin() - origin).length() < 1e-6);
+    assert!((rb.heading_pitch_bank().0 - heading).abs() < 1e-6);
+    // (the file as it was is kept, once)
+    let kept = base.clone().unwrap();
+    assert_eq!(kept.def.mass, 11.2);
+    let view = file_view(&v.ty.def, base.as_ref(), None);
+    let FileView::Rows { changed, rows, .. } = &view else {
+        panic!("{view:?}");
+    };
+    assert_eq!(*changed, 2);
+    assert_eq!(rows[0].was, Some(11.2));
+    // values the physics cannot take, or a key the file does not give, change nothing
+    assert!(set_file_value(&mut v, "mass", &[-1.0], &mut base).is_err());
+    assert!(set_file_value(&mut v, "boundingbox", &[1.0; 6], &mut base).is_err());
+    assert!(set_file_value(&mut v, "newachse 3 achse_feder", &[1.0], &mut base).is_err());
+    assert_eq!(v.ty.def.mass, 12.5);
+    revert_file_values(&mut v, base.as_ref()).unwrap();
+    assert_eq!(*v.ty.def, kept.def);
+    assert!((v.mass_kg() - 11200.0).abs() < 0.5);
+    assert!((v.rigid().unwrap().origin() - origin).length() < 1e-6);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A save writes the changed values on their own lines and nothing else, after a copy of
+/// the file as it was is kept apart (never in the vehicle's folder, never written over).
+#[test]
+fn a_save_writes_the_changed_lines_only_and_keeps_a_copy() {
+    let (dir, path) = bus_folder("save");
+    let store = dir.join("backups");
+    let mut v = player_of(&path);
+    let mut base = None;
+    set_file_value(&mut v, "mass", &[12.5], &mut base).unwrap();
+    set_file_value(&mut v, "newachse 2 achse_feder", &[420000.0], &mut base).unwrap();
+    let (n, copy) = write_file(&v.ty.def, base.as_ref().unwrap(), &store, "stamp").unwrap();
+    assert_eq!(n, 2);
+    let want = BUS
+        .replace("[mass]\r\n11.2", "[mass]\r\n12.5")
+        .replace("400000", "420000");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
+    assert_eq!(copy, store.join("stamp").join("bus.bus"));
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), BUS);
+    let list = std::fs::read_to_string(store.join("stamp").join("backup.txt")).unwrap();
+    assert_eq!(list, format!("copy\t{}\n", path.to_string_lossy()));
+    // (the vehicle's folder holds no copy)
+    let names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    // a second save at the same stamp keeps a copy of its own
+    let saved = FileBase {
+        path: path.clone(),
+        def: (*v.ty.def).clone(),
+    };
+    set_file_value(&mut v, "mass", &[13.0], &mut Some(saved.clone())).unwrap();
+    let (_, second) = write_file(&v.ty.def, &saved, &store, "stamp").unwrap();
+    assert_eq!(second, store.join("stamp-2").join("bus.bus"));
+    assert_eq!(std::fs::read_to_string(&second).unwrap(), want);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A file changed on the disk since the vehicle was loaded is not written over, and no copy
+/// is kept; nor is a file with nothing changed.
+#[test]
+fn a_file_changed_on_the_disk_is_not_written() {
+    let (dir, path) = bus_folder("changed");
+    let store = dir.join("backups");
+    let mut v = player_of(&path);
+    let mut base = None;
+    assert!(write_file(
+        &v.ty.def,
+        &FileBase {
+            path: path.clone(),
+            def: (*v.ty.def).clone()
+        },
+        &store,
+        "s"
+    )
+    .is_err());
+    set_file_value(&mut v, "mass", &[12.5], &mut base).unwrap();
+    let edited = BUS.replace("0.11", "0.12");
+    std::fs::write(&path, &edited).unwrap();
+    let why = write_file(&v.ty.def, base.as_ref().unwrap(), &store, "s").unwrap_err();
+    assert!(
+        why.contains("not the one the vehicle was loaded from"),
+        "{why}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
+    assert!(!store.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Revert is sent only while a value is changed, once, for the player's vehicle.
+#[test]
+fn revert_is_sent_while_a_value_is_changed() {
+    let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
+    let mut t = tools_on_file(&def, None);
+    t.apply(DevEvent::RevertFile);
+    assert!(t.pending.is_empty());
+    let mut changed = def.clone();
+    changed.mass = 12.0;
+    let base = FileBase {
+        path: def.path.clone(),
+        def,
+    };
+    t.file = Some(file_view(&changed, Some(&base), None));
+    t.apply(DevEvent::RevertFile);
+    t.apply(DevEvent::RevertFile);
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].command, Command::RevertFileValues);
+    assert_eq!(t.pending[0].target, Target::Player);
+    let pending = Pending {
+        target: Target::Player,
+        label: "Player's vehicle".into(),
+        command: Command::RevertFileValues,
+    };
+    t.command_done(&pending, Outcome::Applied, 7);
+    assert_eq!(t.applied, 1);
+}

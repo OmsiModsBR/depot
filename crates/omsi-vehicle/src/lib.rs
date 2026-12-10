@@ -1,6 +1,7 @@
 //! Vehicles.
 
 pub mod cabin;
+pub mod edit;
 pub mod hof;
 pub mod hof_check;
 pub mod paths;

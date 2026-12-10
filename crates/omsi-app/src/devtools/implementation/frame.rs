@@ -5,7 +5,9 @@ use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
-use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
+use super::super::domain::tools::{
+    Availability, DevEvent, DevFrame, DevTools, KeyAnswer, PhysicsView, Tab,
+};
 use super::super::interface::output::{records_dir, scale_for, App, Area, WinInput, BUILD};
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
@@ -135,15 +137,14 @@ impl App {
             return false;
         }
         let over = self.over_dev();
-        let over_filter = over
-            && self
-                .dev_units()
-                .zip(self.devtools.as_ref())
-                .is_some_and(|((size, at), tools)| {
+        let over_filter =
+            over && self.dev_units().zip(self.devtools.as_ref()).is_some_and(
+                |((size, at), tools)| {
                     let mut frame = tools.frame(0.0);
                     frame.clear = self.dev_clear();
                     frame.over_filter(size, at)
-                });
+                },
+            );
         let Some(tools) = self.devtools.as_mut() else {
             return false;
         };
@@ -202,12 +203,17 @@ impl App {
             return;
         };
         let mut toggle_record = false;
+        let mut save = false;
         for e in self.new_ui.take_dev_events() {
             toggle_record ^= e == DevEvent::ToggleRecord;
+            save |= e == DevEvent::SaveFile;
             tools.apply(e);
         }
         if toggle_record {
             self.dev_toggle_record();
+        }
+        if save {
+            self.dev_save_file();
         }
     }
 
@@ -323,7 +329,9 @@ impl App {
             self.devtools = Some(tools);
             return;
         }
-        let mut refused = None;
+        let mut refused: Vec<(Command, String)> = Vec::new();
+        // (the file as it is on the disk: kept by the first change, gone back to by a revert)
+        let mut base = tools.file_base.take();
         tools.begin_frame(frame, |target, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
                 Ok(types) => {
@@ -334,14 +342,31 @@ impl App {
                 }
                 Err(why) => {
                     log::warn!("developer mode: scripts not reloaded: {why}");
-                    refused = Some(why);
+                    refused.push((command.clone(), why));
+                    Outcome::Refused
+                }
+            },
+            Command::SetFileValue { key, values } => {
+                match self.dev_set_file_value(target, key, values, &mut base) {
+                    Ok(()) => Outcome::Applied,
+                    Err(why) => {
+                        refused.push((command.clone(), why));
+                        Outcome::Refused
+                    }
+                }
+            }
+            Command::RevertFileValues => match self.dev_revert_file_values(target, base.as_ref()) {
+                Ok(()) => Outcome::Applied,
+                Err(why) => {
+                    refused.push((command.clone(), why));
                     Outcome::Refused
                 }
             },
             _ => self.dev_apply(target, command),
         });
-        if let Some(why) = refused {
-            tools.command_refused(&Command::ReloadScripts, &why);
+        tools.file_base = base;
+        for (command, why) in refused {
+            tools.command_refused(&command, &why);
         }
         self.devtools = Some(tools);
     }
@@ -382,9 +407,19 @@ impl App {
             }
         }
         // (the Physics page: read while it is shown only)
-        tools.physics = (tools.panel && tools.tab == Tab::Physics)
+        let physics_page = tools.panel && tools.tab == Tab::Physics;
+        tools.physics = (physics_page && tools.physics_view == PhysicsView::Reading)
             .then(|| self.dev_read_physics(tools.target))
             .flatten();
+        // (the file's values, read while the page shows them)
+        if physics_page && tools.physics_view == PhysicsView::File {
+            let mut given = tools.file_given.take();
+            tools.file =
+                Some(self.dev_file_view(tools.target, tools.file_base.as_ref(), &mut given));
+            tools.file_given = given;
+        } else {
+            tools.file = None;
+        }
         // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
         if tools.panel && tools.tab == Tab::Perf {
             tools.perf.frame(&self.profile, now, self.fps, self.fps_low);

@@ -1,9 +1,10 @@
 //! The tools' drawing, with the interface's own widgets, over the game's picture: the badge
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
+use super::super::domain::file_values::FileView;
 use super::super::domain::inspect::{value_text, variable_rows};
 use super::super::domain::physics::PhysicsLine;
-use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
+use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, PhysicsView, Tab};
 use glam::Vec2;
 use omsi_ui::paint::Align;
 use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
@@ -229,7 +230,7 @@ impl PanelFrame {
         match self.tab {
             Tab::Variables => self.draw_variables(ui, body, filter, events),
             Tab::Text => self.draw_strings(ui, body, events),
-            Tab::Physics => self.draw_physics(ui, body),
+            Tab::Physics => self.draw_physics(ui, body, events),
             Tab::World => self.draw_world(ui, body),
             Tab::Perf => draw_lines(
                 ui,
@@ -430,14 +431,205 @@ impl PanelFrame {
     }
 
     /// The Physics page: the chosen vehicle's motion, a line a value, read only.
-    fn draw_physics(&self, ui: &mut Ui, body: Rect) {
-        draw_lines(
-            ui,
-            body,
-            "dev-physics",
-            self.physics.as_deref(),
-            "Only a vehicle has physics to show",
+    /// The Physics page: the chosen vehicle's motion, a line a value, read only; or the
+    /// player's vehicle's file values, to change.
+    fn draw_physics(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+        let mut view = self.physics_view.index();
+        let views = Rect::new(body.x, body.y, body.w.min(280.0), 26.0);
+        if ui.segmented("dev-physics-view", views, &mut view, &PhysicsView::LABELS) {
+            events.push(DevEvent::PhysicsView(view));
+        }
+        let rest = Rect::new(
+            body.x,
+            views.bottom() + 8.0,
+            body.w,
+            (body.h - views.h - 8.0).max(0.0),
         );
+        match self.physics_view {
+            PhysicsView::Reading => draw_lines(
+                ui,
+                rest,
+                "dev-physics",
+                self.physics.as_deref(),
+                "Only a vehicle has physics to show",
+            ),
+            PhysicsView::File => self.draw_file(ui, rest, events),
+        }
+    }
+
+    /// The player's vehicle's file values: a line a number, in the file's order, the ones
+    /// the running vehicle has other numbers for marked with the file's; Save and Revert
+    /// below them while any is changed.
+    fn draw_file(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+        let note = |ui: &mut Ui, text: &str| {
+            ui.text_in(
+                text,
+                Rect::new(body.x, body.y, body.w, LINE),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+        };
+        let (file, rows, changed) = match &self.file {
+            None => return note(ui, "Reading the file's values"),
+            Some(FileView::NotPlayers) => {
+                return note(ui, "Only the player's vehicle's file is changed here")
+            }
+            Some(FileView::NoVehicle) => return note(ui, "The player is in no vehicle"),
+            Some(FileView::Rows {
+                file,
+                rows,
+                changed,
+            }) => (file, rows, *changed),
+        };
+        // the file's name, and how many of its values the running vehicle has changed
+        let head = Rect::new(body.x, body.y, body.w, 18.0);
+        let (count, name) = head.pad(4.0, 0.0).cut_right(170.0);
+        ui.text_in_as_is(file, name, 12.0, Weight::Medium, TEXT);
+        if changed > 0 {
+            ui.text(
+                &omsi_ui::tr("%{n} changed, not saved").replace("%{n}", &changed.to_string()),
+                Vec2::new(count.right(), count.center().y + 4.0),
+                11.5,
+                Weight::Medium,
+                WARN,
+                Align::Right,
+            );
+        }
+        // the foot: Save and Revert while a value is changed; where the last save kept the
+        // file as it was
+        let foot_h = 28.0 + if self.file_note.is_some() { 18.0 } else { 0.0 };
+        let foot = Rect::new(body.x, body.bottom() - foot_h, body.w, foot_h);
+        if changed > 0 {
+            let save = Rect::new(foot.x, foot.y, 130.0, 26.0);
+            if ui.button(
+                "dev-file-save",
+                save,
+                "Save to file",
+                None,
+                ButtonKind::Primary,
+            ) {
+                events.push(DevEvent::SaveFile);
+            }
+            let revert = Rect::new(save.right() + 8.0, foot.y, 100.0, 26.0);
+            if ui.button(
+                "dev-file-revert",
+                revert,
+                "Revert",
+                None,
+                ButtonKind::Normal,
+            ) {
+                events.push(DevEvent::RevertFile);
+            }
+        } else {
+            ui.text_in(
+                "Changes reach the vehicle at once; the file only on Save",
+                Rect::new(foot.x, foot.y, foot.w, 26.0),
+                11.5,
+                Weight::Regular,
+                TEXT_FAINT,
+                Align::Left,
+            );
+        }
+        if let Some(copy) = &self.file_note {
+            let line = Rect::new(foot.x, foot.y + 28.0, foot.w, 16.0);
+            let (label, path) = line.cut_left(150.0);
+            ui.text_in(
+                "Copy of the file kept:",
+                label,
+                11.0,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+            ui.text_in_as_is(copy, path, 11.0, Weight::Regular, TEXT_DIM);
+        }
+        let list = Rect::new(
+            body.x,
+            head.bottom() + 6.0,
+            body.w,
+            (foot.y - 6.0 - head.bottom() - 6.0).max(0.0),
+        );
+        // (a group's head before its first row: the body's values, then each axle's)
+        let mut lines: Vec<Result<usize, String>> = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            if i == 0 || rows[i - 1].group() != row.group() {
+                lines.push(Err(match row.group() {
+                    None => omsi_ui::tr("Body").into_owned(),
+                    Some(n) => omsi_ui::tr("Axle %{n}").replace("%{n}", &n.to_string()),
+                }));
+            }
+            lines.push(Ok(i));
+        }
+        ui.scroll_area("dev-file", list, &mut |ui, at| {
+            for (k, line) in lines.iter().enumerate() {
+                let r = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
+                let i = match line {
+                    Ok(i) => *i,
+                    Err(head) => {
+                        if ui.rect_visible(r) {
+                            ui.text_in_as_is(head, r.pad(4.0, 0.0), 12.5, Weight::Bold, TEXT);
+                        }
+                        continue;
+                    }
+                };
+                if !ui.rect_visible(r) {
+                    continue;
+                }
+                let row = &rows[i];
+                // (a click on the line: its number is typed, and sent with Enter)
+                if ui.row(&format!("dev-file-{i}"), r, false) {
+                    events.push(DevEvent::EditFile(i));
+                }
+                let (value, label) = r.pad(4.0, 0.0).cut_right(110.0);
+                let (was, label) = label.cut_right(110.0);
+                let label_c = if row.in_file { TEXT_DIM } else { TEXT_FAINT };
+                ui.text_in_as_is(&row.label(), label, 12.5, Weight::Regular, label_c);
+                if !row.in_file && row.was.is_none() {
+                    // (the file leaves it out: the vehicle runs with its default)
+                    ui.text(
+                        "default",
+                        Vec2::new(was.right() - 6.0, was.center().y + 4.5),
+                        11.5,
+                        Weight::Regular,
+                        TEXT_FAINT,
+                        Align::Right,
+                    );
+                }
+                if let Some(file) = row.was {
+                    ui.text_as_is(
+                        &format!("{} {}", omsi_ui::tr("was"), value_short(file)),
+                        Vec2::new(was.right() - 6.0, was.center().y + 4.5),
+                        11.5,
+                        Weight::Regular,
+                        TEXT_FAINT,
+                        Align::Right,
+                    );
+                }
+                if let Some(edit) = self
+                    .edit
+                    .as_ref()
+                    .filter(|e| e.file.is_some() && e.index == i)
+                {
+                    edit_field(ui, value, &edit.text);
+                    continue;
+                }
+                ui.text_as_is(
+                    &value_short(row.value()),
+                    Vec2::new(value.right(), value.center().y + 4.5),
+                    12.5,
+                    Weight::Medium,
+                    match (row.was.is_some(), row.in_file) {
+                        (true, _) => WARN,
+                        (false, true) => TEXT,
+                        (false, false) => TEXT_DIM,
+                    },
+                    Align::Right,
+                );
+            }
+            lines.len() as f32 * LINE
+        });
     }
 
     /// The World page: where the chosen object stands and what is around it, read only.
@@ -515,6 +707,11 @@ fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[PhysicsLine]>, 
         }
         lines.len() as f32 * LINE
     });
+}
+
+/// A file's number as the file gets it.
+fn value_short(v: f32) -> String {
+    omsi_vehicle::edit::value_text(v)
 }
 
 /// The field a value is typed into, in place of the value on its line.

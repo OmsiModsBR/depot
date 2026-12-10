@@ -1,8 +1,10 @@
 //! A vehicle's type: its definition, compiled scripts, model, meshes and paint schemes.
 
+mod def_slot;
 mod paint_schemes;
 mod program_slot;
 
+pub use def_slot::DefSlot;
 pub use paint_schemes::{load_paint_schemes, PaintScheme};
 pub use program_slot::ProgramSlot;
 
@@ -93,7 +95,9 @@ impl VehicleMesh {
 }
 
 pub struct VehicleType {
-    pub def: Vehicle,
+    /// The `.bus` file as read (see [`DefSlot`]: the developer mode can put changed values
+    /// in its place).
+    pub def: DefSlot,
     pub model: Model,
     pub model_dir: PathBuf,
     /// The compiled scripts (see [`ProgramSlot`]).
@@ -372,7 +376,7 @@ impl VehicleType {
             Self::release_rigid_vertices(&mut meshes);
         }
         Ok(VehicleType {
-            def,
+            def: def.into(),
             model,
             model_dir,
             program: program.into(),

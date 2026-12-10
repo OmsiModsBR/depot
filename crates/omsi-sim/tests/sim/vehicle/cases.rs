@@ -33,7 +33,8 @@ pub(crate) fn coupling_test_type(boogies: Option<f32>) -> Arc<VehicleType> {
                 })
                 .to_vec(),
             ..Default::default()
-        },
+        }
+        .into(),
         model: Model::default(),
         model_dir: PathBuf::new(),
         program: Program::default().into(),
