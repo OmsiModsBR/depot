@@ -29,21 +29,22 @@ impl Status {
     }
 }
 
-/// A card: a panel with a letter-spaced title and an optional note at its right.
+/// A card: a panel with its title and an optional note at its right.
 pub fn card(ui: &mut Ui, r: Rect, title: &str, note: Option<&str>) {
     ui.solid(r);
     ui.p()
         .rounded(r, omsi_ui::theme::RADIUS, omsi_ui::theme::surface(PANEL));
     ui.p().rounded_border(r, omsi_ui::theme::RADIUS, 1.0, LINE);
-    spaced_by(
+    let room = r.w - 34.0 - note.map_or(0.0, |n| ui.width(n, 12.0 * TEXT_SCALE, Weight::Regular) + 16.0);
+    let s = fit_title(ui, title, CARD_TITLE_PX, CARD_TITLE_WEIGHT, room);
+    line(
         ui,
-        &omsi_ui::tr(title).to_uppercase(),
+        &s,
         r.x + 17.0,
         r.y + 22.0,
         CARD_TITLE_PX,
-        Weight::Bold,
+        CARD_TITLE_WEIGHT,
         CARD_TITLE,
-        CARD_TITLE_EM,
     );
     if let Some(n) = note {
         right(
@@ -58,57 +59,68 @@ pub fn card(ui: &mut Ui, r: Rect, title: &str, note: Option<&str>) {
     }
 }
 
-/// A card's title: small capitals, letter-spaced, a little softer than the text.
-const CARD_TITLE_PX: f32 = 12.5;
-const CARD_TITLE_EM: f32 = 0.08;
+/// A card's title: in the case it is written in, as Windows 11's cards name themselves (no
+/// capitals, no space between the letters), a little softer than the text.
+const CARD_TITLE_PX: f32 = 14.0;
+const CARD_TITLE_WEIGHT: Weight = Weight::Bold;
 const CARD_TITLE: Color = Color::hex(0xe6e8ec);
 
-/// A card's title, letter-spaced as `card` draws it, at the top of `r` (the panel less its
-/// padding, as `omsi_ui`'s `Ui::heading` takes it); returns the rest of `r` under it.
+/// How wide a card's title is drawn (translated, whole): what stands after it, such as the
+/// dot of a changed option, is placed by it.
+pub fn card_title_width(ui: &mut Ui, title: &str) -> f32 {
+    ui.width(&omsi_ui::tr(title), CARD_TITLE_PX, CARD_TITLE_WEIGHT)
+}
+
+/// A card's title, as `card` draws it, at the top of `r` (the panel less its padding, as
+/// `omsi_ui`'s `Ui::heading` takes it); returns the rest of `r` under it.
 pub fn heading(ui: &mut Ui, r: Rect, title: &str) -> Rect {
-    let px = CARD_TITLE_PX;
-    let s = fit_spaced(ui, title, px, r.w - 1.0);
-    spaced_by(
+    let s = fit_title(ui, title, CARD_TITLE_PX, CARD_TITLE_WEIGHT, r.w - 1.0);
+    line(
         ui,
         &s,
         r.x + 1.0,
         r.y + 9.0,
-        px,
-        Weight::Bold,
+        CARD_TITLE_PX,
+        CARD_TITLE_WEIGHT,
         CARD_TITLE,
-        CARD_TITLE_EM,
     );
     Rect::new(r.x, r.y + 26.0, r.w, (r.h - 26.0).max(0.0))
 }
 
-/// The title of a part further down a card (as the concept's "AUTHOR'S DESCRIPTION"):
-/// smaller, quieter, letter-spaced, at the top of `r`.
+/// The title of a part further down a card (as the concept's "Author's description"):
+/// smaller and quieter, at the top of `r`.
 pub fn subheading(ui: &mut Ui, r: Rect, title: &str) {
-    let px = 12.0 * TEXT_SCALE;
-    let s = fit_spaced(ui, title, px, r.w - 1.0);
-    spaced(ui, &s, r.x + 1.0, r.y + 12.0, px, Weight::Bold, MUTED);
+    let px = 12.5 * TEXT_SCALE;
+    let s = fit_title(ui, title, px, Weight::Medium, r.w - 1.0);
+    line(ui, &s, r.x + 1.0, r.y + 12.0, px, Weight::Medium, MUTED);
 }
 
-/// `title` translated, in capitals and cut with an ellipsis so that `spaced` draws it in `room`
-/// points at `px` (a card's title may be a name: a device's, a line's).
-fn fit_spaced(ui: &mut Ui, title: &str, px: f32, room: f32) -> String {
-    let full = omsi_ui::tr(title).to_uppercase();
-    let width = |ui: &mut Ui, s: &str| {
-        let gap = px * 0.14;
-        let mut buf = [0u8; 4];
-        let w: f32 = s
-            .chars()
-            .map(|ch| ui.width(ch.encode_utf8(&mut buf), px, Weight::Bold) + gap)
-            .sum();
-        (w - gap).max(0.0)
-    };
+/// `title` translated and cut with an ellipsis so that it fits `room` points at `px` and
+/// `weight` (a card's title may be a name: a device's, a line's).
+fn fit_title(ui: &mut Ui, title: &str, px: f32, weight: Weight, room: f32) -> String {
+    let full = omsi_ui::tr(title).into_owned();
     let mut n = full.chars().count();
     let mut out = full.clone();
-    while n > 1 && width(ui, &out) > room {
+    while n > 1 && ui.width(&out, px, weight) > room {
         n -= 1;
         out = shorten(&full, n);
     }
     out
+}
+
+/// One line of text as it is (`px` already scaled), left-aligned at `x` and centred on the
+/// line `cy`; returns its width.
+pub fn line(ui: &mut Ui, s: &str, x: f32, cy: f32, px: f32, weight: Weight, c: Color) -> f32 {
+    let w = ui.width(s, px, weight);
+    ui.text_in(
+        s,
+        Rect::new(x, cy - px, w + 2.0, px * 2.0),
+        px,
+        weight,
+        c,
+        Align::Left,
+    );
+    w
 }
 
 /// Text left-aligned at `x`, centred on the line `cy`; returns its width.
@@ -124,43 +136,6 @@ pub fn text(ui: &mut Ui, s: &str, x: f32, cy: f32, px: f32, weight: Weight, c: C
         Align::Left,
     );
     w
-}
-
-/// Text letter-spaced (as the concept's card titles and headings), left-aligned at `x` and
-/// centred on the line `cy`, `px` already scaled; returns its width.
-pub fn spaced(ui: &mut Ui, s: &str, x: f32, cy: f32, px: f32, weight: Weight, c: Color) -> f32 {
-    spaced_by(ui, s, x, cy, px, weight, c, 0.14)
-}
-
-/// `spaced` with `em` of `px` between the letters.
-#[allow(clippy::too_many_arguments)]
-pub fn spaced_by(
-    ui: &mut Ui,
-    s: &str,
-    x: f32,
-    cy: f32,
-    px: f32,
-    weight: Weight,
-    c: Color,
-    em: f32,
-) -> f32 {
-    let gap = px * em;
-    let mut at = x;
-    let mut buf = [0u8; 4];
-    for ch in s.chars() {
-        let g = ch.encode_utf8(&mut buf);
-        let w = ui.width(g, px, weight);
-        ui.text_in(
-            g,
-            Rect::new(at, cy - px, w + 2.0, px * 2.0),
-            px,
-            weight,
-            c,
-            Align::Left,
-        );
-        at += w + gap;
-    }
-    (at - x - gap).max(0.0)
 }
 
 /// Text ending at `x`.
