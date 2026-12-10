@@ -1282,8 +1282,10 @@ impl Ui {
             text_c,
             Align::Left,
         );
-        // (a tooltip the caller gives after this one replaces it)
-        if self.auto_tips && !label.is_empty() {
+        // (the label in a tooltip only when the button is too narrow to show it whole: a
+        // tooltip that repeats what the button already says is noise; a tooltip the caller
+        // gives after this one replaces it)
+        if self.auto_tips && !label.is_empty() && tw + iw > rr.w - 8.0 {
             self.tooltip(r, label);
         }
         clicked
@@ -3126,14 +3128,14 @@ mod tests {
     #[test]
     fn a_launcher_button_names_itself_in_a_tooltip() {
         let r = Rect::new(10.0, 10.0, 80.0, 30.0);
-        let rest = |auto: bool, own: Option<&str>, secs: f32| {
+        let rest = |auto: bool, label: &str, own: Option<&str>, secs: f32| {
             let mut ui = Ui::new();
             ui.auto_tips = auto;
             let mut tip = None;
             for _ in 0..(secs / 0.05) as usize {
                 ui.begin(Vec2::new(400.0, 300.0), 1.0, 0.05);
                 ui.input.mouse = Vec2::new(40.0, 20.0);
-                ui.button("b", r, "Save", None, ButtonKind::Normal);
+                ui.button("b", r, label, None, ButtonKind::Normal);
                 if let Some(t) = own {
                     ui.tooltip(r, t);
                 }
@@ -3141,13 +3143,16 @@ mod tests {
             }
             tip
         };
-        assert_eq!(rest(true, None, 0.5), None);
-        assert_eq!(rest(true, None, 1.2).as_deref(), Some("Save"));
+        // (a label the button shows whole is not repeated in a tooltip; a cut one is)
+        let long = "Save every folder of the list";
+        assert_eq!(rest(true, "Save", None, 1.2), None);
+        assert_eq!(rest(true, long, None, 0.5), None);
+        assert_eq!(rest(true, long, None, 1.2).as_deref(), Some(long));
         assert_eq!(
-            rest(true, Some("Save the folders"), 1.2).as_deref(),
+            rest(true, "Save", Some("Save the folders"), 1.2).as_deref(),
             Some("Save the folders")
         );
-        assert_eq!(rest(false, None, 1.2), None);
+        assert_eq!(rest(false, long, None, 1.2), None);
     }
 
     /// A tooltip a caller gives waits the same second in the game, where buttons do not name
