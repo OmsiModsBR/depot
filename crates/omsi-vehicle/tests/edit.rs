@@ -258,6 +258,7 @@ fn a_camera_s_values_are_keys_of_their_own() {
     assert!(extra.set(&mut changed, &[1.0]).is_err());
     assert!(fov.set(&mut changed, &[180.0]).is_err());
     assert!(fov.set(&mut changed, &[0.0]).is_err());
+    assert!(fov.set(&mut changed, &[1.0]).is_err());
     assert_eq!(changed, def);
     fov.set(&mut changed, &[35.0]).unwrap();
     assert_eq!(changed.cameras_reflexion[1].fov, 35.0);
