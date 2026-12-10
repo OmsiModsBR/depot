@@ -1,6 +1,6 @@
 //! The virtual machine.
 
-use crate::{compile::Program, BlockId, NameId, Op, SysVar};
+use crate::{compile::Program, BlockId, NameId, Op, StrVarId, SysVar, VarId};
 
 /// The 8-slot float stack, the register file (ten cells, `l0`…`l9` / `s0`…`s9`, like the
 /// original's `TCache`) and the 8-slot string stack.
@@ -154,6 +154,20 @@ pub struct MacroRun {
     pub depth: u8,
 }
 
+/// A place in a program: instruction `op` of block `block` (see `Program::place`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Spot {
+    pub block: BlockId,
+    pub op: u32,
+}
+
+impl Spot {
+    const NONE: Spot = Spot {
+        block: BlockId::MAX,
+        op: u32::MAX,
+    };
+}
+
 /// The most macro runs a trace keeps until they are taken (a trace nobody takes stays
 /// small); those that come after are counted only.
 pub const MACRO_TRACE_MOST: usize = 8192;
@@ -168,6 +182,11 @@ pub struct Trace {
     macros_lost: u32,
     /// How many times the `{frame}` (or `{frame_ai}`) blocks ran since last taken.
     frames: u32,
+    /// For each numeric variable, the instruction that last stored into it while the trace
+    /// was kept ([`Spot::NONE`]: none did).
+    writers: Vec<Spot>,
+    /// The same for each string variable.
+    str_writers: Vec<Spot>,
 }
 
 impl Trace {
@@ -196,6 +215,44 @@ impl Trace {
             std::mem::take(&mut self.macros_lost),
             std::mem::take(&mut self.frames),
         )
+    }
+
+    /// The instruction that last stored into the numeric variable `var` while the trace
+    /// was kept (none: no script did since).
+    pub fn writer(&self, var: VarId) -> Option<Spot> {
+        self.writers
+            .get(var as usize)
+            .copied()
+            .filter(|s| *s != Spot::NONE)
+    }
+
+    /// The same for the string variable `var`.
+    pub fn str_writer(&self, var: StrVarId) -> Option<Spot> {
+        self.str_writers
+            .get(var as usize)
+            .copied()
+            .filter(|s| *s != Spot::NONE)
+    }
+
+    /// Forget who wrote what (the program was exchanged: its places are another's).
+    pub fn forget_writers(&mut self) {
+        self.writers.clear();
+        self.str_writers.clear();
+    }
+
+    /// Note `op`, instruction `at` of `block`, when it stores into a variable.
+    #[inline]
+    fn wrote(&mut self, op: &Op, block: BlockId, at: u32) {
+        let (list, id) = match op {
+            Op::Store(id) => (&mut self.writers, *id),
+            Op::StoreStr(id) => (&mut self.str_writers, *id),
+            _ => return,
+        };
+        let i = id as usize;
+        if i >= list.len() {
+            list.resize(i + 1, Spot::NONE);
+        }
+        list[i] = Spot { block, op: at };
     }
 
     fn macro_ran(&mut self, block: BlockId, depth: u32) {
@@ -432,7 +489,14 @@ impl Vm {
                     }
                 }
                 Op::Jump(t) => pc = *t as usize,
-                other => exec_op(&mut self.stacks, other, p, state, host),
+                other => {
+                    if TRACE {
+                        if let Some(t) = self.trace.as_mut() {
+                            t.wrote(other, block, (pc - 1) as u32);
+                        }
+                    }
+                    exec_op(&mut self.stacks, other, p, state, host)
+                }
             }
         }
         self.depth -= 1;
@@ -913,6 +977,71 @@ mod tests {
         traced.run_frame(&p, &mut b, &mut NullHost);
         assert!(traced.traced().is_none());
         assert!(plain.traced().is_none());
+    }
+
+    /// A traced machine says which instruction last wrote each variable, and the program
+    /// says the file, the line and the block it was written in.
+    #[test]
+    fn a_trace_says_where_a_variable_was_written() {
+        let src = "{frame}\n(M.L.set_b)\n1 (S.L.a)\n\n(L.L.a) 1 +\n  (S.L.result)\n\"x\" (S.$.label)\n{end}\n{macro:set_b}\n' a comment\n2 (S.L.b) 3 (S.L.a)\n{end}\n";
+        let dir = std::env::temp_dir().join(format!("omsi_script_writer_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("t.osc"), src).unwrap();
+        std::fs::write(dir.join("v.txt"), "a\nb\nresult\n").unwrap();
+        std::fs::write(dir.join("s.txt"), "label\n").unwrap();
+        let p = compile(&CompileInput {
+            varlists: vec![dir.join("v.txt")],
+            stringvarlists: vec![dir.join("s.txt")],
+            scripts: vec![dir.join("t.osc")],
+            ..Default::default()
+        });
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let mut vm = Vm::new();
+        let mut st = State::new(&p);
+        vm.run_frame(&p, &mut st, &mut NullHost);
+        assert!(vm.traced().is_none());
+        vm.trace(true);
+        vm.run_frame(&p, &mut st, &mut NullHost);
+        let t = vm.traced().unwrap();
+        let place = |s: Spot| {
+            let (file, line, block) = p.place(s.block, s.op).unwrap();
+            let file = file.file_name().unwrap().to_string_lossy().to_string();
+            (file, line, block.to_string())
+        };
+        let w = |name: &str| place(t.writer(p.var(name).unwrap()).unwrap());
+        // (the frame's own store comes after the macro's: the frame's line is the last)
+        assert_eq!(w("a"), ("t.osc".into(), 3, "frame".into()));
+        assert_eq!(w("b"), ("t.osc".into(), 11, "set_b".into()));
+        // (a store on the line after the one its value was made on)
+        assert_eq!(w("result"), ("t.osc".into(), 6, "frame".into()));
+        let label = t.str_writer(p.str_var("label").unwrap()).unwrap();
+        assert_eq!(place(label), ("t.osc".into(), 7, "frame".into()));
+        // (a place the program does not have)
+        assert_eq!(p.place(99, 0), None);
+        vm.traced_mut().unwrap().forget_writers();
+        assert_eq!(vm.traced().unwrap().writer(p.var("a").unwrap()), None);
+        // (the trace switched off and on again starts with no writer)
+        vm.run_frame(&p, &mut st, &mut NullHost);
+        vm.trace(false);
+        vm.trace(true);
+        assert_eq!(vm.traced().unwrap().writer(p.var("b").unwrap()), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The lines of a block's instructions, with lines that give none in between.
+    #[test]
+    fn a_block_knows_the_line_of_each_instruction() {
+        let p = prog("{init}\n1 (S.L.a)\n' nothing\n\n{if}\n2\n(S.L.b)\n{endif}\n{end}\n");
+        let b = &p.blocks[p.init[0] as usize];
+        let lines: Vec<usize> = (0..b.ops.len() as u32).map(|op| b.line_of(op)).collect();
+        // 1, store a (line 2); {if} (line 5); 2 (line 6); store b (line 7)
+        assert_eq!(lines, [2, 2, 5, 6, 7]);
+        // (a block built by hand has no table: its own line)
+        let hand = crate::compile::Block {
+            line: 9,
+            ..Default::default()
+        };
+        assert_eq!(hand.line_of(0), 9);
     }
 
     /// A trace nobody takes stays bounded: the runs past the most kept are counted only.

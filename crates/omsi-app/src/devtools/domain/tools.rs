@@ -274,11 +274,20 @@ impl DevTools {
         }
     }
 
-    /// The vehicle whose triggers are wanted now: the chosen one, while the panel is open
-    /// on the Events page or a run record is written. None otherwise: no trace is kept.
+    /// Whether the chosen vehicle's triggers and macros are wanted: the panel is open on
+    /// the Events page, or a run record is written.
+    pub fn wants_events(&self) -> bool {
+        (self.panel && self.tab == Tab::Events) || self.recording.is_some()
+    }
+
+    /// The object whose scripts are wanted traced now: the chosen vehicle while its
+    /// triggers and macros are wanted ([`DevTools::wants_events`]), and the chosen object,
+    /// scenery too, while the panel shows its variables (where each was last written). None
+    /// otherwise: no trace is kept.
     pub fn wants_trace(&self) -> Option<Target> {
-        let wanted = (self.panel && self.tab == Tab::Events) || self.recording.is_some();
-        (wanted && !matches!(self.target, Target::Scenery(_))).then_some(self.target)
+        let vehicle = !matches!(self.target, Target::Scenery(_));
+        let writers = self.panel && matches!(self.tab, Tab::Variables | Tab::Text);
+        ((self.wants_events() && vehicle) || writers).then_some(self.target)
     }
 
     /// The game took `asked` (each trigger with whether its block ran and the macros it
@@ -534,6 +543,8 @@ impl DevTools {
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
                 strings: self.sample.strings.clone(),
+                written_at: self.sample.written_at.clone(),
+                str_written_at: self.sample.str_written_at.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
                 world: self.world.as_ref().map(world_lines),
                 perf: self.perf.shown.as_ref().map(perf_lines),
@@ -623,6 +634,10 @@ pub struct PanelFrame {
     /// Per value: its variable is pinned to the top of the list.
     pub pinned: Vec<bool>,
     pub strings: Vec<(String, String)>,
+    /// Per value: where a script last wrote it (`cockpit.osc:120`), when that is known.
+    pub written_at: Vec<Option<Arc<str>>>,
+    /// Per string: the same.
+    pub str_written_at: Vec<Option<Arc<str>>>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<PhysicsLine>>,
     /// The World page's lines; none when the chosen object is not there.

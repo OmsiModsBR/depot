@@ -194,6 +194,11 @@ impl App {
         let Some(traced) = tools.traced else {
             return;
         };
+        if let Target::Scenery(key) = traced {
+            // (a scenery object is traced for who wrote its variables: its macros go)
+            self.dev_drop_scenery_macros(key);
+            return;
+        }
         let asked = self.dev_take_triggers(traced);
         let frame_macros = self.dev_take_frame_macros(traced);
         let title = tools.title();
@@ -207,6 +212,12 @@ impl App {
                 })
                 .collect();
             let _ = recording.triggers(traced, &title, frame, self.clock.run_time, &ran);
+        }
+        if !tools.wants_events() {
+            // (the vehicle is traced for who wrote its variables: what it noted of its
+            // triggers and macros goes, and the Events page starts empty when it opens)
+            tools.events.clear();
+            return;
         }
         tools.triggers_taken(frame, self.clock.run_time, asked);
         if let Some((names, frames)) = frame_macros {
@@ -309,12 +320,15 @@ impl App {
             return;
         }
         let mut refused = None;
+        let mut reloaded = false;
         tools.begin_frame(frame, |target, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
                 Ok(types) => {
                     log::info!(
                         "developer mode: scripts compiled again for {types} vehicle type(s)"
                     );
+                    // (the places of the scripts before are not those of the new ones)
+                    reloaded = true;
                     Outcome::Applied
                 }
                 Err(why) => {
@@ -327,6 +341,12 @@ impl App {
         });
         if let Some(why) = refused {
             tools.command_refused(&Command::ReloadScripts, &why);
+        }
+        if reloaded {
+            if let Some(traced) = tools.traced {
+                self.dev_forget_writers(traced);
+            }
+            tools.sample.forget_writers();
         }
         self.devtools = Some(tools);
     }

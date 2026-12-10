@@ -26,6 +26,32 @@ pub struct Block {
     pub ops: Vec<Op>,
     pub file: PathBuf,
     pub line: usize,
+    /// Where the instructions were written: `(first instruction, line)`, one entry per
+    /// line of the file that gave the block instructions, in order. The instructions from
+    /// one entry's up to the next one's come from its line.
+    pub lines: Vec<(u32, u32)>,
+}
+
+impl Block {
+    /// The line of the block's file that instruction `op` was compiled from (the block's
+    /// own line when the block has no table, as one built by hand).
+    pub fn line_of(&self, op: u32) -> usize {
+        match self.lines.partition_point(|&(first, _)| first <= op) {
+            0 => self.line,
+            k => self.lines[k - 1].1 as usize,
+        }
+    }
+
+    /// The instructions compiled from here on come from line `line`.
+    fn at_line(&mut self, line: usize) {
+        let (op, line) = (self.ops.len() as u32, line as u32);
+        match self.lines.last_mut() {
+            Some(&mut (_, l)) if l == line => {}
+            // (no instruction came from the line before: it is this one's entry now)
+            Some(last) if last.0 == op => last.1 = line,
+            _ => self.lines.push((op, line)),
+        }
+    }
 }
 
 /// Calls of one macro, in one script file, that come after every definition of it.
@@ -152,6 +178,13 @@ impl Program {
         self.str_var_names.push(name.trim().to_string());
         self.str_var_index.insert(key, id);
         id
+    }
+
+    /// Where instruction `op` of block `block` was written: the block's file, the line, and
+    /// the block's name. None for a place the program does not have.
+    pub fn place(&self, block: BlockId, op: u32) -> Option<(&Path, usize, &str)> {
+        let b = self.blocks.get(block as usize)?;
+        ((op as usize) < b.ops.len()).then(|| (b.file.as_path(), b.line_of(op), b.name.as_str()))
     }
 
     /// Whether any block of the program stores into `var`.
@@ -690,6 +723,11 @@ impl<'a> Compiler<'a> {
         }
         for (line_no, toks) in lines {
             for t in toks {
+                // (each instruction's line, for the developer tools to say where a value
+                // was written)
+                if let Some((_, block, _)) = cur.as_mut() {
+                    block.at_line(line_no);
+                }
                 match t {
                     Tok::Brace(b) => {
                         let bl = b.to_ascii_lowercase();
