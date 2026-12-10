@@ -44,7 +44,7 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has seven pages:
+click closes it. The panel has eight pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -268,7 +268,11 @@ frame drawn.
 - **Look through it**, at the head of a camera, puts the game's view at that camera: the
   driver's view at a driver's camera, as the camera keys would choose it, or the
   passengers' view at a passenger camera. Only the view changes; it is no command and does
-  not mark the run.
+  not mark the run. From the outside view it moves the view into the vehicle, as the camera
+  keys do; on foot it is refused (the panel's status line says so), since the walk keeps
+  the camera. The way back from the schedule's or the ticket desk's view is kept, as the
+  camera keys keep it, and nothing puts the earlier camera back by itself: the camera keys
+  do.
 - The schedule and ticket desk views (`[view_schedule]`, `[view_ticketselling]`) are
   driver's cameras and are listed among them; a coupled part's cameras are its own file's
   and are not listed.

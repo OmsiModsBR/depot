@@ -300,6 +300,13 @@ impl App {
     /// through it"): the driver's view at that camera, or the passengers' view at it, as
     /// the camera keys would choose it. Only the view changes, not the simulation.
     pub(in crate::devtools) fn dev_go_to_camera(&mut self, list: CameraList, i: usize) {
+        // (on foot the walk owns the camera and would take the view back the next frame)
+        if self.on_foot.is_some() {
+            if let Some(t) = self.devtools.as_mut() {
+                t.command_note = Some("Not on foot: back in the vehicle first".into());
+            }
+            return;
+        }
         let Some(p) = self.player.as_mut() else {
             return;
         };
@@ -308,8 +315,9 @@ impl App {
             CameraList::Driver if i < def.cameras_driver.len() => {
                 // (the choice counts from the standard camera)
                 let n = def.cameras_driver.len();
+                // (the way back of the schedule's or the ticket desk's view is kept, as the
+                // camera keys keep it)
                 p.cam_choice.0 = (i + n - def.camera_std % n) % n;
-                p.cam_before_special = None;
                 self.view = "driver".into();
             }
             CameraList::Pax if i < def.cameras_pax.len() => {
