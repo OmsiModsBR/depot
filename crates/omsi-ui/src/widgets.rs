@@ -16,6 +16,34 @@ use hashbrown::HashMap;
 
 pub type Id = u64;
 
+/// How many widths of its box a cut text may be too long for it to slide (past that, its
+/// whole shows in a tooltip, quicker to read).
+const SLIDE_MOST: f32 = 1.5;
+
+/// How far left a cut text `over` points too wide has slid after the mouse rested on it for
+/// `t` seconds: still for a moment, then to its end at a reading pace, a rest there, and back
+/// twice as fast; again and again while the mouse stays.
+pub fn slide_offset(t: f32, over: f32) -> f32 {
+    const WAIT: f32 = 0.6;
+    const SPEED: f32 = 40.0;
+    const REST: f32 = 1.2;
+    if over <= 0.0 {
+        return 0.0;
+    }
+    let go = over / SPEED;
+    let back = go * 0.5;
+    let p = t.max(0.0) % (WAIT + go + REST + back);
+    if p < WAIT {
+        0.0
+    } else if p < WAIT + go {
+        (p - WAIT) * SPEED
+    } else if p < WAIT + go + REST {
+        over
+    } else {
+        (over - (p - WAIT - go - REST) * SPEED * 2.0).max(0.0)
+    }
+}
+
 pub fn id_of(s: &str) -> Id {
     // FNV-1a
     let mut h: u64 = 0xcbf29ce484222325;
@@ -826,13 +854,37 @@ impl Ui {
         align: Align,
     ) -> f32 {
         let cut = self.fonts.width_as_is(&crate::tr(text), px, weight) > r.w + 0.5;
-        let drawn = self.text_in(text, r, px, weight, c, align);
         if cut {
-            // (an interface label shows in the tooltip as it is cut in its box: translated)
+            // (an interface label slides as it is cut in its box: translated)
             let whole = crate::tr(text).into_owned();
+            if self.slide_cut(&whole, r, px, weight, c) {
+                return r.w;
+            }
             self.tooltip_whole(r, &whole);
         }
-        drawn
+        self.text_in(text, r, px, weight, c, align)
+    }
+
+    /// A cut text under the mouse slides to show the rest of it, as Windows 11's media and
+    /// file names do: it waits a moment, moves left to its end, rests there and comes back.
+    /// Drawn whole, clipped to `r`; false (nothing drawn) when the mouse is not on it, motion
+    /// is off, or the text is so much longer than its box that sliding would take too long to
+    /// read (more than `SLIDE_MOST` boxes): the caller cuts it with an ellipsis and a tooltip.
+    fn slide_cut(&mut self, whole: &str, r: Rect, px: f32, weight: Weight, c: Color) -> bool {
+        let over = (self.fonts.width_as_is(whole, px, weight) - r.w).max(0.0);
+        let on = crate::theme::motion() && over <= r.w * SLIDE_MOST && self.hover(r);
+        let id = id_of(&format!("slide:{whole}:{}:{}", r.x as i32, r.y as i32));
+        let t = self.hovered_for(id, on);
+        if !on {
+            return false;
+        }
+        let dx = slide_offset(t, over);
+        let base = r.center().y + self.fonts.cap_height(px, weight) * 0.5;
+        self.push_clip(r, 0.0);
+        self.text_as_is(whole, Vec2::new(r.x - dx, base), px, weight, c, Align::Left);
+        self.pop_clip();
+        self.moving = true;
+        true
     }
 
     /// A text that is not the interface's own, as it is, left in `r` and vertically centred,
@@ -840,6 +892,9 @@ impl Ui {
     pub fn text_in_as_is(&mut self, text: &str, r: Rect, px: f32, weight: Weight, c: Color) {
         let shown = self.cut_as_is(text, r.w, px, weight);
         if shown != text {
+            if self.slide_cut(text, r, px, weight, c) {
+                return;
+            }
             self.tooltip_whole(r, text);
         }
         let base = r.center().y + self.fonts.cap_height(px, weight) * 0.5;
