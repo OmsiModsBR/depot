@@ -2473,10 +2473,9 @@ impl World {
                 || animated
                 || sco.sound.is_some()
             {
-                Some(Arc::new(omsi_sim::scenery::compile_scenery(
-                    &self.root,
-                    &sco.scripts,
-                )))
+                Some(omsi_sim::ProgramSlot::from(
+                    omsi_sim::scenery::compile_scenery(&self.root, &sco.scripts),
+                ))
             } else {
                 None
             };
@@ -5516,7 +5515,7 @@ impl World {
                     if o.lamp.is_some() || (o.ot.dynamic_textures.is_empty() && !freetex) {
                         continue;
                     }
-                    if let Some(program) = o.ot.program.clone() {
+                    if let Some(program) = o.ot.program.as_ref().map(|p| p.clone()) {
                         o.script = Some(omsi_sim::scenery::SceneryInstance::new(
                             program,
                             &o.ot.mesh_defs(),
@@ -7011,7 +7010,7 @@ impl World {
                         overrides.iter().any(|o| !o.item && o.freetex.is_some())
                     });
                     let mut object_script = if needs_own_script {
-                        let program = ot.program.clone().or_else(|| {
+                        let program = ot.program.as_ref().map(|p| p.clone()).or_else(|| {
                             (has_pages || (has_freetex && !script_strings.is_empty()))
                                 .then(|| Arc::new(omsi_script::Program::default()))
                         });

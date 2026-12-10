@@ -221,6 +221,54 @@ pub fn reload_scripts(
     Ok(types.len())
 }
 
+/// A scenery object type's program as the script reload exchanges it: the program in use
+/// before and the one compiled again from the same files.
+pub type ProgramSwap = (Arc<omsi_script::Program>, Arc<omsi_script::Program>);
+
+/// Compile the scripts of the scenery object types `types` (each its program's slot and its
+/// `.sco`'s script files) again from their files, the builtin variables from the game
+/// folder `root`. Nothing is changed yet: every type's new program is compiled and checked
+/// ([`omsi_sim::program_fits`]) first, and one that does not fit refuses them all. Per
+/// type, the program in use and its successor, for [`give_new_program`] and then
+/// [`omsi_sim::ProgramSlot::replace`].
+pub fn recompile_scenery(
+    types: &[(&omsi_sim::ProgramSlot, &omsi_scenery::sco::ScriptSet)],
+    root: &std::path::Path,
+) -> Result<Vec<ProgramSwap>, String> {
+    let mut swaps = Vec::with_capacity(types.len());
+    for (slot, scripts) in types {
+        let old = omsi_sim::ProgramSlot::clone(slot);
+        let new = omsi_sim::program_fits(
+            &old,
+            omsi_sim::scenery::compile_scenery_quietly(root, scripts),
+        )
+        .map_err(|e| e.to_string())?;
+        swaps.push((old, Arc::new(new)));
+    }
+    Ok(swaps)
+}
+
+/// Give the scenery object `o` the new program when it runs one of the programs `swaps`
+/// takes the place of. It keeps its variables' values (the variables are the same ones),
+/// and no `{init}` runs again. Whether it was one of them.
+pub fn give_new_program(o: &mut omsi_sim::scenery::SceneryInstance, swaps: &[ProgramSwap]) -> bool {
+    match swaps.iter().find(|(old, _)| Arc::ptr_eq(old, &o.program)) {
+        Some((_, new)) => {
+            o.program = new.clone();
+            true
+        }
+        None => false,
+    }
+}
+
+/// Whether two `.sco` paths name one file (the content's names come in either case).
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a == b
+        || a.to_string_lossy()
+            .replace('\\', "/")
+            .eq_ignore_ascii_case(&b.to_string_lossy().replace('\\', "/"))
+}
+
 impl App {
     /// Apply `command` to the object `target`. The game calls it at one point only, the
     /// start of a frame, before the input and the scripts of that frame.
@@ -468,20 +516,94 @@ impl App {
     /// its coupled parts' files, whole or not at all ([`reload_scripts`]). The vehicles keep
     /// their variables' values; no `{init}` runs again. Called at the start of a frame
     /// only. How many types changed.
+    ///
+    /// A scenery object's: see [`App::dev_reload_scenery`]. What was reloaded, for the log.
     pub(in crate::devtools) fn dev_reload_scripts(
         &mut self,
         target: Target,
-    ) -> Result<usize, String> {
+    ) -> Result<String, String> {
+        if let Target::Scenery(key) = target {
+            return self.dev_reload_scenery(key);
+        }
         let Some(v) = self.dev_vehicle(target) else {
-            return Err(match target {
-                Target::Scenery(_) => "only a vehicle's".to_string(),
-                _ => "the object is gone".to_string(),
-            });
+            return Err("the object is gone".to_string());
         };
         let mut paths = vec![v.ty.def.path.clone()];
         paths.extend(v.trailers.iter().map(|p| p.ty.def.path.clone()));
         let types = self.dev_types_of(&paths);
-        reload_scripts(&types, &self.args.root)
+        reload_scripts(&types, &self.args.root).map(|n| format!("{n} vehicle type(s)"))
+    }
+
+    /// Compile the scripts of the scenery object `key` again from their files and put them
+    /// in the running programs' place, for every loaded object of the same `.sco` file (the
+    /// scripted objects and the traffic lights' lamps alike) and for the type, so that an
+    /// object placed later runs them too. Whole or not at all ([`recompile_scenery`]). The
+    /// objects keep their variables' values; no `{init}` runs again. Called at the start of
+    /// a frame only. What was reloaded, for the log.
+    pub(in crate::devtools) fn dev_reload_scenery(&mut self, key: u64) -> Result<String, String> {
+        let Some(w) = self.world.as_ref() else {
+            return Err("the object is gone".to_string());
+        };
+        // (one lock at a time: the types first, then the objects)
+        let chosen = {
+            let scripted = w.scripted.lock();
+            let Some(o) = scripted.iter().find(|o| scenery_key(o.pos) == key) else {
+                return Err("the object is gone".to_string());
+            };
+            o.ty.clone()
+        };
+        if chosen.program.is_none() {
+            return Err("the object has no scripts of its own".to_string());
+        }
+        let path = chosen.sco.path.clone();
+        // every loaded type of the file: the one the object is of, and those the map's
+        // tiles keep to place objects from
+        let mut types: Vec<Arc<crate::world::scene::ObjectType>> = vec![chosen];
+        let known: Vec<Arc<crate::world::scene::ObjectType>> =
+            w.object_types.lock().values().flatten().cloned().collect();
+        let held: Vec<Arc<crate::world::scene::ObjectType>> =
+            w.scripted.lock().iter().map(|o| o.ty.clone()).collect();
+        for ty in known.into_iter().chain(held) {
+            if ty.program.is_some()
+                && same_file(&ty.sco.path, &path)
+                && !types.iter().any(|t| Arc::ptr_eq(t, &ty))
+            {
+                types.push(ty);
+            }
+        }
+        let slots: Vec<(&omsi_sim::ProgramSlot, &omsi_scenery::sco::ScriptSet)> = types
+            .iter()
+            .filter_map(|ty| ty.program.as_ref().map(|slot| (slot, &ty.sco.scripts)))
+            .collect();
+        let swaps = recompile_scenery(&slots, &self.args.root)?;
+        let mut objects = 0usize;
+        for o in w.scripted.lock().iter_mut() {
+            objects += usize::from(give_new_program(&mut o.inst, &swaps));
+        }
+        // (a lamp's script is shared by the copies of the lamp list: once each)
+        let lamps: Vec<Arc<parking_lot::Mutex<omsi_sim::scenery::SceneryInstance>>> = w
+            .light_objects
+            .lock()
+            .iter()
+            .filter_map(|l| l.script.clone())
+            .collect();
+        let mut seen: Vec<*const parking_lot::Mutex<omsi_sim::scenery::SceneryInstance>> =
+            Vec::new();
+        for lamp in lamps {
+            if seen.contains(&Arc::as_ptr(&lamp)) {
+                continue;
+            }
+            seen.push(Arc::as_ptr(&lamp));
+            objects += usize::from(give_new_program(&mut lamp.lock(), &swaps));
+        }
+        for ((slot, _), (_, new)) in slots.iter().zip(swaps) {
+            slot.replace(new);
+        }
+        Ok(format!(
+            "{} scenery object type(s) of {}, {objects} object(s)",
+            slots.len(),
+            file_name(&path)
+        ))
     }
 
     /// The objects the inspector can choose from now, ordered for its list.
@@ -571,7 +693,15 @@ impl App {
                 };
                 let program = &o.inst.program;
                 let reading = Reading {
-                    program: std::sync::Arc::as_ptr(program) as usize,
+                    // (the type's slot, as a vehicle's: the same after a script reload, whose
+                    // variables are the same ones)
+                    program: o
+                        .ty
+                        .program
+                        .as_ref()
+                        .map_or(std::sync::Arc::as_ptr(program) as usize, |slot| {
+                            slot as *const omsi_sim::ProgramSlot as usize
+                        }),
                     names: &program.var_names,
                     values: &o.inst.state.vars,
                     str_names: &program.str_var_names,

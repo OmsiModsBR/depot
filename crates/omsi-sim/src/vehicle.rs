@@ -42,8 +42,8 @@ pub use trailer::{
 };
 pub use trolley::Trolley;
 pub use vehicle_type::{
-    load_paint_schemes, PaintScheme, ProgramSlot, ScriptReloadError, SkinBone, VehicleMesh,
-    VehicleType,
+    load_paint_schemes, program_fits, PaintScheme, ProgramSlot, ScriptReloadError, SkinBone,
+    VehicleMesh, VehicleType,
 };
 pub use visuals::{fit_plane, onto_plane, SHADOW_LIFT};
 pub use weather::{relative_humidity, route_grip};

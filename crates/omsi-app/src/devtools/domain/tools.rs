@@ -345,14 +345,10 @@ impl DevTools {
         }
     }
 
-    /// The Reload button: the chosen vehicle's scripts are compiled again at the start of
-    /// the next frame. A scenery object's are not reloaded.
+    /// The Reload button: the chosen object's scripts, a vehicle's or a scenery object's,
+    /// are compiled again at the start of the next frame.
     pub fn ask_reload(&mut self) {
         if !self.panel {
-            return;
-        }
-        if matches!(self.target, Target::Scenery(_)) {
-            self.command_note = Some("reload scripts: only a vehicle's".to_string());
             return;
         }
         let command = Command::ReloadScripts;
