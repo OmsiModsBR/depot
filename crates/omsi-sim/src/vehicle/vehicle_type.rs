@@ -4,7 +4,7 @@ mod def_slot;
 mod paint_schemes;
 mod program_slot;
 
-pub use def_slot::DefSlot;
+pub use def_slot::{DefSlot, DEF_REPLACEMENTS_MOST};
 pub use paint_schemes::{load_paint_schemes, PaintScheme};
 pub use program_slot::ProgramSlot;
 

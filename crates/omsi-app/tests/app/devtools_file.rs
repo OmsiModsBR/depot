@@ -5,7 +5,7 @@ use omsi_devtools_proto::Command;
 use omsi_vehicle::Vehicle;
 use openomsi_game::testing::devtools::{
     command_text, file_view, revert_file_values, set_file_value, write_file, DevEvent, DevTools,
-    FileBase, FileView, Outcome, Pending, PhysicsView, Tab, Target,
+    FileBase, FileBases, FileView, Outcome, Pending, PhysicsView, Tab, Target,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -195,7 +195,10 @@ fn a_file_number_is_typed_and_sent_for_the_player_s_vehicle() {
     t.key(KeyCode::Enter, true);
     assert!(t.pending.is_empty());
     assert!(t.edit.is_some());
-    assert_eq!(t.command_note.as_deref(), Some("mass: out of range"));
+    assert_eq!(
+        t.command_note.as_deref(),
+        Some("mass: out of range (0.01 to 1000)")
+    );
 }
 
 /// A changed value reaches the running vehicle at once: its type's definition has it and
@@ -207,31 +210,31 @@ fn a_changed_value_reaches_the_running_vehicle_and_a_revert_puts_it_back() {
     let origin = v.rigid().unwrap().origin();
     let (heading, _, _) = v.rigid().unwrap().heading_pitch_bank();
     assert!((v.mass_kg() - 11200.0).abs() < 0.5);
-    let mut base = None;
-    set_file_value(&mut v, "mass", &[12.5], &mut base).unwrap();
+    let mut bases = FileBases::default();
+    set_file_value(&mut v, "mass", &[12.5], &mut bases).unwrap();
     assert_eq!(v.ty.def.mass, 12.5);
     assert!((v.mass_kg() - 12500.0).abs() < 0.5);
-    set_file_value(&mut v, "cog", &[0.0, -0.5, 0.92], &mut base).unwrap();
+    set_file_value(&mut v, "cog", &[0.0, -0.5, 0.92], &mut bases).unwrap();
     let rb = v.rigid().unwrap();
     assert!((rb.empty_cog().y - -0.5).abs() < 1e-6);
     // (the model origin and the heading stay where they were)
     assert!((rb.origin() - origin).length() < 1e-6);
     assert!((rb.heading_pitch_bank().0 - heading).abs() < 1e-6);
     // (the file as it was is kept, once)
-    let kept = base.clone().unwrap();
+    let kept = bases.of(&path).unwrap().clone();
     assert_eq!(kept.def.mass, 11.2);
-    let view = file_view(&v.ty.def, base.as_ref(), None);
+    let view = file_view(&v.ty.def, bases.of(&path), None);
     let FileView::Rows { changed, rows, .. } = &view else {
         panic!("{view:?}");
     };
     assert_eq!(*changed, 2);
     assert_eq!(rows[0].was, Some(11.2));
     // values the physics cannot take, or a key the file does not give, change nothing
-    assert!(set_file_value(&mut v, "mass", &[-1.0], &mut base).is_err());
-    assert!(set_file_value(&mut v, "boundingbox", &[1.0; 6], &mut base).is_err());
-    assert!(set_file_value(&mut v, "newachse 3 achse_feder", &[1.0], &mut base).is_err());
+    assert!(set_file_value(&mut v, "mass", &[-1.0], &mut bases).is_err());
+    assert!(set_file_value(&mut v, "boundingbox", &[1.0; 6], &mut bases).is_err());
+    assert!(set_file_value(&mut v, "newachse 3 achse_feder", &[1.0], &mut bases).is_err());
     assert_eq!(v.ty.def.mass, 12.5);
-    revert_file_values(&mut v, base.as_ref()).unwrap();
+    revert_file_values(&mut v, &bases).unwrap();
     assert_eq!(*v.ty.def, kept.def);
     assert!((v.mass_kg() - 11200.0).abs() < 0.5);
     assert!((v.rigid().unwrap().origin() - origin).length() < 1e-6);
@@ -245,10 +248,10 @@ fn a_save_writes_the_changed_lines_only_and_keeps_a_copy() {
     let (dir, path) = bus_folder("save");
     let store = dir.join("backups");
     let mut v = player_of(&path);
-    let mut base = None;
-    set_file_value(&mut v, "mass", &[12.5], &mut base).unwrap();
-    set_file_value(&mut v, "newachse 2 achse_feder", &[420000.0], &mut base).unwrap();
-    let (n, copy) = write_file(&v.ty.def, base.as_ref().unwrap(), &store, "stamp").unwrap();
+    let mut bases = FileBases::default();
+    set_file_value(&mut v, "mass", &[12.5], &mut bases).unwrap();
+    set_file_value(&mut v, "newachse 2 achse_feder", &[420000.0], &mut bases).unwrap();
+    let (n, copy) = write_file(&v.ty.def, bases.of(&path).unwrap(), &store, "stamp").unwrap();
     assert_eq!(n, 2);
     let want = BUS
         .replace("[mass]\r\n11.2", "[mass]\r\n12.5")
@@ -269,7 +272,7 @@ fn a_save_writes_the_changed_lines_only_and_keeps_a_copy() {
         path: path.clone(),
         def: (*v.ty.def).clone(),
     };
-    set_file_value(&mut v, "mass", &[13.0], &mut Some(saved.clone())).unwrap();
+    set_file_value(&mut v, "mass", &[13.0], &mut FileBases::default()).unwrap();
     let (_, second) = write_file(&v.ty.def, &saved, &store, "stamp").unwrap();
     assert_eq!(second, store.join("stamp-2").join("bus.bus"));
     assert_eq!(std::fs::read_to_string(&second).unwrap(), want);
@@ -283,7 +286,7 @@ fn a_file_changed_on_the_disk_is_not_written() {
     let (dir, path) = bus_folder("changed");
     let store = dir.join("backups");
     let mut v = player_of(&path);
-    let mut base = None;
+    let mut bases = FileBases::default();
     assert!(write_file(
         &v.ty.def,
         &FileBase {
@@ -294,10 +297,10 @@ fn a_file_changed_on_the_disk_is_not_written() {
         "s"
     )
     .is_err());
-    set_file_value(&mut v, "mass", &[12.5], &mut base).unwrap();
+    set_file_value(&mut v, "mass", &[12.5], &mut bases).unwrap();
     let edited = BUS.replace("0.11", "0.12");
     std::fs::write(&path, &edited).unwrap();
-    let why = write_file(&v.ty.def, base.as_ref().unwrap(), &store, "s").unwrap_err();
+    let why = write_file(&v.ty.def, bases.of(&path).unwrap(), &store, "s").unwrap_err();
     assert!(
         why.contains("not the one the vehicle was loaded from"),
         "{why}"
@@ -333,4 +336,92 @@ fn revert_is_sent_while_a_value_is_changed() {
     };
     t.command_done(&pending, Outcome::Applied, 7);
     assert_eq!(t.applied, 1);
+}
+
+/// Every vehicle of the type reads the changed definition: one more vehicle of the very
+/// type (an AI or placed copy that shares it) has the new number at once, and its body is
+/// made again from it as the player's is (the game does so for every holder of the type).
+#[test]
+fn another_vehicle_of_the_type_reads_the_change_and_its_body_follows() {
+    let (dir, path) = bus_folder("shared");
+    let mut v = player_of(&path);
+    let mut other = omsi_sim::VehicleInstance::new(
+        v.ty.clone(),
+        omsi_sim::VehicleHost::new(Default::default()),
+    );
+    other.teleport(glam::DVec3::new(300.0, 200.0, 5.0), 90.0);
+    other.enable_rigid_body();
+    let at = other.rigid().unwrap().origin();
+    let mut bases = FileBases::default();
+    set_file_value(&mut v, "mass", &[12.5], &mut bases).unwrap();
+    assert_eq!(other.ty.def.mass, 12.5);
+    assert!((other.mass_kg() - 11200.0).abs() < 0.5);
+    assert!(other.refit_bodies_of(&v.ty));
+    assert!((other.mass_kg() - 12500.0).abs() < 0.5);
+    assert!((other.rigid().unwrap().origin() - at).length() < 1e-6);
+    // (a vehicle of another type is not touched)
+    let (dir2, path2) = bus_folder("shared_other");
+    let mut third = player_of(&path2);
+    assert!(third.refit_bodies_of(&v.ty));
+    assert!((third.mass_kg() - 11200.0).abs() < 0.5);
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&dir2).unwrap();
+}
+
+/// The files changed are kept apart: a vehicle the player left with changes keeps its own
+/// file as it was, for its Revert and Save, while another vehicle's file is changed.
+#[test]
+fn each_vehicle_file_keeps_its_own_values_as_they_were() {
+    let (dir_a, path_a) = bus_folder("bases_a");
+    let (dir_b, path_b) = bus_folder("bases_b");
+    let mut a = player_of(&path_a);
+    let mut b = player_of(&path_b);
+    let mut bases = FileBases::default();
+    set_file_value(&mut a, "mass", &[12.5], &mut bases).unwrap();
+    set_file_value(&mut b, "mass", &[9.0], &mut bases).unwrap();
+    set_file_value(&mut a, "mass", &[13.0], &mut bases).unwrap();
+    assert_eq!(bases.of(&path_a).unwrap().def.mass, 11.2);
+    assert_eq!(bases.of(&path_b).unwrap().def.mass, 11.2);
+    let FileView::Rows { changed, .. } = file_view(&a.ty.def, bases.of(&path_a), None) else {
+        panic!();
+    };
+    assert_eq!(changed, 1);
+    revert_file_values(&mut a, &bases).unwrap();
+    assert_eq!(a.ty.def.mass, 11.2);
+    assert_eq!(b.ty.def.mass, 9.0);
+    // (nothing changed: nothing to put back)
+    assert!(revert_file_values(&mut a, &bases).is_err());
+    let store = dir_b.join("backups");
+    write_file(&b.ty.def, bases.of(&path_b).unwrap(), &store, "s").unwrap();
+    assert!(std::fs::read_to_string(&path_b)
+        .unwrap()
+        .contains("[mass]\r\n9\r\n"));
+    std::fs::remove_dir_all(&dir_a).unwrap();
+    std::fs::remove_dir_all(&dir_b).unwrap();
+}
+
+/// A number no vehicle has is refused before it reaches the vehicle, and the vehicle and
+/// its body stay as they were.
+#[test]
+fn a_number_no_vehicle_has_changes_nothing() {
+    let (dir, path) = bus_folder("absurd");
+    let mut v = player_of(&path);
+    let at = v.rigid().unwrap().origin();
+    let mut bases = FileBases::default();
+    for (key, values) in [
+        ("mass", vec![1.0e-30]),
+        ("mass", vec![1.0e30]),
+        ("momentofintertia", vec![1.0e-30, 61.0, 58.0]),
+        ("cog", vec![0.0, 1.0e30, 0.92]),
+        ("newachse 1 achse_raddurchmesser", vec![1.0e-30]),
+        ("newachse 2 achse_long", vec![-1.0e30]),
+    ] {
+        let why = set_file_value(&mut v, key, &values, &mut bases).unwrap_err();
+        assert!(why.contains("out of range"), "{key}: {why}");
+    }
+    assert_eq!(v.ty.def.replaced(), 0);
+    assert_eq!(bases, FileBases::default());
+    assert!((v.mass_kg() - 11200.0).abs() < 0.5);
+    assert!((v.rigid().unwrap().origin() - at).length() < 1e-9);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

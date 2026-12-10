@@ -18,6 +18,7 @@ use crate::support::ground::flat;
 use crate::support::vehicles::bus;
 use glam::{DVec3, Vec3};
 use omsi_sim::testing::physics::{Engine, Payload, RigidBody};
+use omsi_vehicle::Vehicle;
 
 /// `kg` carried at the model origin.
 fn kg(kg: f32) -> Payload {
@@ -557,5 +558,31 @@ fn a_refitted_body_takes_the_new_file_and_keeps_its_motion() {
         assert!(!rb.refit(&longer), "{engine:?}");
         assert_eq!(rb.wheels().len(), brakes.len(), "{engine:?}");
         assert_eq!(rb.mass(), 14_000.0, "{engine:?}");
+        // nor a body the physics cannot step: the body stays as it was
+        let at = rb.origin();
+        for broken in [
+            Vehicle {
+                mass: f32::INFINITY,
+                ..heavier.clone()
+            },
+            Vehicle {
+                moment_of_inertia: [f32::INFINITY, 90.0, 400.0],
+                ..heavier.clone()
+            },
+            {
+                let mut v = heavier.clone();
+                v.axles[0].wheel_diameter = f32::NAN;
+                v
+            },
+            {
+                let mut v = heavier.clone();
+                v.axles[1].long = f32::INFINITY;
+                v
+            },
+        ] {
+            assert!(!rb.refit(&broken), "{engine:?} {broken:?}");
+            assert_eq!(rb.mass(), 14_000.0, "{engine:?}");
+            assert_eq!(rb.origin(), at, "{engine:?}");
+        }
     }
 }

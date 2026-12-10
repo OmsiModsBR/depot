@@ -3,7 +3,7 @@
 
 use super::edit::{command_text, Edit, FileField, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
-use super::file_values::{FileBase, FileView};
+use super::file_values::{FileBases, FileView};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::performance::{perf_lines, PerfMeter};
 use super::physics::{physics_lines, PhysicsLine, PhysicsReading};
@@ -138,9 +138,9 @@ pub struct DevTools {
     pub physics_view: PhysicsView,
     /// The player's vehicle's file values, while the Physics page shows them.
     pub file: Option<FileView>,
-    /// The player's vehicle's file as it is on the disk, from the first change of one of its
+    /// The vehicle files as they are on the disk, each from the first change of one of its
     /// values on (what a revert goes back to, and a save compares with).
-    pub file_base: Option<FileBase>,
+    pub file_bases: FileBases,
     /// Where the last save kept the file as it was.
     pub save_note: Option<String>,
     /// The keys of the player's vehicle's file that have a line of their own in it.
@@ -191,7 +191,7 @@ impl Default for DevTools {
             physics: None,
             physics_view: PhysicsView::default(),
             file: None,
-            file_base: None,
+            file_bases: FileBases::default(),
             save_note: None,
             file_given: None,
             world: None,

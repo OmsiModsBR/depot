@@ -1,8 +1,8 @@
 //! Putting the player's bus into the world: its file, coupled parts, paint scheme and place.
 
 use crate::core::cli::{parse_triggers, Args};
-use crate::core::situation::{find_hof, start_clock};
 use crate::gameplay::player::Player;
+use crate::core::situation::{find_hof, start_clock};
 use crate::world::scene::{self, World};
 use anyhow::{Context, Result};
 use glam::{DVec3, Vec3};
@@ -559,14 +559,8 @@ pub(crate) fn spawn_player(
         .unwrap_or_default();
     static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let mut p = Player {
-        sky_source: crate::world::implementation::vehicle_sky::sky_volumes_on(renderer).then(
-            || {
-                (
-                    world.vehicle_sky.clone(),
-                    Some(world.vehicle_texture_paths()),
-                )
-            },
-        ),
+        sky_source: crate::world::implementation::vehicle_sky::sky_volumes_on(renderer)
+            .then(|| (world.vehicle_sky.clone(), Some(world.vehicle_texture_paths()))),
         uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         vehicle,
         render,

@@ -331,7 +331,7 @@ impl App {
         }
         let mut refused: Vec<(Command, String)> = Vec::new();
         // (the file as it is on the disk: kept by the first change, gone back to by a revert)
-        let mut base = tools.file_base.take();
+        let mut bases = std::mem::take(&mut tools.file_bases);
         tools.begin_frame(frame, |target, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
                 Ok(types) => {
@@ -347,7 +347,7 @@ impl App {
                 }
             },
             Command::SetFileValue { key, values } => {
-                match self.dev_set_file_value(target, key, values, &mut base) {
+                match self.dev_set_file_value(target, key, values, &mut bases) {
                     Ok(()) => Outcome::Applied,
                     Err(why) => {
                         refused.push((command.clone(), why));
@@ -355,7 +355,7 @@ impl App {
                     }
                 }
             }
-            Command::RevertFileValues => match self.dev_revert_file_values(target, base.as_ref()) {
+            Command::RevertFileValues => match self.dev_revert_file_values(target, &bases) {
                 Ok(()) => Outcome::Applied,
                 Err(why) => {
                     refused.push((command.clone(), why));
@@ -364,7 +364,7 @@ impl App {
             },
             _ => self.dev_apply(target, command),
         });
-        tools.file_base = base;
+        tools.file_bases = bases;
         for (command, why) in refused {
             tools.command_refused(&command, &why);
         }
@@ -414,8 +414,7 @@ impl App {
         // (the file's values, read while the page shows them)
         if physics_page && tools.physics_view == PhysicsView::File {
             let mut given = tools.file_given.take();
-            tools.file =
-                Some(self.dev_file_view(tools.target, tools.file_base.as_ref(), &mut given));
+            tools.file = Some(self.dev_file_view(tools.target, &tools.file_bases, &mut given));
             tools.file_given = given;
         } else {
             tools.file = None;

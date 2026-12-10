@@ -36,7 +36,7 @@ pub use physics::{Controls, Dynamics, KinematicModel, PhysicsState, VehicleMotio
 pub use textures::{htmltex, scripttex, texttex};
 pub use vehicle::{
     resolve_physics_mode, DefSlot, ProgramSlot, ScriptReloadError, Trolley, VehicleInstance,
-    VehicleType,
+    VehicleType, DEF_REPLACEMENTS_MOST,
 };
 pub use vehicle::{TriggerAsked, TRIGGER_TRACE_MOST};
 

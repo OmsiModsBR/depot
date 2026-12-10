@@ -102,6 +102,7 @@ pub mod core {
     }
 }
 pub mod devtools {
+    pub use crate::devtools::*;
     pub use crate::devtools::implementation::file_values::{
         file_view, revert_file_values, set_file_value, write_file,
     };
@@ -109,7 +110,6 @@ pub mod devtools {
         apply_to_scenery, apply_to_vehicle, read_physics, read_vehicle, reload_scripts,
         types_of_files,
     };
-    pub use crate::devtools::*;
 }
 pub mod describe {
     pub use crate::hud::domain::describe::*;

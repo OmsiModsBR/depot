@@ -189,17 +189,29 @@ the value the vehicle runs with now. They are the body's (`[mass]`, `[momentofin
 diameter, spring, maximum force and damper.
 
 - **A click on a line** puts the value in a field, as on the Variables page. Enter sends it;
-  the number is checked against the key's range first (a mass above 0, a spring of 0 or
-  more, and so on), and what does not pass is not sent.
+  the number is checked against the key's range first, which is wide enough for any bus,
+  tram or car and refuses a slip of the keyboard (a mass from 0.01 to 1000 t, a wheel
+  diameter from 0.05 to 10 m, a spring from 0 to 10⁹, and so on; the status line names the
+  range). What does not pass is not sent.
 - **It reaches the running vehicle at once**: at the start of the next frame, the one point
   where the tools change the simulation, the vehicle type's description gets the new value
   and the vehicle's rigid body is built again from it, keeping where the vehicle is, how it
-  moves, its wheels' state and its load. The run is marked as changed, as by a changed
-  variable, and a run record being written gets a `cmd` line
-  `{"file_value":<key>,"values":[...]}`.
-- **Only the player's vehicle**, and only its file's numbers. AI and placed vehicles of the
-  same file keep the values they were loaded with. A change that would give the body
-  another number of wheels is refused.
+  moves, its wheels' state, its steering axles' state and its load. A body the physics could
+  not step (a number that is not finite once the body is built) is refused and the vehicle
+  stays as it was. The run is marked as changed, as by a changed variable, and a run record
+  being written gets a `cmd` line `{"file_value":<key>,"values":[...]}`.
+- **The player's vehicle's file, for every vehicle of its type.** The values are changed
+  from the player's vehicle only, but they are the vehicle type's: every vehicle the game
+  holds of the very same type (a placed vehicle, an AI vehicle, a coupled part of one)
+  reads them from that frame on, and its rigid body, if it has one, is built again too. A
+  vehicle of the same file loaded as a type of its own keeps the values it was loaded with,
+  and so does an articulated bus's rear section, whose file is another one. A change that
+  would give the body another number of wheels is refused.
+- **Each file keeps its own.** A vehicle left with changes (the player took another one)
+  keeps them, and its Revert and Save, for when the player comes back to it.
+- **At most 512 changes of a vehicle type in a run** (the descriptions it had stay in
+  memory until the run ends, so that nothing still reading one is cut off). Past that the
+  change is refused; load the vehicle again to go on.
 - **Revert** puts every changed value back to what the vehicle was loaded with (or last
   saved), at the start of the next frame (`{"revert":"file_values"}` in the record). The
   line of a changed value says what it was.
@@ -210,8 +222,11 @@ diameter, spring, maximum force and damper.
     since is not written, and the status line says so;
   - a copy of the file as it was is kept in
     `~/.depot/backups/vehicles/<vehicle folder>/<date>-<time>/`, never in the vehicle's
-    folder, and the panel shows where;
-  - the file written must read back as exactly the values wanted, or nothing is written.
+    folder, and the panel shows where; the copy is of the very bytes the new text is made
+    from;
+  - the file written must read back as exactly the values wanted, or nothing is written;
+  - right before it is replaced, the file must still hold those bytes: a file another
+    program wrote meanwhile is not written over.
   A file inside an archive or a read-only folder is not written. A value that comes from the
   game's default (a key the file does not have, drawn faint as "default") can be changed
   for the run but not saved, because there is no line to put it on.

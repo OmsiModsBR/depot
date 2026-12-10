@@ -20,6 +20,39 @@ pub struct FileBase {
     pub def: Vehicle,
 }
 
+/// The files whose values were changed in the run, each as it is on the disk: one for each
+/// vehicle file, so a vehicle the player left with changes keeps them for its own Revert
+/// and Save when the player comes back to it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FileBases(Vec<FileBase>);
+
+impl FileBases {
+    /// The file at `path` as it is on the disk, once a value of it was changed.
+    pub fn of(&self, path: &std::path::Path) -> Option<&FileBase> {
+        self.0.iter().find(|b| b.path == path)
+    }
+
+    /// Keep `def` as the file at `path` on the disk, unless it is kept already (the first
+    /// change of a file keeps it as it was loaded).
+    pub fn keep(&mut self, path: &std::path::Path, def: &Vehicle) {
+        if self.of(path).is_none() {
+            self.0.push(FileBase {
+                path: path.to_path_buf(),
+                def: def.clone(),
+            });
+        }
+    }
+
+    /// The file at `path` is `def` on the disk now (it was saved).
+    pub fn saved(&mut self, path: &std::path::Path, def: Vehicle) {
+        self.0.retain(|b| b.path != path);
+        self.0.push(FileBase {
+            path: path.to_path_buf(),
+            def,
+        });
+    }
+}
+
 /// A number of the file the page shows, and the line it is on in the file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileRow {

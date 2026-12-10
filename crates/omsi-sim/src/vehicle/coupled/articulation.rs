@@ -74,6 +74,24 @@ impl TrailerPart {
         self.body.as_mut().map(|b| &mut b.rb)
     }
 
+    /// The part's own body made again from its type's definition as it is now, where it
+    /// stands (see [`RigidBody::refit`]), turning about its own `[rot_pnt_long]` as it was
+    /// made to. True when it has no body of its own or it was made again.
+    pub fn refit_rigid_body(&mut self) -> bool {
+        let ty = self.ty.clone();
+        match self.body.as_mut() {
+            Some(b) => {
+                let ok = b.rb.refit(&ty.def);
+                if ok {
+                    b.rb.rot_pnt_long = ty.def.rot_pnt_long;
+                    b.rb.file_turn_line = ty.def.rot_pnt_long;
+                }
+                ok
+            }
+            None => true,
+        }
+    }
+
     /// Sets what the part's own body carries (see [`RigidBody::set_payload`]); a part without
     /// a body of its own carries nothing.
     pub fn set_payload(&mut self, load: Payload) {

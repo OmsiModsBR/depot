@@ -207,10 +207,12 @@ impl RigidBody {
     /// turning line. The motion is the body's own: the model origin stays where it is, with
     /// the heading, tilt and speeds, and each wheel keeps its spin, spring travel and ground.
     /// The payload's mass stays on (where it sits is the next `set_payload`'s, a frame on).
-    /// False, with the body untouched, when `def` gives it another number of wheels.
+    /// False, with the body untouched, when `def` gives it another number of wheels or a
+    /// body the physics cannot step (a mass, inertia, centre, wheel place or radius that is
+    /// not a finite number, or whose inverse is not).
     pub fn refit(&mut self, def: &Vehicle) -> bool {
         let mut fresh = RigidBody::for_engine(def, &[], self.engine());
-        if fresh.wheels.len() != self.wheels.len() {
+        if fresh.wheels.len() != self.wheels.len() || !fresh.can_step() {
             return false;
         }
         if self.leading {
@@ -261,6 +263,12 @@ impl RigidBody {
             new.point_v_up = old.point_v_up;
             new.leaf_friction = old.leaf_friction;
         }
+        // (a steering axle the file still has keeps its angle and mode)
+        for (axle, state) in fresh.steer_axles.iter_mut() {
+            if let Some((_, old)) = self.steer_axles.iter().find(|(a, _)| a.axle == axle.axle) {
+                *state = *old;
+            }
+        }
         if self.payload > 0.0 {
             fresh.set_payload(Payload {
                 kg: self.payload,
@@ -270,6 +278,28 @@ impl RigidBody {
         }
         *self = fresh;
         true
+    }
+
+    /// The body's numbers are ones the physics can step: finite, with finite inverses.
+    fn can_step(&self) -> bool {
+        let finite = |v: f32| v.is_finite() && (1.0 / v).is_finite();
+        let vec = |v: Vec3| v.is_finite();
+        finite(self.mass)
+            && finite(self.inertia.x)
+            && finite(self.inertia.y)
+            && finite(self.inertia.z)
+            && vec(self.cog)
+            && self.rot_pnt_long.is_finite()
+            && self.inv_min_turn_radius.is_finite()
+            && self.wheels.iter().all(|w| {
+                finite(w.radius)
+                    && vec(w.attach)
+                    && w.lever.is_finite()
+                    && w.spring.is_finite()
+                    && w.damper.is_finite()
+                    && w.max_force.is_finite()
+                    && w.rest_load.is_finite()
+            })
     }
 
     /// Each tyre's grip from the ground it last stood on and the road's weather `road` (`C-5`,
