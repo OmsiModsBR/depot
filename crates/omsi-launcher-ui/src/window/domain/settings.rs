@@ -43,6 +43,7 @@ pub const SECTIONS: [&str; 14] = [
 pub const GENERAL: usize = 0;
 pub const SIMULATION: usize = 1;
 pub const GRAPHICS: usize = 2;
+/// The Graphics section's "Advanced" part: listed under it (see `section_parent`).
 pub(crate) const ADVANCED: usize = 3;
 pub(crate) const DISPLAY: usize = 4;
 pub(crate) const SOUND: usize = 5;
@@ -91,6 +92,11 @@ pub const PERFORMANCE_OPTS: &[(&str, &str)] = &[
 /// Whether the Performance section is offered with the settings `s` (the Depot's DirectX9 only).
 pub fn performance_offered(s: &Value, omsi2: bool) -> bool {
     !omsi2 && vanilla_on_d3d9(s)
+}
+
+/// The section `sec` is a part of: the list shows it under that one, indented, with `name`.
+pub fn section_parent(sec: usize) -> Option<(usize, &'static str)> {
+    (sec == ADVANCED).then_some((GRAPHICS, "Advanced"))
 }
 
 /// Whether section `sec` is listed: Modules only while OMSI 2 is the engine, Developer only
@@ -1013,82 +1019,15 @@ pub static OPTS: &[Opt] = &[
             ("0.03", "Few (fastest)"),
         ],
     ),
-    toggle(GRAPHICS, "Light and shadows", "shadows", "Sun shadows", ""),
-    pick(
-        GRAPHICS,
-        "Light and shadows",
-        "shadow_size",
-        "Shadow map",
-        "Sharper shadows, more memory",
-        &[("1024", "1024"), ("2048", "2048"), ("4096", "4096")],
-    ),
-    toggle(
-        GRAPHICS,
-        "Light and shadows",
-        "ssao",
-        "Ambient occlusion",
-        "",
-    ),
-    pick(
-        GRAPHICS,
-        "Light and shadows",
-        "shadow_casters",
-        "Shadows cast by",
-        "",
-        &[
-            ("all", "Every solid mesh"),
-            ("omsi", "[shadow] meshes, as OMSI"),
-        ],
-    ),
-    toggle(
-        GRAPHICS,
-        "Light and shadows",
-        "shadow_blobs",
-        "OMSI's shadow meshes",
-        "Under vehicles, in every graphics mode",
-    ),
     slide(
         GRAPHICS,
-        "Light and shadows",
+        "View",
         "night_brightness",
         "Night brightness",
         "How much brighter the night is shown",
         (0.0, 3.0, 0.25),
         night,
         quarters,
-    ),
-    toggle(
-        GRAPHICS,
-        "Effects",
-        "reflections",
-        "Reflection maps",
-        "Paint, chrome, glass",
-    ),
-    pick(
-        GRAPHICS,
-        "Effects",
-        "mirror_size",
-        "Mirrors",
-        "What mirrors show",
-        &[
-            ("0", "Off"),
-            ("128", "Low (128)"),
-            ("256", "Normal (256)"),
-            ("512", "High (512)"),
-            ("1024", "Very high (1024)"),
-        ],
-    ),
-    pick(
-        GRAPHICS,
-        "Effects",
-        "mirror_refresh",
-        "Real-time reflections",
-        "",
-        &[
-            ("off", "None (frozen picture)"),
-            ("eco", "Economical"),
-            ("full", "Full"),
-        ],
     ),
     toggle(GRAPHICS, "Effects", "clouds", "Clouds", ""),
     toggle(GRAPHICS, "Effects", "sun_glow", "Sun glow", ""),
@@ -1141,22 +1080,6 @@ pub static OPTS: &[Opt] = &[
     toggle(
         GRAPHICS,
         "Effects",
-        "rain_reflections",
-        "Rain reflections",
-        "The puddles on a wet road mirror the street; off, they mirror the sky alone",
-    ),
-    // (Vanilla only, with the rain reflections on, see `shown`)
-    toggle(
-        GRAPHICS,
-        "Effects",
-        "humans_in_rain_reflections",
-        "People in rain reflections",
-        "The people in the street show in the puddles' reflections",
-    ),
-    // (Vanilla only, see `shown`)
-    toggle(
-        GRAPHICS,
-        "Effects",
         "fewer_night_lights",
         "Fewer night lights",
         "Fewer street and building lamps light each spot, which saves a weak graphics card work; the night looks different from OMSI 2",
@@ -1190,7 +1113,90 @@ pub static OPTS: &[Opt] = &[
         "Cloud picture",
         "The clouds drawn over the sky; their light on the scene stays",
     ),
-    // Advanced graphics
+    // Advanced graphics (the Graphics section's "Advanced" part)
+    toggle(ADVANCED, "Light and shadows", "shadows", "Sun shadows", ""),
+    pick(
+        ADVANCED,
+        "Light and shadows",
+        "shadow_size",
+        "Shadow map",
+        "Sharper shadows, more memory",
+        &[("1024", "1024"), ("2048", "2048"), ("4096", "4096")],
+    ),
+    toggle(
+        ADVANCED,
+        "Light and shadows",
+        "ssao",
+        "Ambient occlusion",
+        "",
+    ),
+    pick(
+        ADVANCED,
+        "Light and shadows",
+        "shadow_casters",
+        "Shadows cast by",
+        "",
+        &[
+            ("all", "Every solid mesh"),
+            ("omsi", "[shadow] meshes, as OMSI"),
+        ],
+    ),
+    toggle(
+        ADVANCED,
+        "Light and shadows",
+        "shadow_blobs",
+        "OMSI's shadow meshes",
+        "Under vehicles, in every graphics mode",
+    ),
+    toggle(
+        ADVANCED,
+        "Reflections",
+        "reflections",
+        "Reflection maps",
+        "Paint, chrome, glass",
+    ),
+    pick(
+        ADVANCED,
+        "Reflections",
+        "mirror_size",
+        "Mirrors",
+        "What mirrors show",
+        &[
+            ("0", "Off"),
+            ("128", "Low (128)"),
+            ("256", "Normal (256)"),
+            ("512", "High (512)"),
+            ("1024", "Very high (1024)"),
+        ],
+    ),
+    pick(
+        ADVANCED,
+        "Reflections",
+        "mirror_refresh",
+        "Real-time reflections",
+        "",
+        &[
+            ("off", "None (frozen picture)"),
+            ("eco", "Economical"),
+            ("full", "Full"),
+        ],
+    ),
+    // (Vanilla only, see `shown`)
+    toggle(
+        ADVANCED,
+        "Reflections",
+        "rain_reflections",
+        "Rain reflections",
+        "The puddles on a wet road mirror the street; off, they mirror the sky alone",
+    ),
+    // (Vanilla only, with the rain reflections on, see `shown`)
+    toggle(
+        ADVANCED,
+        "Reflections",
+        "humans_in_rain_reflections",
+        "People in rain reflections",
+        "The people in the street show in the puddles' reflections",
+    ),
     special(
         ADVANCED,
         "Textures",

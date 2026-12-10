@@ -18,6 +18,8 @@ pub mod original_engine;
 pub mod screenshots;
 pub mod settings;
 pub mod start;
+#[cfg(feature = "test-support")]
+pub mod testing;
 pub mod timetable;
 pub mod weather;
 
@@ -5099,6 +5101,46 @@ pub fn duty_args(d: &Duty) -> Result<Vec<String>> {
     duty_args_for_root(d, &root)
 }
 
+/// A start of the game on a saved situation (`.osn`): what `situation_args` needs.
+pub struct SituationStart<'a> {
+    pub root: &'a Path,
+    /// The situation file (the launcher's are whole paths).
+    pub situation: &'a str,
+    /// The driver's personnel file, as the game's `--driver` takes it (`Drivers/<name>.odr`).
+    pub driver: Option<&'a str>,
+    /// AI vehicles kept around the camera.
+    pub traffic: usize,
+    /// People at the stops and in the buses.
+    pub passengers: bool,
+}
+
+/// The command line that starts the game on a saved situation. The one place it is built:
+/// the launcher's "continue" and the game's own restarts (the pause menu's "Load the
+/// quicksave", the restart after a lost graphics device) both use it, so a situation comes
+/// back the same whichever way it is loaded.
+pub fn situation_args(s: &SituationStart) -> Vec<String> {
+    let mut a = vec![
+        "--root".into(),
+        s.root.to_string_lossy().to_string(),
+        "--no-menu".into(),
+        "--situation".into(),
+        s.situation.to_string(),
+    ];
+    if let Some(d) = s.driver.map(str::trim).filter(|d| !d.is_empty()) {
+        a.extend(["--driver".into(), d.to_string()]);
+    }
+    // the traffic and the people as for any other start: a situation file keeps the
+    // vehicles the player placed, not how busy the streets are (OMSI takes that from its
+    // options), and without these a continued session had the timetable buses alone -
+    // no cars, nobody at the stops (#136) - and the passengers the bus carried were not
+    // seated again
+    a.extend(["--traffic".into(), s.traffic.to_string()]);
+    if s.passengers {
+        a.push("--passengers".into());
+    }
+    a
+}
+
 // The installation is validated by duty_args; argument tests supply their own path.
 fn duty_args_for_root(d: &Duty, root: &Path) -> Result<Vec<String>> {
     let mut a = duty_args_without_monitor(d, root)?;
@@ -5119,25 +5161,18 @@ fn duty_args_without_monitor(d: &Duty, root: &Path) -> Result<Vec<String>> {
         ]);
     }
     if let Some(sit) = d.situation.as_deref().filter(|s| !s.trim().is_empty()) {
-        let mut a = vec![
-            "--root".into(),
-            root.to_string_lossy().to_string(),
-            "--no-menu".into(),
-            "--situation".into(),
-            sit.to_string(),
-        ];
-        if let Some(p) = d.profile.as_deref().filter(|p| !p.trim().is_empty()) {
-            a.extend(["--driver".into(), format!("Drivers/{}.odr", p.trim())]);
-        }
-        // the traffic and the people as for any other start: a situation file keeps the
-        // vehicles the player placed, not how busy the streets are (OMSI takes that from its
-        // options), and without these a continued session had the timetable buses alone -
-        // no cars, nobody at the stops (#136)
-        a.extend(["--traffic".into(), d.traffic.unwrap_or(30).to_string()]);
-        if d.passengers.unwrap_or(true) {
-            a.push("--passengers".into());
-        }
-        return Ok(a);
+        let driver = d
+            .profile
+            .as_deref()
+            .filter(|p| !p.trim().is_empty())
+            .map(|p| format!("Drivers/{}.odr", p.trim()));
+        return Ok(situation_args(&SituationStart {
+            root,
+            situation: sit,
+            driver: driver.as_deref(),
+            traffic: d.traffic.unwrap_or(30) as usize,
+            passengers: d.passengers.unwrap_or(true),
+        }));
     }
     let mut a: Vec<String> = vec![
         "--root".into(),
@@ -5538,7 +5573,10 @@ pub fn take_in_process_launch() -> Option<Vec<String>> {
 /// Whether games run inside the launcher's own process (a phone).
 pub const IN_PROCESS_GAMES: bool = cfg!(target_os = "android");
 
-pub use instances::{list as list_instances, log_tail, stop as stop_instance, Instance};
+pub use instances::{
+    list as list_instances, log_tail, mark_window_shown as mark_game_window_shown,
+    stop as stop_instance, Instance,
+};
 
 /// Terminal access to the same functions: `--cli lines '{"map":"maps/Grundorf/global.cfg"}'`.
 pub fn cli(cmd: &str, arg: &str) -> Result<Value> {
