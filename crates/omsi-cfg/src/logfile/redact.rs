@@ -12,6 +12,9 @@ pub const USER_FOLDER: &str = "USER_FOLDER";
 pub const USER_NAME: &str = "USER_NAME";
 /// What stands for the computer's name in a path (`\\\\<name>\\share`).
 pub const COMPUTER_NAME: &str = "COMPUTER_NAME";
+/// What stands for the OMSI 2 folder in a text handed to someone else (a run record's
+/// export, see [`Redactor::with_folder`]).
+pub const GAME_FOLDER: &str = "GAME_FOLDER";
 
 /// The shortest name replaced on its own: a shorter one is a word of ordinary text more often
 /// than a name (the user's folder is replaced whatever its length).
@@ -32,6 +35,9 @@ enum Piece {
 pub struct Redactor {
     /// The user's folders, the longest first.
     folders: Vec<Vec<Piece>>,
+    /// Other folders, each with what stands for it, the longest first; looked for before
+    /// the user's folders (one of them may be inside one of those).
+    others: Vec<(Vec<Piece>, &'static str)>,
     /// For each user's folder, the folder it is in (with the separator after it) and its
     /// own name as Windows shortens one (see [`short_name_at`]).
     short: Vec<(Vec<Piece>, Vec<char>)>,
@@ -75,10 +81,32 @@ impl Redactor {
         firsts.dedup();
         Self {
             folders: pieces,
+            others: Vec::new(),
             short,
             names,
             firsts,
         }
+    }
+
+    /// This redactor, which also replaces the folder `folder` (any slash style, any letter
+    /// case on Windows) by `stands`, the rest of a path kept: the OMSI 2 folder in a run
+    /// record handed to someone else, say. A folder of one piece (`/`, `C:\`) is nobody's
+    /// own and is not taken.
+    pub fn with_folder(mut self, folder: &str, stands: &'static str) -> Self {
+        let pieces = folder_pieces(folder);
+        if pieces.iter().filter(|x| **x == Piece::Separators).count() >= 1 && pieces.len() > 3 {
+            match pieces.first() {
+                Some(Piece::Char(c)) => self.firsts.push(c.to_ascii_lowercase()),
+                _ => self.firsts.extend(['/', '\\']),
+            }
+            self.firsts.sort_unstable();
+            self.firsts.dedup();
+            if !self.others.iter().any(|(p, _)| *p == pieces) {
+                self.others.push((pieces, stands));
+                self.others.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
+            }
+        }
+        self
     }
 
     /// The redactor of this machine, from its environment: the home folder (`HOME`,
@@ -122,9 +150,14 @@ impl Redactor {
             }
             let here = &text[at..];
             let found = self
-                .folders
+                .others
                 .iter()
-                .find_map(|f| folder_at(here, f, before).map(|len| (len, USER_FOLDER)))
+                .find_map(|(f, stands)| folder_at(here, f, before).map(|len| (len, *stands)))
+                .or_else(|| {
+                    self.folders
+                        .iter()
+                        .find_map(|f| folder_at(here, f, before).map(|len| (len, USER_FOLDER)))
+                })
                 .or_else(|| {
                     self.short.iter().find_map(|(parent, name)| {
                         short_folder_at(here, parent, name, before).map(|len| (len, USER_FOLDER))

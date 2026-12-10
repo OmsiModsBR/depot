@@ -14,6 +14,7 @@ pub(crate) mod overview;
 pub(crate) mod pads;
 pub(crate) mod phone;
 pub(crate) mod profile;
+pub(crate) mod records;
 pub(crate) mod root;
 pub(crate) mod settings;
 pub(crate) mod setup;

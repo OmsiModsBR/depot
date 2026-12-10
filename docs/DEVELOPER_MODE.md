@@ -253,7 +253,17 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
   have their own limit of 30 MB, see [LOGS](LOGS.md).)
 - Only a game in developer mode writes it, and only while Record is on. Nothing is sent
   anywhere. The names in it are the content's own (a vehicle's folder and file, its
-  variables); it holds no path of the computer.
+  variables); the game writes no path of the computer into it, but a string variable holds
+  whatever its script put there.
+- **Copy to share.** The launcher lists the records under Diagnostics → **Developer**, a
+  tab shown only while developer mode is on in the launcher (`depot --dev`, or the
+  setting). **Copy to share** writes a copy of a record to the `record-exports` folder next
+  to the records (`run-<date>-<time>-shared.jsonl`), each line with the computer's private
+  names replaced as in the logs: the user's folder by `USER_FOLDER`, the account's and the
+  computer's names (where they are a piece of a path) by `USER_NAME` and `COMPUTER_NAME`,
+  and the OMSI 2 folder by `GAME_FOLDER`; the rest of a path stays. Lines that are not JSON
+  are left out. The record itself is not changed, and the copies are not counted among the
+  5 records kept. Buttons open the records' and the copies' folders.
 
 | Line | Fields | Meaning |
 |---|---|---|

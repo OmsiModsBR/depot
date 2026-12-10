@@ -369,6 +369,13 @@ impl Launcher {
             if let Some(popup) = popup {
                 window::open_start_window(frame!(app), &mut app.start, popup);
             }
+            // (diagnostics:3: a tab of the Diagnostics page, by its place)
+            if let Some(n) = p
+                .strip_prefix("diagnostics:")
+                .and_then(|n| n.parse::<usize>().ok())
+            {
+                app.pages.diag.tab = n;
+            }
             // (controls:reload, controls:add: the keyboard's windows)
             match p.split_once(':').filter(|x| x.0 == "controls").map(|x| x.1) {
                 Some("reload") => {

@@ -2887,6 +2887,7 @@ dependencies = [
  "log",
  "omsi-cfg",
  "omsi-content",
+ "omsi-devtools-record",
  "omsi-integrity",
  "omsi-launcher-core",
  "omsi-map",
