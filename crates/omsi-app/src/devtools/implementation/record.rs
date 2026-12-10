@@ -1,7 +1,7 @@
 //! Starting, writing and ending the run record of a game in developer mode.
 
 use super::super::domain::inspect::{Sample, Target};
-use super::super::domain::markers::{Marker, MarkerInput, MarkerSettings, MarkerWatch};
+use super::super::domain::markers::{Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch};
 use super::super::domain::physics::PhysicsReading;
 use super::super::domain::record::{physics_snapshot, snapshot, Recording};
 use omsi_devtools_proto::{
@@ -27,6 +27,8 @@ impl Recording {
             physics_at: None,
             watch: MarkerWatch::default(),
             watched: None,
+            watched_vehicle: None,
+            by_hand: 0,
         })
     }
 
@@ -110,6 +112,37 @@ impl Recording {
             self.mark(target, label, frame, sim_s, marker)?;
         }
         Ok(found)
+    }
+
+    /// The player's vehicle is now the one numbered `uid` (none: there is none). Another one
+    /// than the watch was of starts the watch afresh, as another object does: switching to
+    /// another vehicle of the same type keeps the same object and the same variables.
+    pub fn player_vehicle_is(&mut self, uid: Option<u64>) {
+        if self.watched_vehicle != uid {
+            if self.watched == Some(Target::Player) {
+                self.watched = None;
+            }
+            self.watched_vehicle = uid;
+        }
+    }
+
+    /// Write a marker by hand of the object `target` (shown as `label`) at the frame `frame`,
+    /// `sim_s` seconds into the simulation, numbered after those of this record before it.
+    /// The marker written.
+    pub fn mark_by_hand(
+        &mut self,
+        target: Target,
+        label: &str,
+        frame: u64,
+        sim_s: f64,
+    ) -> std::io::Result<Marker> {
+        let marker = Marker {
+            kind: MarkerKind::Manual,
+            note: format!("#{}", self.by_hand + 1),
+        };
+        self.mark(target, label, frame, sim_s, &marker)?;
+        self.by_hand += 1;
+        Ok(marker)
     }
 
     /// Write the marker `marker` of the object `target` (shown as `label`) at the frame
