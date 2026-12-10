@@ -81,10 +81,11 @@ pub struct PerfMeter {
 }
 
 impl PerfMeter {
-    /// A frame went by: the run's time is `now_s` seconds, and the stages' sums stand at
-    /// `totals` (seconds since the game's start). `fps` and `fps_low` are the game's own.
-    /// True when a time to measure starts: the first frame, and each one that made new
-    /// numbers (the GPU's sums are wanted then, [`PerfMeter::gpu`]).
+    /// A frame went by. True when a time to measure starts: the first frame, and each one
+    /// that made new numbers (the GPU's sums are wanted then, [`PerfMeter::gpu`]).
+    ///
+    /// The run's time is `now_s` seconds, and the stages' sums stand at `totals` (seconds
+    /// since the game's start). `fps` and `fps_low` are the game's own.
     pub fn frame(
         &mut self,
         totals: &BTreeMap<&'static str, f64>,

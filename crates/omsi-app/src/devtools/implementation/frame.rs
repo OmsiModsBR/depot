@@ -8,11 +8,10 @@ use super::super::domain::performance::MemoryReading;
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
-    records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
+    allow_pass_timers, records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
 };
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
-use omsi_render::allow_pass_timers;
 use winit::keyboard::KeyCode;
 
 /// How often the list of objects is made again while the panel shows it, in seconds.
@@ -449,10 +448,14 @@ impl App {
             .then(|| self.dev_read_world(tools.target))
             .flatten();
         if read {
-            // (the Variables page's graph: the pinned variables' values of this reading)
+            // (the Variables page's graph: the pinned variables' values of this reading; the
+            // player's vehicle by its uid, another of the same type being read by one names)
+            let who = (tools.target == Target::Player)
+                .then(|| self.player.as_ref().map(|p| p.uid))
+                .flatten();
             tools
                 .history
-                .take(&tools.pinned, &tools.sample, self.clock.run_time);
+                .take(who, &tools.pinned, &tools.sample, self.clock.run_time);
         }
         if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)

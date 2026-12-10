@@ -123,6 +123,15 @@ impl GpuTimers {
 impl Diagnostics {
     /// Take in the pass times of the last timed frame once its readback has arrived.
     pub fn collect_gpu_timers(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        // (no timer is on and none has a frame in flight: nothing to ask the driver)
+        if !self
+            .gpu_timers
+            .iter()
+            .flatten()
+            .any(|t| t.on || t.waiting || t.unresolved)
+        {
+            return;
+        }
         // (DirectX 12 asks the driver, and a removed device's answer is a panic in wgpu-hal:
         // no times then - the frame sees the device lost)
         let Some(period) = catch(|| queue.get_timestamp_period() as f64) else {

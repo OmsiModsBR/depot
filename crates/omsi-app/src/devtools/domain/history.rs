@@ -36,19 +36,25 @@ pub struct History {
     names: Option<Arc<Vec<String>>>,
     /// The pins the series were chosen by.
     pins: Vec<String>,
+    /// Which vehicle the player's readings were of (`Player::uid`): two vehicles of one
+    /// type share their names, and a change of vehicle starts the graph afresh too.
+    who: Option<u64>,
     /// The time of the last reading.
     now: Option<f64>,
 }
 
 impl History {
-    /// After the frame's reading `sample`, at the simulation's time `t`: the first
-    /// [`GRAPHED_MOST`] variables of `pinned` (lower case, in the order they were pinned)
-    /// that the object has get a point each.
-    pub fn take(&mut self, pinned: &[String], sample: &Sample, t: f64) {
+    /// After the frame's reading `sample` of the object `who` (the player's vehicle's
+    /// `Player::uid`; none for the other objects, whose change the names tell), at the
+    /// simulation's time `t`: the first [`GRAPHED_MOST`] variables of `pinned` (lower case,
+    /// in the order they were pinned) that the object has get a point each.
+    pub fn take(&mut self, who: Option<u64>, pinned: &[String], sample: &Sample, t: f64) {
         let other = !self
             .names
             .as_ref()
-            .is_some_and(|n| Arc::ptr_eq(n, &sample.names));
+            .is_some_and(|n| Arc::ptr_eq(n, &sample.names))
+            || self.who != who;
+        self.who = who;
         // (the simulation's time went back: a session loaded again)
         if other || self.now.is_some_and(|now| t < now) {
             self.series.clear();
