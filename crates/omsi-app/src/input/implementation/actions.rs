@@ -922,6 +922,20 @@ impl App {
         self.service_msg = Some((format!("Now driving: {}", name.trim()), 4.0));
     }
 
+    /// This game started again on the situation `file`, not yet run: the launcher's command
+    /// line for a saved situation with this session's values (`situation::reload_args`).
+    /// None when the game's own file cannot be found.
+    fn restart_command(&self, file: &Path) -> Option<std::process::Command> {
+        let exe = std::env::current_exe().ok()?;
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(crate::core::situation::reload_args(
+            &self.args,
+            file,
+            self.player.as_ref().is_some_and(|p| p.duty_typed),
+        ));
+        Some(cmd)
+    }
+
     /// Start the game again on the quicksave (`Situations/quicksave.osn` of the content
     /// folder): a fresh process, as OMSI loads a situation into a fresh world. False when
     /// there is none.
@@ -943,19 +957,9 @@ impl App {
             self.service_msg = Some(("No quicksave yet (Ctrl+S saves one)".into(), 4.0));
             return false;
         }
-        let Ok(exe) = std::env::current_exe() else {
+        let Some(mut cmd) = self.restart_command(&file) else {
             return false;
         };
-        let mut cmd = std::process::Command::new(exe);
-        cmd.arg("--root")
-            .arg(&self.args.root)
-            .arg("--no-menu")
-            .arg("--situation")
-            .arg(&file);
-        // (the duty typed by itself goes on being typed: `--autostart` with a situation)
-        if self.player.as_ref().is_some_and(|p| p.duty_typed) {
-            cmd.arg("--autostart");
-        }
         match cmd.spawn() {
             Ok(_) => {
                 log::info!("loading {} in a new game", file.display());
@@ -1675,19 +1679,9 @@ impl App {
         let Some(file) = self.save_last_situation() else {
             return false;
         };
-        let Ok(exe) = std::env::current_exe() else {
+        let Some(mut cmd) = self.restart_command(&file) else {
             return false;
         };
-        let mut cmd = std::process::Command::new(exe);
-        cmd.arg("--root")
-            .arg(&self.args.root)
-            .arg("--no-menu")
-            .arg("--situation")
-            .arg(&file);
-        // (the duty typed by itself goes on being typed: `--autostart` with a situation)
-        if self.player.as_ref().is_some_and(|p| p.duty_typed) {
-            cmd.arg("--autostart");
-        }
         cmd.env(omsi_cfg::flags::SAFE_GPU.name, (n + 1).to_string());
         // (on Windows the other interface: DirectX 12 after Vulkan, Vulkan after DirectX 12 -
         // an AMD Radeon's DX12 driver lost the device where its Vulkan one did not, #274)

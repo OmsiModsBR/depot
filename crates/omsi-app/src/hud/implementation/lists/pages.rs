@@ -375,11 +375,15 @@ pub(in crate::hud) fn vehicle_pages(app: &App) -> Vec<Page> {
             "switch",
         ));
     }
-    fleet.push(opens(
-        "Place a vehicle",
-        "Place a vehicle of your choice",
-        "place",
-    ));
+    // (the Alt bar's "Add vehicle" does this where the bar can be shown; a headset and a
+    // triple screen have no bar, so the list stays here for them)
+    if !app.alt_bar_available() {
+        fleet.push(opens(
+            "Place a vehicle",
+            "Place a vehicle of your choice",
+            "place",
+        ));
+    }
     if has {
         fleet.push(button(
             "Couple",

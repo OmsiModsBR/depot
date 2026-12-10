@@ -37,19 +37,19 @@ Expected:
 ## In game (maintainer, Windows)
 
 1. Build the PR, set Enhanced, shadows on.
-2. **Q1 (US1, SC-001, SC-009)**: Desafio, NEOMAN V3 (or MAN A23), 12:00, weather `Overcast`,
+2. **Q1 (US1, SC-001, SC-009)** [done 2026-12-09]: Desafio, NEOMAN V3 (or MAN A23), 12:00, weather `Overcast`,
    saloon lights off. Screenshot from the driver's seat towards the saloon and one from the middle of
    the saloon. The saloon is clearly darker than the street through the windows; compare with a
    photograph of a real bus on an overcast day.
-3. **Q2 (SC-002)**: same view, switch the saloon lights on: the saloon gets visibly brighter.
-4. **Q3 (US1 sc. 3-4, SC-003, SC-004)**: same place, clear sky, 10:00 with the sun through the side
+3. **Q2 (SC-002)** [done 2026-12-09]: same view, switch the saloon lights on: the saloon gets visibly brighter.
+4. **Q3 (US1 sc. 3-4, SC-003, SC-004)** [done 2026-12-09]: same place, clear sky, 10:00 with the sun through the side
    windows: sun patches as before; shaded saloon darker than before but not black; seats near the
    windows brighter than the middle.
-5. **Q4 (US1 sc. 5)**: outside view of the bus, both weathers: paint and windows as before; wheel
+5. **Q4 (US1 sc. 5)** [done 2026-12-09]: outside view of the bus, both weathers: paint and windows as before; wheel
    arches darker.
 6. **Q5 (US1 sc. 6)**: an articulated bus (Mi5 UA E5): look along the saloon through the joint: no
    bright band at the bellows.
-7. **Q6 (SC-005, SC-006)**: start-up time to drive with the player bus (log line of the load) and
+7. **Q6 (SC-005, SC-006)** [done 2026-12-09]: start-up time to drive with the player bus (log line of the load) and
    fps, uncapped, at the reference spot (Desafio, NEOMAN V3 cab, 12:00), before and after.
 8. **Q7 (US2, P2)**: stand next to an AI bus of the same type: its inside matches the player's.
    Watch the first minutes of traffic: no stall when new types appear.
@@ -58,6 +58,6 @@ Expected:
 10. **Q10 (FR-015, SC-010)**: a bus with tinted side windows and a clear windscreen (or the
     maintainer's darkest-tinted model), overcast noon: the saloon is darker than in a bus with
     clear side windows, the driver's area brighter than the saloon.
-11. **Q11 (FR-014)**: start the same session twice: the second start reads the cache (log line),
+11. **Q11 (FR-014)** [done 2026-12-09]: start the same session twice: the second start reads the cache (log line),
     load time to drive no longer than today's.
-12. **Q9**: switch to Vanilla+ and Vanilla: nothing changed.
+12. **Q9** [done 2026-12-09]: switch to Vanilla+ and Vanilla: nothing changed.
