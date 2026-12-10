@@ -10,6 +10,9 @@ pub use super::super::domain::events::{EventLog, EventRow, ScriptEvent, EVENTS_K
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, Reading, Sample, Target, TargetInfo, RECENT_S,
 };
+pub use super::super::domain::performance::{
+    perf_lines, PerfMeter, PerfReading, PERF_EVERY_S, PERF_STAGES_MOST,
+};
 pub use super::super::domain::physics::{
     physics_lines, PhysicsLine, PhysicsReading, TyreReading, WheelReading,
 };

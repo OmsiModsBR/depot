@@ -322,6 +322,12 @@ impl App {
         tools.physics = (tools.panel && tools.tab == Tab::Physics)
             .then(|| self.dev_read_physics(tools.target))
             .flatten();
+        // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
+        if tools.panel && tools.tab == Tab::Perf {
+            tools.perf.frame(&self.profile, now, self.fps, self.fps_low);
+        } else {
+            tools.perf.stop();
+        }
         // (the World page: read while it is shown only)
         tools.world = (tools.panel && tools.tab == Tab::World)
             .then(|| self.dev_read_world(tools.target))

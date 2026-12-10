@@ -17,7 +17,8 @@ const BADGE_H: f32 = 18.0;
 const BADGE_W: f32 = 180.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
-const PANEL_W: f32 = 380.0;
+/// (wide enough for the pages' buttons side by side)
+const PANEL_W: f32 = 440.0;
 const PAD: f32 = 12.0;
 /// A line of a list.
 const LINE: f32 = 22.0;
@@ -145,6 +146,13 @@ impl PanelFrame {
             Tab::Text => self.draw_strings(ui, body, events),
             Tab::Physics => self.draw_physics(ui, body),
             Tab::World => self.draw_world(ui, body),
+            Tab::Perf => draw_lines(
+                ui,
+                body,
+                "dev-perf",
+                self.perf.as_deref(),
+                "Measuring the first half second",
+            ),
             Tab::Events => self.draw_events(ui, body),
             Tab::Objects => self.draw_targets(ui, body, events),
         }

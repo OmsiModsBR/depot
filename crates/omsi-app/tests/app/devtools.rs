@@ -18,6 +18,7 @@ use openomsi_game::testing::devtools::{
     PhysicsReading, Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading, WheelReading,
     BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
+use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
 
@@ -812,6 +813,110 @@ fn the_world_page_shows_the_reading_it_has() {
         t.frame(0.0).panel.unwrap().world.unwrap(),
         world_lines(&world_reading())
     );
+}
+
+/// Numbers of a game at 60 frames a second.
+fn perf_reading() -> PerfReading {
+    PerfReading {
+        frames: 30,
+        frame_ms: 16.67,
+        fps: 60.0,
+        fps_low: Some(48.0),
+        stages: vec![
+            ("render".into(), 6.2),
+            ("traffic".into(), 2.4),
+            ("traffic.tick".into(), 1.9),
+            ("player".into(), 1.1),
+            ("humans".into(), 0.6),
+        ],
+    }
+}
+
+/// The meter gives, every half second, what each stage took per frame over that time,
+/// costliest first, from the sums the game keeps; it starts anew when the page is left.
+#[test]
+fn the_perf_meter_gives_each_stage_s_time_per_frame() {
+    let mut m = PerfMeter::default();
+    let mut totals = std::collections::BTreeMap::new();
+    totals.insert("render", 100.0);
+    totals.insert("traffic", 40.0);
+    // (the first frame only starts the measuring)
+    m.frame(&totals, 10.0, 60.0, None);
+    assert_eq!(m.shown, None);
+    // 10 frames in half a second: render 6 ms a frame, traffic 2 ms, and a stage that
+    // first ran within the time
+    for i in 1..=10 {
+        *totals.get_mut("render").unwrap() += 0.006;
+        *totals.get_mut("traffic").unwrap() += 0.002;
+        *totals.entry("hud").or_insert(0.0) += 0.001;
+        m.frame(&totals, 10.0 + 0.05 * f64::from(i), 20.0, Some(15.0));
+        if i < 10 {
+            assert_eq!(m.shown, None, "frame {i}");
+        }
+    }
+    let r = m.shown.clone().unwrap();
+    assert_eq!(r.frames, 10);
+    assert!((r.frame_ms - 50.0).abs() < 0.01, "{}", r.frame_ms);
+    assert_eq!((r.fps, r.fps_low), (20.0, Some(15.0)));
+    let names: Vec<&str> = r.stages.iter().map(|s| s.0.as_str()).collect();
+    assert_eq!(names, ["render", "traffic", "hud"]);
+    for (got, want) in r.stages.iter().zip([6.0, 2.0, 1.0]) {
+        assert!((got.1 - want).abs() < 0.01, "{got:?}");
+    }
+    // the next half second is measured from where this one ended
+    for i in 11..=20 {
+        *totals.get_mut("render").unwrap() += 0.003;
+        m.frame(&totals, 10.0 + 0.05 * f64::from(i), 20.0, None);
+    }
+    let r = m.shown.clone().unwrap();
+    assert!((r.stages[0].1 - 3.0).abs() < 0.01);
+    assert!(r.stages[1].1.abs() < 0.01);
+    // no more than the costliest stages are listed
+    let names: Vec<&'static str> = (0..PERF_STAGES_MOST + 6)
+        .map(|i| &*Box::leak(format!("stage{i:02}").into_boxed_str()))
+        .collect();
+    let mut many = std::collections::BTreeMap::new();
+    let mut m = PerfMeter::default();
+    m.frame(&many, 0.0, 60.0, None);
+    for (i, name) in names.iter().enumerate() {
+        many.insert(*name, 0.001 * (i + 1) as f64);
+    }
+    m.frame(&many, 1.0, 60.0, None);
+    let r = m.shown.clone().unwrap();
+    assert_eq!(r.stages.len(), PERF_STAGES_MOST);
+    assert_eq!(r.stages[0].0, format!("stage{:02}", PERF_STAGES_MOST + 5));
+    m.stop();
+    assert_eq!(m.shown, None);
+}
+
+/// The Perf page writes the frame's numbers and the stages, and waits for the first ones.
+#[test]
+fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
+    let lines = perf_lines(&perf_reading());
+    let value = |label: &str| {
+        lines
+            .iter()
+            .find(|l| l.label == label)
+            .unwrap_or_else(|| panic!("no line {label}"))
+            .value
+            .clone()
+    };
+    assert_eq!(value("Frame time"), "16.67 ms");
+    assert_eq!(value("Frame rate"), "60 fps");
+    assert_eq!(value("1 % low"), "48 fps");
+    assert_eq!(value("Measured over"), "30 frames");
+    assert_eq!(value("render"), "6.20 ms");
+    assert_eq!(value("traffic.tick"), "1.90 ms");
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Perf.index()));
+    assert_eq!(t.frame(0.0).panel.unwrap().perf, None);
+    t.perf.shown = Some(perf_reading());
+    assert_eq!(t.frame(0.0).panel.unwrap().perf.unwrap(), lines);
+    // (the panel closed and opened again: the numbers of before are not shown)
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.frame(0.0).panel.unwrap().perf, None);
 }
 
 /// A snapshot of the record holds what changed in the reading it is made from, or all of
@@ -1858,6 +1963,9 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.apply(DevEvent::Tab(Tab::Physics.index()));
     t.physics = Some(physics_reading());
     shoot("dev-10-physics", Some(t.frame(5.2)));
+    t.apply(DevEvent::Tab(Tab::Perf.index()));
+    t.perf.shown = Some(perf_reading());
+    shoot("dev-13-perf", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::World.index()));
     t.world = Some(world_reading());
     shoot("dev-12-world", Some(t.frame(5.2)));

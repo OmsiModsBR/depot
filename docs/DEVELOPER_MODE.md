@@ -44,7 +44,7 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has six pages:
+click closes it. The panel has seven pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -79,6 +79,13 @@ click closes it. The panel has six pages:
   of each frame; the scripts and the physics never read that list, so the vehicle runs the
   same with it and without. Macros called inside scripts and a scenery object's triggers are
   not shown yet.
+- **Perf**: where the frames' time goes, made anew twice a second: a frame's time, the
+  game's frame rate and its 1 % low, and what each stage of a frame took per frame over the
+  last half second, the costliest first (the 24 costliest; a stage with a dot in its name is
+  a part of the one before the dot, and `acquire`, `present` and `gpu` are time spent
+  waiting for the graphics card). The page times nothing itself: it reads the sums the game
+  keeps of its stages anyway. GPU pass times, draw counts and texture memory are not on the
+  page yet.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's
   vehicle, the vehicles placed in the world, the 60 nearest vehicles of the AI traffic and the
   60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to
