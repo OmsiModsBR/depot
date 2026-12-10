@@ -177,7 +177,10 @@ fn the_tools_stand_clear_of_the_navigator() {
         let panel = panel_rect_clear(SIZE, Some(c));
         assert!(apart(badge, c), "{badge:?} over {c:?}");
         assert!(apart(panel, c), "{panel:?} over {c:?}");
-        assert!(apart(panel, [badge.x, badge.y, badge.right(), badge.bottom()]));
+        assert!(apart(
+            panel,
+            [badge.x, badge.y, badge.right(), badge.bottom()]
+        ));
         assert!(panel.h > 160.0, "{panel:?} too short to show");
     }
     assert_eq!(badge_rect_clear(SIZE, Some(right)), badge_rect(SIZE));

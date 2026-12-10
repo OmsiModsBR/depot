@@ -90,7 +90,10 @@ pub fn shown(s: &str) -> String {
             omsi_ui::tr(p).into_owned()
         }
     };
-    s.split(" \u{b7} ").map(part).collect::<Vec<_>>().join(" \u{b7} ")
+    s.split(" \u{b7} ")
+        .map(part)
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
 }
 
 /// The kinds of object a label begins with (`TargetInfo::label`).
@@ -128,7 +131,14 @@ impl DevFrame {
         // (a dark plate under it: the badge is read over any picture, a bright sky included)
         ui.p().rounded(badge, 4.0, PANEL.alpha(0.9));
         ui.p().rounded_border(badge, 4.0, 1.0, WARN.alpha(0.6));
-        ui.text_in(&shown(&self.badge), badge, 10.0, Weight::Bold, WARN, Align::Center);
+        ui.text_in(
+            &shown(&self.badge),
+            badge,
+            10.0,
+            Weight::Bold,
+            WARN,
+            Align::Center,
+        );
         if ui.interact(id_of("dev-badge"), badge).2 {
             events.push(DevEvent::TogglePanel);
         }
@@ -169,7 +179,13 @@ impl PanelFrame {
         if ui.button("dev-reload", reload, "Reload", None, ButtonKind::Normal) {
             events.push(DevEvent::ReloadScripts);
         }
-        ui.text_in_as_is(&shown(&self.title), title.pad(0.0, 0.0), 13.0, Weight::Medium, TEXT);
+        ui.text_in_as_is(
+            &shown(&self.title),
+            title.pad(0.0, 0.0),
+            13.0,
+            Weight::Medium,
+            TEXT,
+        );
         // the Record button: a run record of the chosen object starts or ends
         let (label, kind) = if self.recording {
             ("Stop", ButtonKind::Danger)

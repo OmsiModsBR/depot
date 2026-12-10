@@ -482,8 +482,8 @@ impl DevTools {
         match (self.applied, note.is_empty()) {
             (0, true) => "Click a value to change it".to_string(),
             (0, false) => note.to_string(),
-            (n, true) => format!("Commands applied: {n} · not a 1:1 run"),
-            (n, false) => format!("Commands applied: {n} · not a 1:1 run · {note}"),
+            (n, true) => format!("Commands applied: {n} · {NOT_ONE_TO_ONE}"),
+            (n, false) => format!("Commands applied: {n} · {NOT_ONE_TO_ONE} · {note}"),
         }
     }
 
@@ -541,6 +541,9 @@ impl DevTools {
         }
     }
 }
+
+/// What the status line adds once a command changed the simulation.
+const NOT_ONE_TO_ONE: &str = "not a 1:1 run";
 
 /// The badge's text: screenshots and reports of a run in developer mode show it.
 pub const BADGE: &str = "Developer mode";
