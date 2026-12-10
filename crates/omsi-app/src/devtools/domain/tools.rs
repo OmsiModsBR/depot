@@ -3,6 +3,7 @@
 
 use super::edit::{command_text, Edit, Outcome, Pending};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
+use super::physics::{physics_lines, PhysicsLine, PhysicsReading};
 use super::record::Recording;
 use omsi_devtools_proto::Command;
 use std::sync::Arc;
@@ -37,13 +38,15 @@ pub enum Tab {
     Variables,
     /// Its string variables.
     Text,
+    /// The chosen vehicle's motion as the physics left it.
+    Physics,
     /// The objects there are to choose from.
     Objects,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Variables, Tab::Text, Tab::Objects];
-    pub const LABELS: [&'static str; 3] = ["Variables", "Text", "Objects"];
+    pub const ALL: [Tab; 4] = [Tab::Variables, Tab::Text, Tab::Physics, Tab::Objects];
+    pub const LABELS: [&'static str; 4] = ["Variables", "Text", "Physics", "Objects"];
 
     pub fn index(self) -> usize {
         Tab::ALL.iter().position(|t| *t == self).unwrap_or(0)
@@ -75,6 +78,9 @@ pub struct DevTools {
     pub(in crate::devtools) pressed: bool,
     /// The chosen object's variables after the last frame's scripts.
     pub sample: Sample,
+    /// The chosen vehicle's motion after the last frame, while the Physics page shows it
+    /// (none: the page is not shown, or the object is no vehicle).
+    pub physics: Option<PhysicsReading>,
     /// The run record, while the Record button is on.
     pub recording: Option<Recording>,
     /// What the panel says of the record last ended or refused (its file, or why not).
@@ -104,6 +110,7 @@ impl Default for DevTools {
             taken: Default::default(),
             pressed: false,
             sample: Sample::default(),
+            physics: None,
             recording: None,
             record_note: None,
             edit: None,
@@ -424,6 +431,7 @@ impl DevTools {
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
                 strings: self.sample.strings.clone(),
+                physics: self.physics.as_ref().map(physics_lines),
                 targets: self
                     .targets
                     .iter()
@@ -503,6 +511,8 @@ pub struct PanelFrame {
     /// Per value: it changed a moment ago.
     pub recent: Vec<bool>,
     pub strings: Vec<(String, String)>,
+    /// The Physics page's lines; none when the chosen object is no vehicle.
+    pub physics: Option<Vec<PhysicsLine>>,
     pub targets: Vec<TargetRow>,
 }
 

@@ -299,6 +299,10 @@ impl App {
                 recording.stood_still();
             }
         }
+        // (the Physics page: read while it is shown only)
+        tools.physics = (tools.panel && tools.tab == Tab::Physics)
+            .then(|| self.dev_read_physics(tools.target))
+            .flatten();
         if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)
             tools.target_lost();

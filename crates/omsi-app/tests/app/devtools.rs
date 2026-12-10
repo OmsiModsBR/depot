@@ -10,9 +10,10 @@ use openomsi_game::testing::devtools::{
     Pending, BADGE_CHANGED, BADGE_CHANGED_RECORDING, NUMBER_MAX,
 };
 use openomsi_game::testing::devtools::{
-    badge_rect, order_targets, panel_rect, passes, read_vehicle, scenery_key, snapshot, value_text,
-    Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Reading, Recording, Sample, Tab, Target,
-    TargetInfo, BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
+    badge_rect, order_targets, panel_rect, passes, physics_lines, read_physics, read_vehicle,
+    scenery_key, snapshot, value_text, Availability, DevEvent, DevFrame, DevTools, KeyAnswer,
+    PhysicsReading, Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading, WheelReading,
+    BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
@@ -424,6 +425,162 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
         click(&frame, second),
         [DevEvent::Select(Target::Traffic(3))]
     );
+}
+
+/// A reading of a two-axle vehicle on its rigid body, with one coupled part.
+fn physics_reading() -> PhysicsReading {
+    let wheel = |driven: bool, load_n: f32, slipping: bool| WheelReading {
+        driven,
+        rpm: 212.4,
+        suspension_m: 0.0314,
+        tyre: Some(TyreReading {
+            load_n,
+            on_ground: true,
+            slipping,
+            locked: false,
+            mu: 0.8,
+            surface: 1,
+        }),
+    };
+    PhysicsReading {
+        model: "Rigid body",
+        mode: "OMSI Classic",
+        mass_kg: 11200.0,
+        position: [1204.25, -310.5, 41.02],
+        heading_deg: 91.5,
+        pitch_deg: -0.4,
+        bank_deg: 0.75,
+        speed_ms: 10.0,
+        steer_deg: 3.25,
+        accel: [0.1, 0.85, 0.0],
+        controls: [0.5, 0.0, 0.0, 0.125],
+        road_grade: Some(1.5),
+        skidding: Some(false),
+        wheels: vec![
+            [wheel(false, 21000.0, false), wheel(false, 20500.0, false)],
+            [wheel(true, 34000.0, true), wheel(true, 33500.0, false)],
+        ],
+        joints_deg: vec![-12.5],
+    }
+}
+
+/// The Physics page writes each value of a reading with its unit, in groups: the body, the
+/// controls, each wheel and the joints of the coupled parts.
+#[test]
+fn the_physics_page_writes_a_reading_with_its_units() {
+    let lines = physics_lines(&physics_reading());
+    let value = |label: &str| {
+        lines
+            .iter()
+            .find(|l| l.label == label)
+            .unwrap_or_else(|| panic!("no line {label}"))
+            .value
+            .clone()
+    };
+    assert_eq!(value("Model"), "Rigid body");
+    assert_eq!(value("Physics mode"), "OMSI Classic");
+    assert_eq!(value("Mass"), "11200 kg");
+    assert_eq!(value("Position"), "1204.25  -310.50  41.02 m");
+    assert_eq!(value("Speed"), "10.00 m/s  (36.0 km/h)");
+    assert_eq!(value("Heading"), "91.50°");
+    assert_eq!(value("Road grade"), "1.5 %");
+    assert_eq!(value("Skidding"), "no");
+    assert_eq!(value("Throttle"), "0.500");
+    assert_eq!(value("Joint 1 angle"), "-12.50°");
+    let heads: Vec<&str> = lines
+        .iter()
+        .filter(|l| l.is_head())
+        .map(|l| l.label.as_str())
+        .collect();
+    assert_eq!(
+        heads,
+        [
+            "Body",
+            "Controls",
+            "Axle 1 left",
+            "Axle 1 right",
+            "Axle 2 left, driven",
+            "Axle 2 right, driven",
+            "Coupled parts"
+        ]
+    );
+    // (the driven left wheel spins; the others grip)
+    let tyres: Vec<&str> = lines
+        .iter()
+        .filter(|l| l.label == "Tyre")
+        .map(|l| l.value.as_str())
+        .collect();
+    assert_eq!(tyres, ["gripping", "gripping", "slipping", "gripping"]);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.label == "Suspension travel")
+            .count(),
+        4
+    );
+    // a vehicle on the kinematic model knows no tyre, road grade or skid
+    let mut plain = physics_reading();
+    plain.model = "Kinematic model";
+    plain.road_grade = None;
+    plain.skidding = None;
+    for axle in &mut plain.wheels {
+        for w in axle {
+            w.tyre = None;
+        }
+    }
+    let lines = physics_lines(&plain);
+    for absent in ["Load", "Tyre", "Road grade", "Skidding"] {
+        assert!(lines.iter().all(|l| l.label != absent), "{absent}");
+    }
+}
+
+/// Reading a vehicle's physics copies it and leaves the vehicle as it was.
+#[test]
+fn reading_a_vehicle_s_physics_changes_nothing_in_it() {
+    let mut v = script_test_vehicle("{frame}\n{end}\n", "speed\n", "label\n");
+    v.position = glam::DVec3::new(10.0, 20.0, 3.0);
+    v.heading = 45.0;
+    let before = (
+        v.state.vars.clone(),
+        v.state.str_vars.clone(),
+        v.position,
+        v.heading,
+        v.pitch,
+        v.bank,
+        v.motion().speed,
+    );
+    let r = read_physics(&v);
+    assert_eq!(r, read_physics(&v));
+    assert_eq!(
+        before,
+        (
+            v.state.vars.clone(),
+            v.state.str_vars.clone(),
+            v.position,
+            v.heading,
+            v.pitch,
+            v.bank,
+            v.motion().speed,
+        )
+    );
+    assert_eq!(r.position, [10.0, 20.0, 3.0]);
+    assert_eq!(r.heading_deg, 45.0);
+    assert_eq!(r.speed_ms, v.motion().speed);
+    assert_eq!(r.wheels.len(), v.motion().wheels.len());
+    assert!(r.joints_deg.is_empty());
+}
+
+/// The Physics page shows a vehicle's reading, and says so when the object is none.
+#[test]
+fn the_physics_page_shows_a_vehicle_s_reading_only() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Physics.index()));
+    assert_eq!(t.tab, Tab::Physics);
+    assert_eq!(t.frame(0.0).panel.unwrap().physics, None);
+    t.physics = Some(physics_reading());
+    let lines = t.frame(0.0).panel.unwrap().physics.unwrap();
+    assert_eq!(lines, physics_lines(&physics_reading()));
 }
 
 /// A snapshot of the record holds what changed in the reading it is made from, or all of
@@ -1467,6 +1624,9 @@ fn the_tools_draw_over_the_game_s_picture() {
     std::fs::remove_dir_all(&dir).unwrap();
     t.apply(DevEvent::Tab(Tab::Text.index()));
     shoot("dev-3-text", Some(t.frame(5.2)));
+    t.apply(DevEvent::Tab(Tab::Physics.index()));
+    t.physics = Some(physics_reading());
+    shoot("dev-10-physics", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Objects.index()));
     t.targets = vec![
         TargetInfo {

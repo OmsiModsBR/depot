@@ -142,6 +142,7 @@ impl PanelFrame {
         match self.tab {
             Tab::Variables => self.draw_variables(ui, body, filter, events),
             Tab::Text => self.draw_strings(ui, body, events),
+            Tab::Physics => self.draw_physics(ui, body),
             Tab::Objects => self.draw_targets(ui, body, events),
         }
     }
@@ -270,6 +271,44 @@ impl PanelFrame {
                 ui.text_in_as_is(text, text_r, 12.5, Weight::Medium, TEXT);
             }
             self.strings.len() as f32 * LINE
+        });
+    }
+
+    /// The Physics page: the chosen vehicle's motion, a line a value, read only.
+    fn draw_physics(&self, ui: &mut Ui, body: Rect) {
+        let Some(lines) = self.physics.as_ref() else {
+            ui.text_in(
+                "Only a vehicle has physics to show",
+                Rect::new(body.x, body.y, body.w, LINE),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+            return;
+        };
+        ui.scroll_area("dev-physics", body, &mut |ui, at| {
+            for (k, l) in lines.iter().enumerate() {
+                let line = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
+                if !ui.rect_visible(line) {
+                    continue;
+                }
+                let inner = line.pad(4.0, 0.0);
+                if l.is_head() {
+                    ui.text_in_as_is(&l.label, inner, 12.5, Weight::Bold, TEXT);
+                    continue;
+                }
+                ui.text_in_as_is(&l.label, inner, 12.5, Weight::Regular, TEXT_DIM);
+                ui.text_as_is(
+                    &l.value,
+                    Vec2::new(inner.right(), inner.center().y + 4.5),
+                    12.5,
+                    Weight::Medium,
+                    TEXT,
+                    Align::Right,
+                );
+            }
+            lines.len() as f32 * LINE
         });
     }
 

@@ -44,12 +44,21 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has three pages:
+click closes it. The panel has four pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
   name). A value that changed within the last second is shown in amber.
 - **Text**: the object's string variables.
+- **Physics**: the chosen vehicle's motion as the physics left it after the frame, read
+  only: what moves it (its rigid body or the kinematic model), the physics mode, mass,
+  position, heading, pitch, bank, speed, acceleration without gravity, steering angle and the
+  driver's controls; per wheel its speed and suspension travel; per coupled part the angle of
+  its joint. A vehicle on its rigid body (the player's) also shows the road grade, whether it
+  skids, and per wheel the load, whether it stands on the ground, whether the tyre grips,
+  slips or is locked, the ground's friction and its surface kind. Engine, gearbox and brake
+  values are the vehicle's script variables and are on the Variables page. The values are
+  copied once a frame while the page is shown; a scenery object has no physics to show.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's
   vehicle, the vehicles placed in the world, the 60 nearest vehicles of the AI traffic and the
   60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to
@@ -145,7 +154,8 @@ In order, one change each (see #500):
    launcher needs it; the tools drawn in the game do not.
 2. Variable viewer with editing (done: the inspector and "Changing a variable" above), then
    the macro/toggle status bar.
-3. Physics view and editor, save to `.bus` with a backup of the original.
+3. Physics view (done: the Physics page above) and editor, save to `.bus` with a backup of
+   the original.
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
    a vehicle's scripts" above; scenery objects not yet) and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool

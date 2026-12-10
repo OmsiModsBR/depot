@@ -7,6 +7,7 @@ use super::super::domain::edit::Outcome;
 use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
+use super::super::domain::physics::{PhysicsReading, TyreReading, WheelReading};
 use super::super::interface::output::App;
 use glam::DVec3;
 use omsi_devtools_proto::{Command, VarValue};
@@ -53,6 +54,85 @@ pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64
             .map(str::to_string)
             .unwrap_or_else(|| format!("#{i}"))
     });
+}
+
+/// A whole turn folded into -180..180 degrees.
+fn wrap_deg(a: f64) -> f64 {
+    (a + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// A vehicle's motion as the physics left it after the last frame, copied. Reads only.
+pub fn read_physics(v: &omsi_sim::VehicleInstance) -> PhysicsReading {
+    let motion = v.motion();
+    let controls = v.controls();
+    let rigid = v.rigid();
+    let wheels = motion
+        .wheels
+        .iter()
+        .enumerate()
+        .map(|(a, axle)| {
+            [0, 1].map(|side| {
+                let w = &axle[side];
+                // (the body's wheels: an axle's left one, then its right one)
+                let tyre = rigid
+                    .and_then(|rb| rb.wheels().get(a * 2 + side))
+                    .map(|rw| TyreReading {
+                        load_n: rw.load(),
+                        on_ground: rw.on_ground(),
+                        slipping: rw.slipping(),
+                        locked: rw.locked(),
+                        mu: rw.mu(),
+                        surface: rw.surface_id() as u8,
+                    });
+                WheelReading {
+                    driven: w.driven,
+                    rpm: w.rpm,
+                    suspension_m: w.suspension,
+                    tyre,
+                }
+            })
+        })
+        .collect();
+    let mut before = v.body_heading();
+    let joints_deg = v
+        .trailers
+        .iter()
+        .map(|part| {
+            let own = part.body_heading();
+            let angle = wrap_deg(before - own) as f32;
+            before = own;
+            angle
+        })
+        .collect();
+    PhysicsReading {
+        model: if rigid.is_some() {
+            "Rigid body"
+        } else {
+            "Kinematic model"
+        },
+        mode: match v.engine() {
+            omsi_sim::physics::Engine::Classic => "OMSI Classic",
+            omsi_sim::physics::Engine::Depot => "Project Depot Physics",
+        },
+        mass_kg: v.mass_kg(),
+        position: v.position.to_array(),
+        heading_deg: v.heading,
+        pitch_deg: v.pitch,
+        bank_deg: v.bank,
+        speed_ms: motion.speed,
+        steer_deg: motion.steer_deg,
+        accel: motion.a_trans.to_array(),
+        controls: [
+            controls.throttle,
+            controls.brake,
+            controls.clutch,
+            controls.steering,
+        ],
+        road_grade: rigid.and_then(|rb| rb.road_grade()),
+        skidding: rigid.map(|rb| rb.skidding()),
+        wheels,
+        joints_deg,
+    }
 }
 
 /// Set a vehicle's variable as `command` says. The only write the developer tools make to
@@ -168,6 +248,11 @@ impl App {
                 }
             }
         }
+    }
+
+    /// `target`'s motion after the last frame, when it is a vehicle that is there.
+    pub(in crate::devtools) fn dev_read_physics(&self, target: Target) -> Option<PhysicsReading> {
+        self.dev_vehicle(target).map(read_physics)
     }
 
     /// The vehicle `target` is, when it is one and still there.
