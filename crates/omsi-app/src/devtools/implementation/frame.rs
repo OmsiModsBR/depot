@@ -245,10 +245,22 @@ impl App {
         }
         let mut tools = self.devtools.take().expect("checked above");
         let frame = u64::from(self.total_frames);
-        // the Events page: take what was asked of its vehicle since the last frame's start,
-        // then keep the trace on the vehicle it wants now (another's events are dropped)
+        // the Events page and the run record: take what was asked of their vehicle since the
+        // last frame's start, then keep the trace on the vehicle wanted now (another's
+        // events are dropped)
         if let Some(traced) = tools.traced {
             let asked = self.dev_take_triggers(traced);
+            // the run record: those that ran, as events (a write that fails ends the
+            // record at the frame's reading, which fails too)
+            let title = tools.title();
+            if let Some(recording) = tools.recording.as_mut() {
+                let ran: Vec<String> = asked
+                    .iter()
+                    .filter(|(_, ran)| *ran)
+                    .map(|(name, _)| name.clone())
+                    .collect();
+                let _ = recording.triggers(traced, &title, frame, self.clock.run_time, &ran);
+            }
             tools.triggers_taken(frame, self.clock.run_time, asked);
         }
         let wanted = tools.wants_trace();

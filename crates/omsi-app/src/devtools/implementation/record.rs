@@ -2,7 +2,9 @@
 
 use super::super::domain::inspect::{Sample, Target};
 use super::super::domain::record::{snapshot, Recording};
-use omsi_devtools_proto::{Command, Hello, ToLauncher, PROTOCOL_VERSION};
+use omsi_devtools_proto::{
+    Command, Event, EventKind, Hello, Snapshot, ToLauncher, PROTOCOL_VERSION,
+};
 use std::path::Path;
 
 impl Recording {
@@ -40,6 +42,37 @@ impl Recording {
         self.record.message(&ToLauncher::Snapshot(snapshot(
             sample, frame, sim_s, now, first,
         )))
+    }
+
+    /// Write the triggers of the object `target` (shown as `label`) that ran, as the game
+    /// took them at the start of the frame `frame`, `sim_s` seconds into the simulation: an
+    /// event line each, after the object's line when it is another one than before.
+    pub fn triggers(
+        &mut self,
+        target: Target,
+        label: &str,
+        frame: u64,
+        sim_s: f64,
+        ran: &[String],
+    ) -> std::io::Result<()> {
+        if ran.is_empty() {
+            return Ok(());
+        }
+        self.name(target, label, frame)?;
+        self.record.message(&ToLauncher::Snapshot(Snapshot {
+            frame,
+            sim_time_s: sim_s,
+            vars: Vec::new(),
+            events: ran
+                .iter()
+                .map(|name| Event {
+                    frame,
+                    kind: EventKind::Trigger,
+                    name: name.clone(),
+                })
+                .collect(),
+            physics: None,
+        }))
     }
 
     /// The object's line, when the lines that follow are of another object than before.

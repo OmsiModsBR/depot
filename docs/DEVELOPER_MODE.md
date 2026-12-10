@@ -77,9 +77,10 @@ click closes it. The panel has seven pages:
 - **Events**: the triggers asked of the chosen vehicle (a key, a click in the cab, the game
   itself), newest first, each with the simulation's time and the frame at whose start the
   game took it. A trigger the vehicle's scripts have no block for is written dim. The latest
-  200 are kept. The list starts when the page is opened and is of one vehicle: choosing
-  another, leaving the page or closing the panel empties it. While the page is open the
-  chosen vehicle keeps a list of the triggers asked of it, which the game takes at the start
+  200 are kept. The list starts when the page is opened (or with a run record, which asks
+  for the triggers too) and is of one vehicle: choosing another, or leaving the page and
+  closing the panel with no record being written, empties it. While the page is open or a
+  record is written the chosen vehicle keeps a list of the triggers asked of it, which the game takes at the start
   of each frame; the scripts and the physics never read that list, so the vehicle runs the
   same with it and without. Macros called inside scripts and a scenery object's triggers are
   not shown yet.
@@ -191,7 +192,8 @@ In order, one change each (see #500):
    a vehicle's scripts" above; scenery objects not yet) and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
    asks for them.
-8. The run record (done for script variables, below), then its events and physics values,
+8. The run record (done for script variables and triggers, below), then its other events and
+   physics values,
    and the recorded-session viewer.
 
 The tools drawn in the game need no connection to the launcher. A tool window in the
@@ -212,8 +214,9 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
   line and all its values.
 - Recording only reads, as looking does: a recorded run in which no command was applied is
   still a 1:1 comparison run.
-- Today a record holds the script variables (numbers and strings). The `ev` lines and the
-  `phys` part of a snapshot are in the format but not written yet.
+- Today a record holds the script variables (numbers and strings) and, for a vehicle, the
+  triggers that ran as `ev` lines of kind `trigger`. `ev` lines of kind `macro` and `toggle`
+  and the `phys` part of a snapshot are in the format but not written yet.
 - One file per recording, next to `game.log`: `run-<date>-<time>.jsonl` (UTC), for instance
   `run-20261122-101500.jsonl`.
 - **JSON Lines**: one JSON object a line, its kind in `t`, which comes first.
@@ -232,7 +235,7 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 | `{"t":"changed",...}` | `frame`, `commands` | the record began in a run the tool had already changed: `commands` were applied by that frame, none of them a line of this record |
 | `{"t":"obj",...}` | `frame`, `name` | the object the snapshots after it are of, as the panel names it ("Player's vehicle: MAN_SD200/MAN_SD80.bus"); written when the record starts and when another object is chosen. The snapshot after it holds every variable of the object |
 | `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (`position`, `velocity`, `wheels` with `load_n`, `slip`, `suspension_travel_m`). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
-| `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired, with the frame it fired in |
+| `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired. For a `trigger`: one asked of the vehicle whose scripts have a block for it, with the frame at whose start the game took it (it ran between the start of the frame before and then); one the vehicle has no block for is not written |
 | `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the vehicle's scripts compiled again), `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
 | `{"t":"truncated"}` | | the last line of a record that reached the limit |
 

@@ -1006,6 +1006,85 @@ fn the_pin_and_the_line_take_their_own_clicks() {
     );
 }
 
+/// While a record is written the chosen vehicle's triggers are wanted too, and those that
+/// ran are in the record as event lines, after the object's line.
+#[test]
+fn a_record_holds_the_triggers_that_ran() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_record_ev_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut t = tools();
+    assert_eq!(t.wants_trace(), None);
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    // (the panel is closed: the record alone asks for the trace)
+    assert_eq!(t.wants_trace(), Some(Target::Player));
+    t.target = Target::Scenery(4);
+    assert_eq!(t.wants_trace(), None);
+    t.target = Target::Player;
+    let mut rec = t.recording.take().unwrap();
+    assert_eq!(t.wants_trace(), None);
+    // (no trigger ran: nothing is written, not even the object's line)
+    rec.triggers(Target::Player, "Player's vehicle", 99, 1.9, &[])
+        .unwrap();
+    rec.triggers(
+        Target::Player,
+        "Player's vehicle",
+        100,
+        2.0,
+        &strings(&["bus_doorfront0", "kw_m_enginestart"]),
+    )
+    .unwrap();
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
+        String::new()
+    });
+    // (the first reading after the object's line still holds every value)
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 2.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 2.0)
+        .unwrap();
+    rec.triggers(
+        Target::Player,
+        "Player's vehicle",
+        101,
+        2.1,
+        &strings(&["horn"]),
+    )
+    .unwrap();
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+    assert_eq!(lines.len(), 6, "{text}");
+    assert_eq!(lines[0]["t"], "run");
+    assert_eq!(
+        lines[1],
+        json(r#"{"t":"obj","frame":100,"name":"Player's vehicle"}"#)
+    );
+    assert_eq!(
+        lines[2],
+        json(r#"{"t":"ev","frame":100,"kind":"trigger","name":"bus_doorfront0"}"#)
+    );
+    assert_eq!(
+        lines[3],
+        json(r#"{"t":"ev","frame":100,"kind":"trigger","name":"kw_m_enginestart"}"#)
+    );
+    assert_eq!(
+        lines[4],
+        json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":1.0,"b":2.0}}"#)
+    );
+    assert_eq!(
+        lines[5],
+        json(r#"{"t":"ev","frame":101,"kind":"trigger","name":"horn"}"#)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A snapshot of the record holds what changed in the reading it is made from, or all of
 /// the object for its first one.
 #[test]

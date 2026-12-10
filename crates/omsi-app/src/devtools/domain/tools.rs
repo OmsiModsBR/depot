@@ -269,11 +269,11 @@ impl DevTools {
         }
     }
 
-    /// The vehicle whose triggers the Events page wants now: the chosen one, while the
-    /// panel is open on that page. None otherwise: no trace is kept.
+    /// The vehicle whose triggers are wanted now: the chosen one, while the panel is open
+    /// on the Events page or a run record is written. None otherwise: no trace is kept.
     pub fn wants_trace(&self) -> Option<Target> {
-        (self.panel && self.tab == Tab::Events && !matches!(self.target, Target::Scenery(_)))
-            .then_some(self.target)
+        let wanted = (self.panel && self.tab == Tab::Events) || self.recording.is_some();
+        (wanted && !matches!(self.target, Target::Scenery(_))).then_some(self.target)
     }
 
     /// The game took `asked` (name, whether its block ran) from the traced vehicle at the
