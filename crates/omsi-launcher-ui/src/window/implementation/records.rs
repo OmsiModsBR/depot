@@ -7,11 +7,10 @@ use super::super::domain::{
     frame::Frame,
     records::{ExportOutcome, RecordFile, RecordsView},
 };
-use super::super::interface::output::{core, fmt_bytes};
+use super::super::interface::output::{core, fmt_bytes, run_record, Redactor, GAME_FOLDER};
 use crate::kit::card;
 use crate::look::*;
 use glam::Vec2;
-use omsi_cfg::logfile::{Redactor, GAME_FOLDER};
 use omsi_ui::paint::Align;
 use omsi_ui::widgets::ButtonKind;
 use omsi_ui::{Rect, Weight};
@@ -36,12 +35,12 @@ pub fn records_folder() -> PathBuf {
 
 /// The folder the copies to hand on go to, in the records' folder.
 pub fn exports_folder() -> PathBuf {
-    records_folder().join(omsi_devtools_record::EXPORTS_DIR)
+    records_folder().join(run_record::EXPORTS_DIR)
 }
 
 /// The run records of `dir`, newest first.
 pub fn records_of(dir: &Path) -> Vec<RecordFile> {
-    let mut list: Vec<RecordFile> = omsi_devtools_record::records_in(dir)
+    let mut list: Vec<RecordFile> = run_record::records_in(dir)
         .into_iter()
         .map(|path| RecordFile {
             name: path
@@ -76,7 +75,7 @@ pub fn start_export(view: &mut RecordsView, record: &RecordFile, out: PathBuf, r
     let path = record.path.clone();
     std::thread::spawn(move || {
         let done: ExportOutcome =
-            omsi_devtools_record::export_redacted(&path, &out, |text| redactor.redact(text))
+            run_record::export_redacted(&path, &out, |text| redactor.redact(text))
                 .map(|e| (e.path, e.changed_lines))
                 .map_err(|e| e.to_string());
         let _ = tx.send(done);
