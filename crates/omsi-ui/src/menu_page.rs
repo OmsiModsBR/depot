@@ -809,7 +809,11 @@ fn draw_control(
                     .rounded_border(track, th * 0.5, 1.0, MUTED.alpha(0.7 * (1.0 - a)));
             }
             let kx = track.x + th * 0.5 + (tw - th) * a;
-            ui.p().circle(Vec2::new(kx, cy), th * 0.5 - 3.0, KNOB);
+            // (the knob follows the corners, as the launcher's switch has it: square with
+            // square corners chosen)
+            let kr = th * 0.5 - 3.0;
+            ui.p()
+                .rounded(Rect::new(kx - kr, cy - kr, kr * 2.0, kr * 2.0), kr, KNOB);
             track.x
         }
         Control::Slider { frac, value } => {
