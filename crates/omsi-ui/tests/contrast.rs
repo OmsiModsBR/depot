@@ -5,7 +5,16 @@ use omsi_ui::theme::{contrast, v5, BG, FIELD, FIELD_LINE, PANEL, RAIL, TEXT_FAIN
 
 #[test]
 fn faint_text_is_still_read_on_the_window_the_cards_and_the_fields() {
-    for surface in [BG, RAIL, PANEL, FIELD, v5::CARD, v5::PANEL, v5::CELL, v5::FIELD] {
+    for surface in [
+        BG,
+        RAIL,
+        PANEL,
+        FIELD,
+        v5::CARD,
+        v5::PANEL,
+        v5::CELL,
+        v5::FIELD,
+    ] {
         assert!(
             contrast(TEXT_FAINT, surface) >= 4.5,
             "faint text on {surface:?}"

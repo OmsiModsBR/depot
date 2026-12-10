@@ -26,11 +26,7 @@ pub fn diagnostics_overview(f: &mut Frame, area: Rect, seen: &Overview) -> Optio
     let y2 = y + top_h + 16.0;
     // (never shorter than what it holds, so its note keeps the room under it the other two
     // cards give theirs)
-    let rest = (area.bottom() - y2 - 24.0).max(if tight {
-        LOG_CARD_TIGHT_H
-    } else {
-        LOG_CARD_H
-    });
+    let rest = (area.bottom() - y2 - 24.0).max(if tight { LOG_CARD_TIGHT_H } else { LOG_CARD_H });
     log_card(f, Rect::new(area.x, y2, area.w, rest));
     open
 }
@@ -253,10 +249,7 @@ fn log_card(f: &mut Frame, r: Rect) {
             .and_then(|v| v.as_str())
             .unwrap_or(""),
     );
-    let mut chosen = LogLevel::ALL
-        .iter()
-        .position(|l| *l == level)
-        .unwrap_or(0);
+    let mut chosen = LogLevel::ALL.iter().position(|l| *l == level).unwrap_or(0);
     let row = Rect::new(r.x + 19.0, r.y + 130.0, r.w - 38.0, 32.0);
     text(
         f.ui,

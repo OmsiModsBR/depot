@@ -259,7 +259,11 @@ pub fn controls(
                 } else {
                     "Add event…"
                 },
-                Some(if cv.events[sec] { "arrow_back" } else { "o-plus" }),
+                Some(if cv.events[sec] {
+                    "arrow_back"
+                } else {
+                    "o-plus"
+                }),
                 ButtonKind::Normal,
             )
         {

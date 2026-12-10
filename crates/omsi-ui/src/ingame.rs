@@ -632,10 +632,8 @@ pub fn text_field(
     if !focused && !hover {
         // (at rest a lighter line under it, as the dropdowns beside it have: the mark that
         // says "a field", at 3:1 on the window)
-        ui.p().rect(
-            Rect::new(r.x, r.bottom() - 1.0, r.w, 1.0),
-            MUTED.alpha(0.6),
-        );
+        ui.p()
+            .rect(Rect::new(r.x, r.bottom() - 1.0, r.w, 1.0), MUTED.alpha(0.6));
     }
     let px = 15.0 * TS;
     let inner = Rect::new(r.x + 12.0, r.y, (r.w - 24.0).max(0.0), r.h);

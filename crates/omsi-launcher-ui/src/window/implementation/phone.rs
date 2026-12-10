@@ -565,13 +565,9 @@ fn play(f: &mut Frame, pv: &mut PhoneView, room: &mut dyn Showroom, body: Rect) 
     } else {
         "Start the duty"
     };
-    if f.ui.button(
-        "p-start",
-        start,
-        label,
-        Some("o-play"),
-        ButtonKind::Primary,
-    ) {
+    if f.ui
+        .button("p-start", start, label, Some("o-play"), ButtonKind::Primary)
+    {
         crate::window::start_from_phone(f);
     }
 }
