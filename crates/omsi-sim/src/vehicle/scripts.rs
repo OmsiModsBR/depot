@@ -236,8 +236,13 @@ impl VehicleInstance {
             self.host.time_written,
         );
         let fired_vars = self.host.fired_trigger_vars.len();
+        // (a trial is no trigger asked of the vehicle: a trace kept of them does not hold it)
+        let traced = self.trigger_trace.as_ref().map(Vec::len);
         for n in names {
             self.trigger(n);
+        }
+        if let (Some(trace), Some(len)) = (self.trigger_trace.as_mut(), traced) {
+            trace.truncate(len);
         }
         let out = self.state.vars.clone();
         self.state = state;
