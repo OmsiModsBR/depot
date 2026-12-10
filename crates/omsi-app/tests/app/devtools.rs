@@ -421,6 +421,7 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
         let (_, verts, _) = ui.finish();
         assert!(verts.len() > 100, "{tab:?}");
     }
+    t.apply(DevEvent::Tab(Tab::Objects.index()));
     t.targets = vec![info(Target::Player, 0.0), info(Target::Traffic(3), 12.0)];
     let frame = t.frame(0.0);
     let panel = panel_rect(SIZE);
@@ -2213,4 +2214,248 @@ fn the_tools_draw_over_the_game_s_picture() {
         },
     ];
     shoot("dev-4-objects", Some(t.frame(5.2)));
+    // the 3D page, and the drawings it switches on over the picture: a bus standing ahead
+    // of the camera, its left front tyre slipping and its right rear one locked
+    t.apply(DevEvent::Tab(Tab::Draw.index()));
+    shoot("dev-15-3d-page", Some(t.frame(5.2)));
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Forces,
+    ));
+    let mut bus = openomsi_game::testing::rigid_test_vehicle();
+    bus.position = glam::DVec3::new(1.5, 14.0, 0.0);
+    bus.heading = 300.0;
+    let mut wheels = openomsi_game::testing::devtools::wheel_forces(&bus).unwrap();
+    for (k, w) in wheels.iter_mut().enumerate() {
+        w.on_ground = true;
+        w.load_n = [24_500.0, 26_100.0, 33_800.0, 35_200.0][k];
+        w.slipping = k == 0;
+        w.locked = k == 3;
+    }
+    let mut sketch = openomsi_game::testing::devtools::Sketch::new(camera.position);
+    openomsi_game::testing::devtools::sketch_wheels(&mut sketch, &wheels);
+    let mut frame = t.frame(5.2);
+    frame.world =
+        Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
+    shoot("dev-16-wheel-forces", Some(frame));
+}
+
+mod drawings {
+    use super::{tools, DevEvent, Tab, SIZE};
+    use glam::{DVec2, DVec3, Vec2, Vec3, Vec4};
+    use openomsi_game::testing::devtools::{
+        clip_segment, load_arrow_m, sketch_wheels, wheel_forces, wheel_ink, Drawing, Ink, Sketch,
+        WheelForce, LINES_MOST,
+    };
+    use openomsi_game::testing::{rigid_test_vehicle, script_test_vehicle};
+
+    /// A camera at the origin, 2 m up, looking north, as the game makes one.
+    fn camera() -> omsi_render::Camera {
+        omsi_render::Camera {
+            position: DVec3::new(0.0, 0.0, 2.0),
+            yaw: 0.0,
+            pitch: 0.0,
+            roll: 0.0,
+            fov_deg: 60.0,
+            near: 0.1,
+            far: 2000.0,
+        }
+    }
+
+    fn picture_of(sketch: &Sketch) -> openomsi_game::testing::devtools::Picture {
+        let cam = camera();
+        sketch.project(cam.view_proj(SIZE.x / SIZE.y, sketch.origin))
+    }
+
+    /// The 3D page's switches: a drawing goes on and off with a click while the panel is
+    /// open, stays on with the panel closed, and none is on at the start of a run.
+    #[test]
+    fn the_3d_page_switches_each_drawing_on_and_off() {
+        let mut t = tools();
+        assert!(!t.drawings.any());
+        // (a click that reaches no open panel switches nothing)
+        t.apply(DevEvent::Draw(Drawing::Forces));
+        assert!(!t.drawings.any());
+        t.apply(DevEvent::TogglePanel);
+        t.apply(DevEvent::Tab(Tab::Draw.index()));
+        assert_eq!(t.tab, Tab::Draw);
+        assert_eq!(Tab::LABELS[Tab::Draw.index()], "3D");
+        t.apply(DevEvent::Draw(Drawing::Forces));
+        assert!(t.drawings.is_on(Drawing::Forces));
+        let panel = t.frame(0.0).panel.unwrap();
+        assert!(panel.drawings.is_on(Drawing::Forces));
+        assert_eq!(panel.drawn_none, vec![None; Drawing::ALL.len()]);
+        // (the tools lay no picture in themselves: the game does, from the world)
+        assert_eq!(t.frame(0.0).world, None);
+        t.apply(DevEvent::TogglePanel);
+        assert!(t.drawings.is_on(Drawing::Forces));
+        t.apply(DevEvent::TogglePanel);
+        t.apply(DevEvent::Draw(Drawing::Forces));
+        assert!(!t.drawings.any());
+    }
+
+    /// The 3D page draws its switches and takes their clicks.
+    #[test]
+    fn the_3d_page_draws_its_switches() {
+        let mut t = tools();
+        t.apply(DevEvent::TogglePanel);
+        t.apply(DevEvent::Tab(Tab::Draw.index()));
+        let draw = |frame: openomsi_game::testing::devtools::DevFrame| {
+            let mut ui = omsi_ui::widgets::Ui::new();
+            ui.begin(SIZE, 1.0, 0.0);
+            assert!(frame.draw(&mut ui, SIZE).is_empty());
+            let (_, verts, _) = ui.finish();
+            verts.len()
+        };
+        let page = draw(t.frame(0.0));
+        assert!(page > 0);
+        // the game's picture of the drawings lies under the panel: more to draw
+        let mut s = Sketch::new(camera().position);
+        sketch_wheels(&mut s, &[wheel(40_000.0, true, false, false)]);
+        let mut frame = t.frame(0.0);
+        frame.world = Some(s.project(camera().view_proj(SIZE.x / SIZE.y, s.origin)));
+        assert!(!frame.world.as_ref().unwrap().lines.is_empty());
+        assert!(draw(frame) > page);
+    }
+
+    /// A segment wholly behind the camera is left out, one that crosses the camera's plane
+    /// is cut where it does, one wholly beside the picture is left out too.
+    #[test]
+    fn a_segment_is_cut_at_the_camera() {
+        let ahead = Vec4::new(0.0, 0.0, 0.5, 10.0);
+        let behind = Vec4::new(0.0, 0.0, 0.5, -10.0);
+        assert_eq!(clip_segment(behind, behind * 2.0), None);
+        assert_eq!(clip_segment(ahead, ahead * 2.0), Some((ahead, ahead * 2.0)));
+        let (a, b) = clip_segment(ahead, behind).unwrap();
+        assert_eq!(a, ahead);
+        assert!(b.w > 0.0 && b.w < 0.1, "{b:?}");
+        let (a, _) = clip_segment(behind, ahead).unwrap();
+        assert!(a.w > 0.0 && a.w < 0.1, "{a:?}");
+        let right = Vec4::new(20.0, 0.0, 0.5, 10.0);
+        assert_eq!(
+            clip_segment(right, right + Vec4::new(5.0, 0.0, 0.0, 0.0)),
+            None
+        );
+        // (from one side to the other it crosses the picture)
+        let left = Vec4::new(-20.0, 0.0, 0.5, 10.0);
+        assert!(clip_segment(left, right).is_some());
+    }
+
+    /// A point straight ahead of the camera lands in the middle of the picture, one above
+    /// it higher up, one to the right to the right; what lies behind is not drawn.
+    #[test]
+    fn the_sketch_lands_where_the_camera_sees_it() {
+        let mut s = Sketch::new(camera().position);
+        s.mark(DVec3::new(0.0, 50.0, 2.0), Ink::Grip, 3.0);
+        s.mark(DVec3::new(5.0, 50.0, 7.0), Ink::Grip, 3.0);
+        s.mark(DVec3::new(0.0, -50.0, 2.0), Ink::Grip, 3.0);
+        s.line(
+            DVec3::new(0.0, -10.0, 2.0),
+            DVec3::new(0.0, 10.0, 2.0),
+            Ink::Grip,
+            2.0,
+        );
+        let p = picture_of(&s);
+        assert_eq!(p.marks.len(), 2);
+        assert!(p.marks[0].at.length() < 1e-3, "{:?}", p.marks[0].at);
+        assert!(
+            p.marks[1].at.x > 0.05 && p.marks[1].at.y > 0.05,
+            "{:?}",
+            p.marks[1].at
+        );
+        // the line from behind to ahead: only its part ahead, which ends in the middle
+        assert_eq!(p.lines.len(), 1);
+        assert!(p.lines[0].b.length() < 1e-3, "{:?}", p.lines[0].b);
+    }
+
+    /// A box is its twelve edges; a sketch takes no line beyond its most.
+    #[test]
+    fn a_box_is_twelve_edges_and_a_sketch_has_a_most() {
+        let mut s = Sketch::new(DVec3::ZERO);
+        let c = [
+            DVec2::new(1.0, 1.0),
+            DVec2::new(-1.0, 1.0),
+            DVec2::new(-1.0, -1.0),
+            DVec2::new(1.0, -1.0),
+        ];
+        s.upright_box(c, 0.0, 2.0, Ink::Grip, 1.0);
+        assert_eq!(s.lines.len(), 12);
+        for _ in 0..LINES_MOST {
+            s.line(DVec3::ZERO, DVec3::X, Ink::Grip, 1.0);
+        }
+        assert_eq!(s.lines.len(), LINES_MOST);
+        assert!(s.is_full());
+    }
+
+    fn wheel(load_n: f32, on_ground: bool, slipping: bool, locked: bool) -> WheelForce {
+        WheelForce {
+            // (in front of the camera of these tests)
+            contact: DVec3::new(1.0, 4.0, 0.0),
+            up: DVec3::Z,
+            rolling: DVec3::Y,
+            load_n,
+            on_ground,
+            slipping,
+            locked,
+        }
+    }
+
+    /// A wheel's arrow is as long as its load (25 kN a metre), its colour says whether the
+    /// tyre grips, slips or is locked, and a wheel in the air has no arrow.
+    #[test]
+    fn a_wheel_s_arrow_is_its_load() {
+        assert_eq!(load_arrow_m(50_000.0), 2.0);
+        assert_eq!(load_arrow_m(-5.0), 0.0);
+        assert_eq!(load_arrow_m(f32::NAN), 0.0);
+        assert_eq!(load_arrow_m(1e9), 6.0);
+        assert_eq!(wheel_ink(&wheel(1.0, true, false, false)), Ink::Grip);
+        assert_eq!(wheel_ink(&wheel(1.0, true, true, false)), Ink::Slip);
+        assert_eq!(wheel_ink(&wheel(1.0, true, true, true)), Ink::Locked);
+        assert_eq!(wheel_ink(&wheel(1.0, false, false, true)), Ink::Air);
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_wheels(&mut s, &[wheel(50_000.0, true, false, false)]);
+        // the way it rolls, the shaft and the two strokes of the head
+        assert_eq!(s.lines.len(), 4);
+        let shaft = s.lines[1];
+        assert_eq!(shaft.a, Vec3::new(1.0, 4.0, 0.0));
+        assert_eq!(shaft.b, Vec3::new(1.0, 4.0, 2.0));
+        assert_eq!(shaft.ink, Ink::Grip);
+        assert_eq!(s.labels.len(), 1);
+        assert_eq!(s.labels[0].text, "50.0 kN");
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_wheels(&mut s, &[wheel(50_000.0, false, false, false)]);
+        assert_eq!((s.lines.len(), s.marks.len(), s.labels.len()), (1, 1, 0));
+        assert_eq!(s.marks[0].ink, Ink::Air);
+    }
+
+    /// The wheels of a vehicle on its rigid body, where its axles are, read without a
+    /// change to it; a vehicle on the kinematic model has none.
+    #[test]
+    fn the_forces_are_read_from_the_rigid_body_only() {
+        assert!(wheel_forces(&script_test_vehicle("{frame}\n{end}\n", "a\n", "b\n")).is_none());
+        let mut v = rigid_test_vehicle();
+        v.position = DVec3::new(100.0, 200.0, 10.0);
+        v.heading = 0.0;
+        let before = (v.position, v.heading, v.pitch, v.bank);
+        let wheels = wheel_forces(&v).unwrap();
+        assert_eq!(before, (v.position, v.heading, v.pitch, v.bank));
+        assert_eq!(wheels.len(), 4);
+        let plan: Vec<Vec2> = wheels
+            .iter()
+            .map(|w| (w.contact - v.position).truncate().as_vec2())
+            .collect();
+        // two per axle, left then right, the front axle first; the tyres a track apart
+        for (w, y) in plan.chunks(2).zip([4.0, -2.0]) {
+            assert!(w[0].x < 0.0 && w[1].x > 0.0, "{w:?}");
+            assert!(
+                (w[0].y - y).abs() < 1e-3 && (w[1].y - y).abs() < 1e-3,
+                "{w:?}"
+            );
+        }
+        for w in &wheels {
+            assert!((w.up - DVec3::Z).length() < 1e-6);
+            assert!((w.rolling - DVec3::Y).length() < 1e-6);
+            // (a tyre stands below the hub, about the model origin's plane)
+            assert!((w.contact.z - v.position.z).abs() < 0.5, "{:?}", w.contact);
+        }
+    }
 }
