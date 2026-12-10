@@ -10,6 +10,7 @@ use super::physics::{physics_lines, PhysicsLine, PhysicsReading};
 use super::record::Recording;
 use super::world::{world_lines, WorldReading};
 use omsi_devtools_proto::Command;
+use omsi_vehicle::edit::CameraList;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
@@ -79,6 +80,35 @@ impl PhysicsView {
     }
 }
 
+/// Which cameras the Cameras page shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CameraView {
+    #[default]
+    Mirrors,
+    /// The driver's cameras (`[add_camera_driver]`).
+    Driver,
+    /// The passengers' cameras (`[add_camera_pax]`).
+    Pax,
+}
+
+impl CameraView {
+    pub const ALL: [CameraView; 3] = [CameraView::Mirrors, CameraView::Driver, CameraView::Pax];
+    pub const LABELS: [&'static str; 3] = ["Mirrors", "Driver", "Passengers"];
+
+    pub fn index(self) -> usize {
+        CameraView::ALL.iter().position(|v| *v == self).unwrap_or(0)
+    }
+
+    /// The file's list of these cameras.
+    pub fn list(self) -> CameraList {
+        match self {
+            CameraView::Mirrors => CameraList::Mirror,
+            CameraView::Driver => CameraList::Driver,
+            CameraView::Pax => CameraList::Pax,
+        }
+    }
+}
+
 impl Tab {
     pub const ALL: [Tab; 8] = [
         Tab::Variables,
@@ -140,6 +170,11 @@ pub struct DevTools {
     pub physics: Option<PhysicsReading>,
     /// What the Physics page shows: the reading or the file's values.
     pub physics_view: PhysicsView,
+    /// What the Cameras page shows.
+    pub camera_view: CameraView,
+    /// A camera of the player's vehicle to look through, asked by the Cameras page (the
+    /// game switches its view to it before the frame is drawn).
+    pub go_to: Option<(CameraList, usize)>,
     /// The player's vehicle's file values, while the Physics page shows them.
     pub file: Option<FileView>,
     /// The vehicle files as they are on the disk, each from the first change of one of its
@@ -194,6 +229,8 @@ impl Default for DevTools {
             sample: Sample::default(),
             physics: None,
             physics_view: PhysicsView::default(),
+            camera_view: CameraView::default(),
+            go_to: None,
             file: None,
             file_bases: FileBases::default(),
             save_note: None,
@@ -338,6 +375,16 @@ impl DevTools {
                             }),
                         });
                     }
+                }
+            }
+            DevEvent::CameraView(i) => {
+                self.camera_view = CameraView::ALL.get(i).copied().unwrap_or_default();
+                self.edit = None;
+            }
+            DevEvent::GoToCamera(i) => {
+                let list = self.camera_view.list();
+                if self.panel && list != CameraList::Mirror {
+                    self.go_to = Some((list, i));
                 }
             }
             DevEvent::RevertFile => self.ask_revert(),
@@ -627,6 +674,7 @@ impl DevTools {
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
                 physics_view: self.physics_view,
+                camera_view: self.camera_view,
                 file: self.file.clone(),
                 file_note: self.save_note.clone(),
                 world: self.world.as_ref().map(world_lines),
@@ -688,6 +736,11 @@ pub enum DevEvent {
     PhysicsView(usize),
     /// A file value's line was clicked (its place in the rows): its number is typed.
     EditFile(usize),
+    /// The Cameras page's view was chosen (its place in [`CameraView::ALL`]).
+    CameraView(usize),
+    /// A camera's "Look through it" was clicked (its place in the file's list of the
+    /// cameras shown): the player's view goes to that camera.
+    GoToCamera(usize),
     /// The Revert button: the player's vehicle takes its file's values back.
     RevertFile,
     /// The Save button: the changed values are written into the player's vehicle's file.
@@ -733,6 +786,8 @@ pub struct PanelFrame {
     pub physics: Option<Vec<PhysicsLine>>,
     /// What the Physics page shows.
     pub physics_view: PhysicsView,
+    /// What the Cameras page shows.
+    pub camera_view: CameraView,
     /// The Physics page's file values, while it shows them.
     pub file: Option<FileView>,
     /// Where the last save kept the file as it was.

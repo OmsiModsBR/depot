@@ -9,7 +9,7 @@ use super::super::domain::inspect::Target;
 use super::super::interface::output::{
     backup_stamp, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
 };
-use omsi_vehicle::edit::{file_keys, keys_in_file, physics_keys, rewrite, FileKey};
+use omsi_vehicle::edit::{file_keys, keys_in_file, physics_keys, rewrite, CameraList, FileKey};
 use omsi_vehicle::Vehicle;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -257,6 +257,31 @@ impl App {
         let ty = p.vehicle.ty.clone();
         self.dev_refit_holders(&ty);
         Ok(())
+    }
+
+    /// Look through the player's vehicle's camera `i` of `list` (the Cameras page's "Look
+    /// through it"): the driver's view at that camera, or the passengers' view at it, as
+    /// the camera keys would choose it. Only the view changes, not the simulation.
+    pub(in crate::devtools) fn dev_go_to_camera(&mut self, list: CameraList, i: usize) {
+        let Some(p) = self.player.as_mut() else {
+            return;
+        };
+        let def = &p.vehicle.ty.def;
+        match list {
+            CameraList::Driver if i < def.cameras_driver.len() => {
+                // (the choice counts from the standard camera)
+                let n = def.cameras_driver.len();
+                p.cam_choice.0 = (i + n - def.camera_std % n) % n;
+                p.cam_before_special = None;
+                self.view = "driver".into();
+            }
+            CameraList::Pax if i < def.cameras_pax.len() => {
+                p.cam_choice.1 = i;
+                self.view = "pax".into();
+            }
+            _ => return,
+        }
+        self.sync_view_look();
     }
 
     /// The Save button: write the player's vehicle's changed file values into its file,

@@ -2279,12 +2279,28 @@ fn the_tools_draw_over_the_game_s_picture() {
         &turned,
         Some(&base),
         None,
-        openomsi_game::testing::devtools::FileSet::Mirrors,
+        openomsi_game::testing::devtools::FileSet::Cameras(omsi_vehicle::edit::CameraList::Mirror),
     ));
     t.apply(DevEvent::EditFile(11));
     t.edit.as_mut().unwrap().text = "34".into();
     shoot("dev-17-mirrors", Some(t.frame(5.2)));
     t.edit = None;
+    // the Driver view: two driver's cameras, each to look through
+    let cameras = "[add_camera_driver]\n-0.45\n5.2\n1.9\n0\n60\n0\n-8\n\
+        [add_camera_driver]\n0\n3\n2.2\n0\n70\n180\n-20\n";
+    let camera_def = omsi_vehicle::Vehicle::parse(&omsi_cfg::CfgFile::from_str(
+        "MAN_SD200/MAN_SD200.bus",
+        cameras,
+    ));
+    t.apply(DevEvent::CameraView(1));
+    t.file = Some(openomsi_game::testing::devtools::file_view(
+        &camera_def,
+        None,
+        None,
+        openomsi_game::testing::devtools::FileSet::Cameras(omsi_vehicle::edit::CameraList::Driver),
+    ));
+    shoot("dev-18-cameras", Some(t.frame(5.2)));
+    t.apply(DevEvent::CameraView(0));
     t.file = None;
     t.apply(DevEvent::Tab(Tab::Perf.index()));
     t.perf.shown = Some(perf_reading());
