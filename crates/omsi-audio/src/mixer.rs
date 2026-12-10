@@ -851,6 +851,26 @@ impl AudioEngine {
         clip
     }
 
+    /// Whether the clip of `path` is in the cache and was read (not known as missing).
+    pub fn has_clip(&self, path: &Path) -> bool {
+        self.clips
+            .lock()
+            .get(path)
+            .is_some_and(|(clip, _)| clip.is_some())
+    }
+
+    /// Put clips read anew in the cache in place of what it held for their files (`None`:
+    /// the file is missing or unreadable now). Voices playing an old clip go on with it;
+    /// sound sets made afterwards get the new one. Only developer mode's sound reload calls
+    /// it.
+    pub fn put_clips(&self, clips: Vec<(PathBuf, Option<Arc<Clip>>)>) {
+        let now = std::time::Instant::now();
+        let mut cache = self.clips.lock();
+        for (path, clip) in clips {
+            cache.insert(path, (clip, now));
+        }
+    }
+
     /// Let go of the clips nobody holds (no sound set, no voice) and nobody asked for in
     /// `unused`, once every ten seconds at most: the sounds of every vehicle that ever came
     /// into earshot stayed (140 MB around the Ahlheim main station). They are read again in

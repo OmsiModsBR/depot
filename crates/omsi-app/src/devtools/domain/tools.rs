@@ -267,7 +267,8 @@ impl DevTools {
                     }
                 }
             }
-            DevEvent::ReloadScripts => self.ask_reload(),
+            DevEvent::ReloadScripts => self.ask_reload(Command::ReloadScripts),
+            DevEvent::ReloadSounds => self.ask_reload(Command::ReloadSounds),
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
         }
@@ -345,13 +346,13 @@ impl DevTools {
         }
     }
 
-    /// The Reload button: the chosen object's scripts, a vehicle's or a scenery object's,
-    /// are compiled again at the start of the next frame.
-    pub fn ask_reload(&mut self) {
+    /// The Scripts and Sounds buttons (`command`: [`Command::ReloadScripts`] or
+    /// [`Command::ReloadSounds`]): the chosen object's scripts are compiled again, or its
+    /// sounds read again, at the start of the next frame, a vehicle's or a scenery object's.
+    pub fn ask_reload(&mut self, command: Command) {
         if !self.panel {
             return;
         }
-        let command = Command::ReloadScripts;
         // (one reload waits at a time)
         if self.pending.iter().any(|p| p.command == command) {
             return;
@@ -567,8 +568,11 @@ pub enum DevEvent {
     EditVar(usize),
     /// A string variable's line was clicked (its place in the strings).
     EditText(usize),
-    /// The Reload button: the chosen vehicle's scripts are compiled again from their files.
+    /// The Scripts button: the chosen object's scripts are compiled again from their files.
     ReloadScripts,
+    /// The Sounds button: the chosen object's sound configurations and sound files are read
+    /// again.
+    ReloadSounds,
 }
 
 /// A line of the objects' list.

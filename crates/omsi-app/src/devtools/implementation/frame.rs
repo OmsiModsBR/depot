@@ -307,14 +307,25 @@ impl App {
                 }
                 Err(why) => {
                     log::warn!("developer mode: scripts not reloaded: {why}");
-                    refused = Some(why);
+                    refused = Some((command.clone(), why));
+                    Outcome::Refused
+                }
+            },
+            Command::ReloadSounds => match self.dev_reload_sounds(target) {
+                Ok(what) => {
+                    log::info!("developer mode: sounds read again: {what}");
+                    Outcome::Applied
+                }
+                Err(why) => {
+                    log::warn!("developer mode: sounds not reloaded: {why}");
+                    refused = Some((command.clone(), why));
                     Outcome::Refused
                 }
             },
             _ => self.dev_apply(target, command),
         });
-        if let Some(why) = refused {
-            tools.command_refused(&Command::ReloadScripts, &why);
+        if let Some((command, why)) = refused {
+            tools.command_refused(&command, &why);
         }
         self.devtools = Some(tools);
     }

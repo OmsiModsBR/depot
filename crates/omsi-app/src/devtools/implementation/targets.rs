@@ -266,7 +266,7 @@ pub fn give_new_program(o: &mut omsi_sim::scenery::SceneryInstance, swaps: &[Pro
 }
 
 /// Whether two `.sco` paths name one file (the content's names come in either case).
-fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+pub(super) fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     a == b
         || a.to_string_lossy()
             .replace('\\', "/")

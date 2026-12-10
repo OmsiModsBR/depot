@@ -20,6 +20,8 @@ const PANEL_TOP: f32 = 72.0;
 /// (wide enough for the pages' buttons side by side)
 const PANEL_W: f32 = 440.0;
 const PAD: f32 = 12.0;
+/// A reload button's room in the title's line (with the gap before the next).
+const RELOAD_W: f32 = 72.0;
 /// A line of a list.
 const LINE: f32 = 22.0;
 /// The pin's room at the left of a variable's line.
@@ -96,10 +98,22 @@ impl PanelFrame {
         let rest = ui.heading(inner, "Developer mode", None);
         // (the chosen object's name is the content's own text)
         let (button, title) = Rect::new(rest.x, rest.y, rest.w, 22.0).cut_right(72.0);
-        // the Reload button: the chosen vehicle's scripts, compiled again from their files
-        let (reload, title) = title.cut_right(78.0);
-        let reload = Rect::new(reload.x, reload.y, reload.w - 6.0, reload.h);
-        if ui.button("dev-reload", reload, "Reload", None, ButtonKind::Normal) {
+        // the reload buttons: the chosen object's scripts compiled again from their files,
+        // and its sounds read again
+        let (sounds, title) = title.cut_right(RELOAD_W);
+        let sounds = Rect::new(sounds.x, sounds.y, sounds.w - 6.0, sounds.h);
+        if ui.button(
+            "dev-reload-sounds",
+            sounds,
+            "Sounds",
+            None,
+            ButtonKind::Normal,
+        ) {
+            events.push(DevEvent::ReloadSounds);
+        }
+        let (scripts, title) = title.cut_right(RELOAD_W);
+        let scripts = Rect::new(scripts.x, scripts.y, scripts.w - 6.0, scripts.h);
+        if ui.button("dev-reload", scripts, "Scripts", None, ButtonKind::Normal) {
             events.push(DevEvent::ReloadScripts);
         }
         ui.text_in_as_is(&self.title, title.pad(0.0, 0.0), 13.0, Weight::Medium, TEXT);

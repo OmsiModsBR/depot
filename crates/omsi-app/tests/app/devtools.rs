@@ -20,6 +20,7 @@ use openomsi_game::testing::devtools::{
 };
 use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
+use openomsi_game::testing::devtools::{read_sounds_again, vehicle_sound_files};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
@@ -2203,6 +2204,192 @@ fn a_scenery_reload_of_unchanged_files_runs_as_no_reload() {
     std::fs::remove_dir_all(&plain_dir).unwrap();
 }
 
+/// A sound file as the game reads one: 16 bit mono PCM, `samples` long.
+fn wav_bytes(samples: &[i16]) -> Vec<u8> {
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut b = Vec::new();
+    b.extend(b"RIFF");
+    b.extend((36 + data.len() as u32).to_le_bytes());
+    b.extend(b"WAVEfmt ");
+    b.extend(16u32.to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(22_050u32.to_le_bytes());
+    b.extend(44_100u32.to_le_bytes());
+    b.extend(2u16.to_le_bytes());
+    b.extend(16u16.to_le_bytes());
+    b.extend(b"data");
+    b.extend((data.len() as u32).to_le_bytes());
+    b.extend(data);
+    b
+}
+
+/// A folder with a sound configuration naming `engine.wav` (there) and `horn.wav`
+/// (missing, as content often has one).
+fn sound_folder(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("depot_dev_sounds_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0, 1000, -1000, 0])).unwrap();
+    let cfg = dir.join("sound.cfg");
+    std::fs::write(&cfg, "[sound]\nengine.wav\n1\n\n[sound]\nhorn.wav\n1\n").unwrap();
+    (dir, cfg)
+}
+
+/// The sounds are read again from the files as they are now: the configuration and the
+/// clips it names, a missing one that was missing before included (as `None`).
+#[test]
+fn a_sound_reload_reads_the_configuration_and_its_files_again() {
+    let (dir, cfg) = sound_folder("ok");
+    let known = vec![dir.join("engine.wav"), dir.join("horn.wav")];
+    let reload = read_sounds_again(&[cfg.clone()], &known, |_| false).unwrap();
+    assert_eq!(reload.configs.len(), 1);
+    assert_eq!(reload.configs[0].1.sounds.len(), 2);
+    let clip = |name: &str| {
+        reload
+            .clips
+            .iter()
+            .find(|(p, _)| *p == dir.join(name))
+            .map(|(_, c)| c.clone())
+    };
+    assert_eq!(clip("engine.wav").unwrap().unwrap().frames(), 4);
+    assert!(clip("horn.wav").unwrap().is_none());
+    // a sound file changed on disk is read as it is now
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 10])).unwrap();
+    let again = read_sounds_again(&[cfg.clone()], &known, |_| false).unwrap();
+    let engine = again
+        .clips
+        .iter()
+        .find(|(p, _)| *p == dir.join("engine.wav"));
+    assert_eq!(engine.unwrap().1.as_ref().unwrap().frames(), 10);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Whole or not at all: a configuration that cannot be read, a sound file that could be
+/// read before and cannot now, or a file named anew that is not there refuses the reload,
+/// with the file in the reason.
+#[test]
+fn a_sound_reload_with_a_file_lost_is_refused() {
+    let (dir, cfg) = sound_folder("lost");
+    let known = vec![dir.join("engine.wav"), dir.join("horn.wav")];
+    // the configuration is gone
+    let why = read_sounds_again(&[dir.join("nothing.cfg")], &known, |_| false).err().unwrap();
+    assert!(why.contains("nothing.cfg"), "{why}");
+    // a file the game had read is broken now
+    std::fs::write(dir.join("engine.wav"), b"not a sound").unwrap();
+    let engine = dir.join("engine.wav");
+    let why = read_sounds_again(&[cfg.clone()], &known, |p| p == engine).err().unwrap();
+    assert!(why.contains("engine.wav"), "{why}");
+    // a file the configuration names anew and that is not there
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 4])).unwrap();
+    std::fs::write(
+        &cfg,
+        "[sound]\nengine.wav\n1\n\n[sound]\nhorn.wav\n1\n\n[sound]\nbell.wav\n1\n",
+    )
+    .unwrap();
+    let why = read_sounds_again(&[cfg.clone()], &known, |_| false).err().unwrap();
+    assert!(
+        why.contains("bell.wav") && !why.contains("horn.wav"),
+        "{why}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The clips read anew take the cache's place: a sound set made afterwards plays them,
+/// and names the files it was made from.
+#[test]
+fn reloaded_clips_take_the_cache_s_place() {
+    let (dir, cfg) = sound_folder("cache");
+    let engine = omsi_audio::AudioEngine::silent();
+    let parsed = omsi_vehicle::SoundCfg::load(&cfg).unwrap();
+    let before = omsi_audio::SoundSet::new(&engine, &parsed, &dir);
+    assert_eq!(
+        before.clip_files(),
+        vec![dir.join("engine.wav"), dir.join("horn.wav")]
+    );
+    assert!(engine.has_clip(&dir.join("engine.wav")));
+    assert!(!engine.has_clip(&dir.join("horn.wav")));
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 8])).unwrap();
+    std::fs::write(dir.join("horn.wav"), wav_bytes(&[0; 6])).unwrap();
+    let reload =
+        read_sounds_again(&[cfg.clone()], &before.clip_files(), |p| engine.has_clip(p)).unwrap();
+    // (until it is put in place the cache holds what it had)
+    assert_eq!(
+        engine.load_clip(&dir.join("engine.wav")).unwrap().frames(),
+        4
+    );
+    engine.put_clips(reload.clips);
+    assert_eq!(
+        engine.load_clip(&dir.join("engine.wav")).unwrap().frames(),
+        8
+    );
+    assert!(engine.has_clip(&dir.join("horn.wav")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A vehicle's sound configurations: `[sound]` and `[sound_ai]` of it and of its coupled
+/// parts, by their place next to the vehicle file.
+#[test]
+fn a_vehicle_s_sound_files_are_both_of_its_configurations() {
+    let dir = std::path::PathBuf::from("/content/Vehicles/Bus");
+    let def = omsi_vehicle::Vehicle {
+        path: dir.join("bus.bus"),
+        sound: Some("Sound\\sound.cfg".to_string()),
+        sound_ai: Some("Sound\\sound_ai.cfg".to_string()),
+        ..Default::default()
+    };
+    let ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def,
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: omsi_script::Program::default().into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    let files = vehicle_sound_files(&instance(&ty));
+    assert_eq!(files.len(), 2, "{files:?}");
+    assert!(files[0].ends_with("sound.cfg"), "{files:?}");
+    assert!(files[1].ends_with("sound_ai.cfg"), "{files:?}");
+    assert!(files.iter().all(|f| f.starts_with(&dir)), "{files:?}");
+}
+
+/// The Sounds button makes one command that waits for the start of the next frame, for a
+/// vehicle or a scenery object, beside a reload of the scripts; refused by the game, the
+/// status line says why.
+#[test]
+fn the_sounds_button_sends_one_command() {
+    let mut t = tools();
+    t.apply(DevEvent::ReloadSounds);
+    assert!(t.pending.is_empty(), "the panel is closed");
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::ReloadSounds);
+    t.apply(DevEvent::ReloadSounds);
+    t.apply(DevEvent::ReloadScripts);
+    assert_eq!(t.pending.len(), 2);
+    assert_eq!(
+        t.pending[0].command,
+        omsi_devtools_proto::Command::ReloadSounds
+    );
+    assert_eq!(command_text(&t.pending[0].command), "reload sounds");
+    let pending = t.pending.remove(0);
+    t.command_done(&pending, Outcome::Refused, 10);
+    t.command_refused(&pending.command, "engine.wav: not readable");
+    assert_eq!(t.applied, 0);
+    assert!(t.status().contains("engine.wav"), "{}", t.status());
+    t.pending.clear();
+    let key = scenery_key(glam::DVec3::new(4.0, 5.0, 6.0));
+    t.target = Target::Scenery(key);
+    t.apply(DevEvent::ReloadSounds);
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].target, Target::Scenery(key));
+}
+
 /// A reload is a line of the run record.
 #[test]
 fn a_reload_is_in_the_run_record() {
@@ -2216,17 +2403,34 @@ fn a_reload_is_in_the_run_record() {
         &omsi_devtools_proto::Command::ReloadScripts,
     )
     .unwrap();
-    assert_eq!(rec.commands(), 1);
+    rec.command(
+        Target::Player,
+        "Player's vehicle",
+        43,
+        &omsi_devtools_proto::Command::ReloadSounds,
+    )
+    .unwrap();
+    assert_eq!(rec.commands(), 2);
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let n = lines.len();
     assert_eq!(
-        last,
-        serde_json::from_str::<serde_json::Value>(
-            r#"{"t":"cmd","frame":42,"cmd":{"reload":"scripts"}}"#
-        )
-        .unwrap()
+        lines[n - 2..],
+        [
+            serde_json::from_str::<serde_json::Value>(
+                r#"{"t":"cmd","frame":42,"cmd":{"reload":"scripts"}}"#
+            )
+            .unwrap(),
+            serde_json::from_str::<serde_json::Value>(
+                r#"{"t":"cmd","frame":43,"cmd":{"reload":"sounds"}}"#
+            )
+            .unwrap()
+        ]
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }

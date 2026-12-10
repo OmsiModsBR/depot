@@ -107,6 +107,7 @@ pub fn command_text(command: &Command) -> String {
         },
         Command::Reload { file_index } => format!("reload file {file_index}"),
         Command::ReloadScripts => "reload scripts".to_string(),
+        Command::ReloadSounds => "reload sounds".to_string(),
         Command::Subscribe { names } => format!("subscribe to {} names", names.len()),
     }
 }
