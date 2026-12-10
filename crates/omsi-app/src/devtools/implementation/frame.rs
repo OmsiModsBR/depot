@@ -87,7 +87,8 @@ impl App {
             meshes,
             draw_data,
             budget,
-            card: (card > 0).then_some(card * 1_000_000),
+            // (the system tells it in MiB)
+            card: (card > 0).then_some(card << 20),
         })
     }
 
