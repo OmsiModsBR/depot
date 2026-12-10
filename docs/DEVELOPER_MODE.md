@@ -239,6 +239,10 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
     with the stop's name.
   - **By hand** (`manual`): the Mark button, numbered in the record.
 
+  While hard braking or skids are on, the vehicle's physics is read every frame of the
+  record to watch them (the file still gets it every 0.1 s); reading it changes nothing in
+  the simulation. A switch to another vehicle of the same type starts the watch afresh.
+
   A marker is written when something starts, not while it lasts, and the first reading of
   a vehicle only sets where things stand (doors open when the record starts are no marker).
   The watch reads only what the record reads already; the choices are not kept for the
