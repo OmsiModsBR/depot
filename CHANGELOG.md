@@ -28,6 +28,7 @@ Releases are published manually after review; see [docs/VERSIONING.md](docs/VERS
 
 ### Launcher
 
+- **Changed.** Card titles, subheadings and the page trail are written in normal case instead of spaced capitals, in the launcher and on the Esc menu's pages; the short status badges and the loading screen keep their capitals. Checked by automated tests and by screenshots of a test build. (#1004)
 - **Fixed.** A review of the launcher's pages: faint texts, the line under a field and an empty check box keep enough contrast against the window and the cards; Diagnostics has one accent button, labels in sentence case and cards that fit the page, and its trail names the open tab; Profile shows no rating before the first trip and its labels are translated; counters and labels of the libraries, Mods, Controls and Timetable that were still in English are translated, and the free space line no longer uses the warning colour. The new texts are in the 26 languages, written without a native speaker's review. Checked by automated tests and by screenshots of a test build. (#1003)
 
 ### Graphics
