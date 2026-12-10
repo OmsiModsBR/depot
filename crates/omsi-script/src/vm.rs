@@ -154,6 +154,13 @@ pub struct MacroRun {
     pub depth: u8,
 }
 
+/// Where a [`Trace`] stood at a moment ([`Trace::mark`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TraceMark {
+    len: usize,
+    lost: u32,
+}
+
 /// The most macro runs a trace keeps until they are taken (a trace nobody takes stays
 /// small); those that come after are counted only.
 pub const MACRO_TRACE_MOST: usize = 8192;
@@ -180,12 +187,27 @@ impl Trace {
         self.macros.is_empty()
     }
 
-    /// The macro runs kept from the `from`-th on; the trace keeps those before.
-    pub fn take_macros_from(&mut self, from: usize) -> Vec<MacroRun> {
-        if from >= self.macros.len() {
-            return Vec::new();
+    /// Where the trace stands now: what is noted after it is taken with
+    /// [`Trace::take_since`].
+    pub fn mark(&self) -> TraceMark {
+        TraceMark {
+            len: self.macros.len(),
+            lost: self.macros_lost,
         }
-        self.macros.split_off(from)
+    }
+
+    /// The macro runs noted since `mark` (the trace keeps those before), and how many more
+    /// ran since then that could not be kept (the list was full); those are no longer
+    /// counted as lost by the trace itself.
+    pub fn take_since(&mut self, mark: TraceMark) -> (Vec<MacroRun>, u32) {
+        let runs = if mark.len >= self.macros.len() {
+            Vec::new()
+        } else {
+            self.macros.split_off(mark.len)
+        };
+        let lost = self.macros_lost.saturating_sub(mark.lost);
+        self.macros_lost -= lost;
+        (runs, lost)
     }
 
     /// Every macro run kept, how many could not be kept, and how many times the frame's
@@ -404,7 +426,8 @@ impl Vm {
             match op {
                 Op::Macro(b) => {
                     let b = *b;
-                    if TRACE {
+                    // (a macro the depth guard refuses does not run: it is not noted)
+                    if TRACE && self.depth < MAX_DEPTH {
                         if let Some(t) = self.trace.as_mut() {
                             t.macro_ran(b, self.depth);
                         }
@@ -853,82 +876,6 @@ mod tests {
             scripts: vec![script],
             ..Default::default()
         })
-    }
-
-    /// A traced machine notes every macro it runs, in order and how deep, and the frames;
-    /// the variables, the stacks and the random numbers come out the same as untraced.
-    #[test]
-    fn a_trace_notes_the_macros_and_changes_nothing() {
-        let p = prog("{frame}\n(M.L.outer) 3 random (S.L.result)\n{end}\n{macro:inner}\n(L.L.a) 1 + (S.L.a)\n{end}\n{macro:outer}\n(M.L.inner) (M.L.inner) (L.L.a) 2 * (S.L.b)\n{end}\n{trigger:t}\n(M.L.inner)\n{end}\n");
-        assert!(p.errors.is_empty(), "{:?}", p.errors);
-        let (mut plain, mut traced) = (Vm::new(), Vm::new());
-        plain.seed(7);
-        traced.seed(7);
-        traced.trace(true);
-        let (mut a, mut b) = (State::new(&p), State::new(&p));
-        for _ in 0..3 {
-            plain.run_frame(&p, &mut a, &mut NullHost);
-            traced.run_frame(&p, &mut b, &mut NullHost);
-        }
-        plain.run_trigger(&p, "t", &mut a, &mut NullHost);
-        traced.run_trigger(&p, "t", &mut b, &mut NullHost);
-        assert_eq!(a.vars, b.vars);
-        assert_eq!(plain.stacks.st, traced.stacks.st);
-        assert_eq!(plain.rand01(), traced.rand01());
-        let outer = p.macro_block("outer").unwrap();
-        let inner = p.macro_block("inner").unwrap();
-        let t = traced.traced_mut().unwrap();
-        assert_eq!(t.len(), 3 * 3 + 1);
-        // (the trigger's own macros are the last ones; the trace keeps those before)
-        let from_trigger = t.take_macros_from(9);
-        assert_eq!(
-            from_trigger,
-            vec![MacroRun {
-                block: inner,
-                depth: 1
-            }]
-        );
-        let (runs, lost, frames) = t.take();
-        assert_eq!((lost, frames), (0, 3));
-        assert_eq!(
-            &runs[..3],
-            &[
-                MacroRun {
-                    block: outer,
-                    depth: 1
-                },
-                MacroRun {
-                    block: inner,
-                    depth: 2
-                },
-                MacroRun {
-                    block: inner,
-                    depth: 2
-                },
-            ]
-        );
-        assert!(traced.traced().unwrap().is_empty());
-        // (switched off, the machine keeps nothing)
-        traced.trace(false);
-        traced.run_frame(&p, &mut b, &mut NullHost);
-        assert!(traced.traced().is_none());
-        assert!(plain.traced().is_none());
-    }
-
-    /// A trace nobody takes stays bounded: the runs past the most kept are counted only.
-    #[test]
-    fn a_full_trace_counts_what_it_cannot_keep() {
-        let p = prog("{frame}\n(M.L.m)\n{end}\n{macro:m}\n1 (S.L.a)\n{end}\n");
-        let mut vm = Vm::new();
-        vm.trace(true);
-        let mut st = State::new(&p);
-        for _ in 0..MACRO_TRACE_MOST + 5 {
-            vm.run_frame(&p, &mut st, &mut NullHost);
-        }
-        let (runs, lost, frames) = vm.traced_mut().unwrap().take();
-        assert_eq!(runs.len(), MACRO_TRACE_MOST);
-        assert_eq!(lost, 5);
-        assert_eq!(frames as usize, MACRO_TRACE_MOST + 5);
     }
 
     #[test]

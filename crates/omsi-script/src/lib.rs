@@ -16,7 +16,7 @@ pub use compile::{compile, CallAfterDefinition, CompileInput, Program, ScriptErr
 pub use constfile::{ConstFile, Curve};
 pub use sysvar::SysVar;
 pub use vm::{
-    session_seed, set_session_seed, Host, MacroRun, NullHost, Stacks, State, Trace, Vm,
+    session_seed, set_session_seed, Host, MacroRun, NullHost, Stacks, State, Trace, TraceMark, Vm,
     MACRO_TRACE_MOST,
 };
 

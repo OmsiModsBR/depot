@@ -99,29 +99,29 @@ impl VehicleInstance {
         })
     }
 
-    /// How many macro runs the machine's trace holds now: what a trigger run from here
-    /// adds is its own.
-    fn macros_noted(&self) -> usize {
-        self.vm.traced().map_or(0, |t| t.len())
+    /// Where the machine's trace stands now: what a trigger run from here adds is its own.
+    fn macros_noted(&self) -> omsi_script::TraceMark {
+        self.vm.traced().map(|t| t.mark()).unwrap_or_default()
     }
 
     /// Note the trigger `name` that was asked (and `ran` or not), with the macros its block
-    /// ran: those the machine noted from the `from`-th on.
-    fn trace_trigger(&mut self, name: &str, ran: bool, from: usize) {
+    /// ran: those the machine noted since `from` (and those it could not keep, counted).
+    fn trace_trigger(&mut self, name: &str, ran: bool, from: omsi_script::TraceMark) {
         if self.trigger_trace.is_none() {
             return;
         }
-        let runs = self
+        let (runs, lost) = self
             .vm
             .traced_mut()
-            .map(|t| t.take_macros_from(from))
+            .map(|t| t.take_since(from))
             .unwrap_or_default();
         let p = self.ty.program.clone();
         let Some(trace) = self.trigger_trace.as_mut() else {
             return;
         };
         if trace.len() < TRIGGER_TRACE_MOST {
-            let macros_more = runs.len().saturating_sub(MACROS_PER_TRIGGER) as u32;
+            let macros_more =
+                (runs.len().saturating_sub(MACROS_PER_TRIGGER) as u32).saturating_add(lost);
             trace.push(TriggerAsked {
                 name: name.to_string(),
                 ran,
