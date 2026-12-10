@@ -95,8 +95,16 @@ click closes it. The panel has seven pages:
   last half second, the costliest first (the 24 costliest; a stage with a dot in its name is
   a part of the one before the dot, and `acquire`, `present` and `gpu` are time spent
   waiting for the graphics card). The page times nothing itself: it reads the sums the game
-  keeps of its stages anyway. GPU pass times, draw counts and texture memory are not on the
-  page yet.
+  keeps of its stages anyway.
+  Above the stages, **GPU, per timed frame**: what each render pass took on the graphics
+  card over the last half second, the longest first (`(all passes)` is the whole frame on
+  the card; the mirrors' passes are named `mirrors: ...`), and how many frames were timed.
+  The card times one frame at a time, and only while the Perf page is shown: a game started
+  with `--dev` opens its graphics device able to take timestamps (where the card has them),
+  and no pass carries one until the page asks. Vanilla's DirectX 9 renderer does not time its
+  passes ("not in DirectX 9"), nor does a card without timestamp queries ("not on this
+  graphics card"). `OMSI_GPU_TIMERS` still times every frame's passes from the start, for the
+  log. Draw counts and texture memory are not on the page yet.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's
   vehicle, the vehicles placed in the world, the 60 nearest vehicles of the AI traffic and the
   60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to

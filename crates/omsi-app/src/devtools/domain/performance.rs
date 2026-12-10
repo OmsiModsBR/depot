@@ -24,7 +24,29 @@ pub struct PerfReading {
     /// The stages, costliest first: name and ms a frame. A stage with a dot in its name
     /// is a part of the one named before the dot.
     pub stages: Vec<(String, f32)>,
+    /// The GPU's time per pass (none: not asked yet).
+    pub gpu: Option<GpuTimes>,
 }
+
+/// What the graphics card's passes took, as the page shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GpuTimes {
+    /// Vanilla's Direct3D 9 renderer: its passes are not timed.
+    NotInDx9,
+    /// The graphics card, through this graphics interface, cannot time its passes.
+    NotOnThisCard,
+    /// Over the last half second: how many frames the GPU timed (one at a time: its
+    /// answer comes a frame or two later), and per pass the ms of a timed frame, the
+    /// longest first ("(all passes)", the whole frame on the GPU, among them). None timed
+    /// yet: measuring.
+    Passes {
+        frames: u32,
+        passes: Vec<(String, f32)>,
+    },
+}
+
+/// The GPU's sums of a renderer: (pass, seconds in all, frames timed).
+pub type GpuTotals = Vec<(String, f64, u32)>;
 
 /// Reads the game's sums and makes a [`PerfReading`] of them every [`PERF_EVERY_S`].
 #[derive(Clone, Debug, Default)]
@@ -34,6 +56,8 @@ pub struct PerfMeter {
     frames: u32,
     /// When that time started (the run's seconds).
     since_s: f64,
+    /// The GPU's sums at the start of that time.
+    gpu_from: Option<GpuTotals>,
     /// The latest numbers; none until the first half second is over.
     pub shown: Option<PerfReading>,
 }
@@ -41,24 +65,26 @@ pub struct PerfMeter {
 impl PerfMeter {
     /// A frame went by: the run's time is `now_s` seconds, and the stages' sums stand at
     /// `totals` (seconds since the game's start). `fps` and `fps_low` are the game's own.
+    /// True when a time to measure starts: the first frame, and each one that made new
+    /// numbers (the GPU's sums are wanted then, [`PerfMeter::gpu`]).
     pub fn frame(
         &mut self,
         totals: &BTreeMap<&'static str, f64>,
         now_s: f64,
         fps: f32,
         fps_low: Option<f32>,
-    ) {
+    ) -> bool {
         let Some(from) = self.from.as_ref() else {
             // (the first frame the page is shown: measuring starts here)
             self.from = Some(totals.clone());
             self.frames = 0;
             self.since_s = now_s;
-            return;
+            return true;
         };
         self.frames += 1;
         let time_s = (now_s - self.since_s).max(0.0);
         if time_s < f64::from(PERF_EVERY_S) {
-            return;
+            return false;
         }
         let frames = self.frames.max(1) as f64;
         let mut stages: Vec<(String, f32)> = totals
@@ -76,10 +102,31 @@ impl PerfMeter {
             fps,
             fps_low,
             stages,
+            gpu: None,
         });
         self.from = Some(totals.clone());
         self.frames = 0;
         self.since_s = now_s;
+        true
+    }
+
+    /// The GPU's sums as a time to measure starts (`frame` said so): `totals` is none where
+    /// the passes cannot be timed, and `dx9` says the window is drawn by Vanilla's Direct3D 9
+    /// renderer. The new numbers get the GPU's time per pass over the time that ended.
+    pub fn gpu(&mut self, totals: Option<GpuTotals>, dx9: bool) {
+        let from = std::mem::take(&mut self.gpu_from);
+        let times = match (dx9, totals) {
+            (true, _) => GpuTimes::NotInDx9,
+            (false, None) => GpuTimes::NotOnThisCard,
+            (false, Some(totals)) => {
+                let times = gpu_times(from.as_deref().unwrap_or(&[]), &totals);
+                self.gpu_from = Some(totals);
+                times
+            }
+        };
+        if let Some(shown) = self.shown.as_mut() {
+            shown.gpu = Some(times);
+        }
     }
 
     /// The page is not shown: nothing is measured, and the next showing starts anew.
@@ -95,6 +142,29 @@ fn line(label: &str, value: String) -> PhysicsLine {
     }
 }
 
+/// The GPU's time per pass between the sums `from` and `to`: per pass the ms of a timed
+/// frame, the longest first, and the frames timed (those of the whole frame).
+pub fn gpu_times(from: &[(String, f64, u32)], to: &[(String, f64, u32)]) -> GpuTimes {
+    let mut frames = 0;
+    let mut passes: Vec<(String, f32)> = Vec::new();
+    for (name, secs, n) in to {
+        let (s0, n0) = from
+            .iter()
+            .find(|f| f.0 == *name)
+            .map_or((0.0, 0), |f| (f.1, f.2));
+        let timed = n.saturating_sub(n0);
+        if timed == 0 {
+            continue;
+        }
+        frames = frames.max(timed);
+        let ms = ((secs - s0).max(0.0) / f64::from(timed) * 1000.0) as f32;
+        passes.push((name.clone(), ms));
+    }
+    passes.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    passes.truncate(PERF_STAGES_MOST);
+    GpuTimes::Passes { frames, passes }
+}
+
 /// The lines the page writes of `r`.
 pub fn perf_lines(r: &PerfReading) -> Vec<PhysicsLine> {
     let mut all = vec![
@@ -106,6 +176,28 @@ pub fn perf_lines(r: &PerfReading) -> Vec<PhysicsLine> {
         all.push(line("1 % low", format!("{low:.0} fps")));
     }
     all.push(line("Measured over", format!("{} frames", r.frames)));
+    match &r.gpu {
+        None => {}
+        Some(GpuTimes::NotInDx9) => {
+            all.push(line("GPU", String::new()));
+            all.push(line("Pass times", "not in DirectX 9".to_string()));
+        }
+        Some(GpuTimes::NotOnThisCard) => {
+            all.push(line("GPU", String::new()));
+            all.push(line("Pass times", "not on this graphics card".to_string()));
+        }
+        Some(GpuTimes::Passes { passes, .. }) if passes.is_empty() => {
+            all.push(line("GPU", String::new()));
+            all.push(line("Pass times", "measuring".to_string()));
+        }
+        Some(GpuTimes::Passes { frames, passes }) => {
+            all.push(line("GPU, per timed frame", String::new()));
+            all.push(line("Timed frames", frames.to_string()));
+            for (name, ms) in passes {
+                all.push(line(name, format!("{ms:.2} ms")));
+            }
+        }
+    }
     all.push(line("Stages, per frame", String::new()));
     for (name, ms) in &r.stages {
         all.push(line(name, format!("{ms:.2} ms")));

@@ -19,6 +19,9 @@ pub struct GpuTimers {
     pub unresolved: bool,
     pub waiting: bool,
     pub ready: Arc<std::sync::atomic::AtomicBool>,
+    /// The passes are timed now: always with OMSI_GPU_TIMERS, else while the game asks
+    /// (`Renderer::set_pass_timing`, developer mode).
+    pub on: bool,
     /// pass → (seconds, frames)
     pub totals: std::collections::BTreeMap<&'static str, (f64, u32)>,
 }
@@ -79,7 +82,7 @@ impl GpuTimers {
 
 impl GpuTimers {
     pub fn new(device: &wgpu::Device) -> Option<GpuTimers> {
-        if !crate::gpu::debug().gpu_timers
+        if !(crate::gpu::debug().gpu_timers || crate::gpu::pass_timers_allowed())
             || !device.features().contains(wgpu::Features::TIMESTAMP_QUERY)
         {
             return None;
@@ -111,6 +114,7 @@ impl GpuTimers {
             unresolved: false,
             waiting: false,
             ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            on: crate::gpu::debug().gpu_timers,
             totals: Default::default(),
         })
     }

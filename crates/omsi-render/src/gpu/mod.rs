@@ -41,7 +41,7 @@ pub use fault::{due as fault_due, is as fault_is, Hook as FaultHook};
 pub use formats::{color_targets, HDR_FORMAT, MASK_FORMAT};
 pub use lost::{guarded_poll, let_go, lost_why, read_buffer_with, wait_poll, wait_with};
 pub use open::{basic_pipelines, fallback_load, fallback_store, BASIC_PIPELINES};
-pub use timers::{pass_timer, GPU_TIMER_PASSES};
+pub use timers::{allow_pass_timers, pass_timer, pass_timers_allowed, GPU_TIMER_PASSES};
 pub use util::{
     depth_texture_entry, fullscreen_pipeline, mip_levels, sampler_entry, target_2d, texture_entry,
     uniform_entry,

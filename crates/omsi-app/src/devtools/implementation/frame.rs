@@ -6,9 +6,12 @@ use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
-use super::super::interface::output::{records_dir, scale_for, App, Area, WinInput, BUILD};
+use super::super::interface::output::{
+    records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
+};
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
+use omsi_render::allow_pass_timers;
 use winit::keyboard::KeyCode;
 
 /// How often the list of objects is made again while the panel shows it, in seconds.
@@ -21,6 +24,9 @@ impl DevTools {
         let availability = Availability::of(dev);
         if availability == Availability::On {
             log::info!("developer mode: on for this run");
+            // (the Perf page's GPU times: the device is opened able to time its passes,
+            // and times none until the page is shown)
+            allow_pass_timers();
         }
         DevTools::for_run(availability)
     }
@@ -209,6 +215,17 @@ impl App {
         if toggle_record {
             self.dev_toggle_record();
         }
+        // the GPU times its passes while the Perf page is shown (one frame at a time), and
+        // not otherwise; Vanilla's Direct3D 9 renderer does not time them
+        let timing = self
+            .devtools
+            .as_ref()
+            .is_some_and(|t| t.panel && t.tab == Tab::Perf)
+            && self.game_menu.is_none()
+            && self.output.backend() != Backend::D3d9;
+        if let Some(r) = self.renderer.as_mut() {
+            r.set_pass_timing(timing);
+        }
     }
 
     /// Take what was asked of the traced vehicle since it was last taken: to the Events
@@ -392,7 +409,16 @@ impl App {
             .flatten();
         // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
         if tools.panel && tools.tab == Tab::Perf {
-            tools.perf.frame(&self.profile, now, self.fps, self.fps_low);
+            if tools.perf.frame(&self.profile, now, self.fps, self.fps_low) {
+                // (the GPU's sums of its passes, which it times while the page is shown)
+                let dx9 = self.output.backend() == Backend::D3d9;
+                let totals = self
+                    .renderer
+                    .as_ref()
+                    .filter(|_| !dx9)
+                    .and_then(|r| r.gpu_pass_totals());
+                tools.perf.gpu(totals, dx9);
+            }
         } else {
             tools.perf.stop();
         }

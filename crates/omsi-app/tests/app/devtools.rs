@@ -18,7 +18,9 @@ use openomsi_game::testing::devtools::{
     DevEvent, DevFrame, DevTools, KeyAnswer, PhysicsReading, Reading, Recording, Sample, Tab,
     Target, TargetInfo, TyreReading, WheelReading, BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
-use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
+use openomsi_game::testing::devtools::{
+    gpu_times, perf_lines, GpuTimes, PerfMeter, PerfReading, PERF_STAGES_MOST,
+};
 use openomsi_game::testing::devtools::{thin, History, GRAPHED_MOST, HISTORY_S};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
 use openomsi_game::testing::script_test_vehicle;
@@ -924,6 +926,16 @@ fn perf_reading() -> PerfReading {
             ("player".into(), 1.1),
             ("humans".into(), 0.6),
         ],
+        gpu: Some(GpuTimes::Passes {
+            frames: 14,
+            passes: vec![
+                ("(all passes)".into(), 7.9),
+                ("main".into(), 4.1),
+                ("shadow".into(), 1.6),
+                ("post".into(), 0.9),
+                ("mirrors: main".into(), 0.7),
+            ],
+        }),
     }
 }
 
@@ -984,6 +996,49 @@ fn the_perf_meter_gives_each_stage_s_time_per_frame() {
     assert_eq!(m.shown, None);
 }
 
+/// The GPU's time per pass is the difference of the renderer's sums over the half second,
+/// per timed frame, the longest first; the meter asks for the sums as each half second
+/// starts and says why there are none.
+#[test]
+fn the_perf_meter_gives_the_gpu_s_time_per_pass() {
+    let sums = |all: f64, main: f64, n: u32| {
+        vec![
+            ("(all passes)".to_string(), all, n),
+            ("main".to_string(), main, n),
+            ("shadow".to_string(), 0.5, 3),
+        ]
+    };
+    // 10 frames timed: 80 ms in all, 50 of them the main pass; the shadow pass not again
+    let GpuTimes::Passes { frames, passes } = gpu_times(&sums(1.0, 0.6, 20), &sums(1.08, 0.65, 30))
+    else {
+        panic!("no passes");
+    };
+    assert_eq!(frames, 10);
+    let names: Vec<&str> = passes.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(names, ["(all passes)", "main"]);
+    assert!((passes[0].1 - 8.0).abs() < 1e-3 && (passes[1].1 - 5.0).abs() < 1e-3);
+    // the meter: the first frame asks for the sums, the next ones not until the half second
+    // is over
+    let mut m = PerfMeter::default();
+    let totals = std::collections::BTreeMap::from([("render", 1.0)]);
+    assert!(m.frame(&totals, 0.0, 60.0, None));
+    m.gpu(Some(sums(1.0, 0.6, 20)), false);
+    assert_eq!(m.shown, None);
+    assert!(!m.frame(&totals, 0.2, 60.0, None));
+    assert!(m.frame(&totals, 0.6, 60.0, None));
+    m.gpu(Some(sums(1.08, 0.65, 30)), false);
+    let Some(GpuTimes::Passes { frames, .. }) = m.shown.as_ref().unwrap().gpu else {
+        panic!("no passes");
+    };
+    assert_eq!(frames, 10);
+    assert!(m.frame(&totals, 1.2, 60.0, None));
+    m.gpu(None, false);
+    assert_eq!(m.shown.as_ref().unwrap().gpu, Some(GpuTimes::NotOnThisCard));
+    assert!(m.frame(&totals, 1.8, 60.0, None));
+    m.gpu(Some(sums(2.0, 1.0, 40)), true);
+    assert_eq!(m.shown.as_ref().unwrap().gpu, Some(GpuTimes::NotInDx9));
+}
+
 /// The Perf page writes the frame's numbers and the stages, and waits for the first ones.
 #[test]
 fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
@@ -1002,6 +1057,37 @@ fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
     assert_eq!(value("Measured over"), "30 frames");
     assert_eq!(value("render"), "6.20 ms");
     assert_eq!(value("traffic.tick"), "1.90 ms");
+    assert_eq!(value("Timed frames"), "14");
+    assert_eq!(value("(all passes)"), "7.90 ms");
+    assert_eq!(value("mirrors: main"), "0.70 ms");
+    // (the GPU's lines come before the stages', which can be many)
+    let at = |label: &str| lines.iter().position(|l| l.label == label).unwrap();
+    assert!(at("GPU, per timed frame") < at("Stages, per frame"));
+    // where the passes are not timed the page says why
+    for (gpu, why) in [
+        (GpuTimes::NotInDx9, "not in DirectX 9"),
+        (GpuTimes::NotOnThisCard, "not on this graphics card"),
+        (
+            GpuTimes::Passes {
+                frames: 0,
+                passes: Vec::new(),
+            },
+            "measuring",
+        ),
+    ] {
+        let r = PerfReading {
+            gpu: Some(gpu),
+            ..perf_reading()
+        };
+        let lines = perf_lines(&r);
+        let pass = lines.iter().find(|l| l.label == "Pass times").unwrap();
+        assert_eq!(pass.value, why);
+    }
+    let r = PerfReading {
+        gpu: None,
+        ..perf_reading()
+    };
+    assert!(perf_lines(&r).iter().all(|l| !l.label.starts_with("GPU")));
     let mut t = tools();
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::Tab(Tab::Perf.index()));

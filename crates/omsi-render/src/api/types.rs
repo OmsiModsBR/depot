@@ -6,7 +6,7 @@ pub use crate::assets::{
     Material, MaterialDesc, MaterialExtra, PbrMaps, PreparedMesh, PreparedTexture, TexAddressing,
 };
 pub use crate::gpu::{
-    catch, catching, gl_backend, note_adapter, poll_gpu, wait_gpu, GpuWaitError,
+    allow_pass_timers, catch, catching, gl_backend, note_adapter, poll_gpu, wait_gpu, GpuWaitError,
     ADAPTER_TEXTURE_MB, ADAPTER_VRAM_MB, DEPTH_FORMAT, MSAA,
 };
 pub use crate::interface::{FramePlan, PlanBatch, PlanKind, PlanSink};

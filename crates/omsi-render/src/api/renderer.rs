@@ -428,6 +428,44 @@ impl Renderer {
         self.rain_reflection = reflection;
     }
 
+    /// Whether the GPU can time the passes of this renderer: the device has timestamp
+    /// queries and timing was asked for (OMSI_GPU_TIMERS, or `allow_pass_timers` before
+    /// the renderer opened).
+    pub fn can_time_passes(&self) -> bool {
+        self.diagnostics.gpu_timers.iter().any(Option::is_some)
+    }
+
+    /// Time the passes from the next frame on (`on`), or stop timing them. With
+    /// OMSI_GPU_TIMERS they are always timed and this changes nothing.
+    pub fn set_pass_timing(&mut self, on: bool) {
+        let on = on || crate::gpu::debug().gpu_timers;
+        for t in self.diagnostics.gpu_timers.iter_mut().flatten() {
+            t.on = on;
+        }
+    }
+
+    /// The GPU time of each pass so far: (pass, seconds in all, frames measured), the
+    /// mirrors' passes named "mirrors: ...". The sums only grow: what a span of time took is
+    /// the difference of two of them. None when the passes cannot be timed.
+    pub fn gpu_pass_totals(&self) -> Option<Vec<(String, f64, u32)>> {
+        if !self.can_time_passes() {
+            return None;
+        }
+        let mut out = Vec::new();
+        for (k, t) in self.diagnostics.gpu_timers.iter().enumerate() {
+            let Some(t) = t else { continue };
+            for (label, v) in &t.totals {
+                let name = if k == 0 {
+                    format!("mirrors: {label}")
+                } else {
+                    label.to_string()
+                };
+                out.push((name, v.0, v.1));
+            }
+        }
+        Some(out)
+    }
+
     /// Average GPU time per pass so far: (pass, milliseconds, frames measured).
     /// The mirrors' frames (drawn without the overlays) are timed on their own.
     pub fn gpu_pass_times(&self) -> Vec<(String, f64, u32)> {
