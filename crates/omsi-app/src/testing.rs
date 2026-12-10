@@ -101,6 +101,9 @@ pub mod core {
         pub use crate::core::implementation::startup::*;
     }
 }
+pub mod devtools {
+    pub use crate::devtools::*;
+}
 pub mod describe {
     pub use crate::hud::domain::describe::*;
     pub use crate::hud::implementation::describe::*;

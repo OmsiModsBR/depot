@@ -118,6 +118,7 @@ impl Overlay {
             gen,
             area,
             (add_picture, add_open, add_live),
+            dev,
         ) = match self.shared.lock() {
             Ok(mut s) => {
                 let arrived = std::mem::take(&mut s.slides);
@@ -144,6 +145,7 @@ impl Overlay {
                     s.loading_gen,
                     s.area,
                     (add_picture, s.add_open, add_live),
+                    s.dev.clone(),
                 )
             }
             Err(_) => return,
@@ -170,6 +172,7 @@ impl Overlay {
             && tool.is_none()
             && report.is_none()
             && loading.is_none()
+            && dev.is_none()
         {
             return;
         }
@@ -349,6 +352,10 @@ impl Overlay {
                 }
             }
         }
+        // (the developer tools stand over every screen of a run in developer mode)
+        if let Some(dev) = dev {
+            dev.draw(&mut self.ui, size);
+        }
         let (mut layers, verts, ranges) = self.ui.finish();
         place_layers(&mut layers, area, scale, (w, h));
         let draws: Vec<Draw> = ranges
@@ -521,8 +528,10 @@ impl NewUi {
         report: Option<crate::ui::ReportFrame>,
         mouse: Vec2,
         area: Option<Area>,
+        dev: Option<crate::devtools::DevFrame>,
     ) {
         if let Ok(mut s) = self.shared.lock() {
+            s.dev = dev;
             s.menu = menu;
             s.page = self.page.clone();
             s.alt = alt;
@@ -749,6 +758,7 @@ impl App {
             report,
             Vec2::new(self.cursor.0, self.cursor.1),
             area,
+            self.dev_frame(),
         );
     }
 }

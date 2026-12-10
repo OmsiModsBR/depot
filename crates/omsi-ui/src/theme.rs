@@ -129,7 +129,8 @@ pub const WARN: Color = Color::hex(0xe8ab3a);
 pub const TEXT: Color = Color::hex(0xf3f4f6);
 pub const TEXT_SOFT: Color = Color::hex(0xd9dce2);
 pub const TEXT_DIM: Color = Color::hex(0xa3a8b2);
-pub const TEXT_FAINT: Color = Color::hex(0x767c87);
+/// The quietest text that is still read: 4.5:1 on the window, the cards and the fields.
+pub const TEXT_FAINT: Color = Color::hex(0x8e939d);
 
 /// The window behind the pages.
 pub const BG: Color = Color::hex(0x1b1c1f);
@@ -141,8 +142,9 @@ pub const HOVER: Color = Color::hex(0x303135);
 pub const SELECTED: Color = Color::hex(0x36383c);
 /// Panel borders and dividers.
 pub const EDGE: Color = Color::hex(0x333438);
-/// The lower edge of a text field (Fluent marks fields with a lighter line under them).
-pub const FIELD_LINE: Color = Color::hex(0x5c5e63);
+/// The lower edge of a text field (Fluent marks fields with a lighter line under them): the
+/// one mark that says "a field", so it keeps 3:1 on the field's own fill.
+pub const FIELD_LINE: Color = Color::hex(0x8b909a);
 
 /// A card's corners.
 pub const RADIUS: f32 = 8.0;
