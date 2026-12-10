@@ -519,7 +519,7 @@ pub fn ink_color(ink: Ink) -> Color {
 fn draw_picture(ui: &mut Ui, picture: &Picture, size: Vec2) {
     let at = |p: Vec2| Vec2::new((p.x + 1.0) * 0.5 * size.x, (1.0 - p.y) * 0.5 * size.y);
     let shade = Color::BLACK.alpha(0.55);
-    let mut band = |ui: &mut Ui, a: Vec2, b: Vec2, w: f32, c: Color| {
+    let band = |ui: &mut Ui, a: Vec2, b: Vec2, w: f32, c: Color| {
         let d = (b - a).normalize_or_zero();
         let n = Vec2::new(-d.y, d.x) * w * 0.5;
         // (the ends a half width further: the lines of a polyline meet without a notch)
