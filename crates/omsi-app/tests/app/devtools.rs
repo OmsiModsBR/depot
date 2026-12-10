@@ -2237,14 +2237,29 @@ fn the_tools_draw_over_the_game_s_picture() {
     frame.world =
         Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
     shoot("dev-16-wheel-forces", Some(frame));
+    // the centre of gravity of the same bus, with the wheels' forces
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Mass,
+    ));
+    let mut bodies = openomsi_game::testing::devtools::body_masses(&bus).unwrap();
+    // (people aboard at the back: the loaded centre lies behind and above the empty one's)
+    bodies[0].cog += glam::DVec3::new(0.25, 0.43, 0.08);
+    bodies[0].mass_kg = 15_200.0;
+    let mut sketch = openomsi_game::testing::devtools::Sketch::new(camera.position);
+    openomsi_game::testing::devtools::sketch_wheels(&mut sketch, &wheels);
+    openomsi_game::testing::devtools::sketch_masses(&mut sketch, &bodies);
+    let mut frame = t.frame(5.2);
+    frame.world =
+        Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
+    shoot("dev-17-centre-of-gravity", Some(frame));
 }
 
 mod drawings {
     use super::{tools, DevEvent, Tab, SIZE};
     use glam::{DVec2, DVec3, Vec2, Vec3, Vec4};
     use openomsi_game::testing::devtools::{
-        clip_segment, load_arrow_m, sketch_wheels, wheel_forces, wheel_ink, Drawing, Ink, Sketch,
-        WheelForce, LINES_MOST,
+        body_masses, clip_segment, load_arrow_m, mass_text, sketch_masses, sketch_wheels,
+        wheel_forces, wheel_ink, BodyMass, Drawing, Ink, Sketch, WheelForce, LINES_MOST,
     };
     use openomsi_game::testing::{rigid_test_vehicle, script_test_vehicle};
 
@@ -2457,5 +2472,58 @@ mod drawings {
             // (a tyre stands below the hub, about the model origin's plane)
             assert!((w.contact.z - v.position.z).abs() < 0.5, "{:?}", w.contact);
         }
+    }
+
+    /// The centre of gravity of a vehicle on its rigid body: one body, its whole mass,
+    /// above the ground its tyres stand on; the empty body's is the same with nothing aboard.
+    /// A vehicle on the kinematic model has none.
+    #[test]
+    fn the_centre_of_gravity_is_read_from_the_rigid_body_only() {
+        assert!(body_masses(&script_test_vehicle("{frame}\n{end}\n", "a\n", "b\n")).is_none());
+        let mut v = rigid_test_vehicle();
+        v.position = DVec3::new(100.0, 200.0, 10.0);
+        let bodies = body_masses(&v).unwrap();
+        assert_eq!(bodies.len(), 1);
+        let b = bodies[0];
+        assert_eq!(b.mass_kg, 12_000.0);
+        assert!((b.cog - b.empty).length() < 1e-6);
+        assert!(b.ground_z.unwrap() < b.cog.z, "{b:?} {:?}", v.position);
+        // (between the axles, on the body's middle line)
+        let local = b.cog - v.position;
+        assert!(
+            local.x.abs() < 1e-3 && local.y > -2.0 && local.y < 4.0,
+            "{local:?}"
+        );
+        assert!((b.axes[2] - DVec3::Z).length() < 1e-6);
+    }
+
+    /// The drawing of a body's centre: its axes, a plumb line to the ground, its mass; the
+    /// empty body's centre only when the load moved it.
+    #[test]
+    fn the_centre_of_gravity_is_drawn_with_its_mass() {
+        assert_eq!(mass_text(12_345.0), "12.3 t");
+        let body = BodyMass {
+            cog: DVec3::new(0.0, 10.0, 1.2),
+            empty: DVec3::new(0.0, 10.0, 1.2),
+            axes: [DVec3::X, DVec3::Y, DVec3::Z],
+            mass_kg: 12_000.0,
+            ground_z: Some(0.0),
+        };
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_masses(&mut s, &[body]);
+        assert_eq!((s.lines.len(), s.marks.len(), s.labels.len()), (4, 2, 1));
+        assert_eq!(s.labels[0].text, "12.0 t");
+        assert!(s.lines.iter().all(|l| l.ink == Ink::Mass));
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_masses(
+            &mut s,
+            &[BodyMass {
+                empty: DVec3::new(0.0, 9.5, 1.1),
+                ground_z: None,
+                ..body
+            }],
+        );
+        assert_eq!((s.lines.len(), s.marks.len()), (4, 2));
+        assert_eq!(s.marks[0].ink, Ink::MassEmpty);
     }
 }

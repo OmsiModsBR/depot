@@ -3,7 +3,7 @@
 //! made only while one is on, and read only.
 
 use super::super::domain::drawings::{
-    sketch_wheels, Drawing, Drawings, Picture, Sketch, WheelForce,
+    sketch_masses, sketch_wheels, BodyMass, Drawing, Drawings, Picture, Sketch, WheelForce,
 };
 use super::super::domain::inspect::Target;
 use super::super::interface::output::App;
@@ -14,6 +14,10 @@ const NOT_THIS_VIEW: &str = "Not drawn with three screens or a headset";
 
 /// The Forces drawing of a vehicle: none when it does not run on a rigid body.
 const NO_RIGID_BODY: &str = "Only a vehicle on its rigid body (the player's) has tyre forces";
+
+/// The Centre of gravity drawing of a vehicle: none when it does not run on a rigid body.
+const NO_MASS: &str =
+    "Only a vehicle on its rigid body (the player's) is drawn with its centre of gravity";
 
 /// A point of a body's frame (x right, y forward, z up, from its model origin) in the
 /// world, the body standing at `origin` turned by `rotation`.
@@ -68,6 +72,33 @@ pub fn wheel_forces(v: &omsi_sim::VehicleInstance) -> Option<Vec<WheelForce>> {
     Some(out)
 }
 
+/// A body for the Centre of gravity drawing.
+fn body_mass(rb: &omsi_sim::physics::RigidBody, origin: DVec3, rotation: Mat4) -> BodyMass {
+    let mut wheels = Vec::new();
+    body_wheels(rb, origin, rotation, &mut wheels);
+    let axis = |v: Vec3| rotation.transform_vector3(v).normalize_or_zero().as_dvec3();
+    BodyMass {
+        cog: body_point(origin, &rotation, rb.cog()),
+        empty: body_point(origin, &rotation, rb.empty_cog()),
+        axes: [axis(Vec3::X), axis(Vec3::Y), axis(Vec3::Z)],
+        mass_kg: rb.mass(),
+        ground_z: wheels.iter().map(|w| w.contact.z).reduce(f64::min),
+    }
+}
+
+/// The bodies of a vehicle and of its coupled parts that run on a body of their own; none
+/// when the vehicle has no rigid body.
+pub fn body_masses(v: &omsi_sim::VehicleInstance) -> Option<Vec<BodyMass>> {
+    let rb = v.rigid()?;
+    let mut out = vec![body_mass(rb, v.position, v.body_rotation())];
+    for part in &v.trailers {
+        if let Some(rb) = part.rigid() {
+            out.push(body_mass(rb, part.position, part.body_rotation()));
+        }
+    }
+    Some(out)
+}
+
 impl App {
     /// The drawings that are on of this frame, on the picture, and per drawing why it shows
     /// nothing when it does. The chosen object (`target`) is the one the vehicle's drawings
@@ -99,6 +130,7 @@ impl App {
         for d in on {
             let drawn = match d {
                 Drawing::Forces => self.dev_sketch_forces(target, &mut sketch),
+                Drawing::Mass => self.dev_sketch_masses(target, &mut sketch),
             };
             if let Err(why) = drawn {
                 none[d.index()] = Some(why);
@@ -114,6 +146,14 @@ impl App {
         let v = self.dev_vehicle(target).ok_or(NO_RIGID_BODY)?;
         let wheels = wheel_forces(v).ok_or(NO_RIGID_BODY)?;
         sketch_wheels(sketch, &wheels);
+        Ok(())
+    }
+
+    /// The Centre of gravity drawing of the chosen vehicle.
+    fn dev_sketch_masses(&self, target: Target, sketch: &mut Sketch) -> Result<(), &'static str> {
+        let v = self.dev_vehicle(target).ok_or(NO_MASS)?;
+        let bodies = body_masses(v).ok_or(NO_MASS)?;
+        sketch_masses(sketch, &bodies);
         Ok(())
     }
 }

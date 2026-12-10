@@ -11,10 +11,12 @@ use glam::{DVec2, DVec3, Mat4, Vec2, Vec3, Vec4};
 pub enum Drawing {
     /// The load on each tyre of the chosen vehicle, as an arrow up from where it stands.
     Forces,
+    /// The chosen vehicle's centre of gravity, with what it carries and without.
+    Mass,
 }
 
 impl Drawing {
-    pub const ALL: [Drawing; 1] = [Drawing::Forces];
+    pub const ALL: [Drawing; 2] = [Drawing::Forces, Drawing::Mass];
 
     /// Its place in [`Drawing::ALL`].
     pub fn index(self) -> usize {
@@ -25,6 +27,7 @@ impl Drawing {
     pub fn label(self) -> &'static str {
         match self {
             Drawing::Forces => "Wheel forces",
+            Drawing::Mass => "Centre of gravity",
         }
     }
 
@@ -33,6 +36,9 @@ impl Drawing {
         match self {
             Drawing::Forces => {
                 "The load on each tyre, an arrow up from where it stands: green grips, amber slips, red is locked"
+            }
+            Drawing::Mass => {
+                "Where the body's mass is centred, with its mass; the hollow dot: the empty body's"
             }
         }
     }
@@ -75,6 +81,10 @@ pub enum Ink {
     Air,
     /// The way a wheel rolls (its steering).
     Rolling,
+    /// A body's centre of gravity with what it carries.
+    Mass,
+    /// The empty body's centre of gravity.
+    MassEmpty,
 }
 
 /// A line in the world, relative to the sketch's origin (m).
@@ -373,4 +383,49 @@ pub fn sketch_wheels(sketch: &mut Sketch, wheels: &[WheelForce]) {
             ink,
         );
     }
+}
+
+/// A body of a vehicle on its rigid body as the Centre of gravity drawing shows it, copied
+/// from the physics after a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyMass {
+    /// The centre of gravity with what the body carries, world.
+    pub cog: DVec3,
+    /// The empty body's (the file's `[cog]`), world.
+    pub empty: DVec3,
+    /// The body's right, forward and up, world.
+    pub axes: [DVec3; 3],
+    /// The body's mass with what it carries, kg.
+    pub mass_kg: f32,
+    /// The height of the lowest point its tyres stand on (none: it has no wheel).
+    pub ground_z: Option<f64>,
+}
+
+/// How far the empty body's centre must lie from the loaded one's to be drawn apart, m.
+const EMPTY_APART_M: f64 = 0.02;
+
+/// The Centre of gravity drawing of `bodies`: per body a dot with its axes through it and
+/// its mass written over it, a plumb line down to the ground its tyres stand on, and the
+/// empty body's centre as a ring when the load moved it.
+pub fn sketch_masses(sketch: &mut Sketch, bodies: &[BodyMass]) {
+    for b in bodies {
+        for axis in b.axes {
+            sketch.line(b.cog - axis * 0.6, b.cog + axis * 0.6, Ink::Mass, 1.5);
+        }
+        if let Some(z) = b.ground_z.filter(|z| *z < b.cog.z) {
+            sketch.line(b.cog, DVec3::new(b.cog.x, b.cog.y, z), Ink::Mass, 1.0);
+            sketch.mark(DVec3::new(b.cog.x, b.cog.y, z), Ink::Mass, 2.5);
+        }
+        if (b.empty - b.cog).length() > EMPTY_APART_M {
+            sketch.line(b.cog, b.empty, Ink::MassEmpty, 1.0);
+            sketch.mark(b.empty, Ink::MassEmpty, 4.0);
+        }
+        sketch.mark(b.cog, Ink::Mass, 5.5);
+        sketch.label(b.cog + b.axes[2] * 0.75, mass_text(b.mass_kg), Ink::Mass);
+    }
+}
+
+/// A mass as the drawing writes it: tonnes, one decimal.
+pub fn mass_text(kg: f32) -> String {
+    format!("{:.1} t", kg / 1000.0)
 }
