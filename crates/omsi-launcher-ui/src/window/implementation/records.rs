@@ -2,12 +2,14 @@
 //! (docs/DEVELOPER_MODE.md), and a copy of one to hand to someone else, with the computer's
 //! private names taken out. The tab is listed only while developer mode is on in the
 //! launcher; it reads the records and writes only the copies, in a folder of their own.
+//! A record can also be viewed there ([`super::record_viewer`]).
 
 use super::super::domain::{
     frame::Frame,
-    records::{ExportOutcome, RecordFile, RecordsView},
+    records::{ExportOutcome, OpenRecord, ReadOutcome, RecordFile, RecordsView},
 };
 use super::super::interface::output::{core, fmt_bytes};
+use super::record_viewer::viewer;
 use crate::kit::card;
 use crate::look::*;
 use glam::Vec2;
@@ -85,6 +87,51 @@ pub fn start_export(view: &mut RecordsView, record: &RecordFile, out: PathBuf, r
     view.exporting = Some((record.name.clone(), rx));
 }
 
+/// Start reading `record` to view it, on a thread of its own.
+pub fn start_reading(view: &mut RecordsView, record: &RecordFile) {
+    if view.reading.is_some() {
+        return;
+    }
+    let (tx, rx) = channel();
+    let path = record.path.clone();
+    std::thread::spawn(move || {
+        let done: ReadOutcome =
+            omsi_devtools_record::read_record_file(&path).map_err(|e| e.to_string());
+        let _ = tx.send(done);
+    });
+    view.unread = None;
+    view.reading = Some((record.clone(), rx));
+}
+
+/// Take the answer of a record being read: the viewer opens it, or says why it cannot.
+pub fn take_reading(view: &mut RecordsView) {
+    let Some((file, rx)) = view.reading.as_ref() else {
+        return;
+    };
+    let done = match rx.try_recv() {
+        Ok(done) => done,
+        Err(TryRecvError::Disconnected) => Err("the reading stopped".into()),
+        Err(TryRecvError::Empty) => return,
+    };
+    let file = file.clone();
+    view.reading = None;
+    match done {
+        Ok(record) => {
+            log::info!(
+                "run record {} opened: {} objects, {} moments",
+                file.name,
+                record.parts.len(),
+                record.moments.len()
+            );
+            view.open = Some(OpenRecord::new(file, record));
+        }
+        Err(e) => {
+            log::warn!("run record {} not read: {e}", file.name);
+            view.unread = Some(e);
+        }
+    }
+}
+
 /// The tab in `area`: what it is for, the records with a button to copy each, and what the
 /// last copy came to.
 pub fn developer_tab(f: &mut Frame, view: &mut RecordsView, area: Rect) {
@@ -106,6 +153,20 @@ pub fn developer_tab(f: &mut Frame, view: &mut RecordsView, area: Rect) {
             }
             Err(TryRecvError::Empty) => {}
         }
+    }
+    take_reading(view);
+    if view.open.is_some() {
+        let ask = viewer(f, view, area);
+        if ask.copy {
+            if let Some(file) = view.open.as_ref().map(|o| o.file.clone()) {
+                let redactor = copy_redactor(&f.state.config.root);
+                start_export(view, &file, exports_folder(), redactor);
+            }
+        }
+        if ask.close {
+            view.open = None;
+        }
+        return;
     }
     view.list_due -= dt;
     if view.list_due <= 0.0 {
@@ -147,6 +208,14 @@ pub fn developer_tab(f: &mut Frame, view: &mut RecordsView, area: Rect) {
     }
     // what the last copy came to
     let status = match (&view.exporting, &view.exported) {
+        _ if view.reading.is_some() => view
+            .reading
+            .as_ref()
+            .map(|(file, _)| (format!("{} {}…", omsi_ui::tr("Reading"), file.name), MUTED)),
+        _ if view.unread.is_some() => view
+            .unread
+            .as_ref()
+            .map(|e| (format!("{} {e}", omsi_ui::tr("Not read:")), WARN)),
         (Some((name, _)), _) => Some((format!("{} {name}…", omsi_ui::tr("Copying")), MUTED)),
         (None, Some(Ok((path, changed)))) => Some((
             format!(
@@ -193,7 +262,9 @@ pub fn developer_tab(f: &mut Frame, view: &mut RecordsView, area: Rect) {
         return;
     }
     let busy = view.exporting.is_some();
+    let reading = view.reading.is_some();
     let mut asked = None;
+    let mut to_view = None;
     for (i, rec) in view.list.iter().enumerate() {
         let row = Rect::new(inner.x, inner.y + i as f32 * ROW_H, inner.w, ROW_H - 4.0);
         if row.bottom() > inner.bottom() {
@@ -204,7 +275,23 @@ pub fn developer_tab(f: &mut Frame, view: &mut RecordsView, area: Rect) {
                 .rect(Rect::new(row.x, row.y - 2.0, row.w, 1.0), LINE);
         }
         let (button, rest) = row.cut_right(150.0);
+        let (open_b, rest) = rest.cut_right(110.0);
         let (size, names) = rest.cut_right(110.0);
+        let o = Rect::new(open_b.x, open_b.y + 5.0, open_b.w - 10.0, 30.0);
+        if f.ui.button(
+            &format!("records-view-{i}"),
+            o,
+            "Open",
+            None,
+            if reading {
+                ButtonKind::Ghost
+            } else {
+                ButtonKind::Normal
+            },
+        ) && !reading
+        {
+            to_view = Some(rec.clone());
+        }
         f.ui.text_in_as_is(
             &rec.started(),
             Rect::new(names.x, names.y + 2.0, names.w, 20.0),
@@ -242,6 +329,9 @@ pub fn developer_tab(f: &mut Frame, view: &mut RecordsView, area: Rect) {
         {
             asked = Some(rec.clone());
         }
+    }
+    if let Some(rec) = to_view {
+        start_reading(view, &rec);
     }
     if let Some(rec) = asked {
         let redactor = copy_redactor(&f.state.config.root);

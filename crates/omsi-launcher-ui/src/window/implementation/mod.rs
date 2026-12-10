@@ -19,6 +19,7 @@ pub(crate) mod overview;
 pub(crate) mod pads;
 pub(crate) mod phone;
 pub(crate) mod profile;
+pub(crate) mod record_viewer;
 pub(crate) mod records;
 pub(crate) mod report;
 pub(crate) mod settings;
