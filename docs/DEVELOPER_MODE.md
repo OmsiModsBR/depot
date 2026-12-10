@@ -245,12 +245,14 @@ of view, the heading (yaw), the pitch, and the one more value of a
 `[add_camera_reflexion_2]` block (extra).
 
 - A changed value works as a physics value does: sent with Enter after its range is checked
-  (a field of view from 0.1 to 179.9°, angles within three turns, places within 100 m),
+  (a field of view from 1.1 to 179.9°, since the game draws one of 1° or less with 50°
+  instead; angles within three turns, places within 100 m),
   applied at the start of the next frame, marked, kept for Revert and written by Save with
   the same checks and the same copy. Save and Revert take every changed value of the file,
   the Physics page's and this page's alike, and both pages count them all.
 - The mirrors are drawn from the vehicle type's description every frame, so the next
-  frame's mirror pictures show the change; the body is not built again for it. The
+  frame's mirror pictures show the change; no vehicle's body is built again for it, the
+  player's nor another vehicle's of the type (only a physics value does that). The
   player's own turning of a mirror (the mirror keys) stays on top of the file's values.
 - A coupled part's mirrors are its own file's and are not listed.
 

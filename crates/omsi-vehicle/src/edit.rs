@@ -370,8 +370,9 @@ impl FileKey {
                 AxleValue::WheelDiameter => (0.05, 10.0),
                 AxleValue::Spring | AxleValue::MaxForce | AxleValue::Damper => (0.0, 1.0e9),
             },
-            // (a field of view a picture can be drawn with; angles in degrees, a few turns)
-            FileKey::Camera(_, _, CameraValue::Fov) => (0.1, 179.9),
+            // (a field of view a picture is drawn with: the game draws one of 1° or less
+            // with its own 50° instead; angles in degrees, a few turns)
+            FileKey::Camera(_, _, CameraValue::Fov) => (1.1, 179.9),
             FileKey::Camera(_, _, CameraValue::Yaw | CameraValue::Pitch) => (-1080.0, 1080.0),
             FileKey::Camera(..) => (-100.0, 100.0),
         }
