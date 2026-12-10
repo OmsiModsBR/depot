@@ -121,6 +121,10 @@ impl App {
         if self.tool_key(code, pressed) {
             return;
         }
+        // the developer tools' filter field has the keys while it has the keyboard
+        if self.dev_key(code, pressed) {
+            return;
+        }
         // The mirror panels (see mirror_hud.rs): Ctrl+M shows or hides them, Ctrl+Shift+M
         // starts and ends their editor; in the editor Insert, Delete, C and Esc are its keys.
         if self.in_cab && self.game_menu.is_none() && self.player.is_some() {

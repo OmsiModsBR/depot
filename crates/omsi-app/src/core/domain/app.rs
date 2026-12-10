@@ -163,6 +163,8 @@ pub(crate) struct App {
     pub(crate) game_menu: Option<usize>,
     /// The new interface's side of the overlay (`ui::NewUi`): the Esc menu and the Alt bar.
     pub(crate) new_ui: crate::ui::NewUi,
+    /// The developer tools: only in a game started in developer mode (`--dev`).
+    pub(crate) devtools: Option<crate::devtools::DevTools>,
     /// The first line of the game menu (or chooser) shown, when a finger has scrolled it
     /// (in lines, fractional while dragged); `None`: the chosen line is kept in view.
     pub(crate) menu_top: Option<f32>,
@@ -201,9 +203,6 @@ pub(crate) struct App {
     pub(crate) arrow_glance: bool,
     /// The next click on the city map puts the bus there (Esc → Move the bus on the map).
     pub(crate) teleport_pick: bool,
-    // Steamworks API layer and it's last updated time
-    #[cfg(steam)]
-    pub(crate) steam: Option<crate::core::steam::Steam>,
     /// Head tracking (Settings → head tracking), started with the first frame that wants it.
     pub(crate) headtrack: Option<crate::input::headtrack::HeadTracker>,
     /// When head tracking last failed to start (tried again a few seconds later).

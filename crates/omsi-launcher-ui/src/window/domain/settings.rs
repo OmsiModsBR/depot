@@ -43,7 +43,8 @@ pub const SECTIONS: [&str; 14] = [
 pub const GENERAL: usize = 0;
 pub const SIMULATION: usize = 1;
 pub const GRAPHICS: usize = 2;
-/// The Graphics section's "Advanced" part: listed under it (see `section_parent`).
+/// The Graphics section's advanced options: not a section of their own, they sit in an
+/// expandable area at the end of Graphics (collapsed at first); a search lists them too.
 pub(crate) const ADVANCED: usize = 3;
 pub(crate) const DISPLAY: usize = 4;
 pub(crate) const SOUND: usize = 5;
@@ -94,15 +95,11 @@ pub fn performance_offered(s: &Value, omsi2: bool) -> bool {
     !omsi2 && vanilla_on_d3d9(s)
 }
 
-/// The section `sec` is a part of: the list shows it under that one, indented, with `name`.
-pub fn section_parent(sec: usize) -> Option<(usize, &'static str)> {
-    (sec == ADVANCED).then_some((GRAPHICS, "Advanced"))
-}
-
-/// Whether section `sec` is listed: Modules only while OMSI 2 is the engine, Developer only
+/// Whether section `sec` is listed: the advanced graphics never (they are in Graphics), Modules only while OMSI 2 is the engine, Developer only
 /// while the Depot is, Performance only where it is offered.
-pub(crate) fn section_shown(sec: usize, s: &Value, omsi2: bool) -> bool {
+pub fn section_shown(sec: usize, s: &Value, omsi2: bool) -> bool {
     match sec {
+        ADVANCED => false,
         MODULES => omsi2,
         DEVELOPER => !omsi2,
         PERFORMANCE => performance_offered(s, omsi2),
@@ -116,6 +113,8 @@ pub struct SettingsView {
     pub sec: usize,
     pub query: String,
     pub changed_only: bool,
+    /// Graphics' advanced options are unfolded (folded each time the launcher starts).
+    pub advanced_open: bool,
     /// OMSI 2 mode's own settings (`~/.depot/omsi2/settings.json`), read when the page is
     /// first drawn in that mode.
     pub omsi2_saved: Option<serde_json::Map<String, Value>>,

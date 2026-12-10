@@ -193,6 +193,7 @@ fn column_lines(kind: Option<&ListKind>, tab: Option<&str>) -> &'static [&'stati
             | ListKind::RouteNumbers
             | ListKind::Hofs
             | ListKind::Spots
+            | ListKind::Others
             | ListKind::PlaceMaker
             | ListKind::PlaceType(_)
             | ListKind::PlaceLivery(_)

@@ -1,0 +1,253 @@
+//! The tools' drawing, with the interface's own widgets, over the game's picture: the badge
+//! and the inspector's panel. What a click asks for goes back to the game as events.
+
+use super::super::domain::inspect::{passes, value_text};
+use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
+use glam::Vec2;
+use omsi_ui::paint::Align;
+use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
+use omsi_ui::widgets::{id_of, Ui};
+use omsi_ui::{Rect, Weight};
+
+/// How far the tools stand from the picture's edges.
+const MARGIN: f32 = 12.0;
+const BADGE_H: f32 = 18.0;
+const BADGE_W: f32 = 104.0;
+/// Where the panel begins, clear of the information bar.
+const PANEL_TOP: f32 = 72.0;
+const PANEL_W: f32 = 380.0;
+const PAD: f32 = 12.0;
+/// A line of a list.
+const LINE: f32 = 22.0;
+
+/// Where the badge stands in a picture of `size` (the interface's units): bottom left.
+pub fn badge_rect(size: Vec2) -> Rect {
+    Rect::new(MARGIN, size.y - MARGIN - BADGE_H, BADGE_W, BADGE_H)
+}
+
+/// Where the inspector's panel stands in a picture of `size`: down the left side, above
+/// the badge.
+pub fn panel_rect(size: Vec2) -> Rect {
+    let w = PANEL_W.min((size.x - 2.0 * MARGIN).max(0.0));
+    let h = (badge_rect(size).y - 8.0 - PANEL_TOP).max(0.0);
+    Rect::new(MARGIN, PANEL_TOP, w, h)
+}
+
+impl DevFrame {
+    /// Whether the point `p` of a picture of `size` is over the tools: a click there is
+    /// theirs and not the game's.
+    pub fn over(&self, size: Vec2, p: Vec2) -> bool {
+        badge_rect(size).contains(p) || (self.panel.is_some() && panel_rect(size).contains(p))
+    }
+
+    /// Whether `p` is over the filter's field.
+    pub fn over_filter(&self, size: Vec2, p: Vec2) -> bool {
+        self.panel
+            .as_ref()
+            .is_some_and(|panel| panel.tab == Tab::Variables && filter_rect(size).contains(p))
+    }
+
+    /// Draw the tools in a picture of `size` (in the interface's units). Returns what the
+    /// clicks of this frame asked for.
+    pub fn draw(&self, ui: &mut Ui, size: Vec2) -> Vec<DevEvent> {
+        let mut events = Vec::new();
+        let badge = badge_rect(size);
+        // (a dark plate under it: the badge is read over any picture, a bright sky included)
+        ui.p().rounded(badge, 4.0, PANEL.alpha(0.9));
+        ui.p().rounded_border(badge, 4.0, 1.0, WARN.alpha(0.6));
+        ui.text_in(&self.badge, badge, 10.0, Weight::Bold, WARN, Align::Center);
+        if ui.interact(id_of("dev-badge"), badge).2 {
+            events.push(DevEvent::TogglePanel);
+        }
+        if let Some(panel) = &self.panel {
+            panel.draw(ui, panel_rect(size), filter_rect(size), &mut events);
+        }
+        events
+    }
+}
+
+/// The panel's inside, below its title and its pages' buttons.
+fn body_rect(size: Vec2) -> Rect {
+    let r = panel_rect(size).inset(PAD);
+    let top = 26.0 + 22.0 + 8.0 + 28.0 + 8.0;
+    Rect::new(r.x, r.y + top, r.w, (r.h - top).max(0.0))
+}
+
+/// The filter's field, at the top of the Variables page.
+fn filter_rect(size: Vec2) -> Rect {
+    let b = body_rect(size);
+    Rect::new(b.x, b.y, b.w, 28.0)
+}
+
+impl PanelFrame {
+    fn draw(&self, ui: &mut Ui, r: Rect, filter: Rect, events: &mut Vec<DevEvent>) {
+        if r.w < 120.0 || r.h < 160.0 {
+            return;
+        }
+        ui.panel(r);
+        let inner = r.inset(PAD);
+        let rest = ui.heading(inner, "Developer mode", None);
+        // (the chosen object's name is the content's own text)
+        ui.text_in_as_is(
+            &self.title,
+            Rect::new(rest.x, rest.y, rest.w, 22.0),
+            13.0,
+            Weight::Medium,
+            TEXT,
+        );
+        let mut tab = self.tab.index();
+        let tabs = Rect::new(rest.x, rest.y + 30.0, rest.w, 28.0);
+        if ui.segmented("dev-tabs", tabs, &mut tab, &Tab::LABELS) {
+            events.push(DevEvent::Tab(tab));
+        }
+        let body = Rect::new(
+            rest.x,
+            tabs.bottom() + 8.0,
+            rest.w,
+            (inner.bottom() - tabs.bottom() - 8.0).max(0.0),
+        );
+        match self.tab {
+            Tab::Variables => self.draw_variables(ui, body, filter, events),
+            Tab::Text => self.draw_strings(ui, body),
+            Tab::Objects => self.draw_targets(ui, body, events),
+        }
+    }
+
+    fn draw_variables(&self, ui: &mut Ui, body: Rect, field: Rect, events: &mut Vec<DevEvent>) {
+        // the filter's field: a click gives it the keyboard, the cross empties it
+        ui.p().rounded(field, 4.0, FIELD);
+        ui.p().rounded_border(
+            field,
+            4.0,
+            1.0,
+            if self.filter_focus { accent() } else { EDGE },
+        );
+        let text = Rect::new(field.x + 8.0, field.y, field.w - 36.0, field.h);
+        if self.filter.is_empty() && !self.filter_focus {
+            ui.text_in(
+                "Filter by name",
+                text,
+                12.5,
+                Weight::Regular,
+                TEXT_FAINT,
+                Align::Left,
+            );
+        } else {
+            let shown = if self.filter_focus {
+                format!("{}|", self.filter)
+            } else {
+                self.filter.clone()
+            };
+            ui.text_in_as_is(&shown, text, 12.5, Weight::Regular, TEXT);
+        }
+        let cross = Rect::new(field.right() - 26.0, field.y, 26.0, field.h);
+        if !self.filter.is_empty() {
+            ui.icon("close", cross.center(), 14.0, TEXT_DIM);
+            if ui.interact(id_of("dev-filter-clear"), cross).2 {
+                events.push(DevEvent::ClearFilter);
+            }
+        }
+        if ui.interact(id_of("dev-filter"), text).2 {
+            events.push(DevEvent::FocusFilter(true));
+        }
+        let list = Rect::new(
+            body.x,
+            field.bottom() + 8.0,
+            body.w,
+            (body.bottom() - field.bottom() - 8.0).max(0.0),
+        );
+        let rows: Vec<usize> = (0..self.values.len())
+            .filter(|&i| self.names.get(i).is_some_and(|n| passes(n, &self.filter)))
+            .collect();
+        if rows.is_empty() {
+            let note = if self.values.is_empty() {
+                "This object has no script variables"
+            } else {
+                "No variable matches the filter"
+            };
+            ui.text_in(
+                note,
+                Rect::new(list.x, list.y, list.w, LINE),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+            return;
+        }
+        ui.scroll_area("dev-variables", list, &mut |ui, at| {
+            for (k, &i) in rows.iter().enumerate() {
+                let line = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
+                // (only the lines in sight are written out)
+                if !ui.rect_visible(line) {
+                    continue;
+                }
+                let (value, name) = line.cut_right(110.0);
+                ui.text_in_as_is(&self.names[i], name, 12.5, Weight::Regular, TEXT_DIM);
+                let recent = self.recent.get(i).copied().unwrap_or(false);
+                let base = value.center().y + 4.5;
+                ui.text_as_is(
+                    &value_text(self.values[i]),
+                    Vec2::new(value.right(), base),
+                    12.5,
+                    Weight::Medium,
+                    if recent { WARN } else { TEXT },
+                    Align::Right,
+                );
+            }
+            rows.len() as f32 * LINE
+        });
+    }
+
+    fn draw_strings(&self, ui: &mut Ui, body: Rect) {
+        if self.strings.is_empty() {
+            ui.text_in(
+                "This object has no string variables",
+                Rect::new(body.x, body.y, body.w, LINE),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+            return;
+        }
+        ui.scroll_area("dev-strings", body, &mut |ui, at| {
+            for (k, (name, text)) in self.strings.iter().enumerate() {
+                let line = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
+                if !ui.rect_visible(line) {
+                    continue;
+                }
+                let (name_r, text_r) = line.cut_left(line.w * 0.45);
+                ui.text_in_as_is(name, name_r, 12.5, Weight::Regular, TEXT_DIM);
+                ui.text_in_as_is(text, text_r, 12.5, Weight::Medium, TEXT);
+            }
+            self.strings.len() as f32 * LINE
+        });
+    }
+
+    fn draw_targets(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+        ui.scroll_area("dev-objects", body, &mut |ui, at| {
+            for (k, t) in self.targets.iter().enumerate() {
+                let line = Rect::new(at.x, at.y + k as f32 * 28.0, at.w - 8.0, 26.0);
+                if !ui.rect_visible(line) {
+                    continue;
+                }
+                if ui.row(&format!("dev-object-{k}"), line, t.chosen) {
+                    events.push(DevEvent::Select(t.target));
+                }
+                let (distance, label) = line.pad(8.0, 0.0).cut_right(60.0);
+                ui.text_in_as_is(&t.label, label, 12.5, Weight::Medium, TEXT);
+                let base = distance.center().y + 4.5;
+                ui.text_as_is(
+                    &t.distance,
+                    Vec2::new(distance.right(), base),
+                    12.0,
+                    Weight::Regular,
+                    TEXT_DIM,
+                    Align::Right,
+                );
+            }
+            self.targets.len() as f32 * 28.0
+        });
+    }
+}

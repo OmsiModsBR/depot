@@ -181,7 +181,7 @@ impl App {
         );
         let name = name.trim();
         let msg = if self.player.is_some() {
-            format!("Placed: {name} (Esc menu: Drive the next vehicle to drive it)")
+            format!("Placed: {name} (Switch vehicle to drive it)")
         } else {
             format!("Placed: {name} (G at its driver's door to drive it)")
         };
