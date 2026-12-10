@@ -4,7 +4,9 @@
 
 use super::super::domain::file_values::{changes, file_rows, FileBase, FileView};
 use super::super::domain::inspect::Target;
-use super::super::interface::output::App;
+use super::super::interface::output::{
+    backup_stamp, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
+};
 use omsi_vehicle::edit::{keys_in_file, physics_keys, rewrite, FileKey};
 use omsi_vehicle::Vehicle;
 use std::path::{Path, PathBuf};
@@ -53,20 +55,7 @@ pub fn back_up(store: &Path, stamp: &str, path: &Path) -> std::io::Result<PathBu
 /// Where the copies of the files of the vehicle in `dir` go:
 /// `~/.depot/backups/vehicles/<vehicle folder>`.
 fn store_of(dir: &Path) -> Option<PathBuf> {
-    let name = dir.file_name()?;
-    Some(
-        omsi_cfg::paths::data_dir()?
-            .join("backups")
-            .join("vehicles")
-            .join(name),
-    )
-}
-
-fn stamp_now() -> String {
-    match omsi_launcher_lib::local_now() {
-        Some((y, m, d, h, min)) => omsi_map::backup::stamp(y, m, d, h, min),
-        None => "backup".into(),
-    }
+    Some(vehicle_backups_dir()?.join(dir.file_name()?))
 }
 
 /// The Physics page's file values of a vehicle of definition `def`; `base` is the file as
@@ -147,13 +136,13 @@ pub fn write_file(
         return Err("no value is changed".into());
     }
     let path = &def.path;
-    if !omsi_map::backup::writable(path) {
+    if !writable(path) {
         return Err("the file cannot be written (read only, or in an archive)".into());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let written = rewrite(path, &bytes, &base.def, &changed).map_err(|e| e.to_string())?;
     let copy = back_up(store, stamp, path).map_err(|e| e.to_string())?;
-    omsi_cfg::write_atomic(path, &written).map_err(|e| e.to_string())?;
+    write_atomic(path, &written).map_err(|e| e.to_string())?;
     Ok((changed.len(), copy))
 }
 
@@ -176,7 +165,7 @@ impl App {
         let def = &p.vehicle.ty.def;
         if given.as_ref().is_none_or(|(path, _)| *path != def.path) {
             // (a file that cannot be read: every value counts as given; a save says why not)
-            let keys = omsi_cfg::CfgFile::read(&def.path)
+            let keys = CfgFile::read(&def.path)
                 .map(|f| keys_in_file(&f, &physics_keys(def)))
                 .unwrap_or_else(|_| physics_keys(def));
             *given = Some((def.path.clone(), keys));
@@ -223,7 +212,7 @@ impl App {
             let def = &p.vehicle.ty.def;
             let base = tools.file_base.as_ref().ok_or("no value is changed")?;
             let store = store_of(def.dir()).ok_or("no folder for the copy")?;
-            let (n, copy) = write_file(def, base, &store, &stamp_now())?;
+            let (n, copy) = write_file(def, base, &store, &backup_stamp())?;
             Ok::<_, String>((def.path.clone(), (**def).clone(), n, copy))
         })();
         let Some(tools) = self.devtools.as_mut() else {
