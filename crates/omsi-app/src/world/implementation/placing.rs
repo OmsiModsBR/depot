@@ -1,5 +1,6 @@
-//! Placing a vehicle with the mouse (Esc menu, Place a vehicle...; the "Add vehicle"
-//! window's "Place with the mouse cursor"): the vehicle chosen
+//! Placing a vehicle with the mouse (the "Add vehicle" window's "Place with the mouse
+//! cursor"; on a triple screen and in a headset, which have no Alt bar, the Esc menu's
+//! "Place a vehicle..."): the vehicle chosen
 //! stands where the cursor points on the ground and follows it, sitting on the surface there
 //! (a slope, a kerb); the wheel (or Q / E) turns it, R turns it round, a left click sets it
 //! down and Escape takes it away again. Where it would stand in another vehicle, the click
