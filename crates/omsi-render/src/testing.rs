@@ -48,7 +48,8 @@ pub fn mesh_bounds(data: &omsi_geometry::MeshData) -> (glam::Vec3, f32) {
     crate::assets::mesh_bounds(data)
 }
 
-pub use crate::renderer::lists::{shadow_caster, ShadowCaster};
+pub use crate::passes::shadow::SHADOW_SKY_MAP;
+pub use crate::renderer::lists::{shadow_caster, ShadowCaster, SHADOW_LIST_ORDER};
 
 /// What a picture draws (`FrameFeatures::decide`), for tests without a graphics adapter.
 pub use crate::interface::{ModeShading, ModeView, PipeSet};

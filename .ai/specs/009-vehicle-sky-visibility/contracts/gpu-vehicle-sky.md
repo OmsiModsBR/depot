@@ -12,8 +12,9 @@ swaps them for stubs that return "no record"):
 `vehicle_sky` layout (32-bit words):
 
 ```text
-[0]                   records offset (word index), [1] record count R, [2] cell words, [3] 0
-[4 .. 4 + cell words] the types' cells, 2 words each, x fastest, then y, then z
+[0]                   records offset (word index), [1] record count R, [2] cell words,
+                      [3] strength (f32 bits: the share is shown as share^strength)
+[4 .. 4 + cell words] the types' cells, 4 words each, x fastest, then y, then z
 [records offset ..]   records, 20 words each:
                         0..11  world_to_grid (3 rows of vec4, f32 bits; a row's length is
                                1 / cell)
@@ -23,13 +24,18 @@ swaps them for stubs that return "no record"):
                         15     sky bounce coefficient (f32 bits)
                         16..18 a world point just above the roof (shadow and cloud probe for
                                the sun that enters)
-                        19     0
+                        19     open fraction of each kept moving part, 8 bits each (FR-016)
 ```
 
 Cell words (`pack_cell`):
 
 - word 0: `v` bits 0-11 (0..1), `enclosure` bits 12-19 (0..1), `z2` bits 20-31 (-0.5..1);
-- word 1: `m.x`, `m.y`, `m.z` in 10 bits each (signed, ±0.5 as ±511).
+- word 1: `m.x`, `m.y`, `m.z` in 10 bits each (signed, ±0.5 as ±511);
+- word 2: `opened[k]`, 8 bits each (0..1): what `v` gains with kept moving part `k` out of the
+  way; the shader adds `Σ opened[k] · open[k]` (record word 19) to `v`.
+- word 3: `v_clear` bits 0-11 (0..1): `v` with every pane clear. The shader shows the face's
+  share as `pow(share / g, strength) · g`, `g = v / v_clear` (what the glass lets through,
+  kept whole; the strength applies to the darkening by opaque geometry only).
 
 `v` is the share of directions open to the sky (glass by its transmission), `m` the mean open
 direction `(1/4π) ∫ open ω dω`, `z2` the mean of the open share times `P2(ω.z)` (the zonal

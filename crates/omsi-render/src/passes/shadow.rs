@@ -9,6 +9,18 @@ use crate::scene::Scene;
 use crate::shaders::with_fullscreen;
 use glam::{DVec3, Mat4, Vec3};
 
+/// The shadow passes' lists of casters (`DrawLists::shadow_batches`): the near, far and
+/// close cascades, the street lamps' maps, the panes of the transmission map beside the
+/// close cascade, and the sky occlusion map's scenery.
+pub const SHADOW_NEAR: usize = 0;
+pub const SHADOW_FAR: usize = 1;
+pub const SHADOW_CLOSE: usize = 2;
+pub const SHADOW_LAMPS: usize = 3;
+pub const SHADOW_PANES: usize = 4;
+pub const SHADOW_SKY_MAP: usize = 5;
+/// How many lists there are.
+pub const SHADOW_LISTS: usize = 6;
+
 /// Half size of the area around the camera covered by the near shadow cascade (m).
 pub const SHADOW_RANGE: f32 = 140.0;
 
@@ -284,7 +296,7 @@ impl ShadowResources {
         shadow_size: u32,
         scene: &Scene,
         shadow_encoder: &mut wgpu::CommandEncoder,
-        shadow_batches: &[Vec<Batch>; 5],
+        shadow_batches: &[Vec<Batch>; SHADOW_LISTS],
         lamp_shadows: &[LampShadow],
         draw_shadows: bool,
         glass_pass: bool,

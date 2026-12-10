@@ -18,6 +18,8 @@ pub const ROOF: f32 = 3.2;
 pub const BAND: (f32, f32) = (1.6, 2.65);
 /// The windscreen's bottom edge.
 pub const SCREEN: f32 = 1.2;
+/// The door in the right side (`moving_parts`), along y.
+pub const DOOR: (f32, f32) = (0.8, 2.0);
 
 /// How the panes are made.
 #[derive(Clone)]
@@ -48,6 +50,12 @@ pub struct BoxBus {
     /// What a city bus in service has inside besides its seat cushions: seat backs, air ducts
     /// along the roof and passengers, seated and standing (boxes of a person's size).
     pub fittings: bool,
+    /// Moving parts: an opaque door leaf over `DOOR` in the right side (part 1), the left
+    /// side's panes a window that slides away (part 2) and a hatch lying on the floor, whose
+    /// opening lets in nothing (part 3).
+    pub moving_parts: bool,
+    /// The doorway with no leaf at all (the door fully open, for comparison).
+    pub doorway: bool,
 }
 
 impl Default for BoxBus {
@@ -68,6 +76,8 @@ impl Default for BoxBus {
             coupled: false,
             inside: [128, 128, 128],
             fittings: false,
+            moving_parts: false,
+            doorway: false,
         }
     }
 }
@@ -181,6 +191,8 @@ impl BoxBus {
         let (w, l) = (HALF_WIDTH, LENGTH * 0.5);
         let mut set = BlockingSet::new();
         let inside = solid(self.inside);
+        let mut moving: Vec<(MeshData, BlockingSlot, u8)> = Vec::new();
+        let gap = self.moving_parts || self.doorway;
         let mut add = |m: MeshData, slot: &BlockingSlot| {
             set.add_mesh(&m, glam::Mat4::IDENTITY, &[Some(slot.clone())]);
         };
@@ -235,30 +247,40 @@ impl BoxBus {
                     &slot,
                 );
             } else {
-                add(
-                    quad(
-                        Vec3::new(x, -l, FLOOR),
-                        Vec3::new(x, l, FLOOR),
-                        Vec3::new(x, l, BAND.0),
-                    ),
-                    &inside,
-                );
-                add(
-                    quad(
-                        Vec3::new(x, -l, BAND.1),
-                        Vec3::new(x, l, BAND.1),
-                        Vec3::new(x, l, ROOF),
-                    ),
-                    &inside,
-                );
-                add(
-                    quad(
-                        Vec3::new(x, -l, BAND.0),
-                        Vec3::new(x, l, BAND.0),
-                        Vec3::new(x, l, BAND.1),
-                    ),
-                    &pane(&self.side),
-                );
+                // the right side leaves the doorway out
+                let spans: &[(f32, f32)] = if x > 0.0 && gap {
+                    &[(-l, DOOR.0), (DOOR.1, l)]
+                } else {
+                    &[(-l, l)]
+                };
+                for &(y0, y1) in spans {
+                    add(
+                        quad(
+                            Vec3::new(x, y0, FLOOR),
+                            Vec3::new(x, y1, FLOOR),
+                            Vec3::new(x, y1, BAND.0),
+                        ),
+                        &inside,
+                    );
+                    add(
+                        quad(
+                            Vec3::new(x, y0, BAND.1),
+                            Vec3::new(x, y1, BAND.1),
+                            Vec3::new(x, y1, ROOF),
+                        ),
+                        &inside,
+                    );
+                    let band = quad(
+                        Vec3::new(x, y0, BAND.0),
+                        Vec3::new(x, y1, BAND.0),
+                        Vec3::new(x, y1, BAND.1),
+                    );
+                    if x < 0.0 && self.moving_parts {
+                        moving.push((band, pane(&self.side), 2));
+                    } else {
+                        add(band, &pane(&self.side));
+                    }
+                }
             }
         }
         // the front: a wall under the windscreen, the windscreen up to the roof
@@ -342,6 +364,29 @@ impl BoxBus {
                     add(m, &inside);
                 }
             }
+        }
+        if self.moving_parts {
+            moving.push((
+                quad(
+                    Vec3::new(w, DOOR.0, FLOOR),
+                    Vec3::new(w, DOOR.1, FLOOR),
+                    Vec3::new(w, DOOR.1, ROOF),
+                ),
+                inside.clone(),
+                1,
+            ));
+            moving.push((
+                quad(
+                    Vec3::new(-0.3, -0.3, FLOOR + 0.01),
+                    Vec3::new(0.3, -0.3, FLOOR + 0.01),
+                    Vec3::new(0.3, 0.3, FLOOR + 0.01),
+                ),
+                inside.clone(),
+                3,
+            ));
+        }
+        for (m, slot, part) in moving {
+            set.add_moving_mesh(&m, glam::Mat4::IDENTITY, &[Some(slot)], part);
         }
         if self.coupled {
             set.add_coupling(CouplingFace {
