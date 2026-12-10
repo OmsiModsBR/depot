@@ -1178,7 +1178,13 @@ impl Ui {
                 on_accent().alpha(1.0 - 0.2 * p),
                 Color::CLEAR,
             ),
-            ButtonKind::Danger => (FIELD.mix(HOVER, hover), DANGER, DANGER.alpha(0.4 + 0.3 * t)),
+            // (a destructive action is a quiet button that says it in red: the red edge
+            // comes with the mouse, so a rare action does not outweigh the page at rest)
+            ButtonKind::Danger => (
+                FIELD.mix(HOVER, hover),
+                DANGER,
+                EDGE.mix(DANGER.alpha(0.7), t),
+            ),
             ButtonKind::Normal => (FIELD.mix(HOVER, hover), TEXT.mix(TEXT_SOFT, p), EDGE),
             ButtonKind::Ghost => (
                 Color::WHITE.alpha(0.05 * hover),
