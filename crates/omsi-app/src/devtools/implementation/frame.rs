@@ -4,7 +4,6 @@
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
-use super::super::domain::markers::{Marker, MarkerKind};
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{records_dir, scale_for, App, Area, WinInput, BUILD};
@@ -201,21 +200,11 @@ impl App {
             return;
         }
         let title = tools.title();
-        let n = tools
-            .marks
-            .iter()
-            .filter(|m| m.kind == MarkerKind::Manual)
-            .count()
-            + 1;
-        let marker = Marker {
-            kind: MarkerKind::Manual,
-            note: format!("#{n}"),
-        };
         let Some(recording) = tools.recording.as_mut() else {
             return;
         };
-        match recording.mark(tools.target, &title, frame, sim_s, &marker) {
-            Ok(()) => tools.marked(&[marker], frame, sim_s),
+        match recording.mark_by_hand(tools.target, &title, frame, sim_s) {
+            Ok(marker) => tools.marked(&[marker], frame, sim_s),
             Err(e) => log::warn!("developer mode: the marker was not written: {e}"),
         }
     }
@@ -438,6 +427,7 @@ impl App {
                 );
                 // the markers: what the watch finds in this frame's reading
                 if written.is_ok() {
+                    recording.player_vehicle_is(self.player.as_ref().map(|p| p.uid));
                     if let Some(input) = self.dev_marker_input(tools.target, physics.as_ref()) {
                         match recording.watch(
                             tools.target,

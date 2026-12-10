@@ -2547,3 +2547,41 @@ fn markers_are_lines_of_the_record_and_lines_of_the_page() {
     assert_eq!(t.markers.hard_brake_ms2, 2.5);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn another_player_vehicle_starts_the_watch_afresh_and_markers_by_hand_count_on() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_record_swap_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    let settings = MarkerSettings::default();
+    let doors = |open: bool| MarkerInput {
+        doors_open: Some(open),
+        ..Default::default()
+    };
+    let label = "Player's vehicle";
+    rec.player_vehicle_is(Some(1));
+    assert!(rec
+        .watch(Target::Player, label, &doors(false), &settings, 1, 0.1)
+        .unwrap()
+        .is_empty());
+    // the player takes another vehicle of the same type, whose doors are open: no marker
+    rec.player_vehicle_is(Some(2));
+    assert!(rec
+        .watch(Target::Player, label, &doors(true), &settings, 2, 0.2)
+        .unwrap()
+        .is_empty());
+    // the same vehicle on: its doors closing is one
+    rec.player_vehicle_is(Some(2));
+    let found = rec
+        .watch(Target::Player, label, &doors(false), &settings, 3, 0.3)
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].kind, MarkerKind::Doors);
+    // markers by hand are numbered by the record, past any list of the page
+    for n in 1..=3 {
+        let m = rec.mark_by_hand(Target::Player, label, 4, 0.4).unwrap();
+        assert_eq!(m.note, format!("#{n}"));
+    }
+    rec.end().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
