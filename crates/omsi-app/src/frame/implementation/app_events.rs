@@ -3097,7 +3097,9 @@ impl ApplicationHandler for App {
                                     )
                                 })
                                 .flatten(),
-                            info: self.info_bar.then(|| {
+                            // (not under the Esc menu: its top bar covered the bar's first
+                            // line and its pages stood half over the second)
+                            info: (self.info_bar && self.game_menu.is_none()).then(|| {
                                 let player = self.player.as_ref();
                                 info_bar(
                                     &InfoData {

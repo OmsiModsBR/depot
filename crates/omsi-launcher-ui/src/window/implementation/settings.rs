@@ -75,7 +75,12 @@ fn cards<'a>(opts: &[&'a Opt], sec: usize, mixed: bool, omsi2: bool) -> Vec<Card
                 .map_or(o.group, |(_, g)| g)
                 .to_string()
         } else if mixed {
-            format!("{} · {}", SECTIONS[o.sec], o.group)
+            // (both halves in the interface's language: the pair itself is no text of the tables)
+            format!(
+                "{} · {}",
+                omsi_ui::tr(SECTIONS[o.sec]),
+                omsi_ui::tr(o.group)
+            )
         } else {
             o.group.to_string()
         };
@@ -194,7 +199,7 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
         Rect::new(body.x, body.y, sw, bar_h),
         &mut view.query,
         "Search every option...",
-        Some("search"),
+        Some("o-search"),
     );
     let mut show = view.changed_only as usize;
     let (seg, mut y) = if narrow {
@@ -557,7 +562,12 @@ fn option_row(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
     };
     let mut wx = x;
     if !hint.is_empty() {
-        let h = crate::kit::fit_text(ui, &format!("{hint} · "), 11.5, (room - ww).max(20.0));
+        // (a hint too long for the row is cut, but never its separator: the two texts would
+        // read as one)
+        let sep = " · ";
+        let sw = ui.width(sep, 11.5, Weight::Regular);
+        let h = crate::kit::fit_text(ui, &hint, 11.5, (room - ww - sw).max(20.0));
+        let h = format!("{h}{sep}");
         ui.text_in(
             &h,
             Rect::new(x, r.y + 26.0, room, 16.0),
@@ -670,7 +680,7 @@ fn option_row(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
             &format!("opt-reset-{}", o.key),
             Vec2::new(r.right() - 16.0 - 9.0, r.center().y),
             12.0,
-            "restart_alt",
+            "o-reset",
             "Back to the default",
         )
     {
@@ -866,7 +876,7 @@ fn radio_stations(ui: &mut Ui, r: Rect, host: &dyn Host) -> f32 {
                 &format!("radio-del-{k}"),
                 Vec2::new(row.right() - 16.0, row.center().y),
                 14.0,
-                "delete",
+                "o-trash",
                 "Remove this station",
             ) {
                 remove = Some(k);
@@ -881,7 +891,7 @@ fn radio_stations(ui: &mut Ui, r: Rect, host: &dyn Host) -> f32 {
             "radio-add",
             Rect::new(x, y, w, ROW - 2.0),
             "Add a station",
-            Some("add"),
+            Some("o-plus"),
             ButtonKind::Normal,
         ) {
             list.push((String::new(), String::new()));
@@ -1084,7 +1094,7 @@ fn profiles_card(ui: &mut Ui, r: Rect, st: &mut Store) -> f32 {
             "s-gp-del",
             Rect::new(r.x + half + GAP, r.y, half, r.h),
             "Delete",
-            Some("delete"),
+            Some("o-trash"),
             ButtonKind::Danger,
         ) && !names.is_empty()
         {
@@ -1102,7 +1112,7 @@ fn profiles_card(ui: &mut Ui, r: Rect, st: &mut Store) -> f32 {
             "s-gp-save",
             r,
             "Save current graphics as profile",
-            Some("save"),
+            Some("o-save"),
             ButtonKind::Primary,
         ) {
             g.msg = match core::save_graphics_profile(&g.name, st.s) {
@@ -1133,7 +1143,7 @@ fn files_card(ui: &mut Ui, r: Rect, out: &mut Outside, host: &dyn Host) -> f32 {
         "s-reset",
         Rect::new(x, y, w, 34.0),
         "Reset every setting...",
-        Some("restart_alt"),
+        Some("o-reset"),
         ButtonKind::Danger,
     ) {
         out.reset = true;
@@ -1143,7 +1153,7 @@ fn files_card(ui: &mut Ui, r: Rect, out: &mut Outside, host: &dyn Host) -> f32 {
         "s-folder",
         Rect::new(x, y, w, 34.0),
         "Open the settings folder",
-        Some("folder_open"),
+        Some("o-folder"),
         ButtonKind::Normal,
     ) {
         core::open_folder(&core::data_dir());
@@ -1184,7 +1194,7 @@ pub fn reset_dialog(f: &mut Frame, view: &mut SettingsView, open: &mut bool) {
     f.ui.panel(r);
     let inner = Rect::new(r.x + 24.0, r.y + 20.0, r.w - 48.0, r.h - 40.0);
     f.ui.icon(
-        "restart_alt",
+        "o-reset",
         Vec2::new(inner.x + 14.0, inner.y + 14.0),
         26.0,
         DANGER,
@@ -1212,7 +1222,7 @@ pub fn reset_dialog(f: &mut Frame, view: &mut SettingsView, open: &mut bool) {
         "reset-yes",
         Rect::new(inner.right() - 130.0, by, 130.0, 38.0),
         "Reset",
-        Some("restart_alt"),
+        Some("o-reset"),
         ButtonKind::Danger,
     ) {
         // (with OMSI 2 chosen the options on the page are its own: the Depot's stay as they are)
@@ -1327,7 +1337,7 @@ fn accent_card(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
         "accent-default",
         Rect::new(x, y, 160.0, 34.0),
         "Back to default",
-        Some("restart_alt"),
+        Some("o-reset"),
         ButtonKind::Normal,
     ) && chosen != Accent::default()
     {

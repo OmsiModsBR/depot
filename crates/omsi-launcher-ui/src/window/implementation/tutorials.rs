@@ -73,7 +73,7 @@ pub fn tutorials(f: &mut Frame, area: Rect) {
             &format!("tut-{n}"),
             Rect::new(r.x + 18.0, r.bottom() - 58.0, 200.0, 40.0),
             "Start the lesson",
-            Some("play_arrow"),
+            Some("o-play"),
             ButtonKind::Primary,
         ) {
             start = Some(*n);
