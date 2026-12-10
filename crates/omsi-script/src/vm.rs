@@ -138,6 +138,76 @@ pub struct Vm {
     rng: u64,
     /// Macro recursion guard.
     depth: u32,
+    /// What the machine notes of its own run while someone keeps a trace (the developer
+    /// tools, for the object they show; see [`Vm::trace`]). None, as every machine starts:
+    /// nothing is noted, and the blocks run on the path that does not look.
+    trace: Option<Box<Trace>>,
+}
+
+/// A macro that a traced machine ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MacroRun {
+    /// Its block.
+    pub block: BlockId,
+    /// How deep it was called: 1 by a block the engine ran (`{frame}`, a trigger), 2 by a
+    /// macro that one called, and so on.
+    pub depth: u8,
+}
+
+/// The most macro runs a trace keeps until they are taken (a trace nobody takes stays
+/// small); those that come after are counted only.
+pub const MACRO_TRACE_MOST: usize = 8192;
+
+/// What a machine notes of its own run while a trace is kept: written as the blocks run,
+/// never read by them, so the scripts compute the same with a trace and without.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Trace {
+    /// The macros run since they were last taken, in order.
+    macros: Vec<MacroRun>,
+    /// Macro runs that came when the list was full.
+    macros_lost: u32,
+    /// How many times the `{frame}` (or `{frame_ai}`) blocks ran since last taken.
+    frames: u32,
+}
+
+impl Trace {
+    /// How many macro runs are kept now.
+    pub fn len(&self) -> usize {
+        self.macros.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.macros.is_empty()
+    }
+
+    /// The macro runs kept from the `from`-th on; the trace keeps those before.
+    pub fn take_macros_from(&mut self, from: usize) -> Vec<MacroRun> {
+        if from >= self.macros.len() {
+            return Vec::new();
+        }
+        self.macros.split_off(from)
+    }
+
+    /// Every macro run kept, how many could not be kept, and how many times the frame's
+    /// blocks ran, since the last take; the trace starts empty again.
+    pub fn take(&mut self) -> (Vec<MacroRun>, u32, u32) {
+        (
+            std::mem::take(&mut self.macros),
+            std::mem::take(&mut self.macros_lost),
+            std::mem::take(&mut self.frames),
+        )
+    }
+
+    fn macro_ran(&mut self, block: BlockId, depth: u32) {
+        if self.macros.len() < MACRO_TRACE_MOST {
+            self.macros.push(MacroRun {
+                block,
+                depth: depth.min(u32::from(u8::MAX)) as u8,
+            });
+        } else {
+            self.macros_lost = self.macros_lost.saturating_add(1);
+        }
+    }
 }
 
 /// The state every `random` starts from while no session seed is set (tests and tools
@@ -182,6 +252,7 @@ impl Default for Vm {
             stacks: Stacks::default(),
             rng,
             depth: 0,
+            trace: None,
         }
     }
 }
@@ -195,6 +266,26 @@ impl Vm {
 
     pub fn seed(&mut self, seed: u64) {
         self.rng = seed | 1;
+    }
+
+    /// Keep a trace of the run from now on (`on`), or keep none and drop what was noted.
+    /// The blocks compute the same either way: the trace is only written.
+    pub fn trace(&mut self, on: bool) {
+        match (on, self.trace.is_some()) {
+            (true, false) => self.trace = Some(Box::default()),
+            (false, true) => self.trace = None,
+            _ => {}
+        }
+    }
+
+    /// The trace being kept, if one is.
+    pub fn traced(&self) -> Option<&Trace> {
+        self.trace.as_deref()
+    }
+
+    /// The trace being kept, to take from it.
+    pub fn traced_mut(&mut self) -> Option<&mut Trace> {
+        self.trace.as_deref_mut()
     }
 
     #[inline]
@@ -218,6 +309,9 @@ impl Vm {
 
     /// Run the `{frame}` blocks.
     pub fn run_frame(&mut self, p: &Program, state: &mut State, host: &mut dyn Host) {
+        if let Some(t) = self.trace.as_mut() {
+            t.frames = t.frames.saturating_add(1);
+        }
         for &b in &p.frame {
             self.run_top(p, b, state, host);
         }
@@ -225,6 +319,9 @@ impl Vm {
 
     /// Run the `{frame_ai}` blocks (falls back to nothing when absent).
     pub fn run_frame_ai(&mut self, p: &Program, state: &mut State, host: &mut dyn Host) {
+        if let Some(t) = self.trace.as_mut() {
+            t.frames = t.frames.saturating_add(1);
+        }
         for &b in &p.frame_ai {
             self.run_top(p, b, state, host);
         }
@@ -274,6 +371,22 @@ impl Vm {
         state: &mut State,
         host: &mut dyn Host,
     ) {
+        // (two copies of the loop: the one that runs without a trace has nothing added,
+        // the choice is made once per block the engine runs)
+        if self.trace.is_some() {
+            self.run_block_as::<true>(p, block, state, host)
+        } else {
+            self.run_block_as::<false>(p, block, state, host)
+        }
+    }
+
+    fn run_block_as<const TRACE: bool>(
+        &mut self,
+        p: &Program,
+        block: BlockId,
+        state: &mut State,
+        host: &mut dyn Host,
+    ) {
         if self.depth >= MAX_DEPTH {
             log::warn!(
                 "script macro recursion too deep in {}",
@@ -291,7 +404,12 @@ impl Vm {
             match op {
                 Op::Macro(b) => {
                     let b = *b;
-                    self.run_block(p, b, state, host);
+                    if TRACE {
+                        if let Some(t) = self.trace.as_mut() {
+                            t.macro_ran(b, self.depth);
+                        }
+                    }
+                    self.run_block_as::<TRACE>(p, b, state, host);
                 }
                 Op::Random => {
                     // `Random(Abs(Round(x)))` in OMSI: a whole number in [0, n). Scripts
@@ -735,6 +853,82 @@ mod tests {
             scripts: vec![script],
             ..Default::default()
         })
+    }
+
+    /// A traced machine notes every macro it runs, in order and how deep, and the frames;
+    /// the variables, the stacks and the random numbers come out the same as untraced.
+    #[test]
+    fn a_trace_notes_the_macros_and_changes_nothing() {
+        let p = prog("{frame}\n(M.L.outer) 3 random (S.L.result)\n{end}\n{macro:inner}\n(L.L.a) 1 + (S.L.a)\n{end}\n{macro:outer}\n(M.L.inner) (M.L.inner) (L.L.a) 2 * (S.L.b)\n{end}\n{trigger:t}\n(M.L.inner)\n{end}\n");
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let (mut plain, mut traced) = (Vm::new(), Vm::new());
+        plain.seed(7);
+        traced.seed(7);
+        traced.trace(true);
+        let (mut a, mut b) = (State::new(&p), State::new(&p));
+        for _ in 0..3 {
+            plain.run_frame(&p, &mut a, &mut NullHost);
+            traced.run_frame(&p, &mut b, &mut NullHost);
+        }
+        plain.run_trigger(&p, "t", &mut a, &mut NullHost);
+        traced.run_trigger(&p, "t", &mut b, &mut NullHost);
+        assert_eq!(a.vars, b.vars);
+        assert_eq!(plain.stacks.st, traced.stacks.st);
+        assert_eq!(plain.rand01(), traced.rand01());
+        let outer = p.macro_block("outer").unwrap();
+        let inner = p.macro_block("inner").unwrap();
+        let t = traced.traced_mut().unwrap();
+        assert_eq!(t.len(), 3 * 3 + 1);
+        // (the trigger's own macros are the last ones; the trace keeps those before)
+        let from_trigger = t.take_macros_from(9);
+        assert_eq!(
+            from_trigger,
+            vec![MacroRun {
+                block: inner,
+                depth: 1
+            }]
+        );
+        let (runs, lost, frames) = t.take();
+        assert_eq!((lost, frames), (0, 3));
+        assert_eq!(
+            &runs[..3],
+            &[
+                MacroRun {
+                    block: outer,
+                    depth: 1
+                },
+                MacroRun {
+                    block: inner,
+                    depth: 2
+                },
+                MacroRun {
+                    block: inner,
+                    depth: 2
+                },
+            ]
+        );
+        assert!(traced.traced().unwrap().is_empty());
+        // (switched off, the machine keeps nothing)
+        traced.trace(false);
+        traced.run_frame(&p, &mut b, &mut NullHost);
+        assert!(traced.traced().is_none());
+        assert!(plain.traced().is_none());
+    }
+
+    /// A trace nobody takes stays bounded: the runs past the most kept are counted only.
+    #[test]
+    fn a_full_trace_counts_what_it_cannot_keep() {
+        let p = prog("{frame}\n(M.L.m)\n{end}\n{macro:m}\n1 (S.L.a)\n{end}\n");
+        let mut vm = Vm::new();
+        vm.trace(true);
+        let mut st = State::new(&p);
+        for _ in 0..MACRO_TRACE_MOST + 5 {
+            vm.run_frame(&p, &mut st, &mut NullHost);
+        }
+        let (runs, lost, frames) = vm.traced_mut().unwrap().take();
+        assert_eq!(runs.len(), MACRO_TRACE_MOST);
+        assert_eq!(lost, 5);
+        assert_eq!(frames as usize, MACRO_TRACE_MOST + 5);
     }
 
     #[test]

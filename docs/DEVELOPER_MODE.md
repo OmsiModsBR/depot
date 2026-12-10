@@ -76,14 +76,22 @@ click closes it. The panel has seven pages:
   doors' state are not on this page (the doors are script variables).
 - **Events**: the triggers asked of the chosen vehicle (a key, a click in the cab, the game
   itself), newest first, each with the simulation's time and the frame at whose start the
-  game took it. A trigger the vehicle's scripts have no block for is written dim. The latest
-  200 are kept. The list starts when the page is opened (or with a run record, which asks
-  for the triggers too) and is of one vehicle: choosing another, or leaving the page and
-  closing the panel with no record being written, empties it. While the page is open or a
-  record is written the chosen vehicle keeps a list of the triggers asked of it, which the game takes at the start
-  of each frame; the scripts and the physics never read that list, so the vehicle runs the
-  same with it and without. Macros called inside scripts and a scenery object's triggers are
-  not shown yet.
+  game took it. A trigger the vehicle's scripts have no block for is written dim. Under each
+  trigger come the macros its block ran, in order, further in the deeper they were called
+  (a macro that a macro called); past 64 a line says how many more there were. The macros
+  that the vehicle's `{frame}` blocks run are not listed frame after frame: a line says when
+  one *started in {frame}* (it ran in this frame and not in the one before; when the page
+  opens, every macro the frame runs) and when one *stopped in {frame}*. While the game stands
+  still nothing is said of them. A macro is named as its block was written; two
+  `{macro:...}` headers over one body show the first name. The latest 200 events are kept.
+  The list starts when the page is opened (or with a run record, which asks for the
+  triggers too) and is of one vehicle: choosing another, or leaving the page and closing the
+  panel with no record being written, empties it. While the page is open or a record is
+  written the chosen vehicle keeps a list of the triggers asked of it, and its script
+  machine notes the macros it runs; the game takes both at the start of each frame. The
+  scripts and the physics never read them, so the vehicle runs the same with them and
+  without (tested). Without a trace the machine runs its blocks on a path that does not look
+  at it at all. A scenery object's triggers and macros are not shown yet.
 - **Perf**: where the frames' time goes, made anew twice a second: a frame's time, the
   game's frame rate and its 1 % low, and what each stage of a frame took per frame over the
   last half second, the costliest first (the 24 costliest; a stage with a dot in its name is
@@ -185,7 +193,7 @@ In order, one change each (see #500):
    and framing already exist in the `omsi-devtools-proto` crate. Only a tool window in the
    launcher needs it; the tools drawn in the game do not.
 2. Variable viewer with editing (done: the inspector and "Changing a variable" above), then
-   the macro/toggle status bar (the triggers: the Events page above; macros not yet).
+   the macro/toggle status bar (the triggers and macros: the Events page above).
 3. Physics view (done: the Physics page above) and editor, save to `.bus` with a backup of
    the original.
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
@@ -215,8 +223,10 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 - Recording only reads, as looking does: a recorded run in which no command was applied is
   still a 1:1 comparison run.
 - Today a record holds the script variables (numbers and strings) and, for a vehicle, the
-  triggers that ran as `ev` lines of kind `trigger`. `ev` lines of kind `macro` and `toggle`
-  and the `phys` part of a snapshot are in the format but not written yet.
+  triggers that ran as `ev` lines of kind `trigger`, each followed by the macros its block ran
+  as `ev` lines of kind `macro`. The macros the `{frame}` blocks run are not written, `ev`
+  lines of kind `toggle` and the `phys` part of a snapshot are in the format but not written
+  yet.
 - One file per recording, next to `game.log`: `run-<date>-<time>.jsonl` (UTC), for instance
   `run-20261122-101500.jsonl`.
 - **JSON Lines**: one JSON object a line, its kind in `t`, which comes first.

@@ -4,6 +4,7 @@
 //! `apply_to_scenery`), which the game makes at the start of a frame.
 
 use super::super::domain::edit::Outcome;
+use super::super::domain::events::Asked;
 use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
@@ -306,14 +307,32 @@ impl App {
         wanted
     }
 
-    /// The triggers asked of the vehicle `target` since they were last taken.
-    pub(in crate::devtools) fn dev_take_triggers(&mut self, target: Target) -> Vec<(String, bool)> {
+    /// The triggers asked of the vehicle `target` since they were last taken, each with
+    /// the macros its block ran.
+    pub(in crate::devtools) fn dev_take_triggers(&mut self, target: Target) -> Vec<Asked> {
         self.dev_vehicle_mut(target)
             .map(|v| v.take_trigger_trace())
             .unwrap_or_default()
             .into_iter()
-            .map(|t| (t.name, t.ran))
+            .map(|t| Asked {
+                name: t.name,
+                ran: t.ran,
+                macros: t.macros.into_iter().map(|m| (m.name, m.depth)).collect(),
+                more: t.macros_more,
+            })
             .collect()
+    }
+
+    /// The macros the `{frame}` blocks of the vehicle `target` ran since they were last
+    /// taken, and how many times the blocks ran (none: no trace is kept, or the vehicle is
+    /// gone).
+    pub(in crate::devtools) fn dev_take_frame_macros(
+        &mut self,
+        target: Target,
+    ) -> Option<(Vec<String>, u32)> {
+        self.dev_vehicle_mut(target)
+            .and_then(|v| v.take_frame_macros())
+            .map(|m| (m.names, m.frames))
     }
 
     /// Where `target` stands: its place and, for a vehicle, its heading.

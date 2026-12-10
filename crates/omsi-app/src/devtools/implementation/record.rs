@@ -45,30 +45,35 @@ impl Recording {
     }
 
     /// Write the triggers of the object `target` (shown as `label`) that ran, as the game
-    /// took them at the start of the frame `frame`, `sim_s` seconds into the simulation: an
-    /// event line each, after the object's line when it is another one than before.
+    /// took them at the start of the frame `frame`, `sim_s` seconds into the simulation,
+    /// each with the macros its block ran: an event each, in order (a trigger, then its
+    /// macros), after the object's line when it is another one than before.
     pub fn triggers(
         &mut self,
         target: Target,
         label: &str,
         frame: u64,
         sim_s: f64,
-        ran: &[String],
+        ran: &[(String, Vec<String>)],
     ) -> std::io::Result<()> {
         if ran.is_empty() {
             return Ok(());
         }
         self.name(target, label, frame)?;
+        let event = |kind, name: &String| Event {
+            frame,
+            kind,
+            name: name.clone(),
+        };
         self.record.message(&ToLauncher::Snapshot(Snapshot {
             frame,
             sim_time_s: sim_s,
             vars: Vec::new(),
             events: ran
                 .iter()
-                .map(|name| Event {
-                    frame,
-                    kind: EventKind::Trigger,
-                    name: name.clone(),
+                .flat_map(|(name, macros)| {
+                    std::iter::once(event(EventKind::Trigger, name))
+                        .chain(macros.iter().map(|m| event(EventKind::Macro, m)))
                 })
                 .collect(),
             physics: None,

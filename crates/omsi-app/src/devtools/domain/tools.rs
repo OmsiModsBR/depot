@@ -2,7 +2,7 @@
 //! them in a frame.
 
 use super::edit::{command_text, Edit, Outcome, Pending};
-use super::events::{EventLog, EventRow, ScriptEvent};
+use super::events::{Asked, EventKind, EventLog, EventRow, ScriptEvent};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::performance::{perf_lines, PerfMeter};
 use super::physics::{physics_lines, PhysicsLine, PhysicsReading};
@@ -45,7 +45,7 @@ pub enum Tab {
     Physics,
     /// Where the chosen object stands and what is around it.
     World,
-    /// The triggers asked of the chosen vehicle.
+    /// The triggers asked of the chosen vehicle, and the macros its scripts run.
     Events,
     /// Where the frames' time goes.
     Perf,
@@ -115,7 +115,8 @@ pub struct DevTools {
     pub world: Option<WorldReading>,
     /// What the frames cost, while the Perf page shows it.
     pub perf: PerfMeter,
-    /// The triggers asked of the chosen vehicle, while the Events page shows them.
+    /// The triggers asked of the chosen vehicle and the macros its scripts ran, while the
+    /// Events page shows them.
     pub events: EventLog,
     /// The vehicle the game keeps a trace of the triggers of, for the Events page.
     pub(in crate::devtools) traced: Option<Target>,
@@ -280,15 +281,27 @@ impl DevTools {
         (wanted && !matches!(self.target, Target::Scenery(_))).then_some(self.target)
     }
 
-    /// The game took `asked` (name, whether its block ran) from the traced vehicle at the
-    /// start of frame `frame`, the simulation's time being `time_s`.
-    pub fn triggers_taken(&mut self, frame: u64, time_s: f64, asked: Vec<(String, bool)>) {
-        for (name, ran) in asked {
+    /// The game took `asked` (each trigger with whether its block ran and the macros it
+    /// ran) from the traced vehicle at the start of frame `frame`, the simulation's time
+    /// being `time_s`.
+    pub fn triggers_taken<A: Into<Asked>>(
+        &mut self,
+        frame: u64,
+        time_s: f64,
+        asked: impl IntoIterator<Item = A>,
+    ) {
+        for a in asked {
+            let Asked {
+                name,
+                ran,
+                macros,
+                more,
+            } = a.into();
             self.events.push(ScriptEvent {
                 frame,
                 time_s,
                 name,
-                ran,
+                kind: EventKind::Trigger { ran, macros, more },
             });
         }
     }
@@ -524,7 +537,7 @@ impl DevTools {
                 physics: self.physics.as_ref().map(physics_lines),
                 world: self.world.as_ref().map(world_lines),
                 perf: self.perf.shown.as_ref().map(perf_lines),
-                events: self.events.newest_first().map(EventRow::of).collect(),
+                events: self.events.newest_first().flat_map(EventRow::of).collect(),
                 events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
                 targets: self
                     .targets

@@ -11,21 +11,60 @@ pub struct TriggerAsked {
     pub name: String,
     /// The vehicle's scripts have a `{trigger:...}` block of that name, and it ran.
     pub ran: bool,
+    /// The macros its block ran, in order (the first [`MACROS_PER_TRIGGER`]).
+    pub macros: Vec<MacroCalled>,
+    /// How many more it ran than are kept.
+    pub macros_more: u32,
+}
+
+/// A macro that a block ran, as a trace keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MacroCalled {
+    /// The macro's name as its block was written (`{macro:name}`).
+    pub name: String,
+    /// How deep it was called: 1 by the trigger's (or the frame's) block itself, 2 by a
+    /// macro that one called, and so on.
+    pub depth: u8,
+}
+
+/// The macros the scripts' `{frame}` blocks ran since they were last taken.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FrameMacros {
+    /// Each macro that ran, once, in the order it first ran.
+    pub names: Vec<String>,
+    /// How many times the frame's blocks ran in that time (0: the vehicle stood, and the
+    /// list says nothing of what would run).
+    pub frames: u32,
+    /// Macro runs that the trace could not keep (it was full).
+    pub lost: u32,
 }
 
 /// The most triggers a trace keeps until it is taken (a trace nobody takes stays small).
 pub const TRIGGER_TRACE_MOST: usize = 256;
 
+/// The most macros kept of one trigger.
+pub const MACROS_PER_TRIGGER: usize = 64;
+
+/// The name of the macro whose block is `block`, as the block was written.
+fn macro_name(p: &omsi_script::Program, block: omsi_script::BlockId) -> String {
+    p.blocks
+        .get(block as usize)
+        .map(|b| b.name.clone())
+        .unwrap_or_default()
+}
+
 impl VehicleInstance {
-    /// Keep a trace of the triggers asked of this vehicle from now on (`on`), or keep none
-    /// and drop what was kept. The trace is a list beside the simulation: the scripts and
-    /// the physics never read it, so a vehicle runs the same with it and without.
+    /// Keep a trace of the triggers asked of this vehicle and of the macros its scripts run
+    /// from now on (`on`), or keep none and drop what was kept. The trace is a list beside
+    /// the simulation: the scripts and the physics never read it, so a vehicle runs the
+    /// same with it and without.
     pub fn trace_triggers(&mut self, on: bool) {
         match (on, self.trigger_trace.is_some()) {
             (true, false) => self.trigger_trace = Some(Vec::new()),
             (false, true) => self.trigger_trace = None,
             _ => {}
         }
+        self.vm.trace(on);
     }
 
     /// Whether a trace of the triggers is kept.
@@ -42,14 +81,60 @@ impl VehicleInstance {
             .unwrap_or_default()
     }
 
-    fn trace_trigger(&mut self, name: &str, ran: bool) {
-        if let Some(trace) = self.trigger_trace.as_mut() {
-            if trace.len() < TRIGGER_TRACE_MOST {
-                trace.push(TriggerAsked {
-                    name: name.to_string(),
-                    ran,
-                });
-            }
+    /// The macros the scripts' `{frame}` blocks ran since they were last taken (those a
+    /// trigger ran went with the trigger). None when no trace is kept.
+    pub fn take_frame_macros(&mut self) -> Option<FrameMacros> {
+        let p = self.ty.program.clone();
+        let (runs, lost, frames) = self.vm.traced_mut()?.take();
+        let mut seen = hashbrown::HashSet::new();
+        let names = runs
+            .into_iter()
+            .filter(|r| seen.insert(r.block))
+            .map(|r| macro_name(&p, r.block))
+            .collect();
+        Some(FrameMacros {
+            names,
+            frames,
+            lost,
+        })
+    }
+
+    /// How many macro runs the machine's trace holds now: what a trigger run from here
+    /// adds is its own.
+    fn macros_noted(&self) -> usize {
+        self.vm.traced().map_or(0, |t| t.len())
+    }
+
+    /// Note the trigger `name` that was asked (and `ran` or not), with the macros its block
+    /// ran: those the machine noted from the `from`-th on.
+    fn trace_trigger(&mut self, name: &str, ran: bool, from: usize) {
+        if self.trigger_trace.is_none() {
+            return;
+        }
+        let runs = self
+            .vm
+            .traced_mut()
+            .map(|t| t.take_macros_from(from))
+            .unwrap_or_default();
+        let p = self.ty.program.clone();
+        let Some(trace) = self.trigger_trace.as_mut() else {
+            return;
+        };
+        if trace.len() < TRIGGER_TRACE_MOST {
+            let macros_more = runs.len().saturating_sub(MACROS_PER_TRIGGER) as u32;
+            trace.push(TriggerAsked {
+                name: name.to_string(),
+                ran,
+                macros: runs
+                    .into_iter()
+                    .take(MACROS_PER_TRIGGER)
+                    .map(|r| MacroCalled {
+                        name: macro_name(&p, r.block),
+                        depth: r.depth,
+                    })
+                    .collect(),
+                macros_more,
+            });
         }
     }
 
@@ -188,10 +273,11 @@ impl VehicleInstance {
         let rear_was_open = self.var("doorTarget_23").is_some_and(|target| target > 0.0)
             || self.var("door_2").is_some_and(|door| door > 0.05)
             || self.var("door_3").is_some_and(|door| door > 0.05);
+        let from = self.macros_noted();
         let mut fired = self
             .vm
             .run_trigger(&p, name, &mut self.state, &mut self.host);
-        self.trace_trigger(name, fired);
+        self.trace_trigger(name, fired, from);
         // Several Volvo Wright door scripts expose the actual force-close operation as
         // `bus_dooraft1_external_CL`, while the dashboard `bus_dooraftclose` trigger only
         // sounds the button when its handbrake guard rejects the request.  Use that explicit
@@ -212,13 +298,14 @@ impl VehicleInstance {
                 || self.var("door_3").is_some_and(|door| door > 0.05))
             && p.trigger("bus_dooraft1_external_CL").is_some()
         {
+            let from = self.macros_noted();
             let ran = self.vm.run_trigger(
                 &p,
                 "bus_dooraft1_external_CL",
                 &mut self.state,
                 &mut self.host,
             );
-            self.trace_trigger("bus_dooraft1_external_CL", ran);
+            self.trace_trigger("bus_dooraft1_external_CL", ran, from);
             fired |= ran;
         }
         fired
@@ -380,10 +467,11 @@ impl VehicleInstance {
     pub fn trigger_value(&mut self, name: &str) -> Option<f32> {
         let p = self.ty.program.clone();
         self.vm.stacks = Default::default();
+        let from = self.macros_noted();
         let ran = self
             .vm
             .run_trigger(&p, name, &mut self.state, &mut self.host);
-        self.trace_trigger(name, ran);
+        self.trace_trigger(name, ran, from);
         if !ran {
             return None;
         }

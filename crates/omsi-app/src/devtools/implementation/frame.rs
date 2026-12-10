@@ -186,24 +186,34 @@ impl App {
         }
     }
 
-    /// Take what was asked of the traced vehicle since it was last taken: to the Events
-    /// page's log and, for those that ran, to the run record being written (a write that
-    /// fails ends the record at the frame's reading, which fails too).
+    /// Take what was asked of the traced vehicle since it was last taken, and the macros
+    /// its scripts ran: to the Events page's log and, for the triggers that ran (with their
+    /// macros), to the run record being written (a write that fails ends the record at the
+    /// frame's reading, which fails too).
     fn dev_take_events(&mut self, tools: &mut DevTools, frame: u64) {
         let Some(traced) = tools.traced else {
             return;
         };
         let asked = self.dev_take_triggers(traced);
+        let frame_macros = self.dev_take_frame_macros(traced);
         let title = tools.title();
         if let Some(recording) = tools.recording.as_mut() {
-            let ran: Vec<String> = asked
+            let ran: Vec<(String, Vec<String>)> = asked
                 .iter()
-                .filter(|(_, ran)| *ran)
-                .map(|(name, _)| name.clone())
+                .filter(|a| a.ran)
+                .map(|a| {
+                    let macros = a.macros.iter().map(|(name, _)| name.clone()).collect();
+                    (a.name.clone(), macros)
+                })
                 .collect();
             let _ = recording.triggers(traced, &title, frame, self.clock.run_time, &ran);
         }
         tools.triggers_taken(frame, self.clock.run_time, asked);
+        if let Some((names, frames)) = frame_macros {
+            tools
+                .events
+                .frame_macros_taken(frame, self.clock.run_time, names, frames);
+        }
     }
 
     /// The Record button: end the record being written, or start one in the folder the
