@@ -7,11 +7,10 @@ use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
-    records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
+    allow_pass_timers, records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
 };
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
-use omsi_render::allow_pass_timers;
 use winit::keyboard::KeyCode;
 
 /// How often the list of objects is made again while the panel shows it, in seconds.
