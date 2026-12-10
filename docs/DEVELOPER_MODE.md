@@ -131,7 +131,15 @@ bus's body, and are left out while the Esc menu is open.
   parts that have one of their own) where its mass is centred with what it carries (the
   people aboard), drawn as a dot with the body's three axes through it, a plumb line down to
   the lowest point its tyres stand on, and its mass in tonnes over it; and, when the load
-  moved it, the empty body's centre (the file's `[cog]`) as a blue dot joined to it.
+  moved it, the empty body's centre (the file's `[cog]`) as a blue ring joined to it.
+- **Lanes and splines**: the lanes of the traffic's network with a point within 120 m of
+  the camera (the stretch within reach, nearest first), each a line with an arrow head every
+  10 m the way it runs: streets grey, pavements green, rails brown, flight paths blue. The
+  lane the chosen vehicle is on (an AI vehicle's own; for another vehicle the nearest street
+  lane within 60 m, as on the World page) is thick and yellow. Under them, in white, the
+  middle line of each spline the lanes were laid along, found from its lanes (a lane moved
+  back across by its offset). A spline without a `[path]`, and an object's paths, have no
+  middle line here; the drawing needs a map with its traffic network loaded.
 
 What holds for every drawing:
 
@@ -223,8 +231,9 @@ In order, one change each (see #500):
    the original.
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
    a vehicle's scripts" above; scenery objects not yet) and sounds.
-7. In-game overlays (wheel forces and centre of gravity: done, "Drawings over the world"
-   above; bounding box, axles, pivots), drawn only when the tool asks for them.
+7. In-game overlays (wheel forces, centre of gravity, lanes and splines: done, "Drawings
+   over the world" above; bounding box, axles, pivots), drawn only when the tool asks for
+   them.
 8. The run record (done for script variables and triggers, below), then its other events and
    physics values,
    and the recorded-session viewer.

@@ -2252,6 +2252,61 @@ fn the_tools_draw_over_the_game_s_picture() {
     frame.world =
         Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
     shoot("dev-17-centre-of-gravity", Some(frame));
+    // the lanes of a road running ahead and bending to the right, with its pavements; the
+    // chosen vehicle on the right-hand lane
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Forces,
+    ));
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Mass,
+    ));
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Lanes,
+    ));
+    use openomsi_game::testing::devtools::{LaneShape, Way};
+    let road = |offset: f64| -> Vec<glam::DVec3> {
+        (0..=40)
+            .map(|k| {
+                let s = k as f64 * 3.0;
+                // (straight for 30 m, then a bend of 120 m radius to the right)
+                let (x, y, h) = if s < 30.0 {
+                    (0.0, s + 4.0, 0.0)
+                } else {
+                    let t = (s - 30.0) / 120.0;
+                    (120.0 * (1.0 - t.cos()), 34.0 + 120.0 * t.sin(), t)
+                };
+                glam::DVec3::new(x + offset * h.cos(), y - offset * h.sin(), 0.0)
+            })
+            .collect()
+    };
+    let lanes = vec![
+        LaneShape {
+            points: road(1.75),
+            way: Way::Street,
+            chosen: true,
+        },
+        LaneShape {
+            points: road(-1.75).into_iter().rev().collect(),
+            way: Way::Street,
+            chosen: false,
+        },
+        LaneShape {
+            points: road(5.0),
+            way: Way::Pavement,
+            chosen: false,
+        },
+        LaneShape {
+            points: road(-5.0).into_iter().rev().collect(),
+            way: Way::Pavement,
+            chosen: false,
+        },
+    ];
+    let mut sketch = openomsi_game::testing::devtools::Sketch::new(camera.position);
+    openomsi_game::testing::devtools::sketch_lanes(&mut sketch, &lanes, &[road(0.0)]);
+    let mut frame = t.frame(5.2);
+    frame.world =
+        Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
+    shoot("dev-18-lanes", Some(frame));
 }
 
 mod drawings {
@@ -2525,5 +2580,87 @@ mod drawings {
         );
         assert_eq!((s.lines.len(), s.marks.len()), (4, 2));
         assert_eq!(s.marks[0].ink, Ink::MassEmpty);
+    }
+}
+
+mod lane_drawings {
+    use glam::{DVec2, DVec3};
+    use openomsi_game::testing::devtools::{
+        near_stretch, sketch_lanes, spline_middle, Ink, LaneShape, Sketch, Way, ARROW_EVERY_M,
+    };
+
+    /// A lane's middle line of its spline: back across by its offset, to the left of the
+    /// spline's way for a lane to its right, and the other way for one that runs against it.
+    #[test]
+    fn a_spline_s_middle_line_is_its_lane_moved_back_by_its_offset() {
+        // a spline running north along x = 0; a lane 1.75 m to its right runs north at
+        // x = 1.75, the one coming back, 1.75 m to its left, runs south at x = -1.75 and was
+        // laid with an offset of -1.75 (left of the spline's way)
+        let north: Vec<DVec3> = (0..5)
+            .map(|i| DVec3::new(1.75, i as f64 * 3.0, 0.0))
+            .collect();
+        for p in spline_middle(&north, &[0.0; 5], 1.75, false) {
+            assert!(p.x.abs() < 1e-6, "{p:?}");
+        }
+        let south: Vec<DVec3> = (0..5)
+            .rev()
+            .map(|i| DVec3::new(-1.75, i as f64 * 3.0, 0.0))
+            .collect();
+        for p in spline_middle(&south, &[180.0; 5], -1.75, true) {
+            assert!(p.x.abs() < 1e-6, "{p:?}");
+        }
+        // (a spline running east: right of it is south)
+        let east = [DVec3::new(0.0, -2.0, 0.0)];
+        let m = spline_middle(&east, &[90.0], 2.0, false);
+        assert!((m[0] - DVec3::ZERO).length() < 1e-6, "{m:?}");
+    }
+
+    /// Only the stretch of a lane near the camera is drawn, a point beyond at either end.
+    #[test]
+    fn only_the_stretch_near_the_camera_is_drawn() {
+        let pts: Vec<DVec3> = (0..100)
+            .map(|i| DVec3::new(0.0, i as f64 * 10.0, 0.0))
+            .collect();
+        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 500.0), 25.0), 47..54);
+        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 0.0), 15.0), 0..3);
+        assert_eq!(near_stretch(&pts, DVec2::new(500.0, 0.0), 15.0), 0..0);
+        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 990.0), 5.0), 98..100);
+    }
+
+    /// A lane is a line with an arrow head every ten metres the way it runs, in its way's
+    /// colour; the chosen vehicle's lane is drawn in its own; the splines' middle lines
+    /// under them.
+    #[test]
+    fn a_lane_is_drawn_with_arrows_the_way_it_runs() {
+        let lane = LaneShape {
+            points: vec![DVec3::ZERO, DVec3::new(0.0, 25.0, 0.0)],
+            way: Way::Pavement,
+            chosen: false,
+        };
+        let middle = vec![DVec3::new(-2.0, 0.0, 0.0), DVec3::new(-2.0, 25.0, 0.0)];
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_lanes(&mut s, &[lane.clone()], &[middle]);
+        assert_eq!(ARROW_EVERY_M, 10.0);
+        // the middle line, the lane, and at 5, 15 and 25 m two strokes each
+        assert_eq!(s.lines.len(), 1 + 1 + 2 * 3);
+        assert_eq!(s.lines[0].ink, Ink::Spline);
+        assert!(s.lines[1..].iter().all(|l| l.ink == Ink::Pavement));
+        // (a stroke runs back from the tip)
+        let stroke = s.lines[2];
+        assert_eq!(stroke.a.y, 5.0);
+        assert!(stroke.b.y < 5.0);
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_lanes(
+            &mut s,
+            &[LaneShape {
+                chosen: true,
+                ..lane
+            }],
+            &[],
+        );
+        assert!(s
+            .lines
+            .iter()
+            .all(|l| l.ink == Ink::ChosenLane && l.width > 2.0));
     }
 }

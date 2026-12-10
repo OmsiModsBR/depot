@@ -3,7 +3,8 @@
 //! made only while one is on, and read only.
 
 use super::super::domain::drawings::{
-    sketch_masses, sketch_wheels, BodyMass, Drawing, Drawings, Picture, Sketch, WheelForce,
+    sketch_lanes, sketch_masses, sketch_wheels, spline_middle, BodyMass, Drawing, Drawings,
+    LaneShape, Picture, Sketch, Way, WheelForce,
 };
 use super::super::domain::inspect::Target;
 use super::super::interface::output::App;
@@ -18,6 +19,29 @@ const NO_RIGID_BODY: &str = "Only a vehicle on its rigid body (the player's) has
 /// The Centre of gravity drawing of a vehicle: none when it does not run on a rigid body.
 const NO_MASS: &str =
     "Only a vehicle on its rigid body (the player's) is drawn with its centre of gravity";
+
+/// The Lanes drawing without a traffic network.
+const NO_NETWORK: &str = "No traffic network is loaded";
+
+/// How far from the camera the lanes are drawn, m.
+const LANES_REACH_M: f64 = 120.0;
+/// How far from a vehicle a street lane still counts as the one it is on, m (as on the
+/// World page).
+const ON_LANE_M: f64 = 60.0;
+
+/// The stretch of `points` that comes within `reach` of `c` in plan, by their places: from
+/// the point before the first one within reach to the point after the last one (empty
+/// when no point is).
+pub fn near_stretch(points: &[DVec3], c: glam::DVec2, reach: f64) -> std::ops::Range<usize> {
+    let within = |p: &DVec3| (p.truncate() - c).length() <= reach;
+    match (
+        points.iter().position(within),
+        points.iter().rposition(within),
+    ) {
+        (Some(first), Some(last)) => first.saturating_sub(1)..(last + 2).min(points.len()),
+        _ => 0..0,
+    }
+}
 
 /// A point of a body's frame (x right, y forward, z up, from its model origin) in the
 /// world, the body standing at `origin` turned by `rotation`.
@@ -131,6 +155,7 @@ impl App {
             let drawn = match d {
                 Drawing::Forces => self.dev_sketch_forces(target, &mut sketch),
                 Drawing::Mass => self.dev_sketch_masses(target, &mut sketch),
+                Drawing::Lanes => self.dev_sketch_lanes(target, camera.position, &mut sketch),
             };
             if let Err(why) = drawn {
                 none[d.index()] = Some(why);
@@ -154,6 +179,77 @@ impl App {
         let v = self.dev_vehicle(target).ok_or(NO_MASS)?;
         let bodies = body_masses(v).ok_or(NO_MASS)?;
         sketch_masses(sketch, &bodies);
+        Ok(())
+    }
+
+    /// The Lanes drawing: the lanes within reach of the camera, nearest first, and the
+    /// middle lines of the splines they were laid along.
+    fn dev_sketch_lanes(
+        &self,
+        target: Target,
+        camera: DVec3,
+        sketch: &mut Sketch,
+    ) -> Result<(), &'static str> {
+        let t = self.session.traffic.as_ref().ok_or(NO_NETWORK)?;
+        let net = &t.net;
+        let c = camera.truncate();
+        // the chosen vehicle's lane: an AI vehicle's own, another's the nearest street lane
+        let chosen = match target {
+            Target::Traffic(id) => t
+                .cars
+                .iter()
+                .find(|car| car.id == id)
+                .map(|car| car.state.lane),
+            Target::Scenery(_) => None,
+            _ => self.dev_vehicle(target).and_then(|v| {
+                net.nearest_lane(v.position, omsi_sim::traffic::LaneKind::Street)
+                    .filter(|(_, _, d)| *d <= ON_LANE_M)
+                    .map(|(lane, _, _)| lane)
+            }),
+        };
+        let mut near: Vec<(f64, usize)> = net
+            .lanes_near(c, LANES_REACH_M)
+            .into_iter()
+            .filter_map(|i| {
+                let l = net.lanes.get(i)?;
+                let d = l
+                    .points
+                    .iter()
+                    .map(|p| (p.truncate() - c).length())
+                    .fold(f64::INFINITY, f64::min);
+                (d <= LANES_REACH_M).then_some((d, i))
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut lanes = Vec::with_capacity(near.len());
+        let mut middles = Vec::new();
+        let mut splines = std::collections::HashSet::new();
+        for (_, i) in near {
+            let l = &net.lanes[i];
+            let stretch = near_stretch(&l.points, c, LANES_REACH_M);
+            let points = &l.points[stretch.clone()];
+            // (a spline's lanes all lie along it: its middle line once, from the first)
+            if let Some(key) = l.key.filter(|_| l.source == 1) {
+                if splines.insert((key.tile, key.id)) {
+                    if let Some(headings) = l.headings.get(stretch.clone()) {
+                        middles.push(spline_middle(points, headings, l.offset, l.reversed));
+                    }
+                }
+            }
+            lanes.push(LaneShape {
+                points: points.to_vec(),
+                way: match l.kind {
+                    omsi_sim::traffic::LaneKind::Street => Way::Street,
+                    omsi_sim::traffic::LaneKind::Sidewalk => Way::Pavement,
+                    omsi_sim::traffic::LaneKind::Rail => Way::Rail,
+                    omsi_sim::traffic::LaneKind::Air => Way::Flight,
+                },
+                chosen: chosen == Some(i),
+            });
+        }
+        // (the chosen vehicle's lane over the others)
+        lanes.sort_by_key(|l| l.chosen);
+        sketch_lanes(sketch, &lanes, &middles);
         Ok(())
     }
 }
