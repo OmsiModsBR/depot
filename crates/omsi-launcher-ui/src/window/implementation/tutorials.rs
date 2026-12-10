@@ -74,7 +74,13 @@ pub fn tutorials(f: &mut Frame, area: Rect) {
             Rect::new(r.x + 18.0, r.bottom() - 58.0, 200.0, 40.0),
             "Start the lesson",
             Some("o-play"),
-            ButtonKind::Primary,
+            // (one button in the accent: the first lesson, where a new driver begins; the
+            // others are plain, as the page has nothing that says which ones were done)
+            if k == 0 {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Normal
+            },
         ) {
             start = Some(*n);
         }
