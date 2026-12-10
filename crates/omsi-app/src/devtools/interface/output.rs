@@ -1,5 +1,8 @@
 //! What the developer tools take from the rest of the game: the game itself (their
-//! `impl App` parts) and the graphics backend, which decides whether they are drawn.
+//! `impl App` parts), the graphics backend, which decides whether they are drawn, and the
+//! interface's scale, its place in the window and its window input.
 
 pub(in crate::devtools) use crate::core::app::App;
 pub(in crate::devtools) use crate::output::Backend;
+pub(in crate::devtools) use crate::ui::domain::menu::{scale_for, Area};
+pub(in crate::devtools) use crate::ui::WinInput;

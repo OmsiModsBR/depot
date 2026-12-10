@@ -1,7 +1,9 @@
 # Developer mode
 
-Status: **first steps only**. The mode can be switched on and a game in it says so; the tools
-do not exist yet. The design is in [#500](https://github.com/OmsiModsBR/depot/issues/500).
+Status: **in progress**. The mode can be switched on, a game in it says so, and the first
+tool, the inspector, shows the script variables of any vehicle or scripted object. Editing,
+reloading and the run record follow. The design is in
+[#500](https://github.com/OmsiModsBR/depot/issues/500).
 
 Developer mode is for people who make or test vehicles and maps: a live view of a running
 vehicle or object (script variables, physics, world interactions) drawn over the game's
@@ -37,13 +39,42 @@ What holds in both cases:
 - The Settings section is listed with the Depot engine only; in OMSI 2 mode it is not shown.
 - Nothing is sent anywhere. There is no telemetry and no network listener.
 
+## The inspector
+
+A click on the "Developer mode" badge opens a panel down the left side of the picture; another
+click closes it. The panel has three pages:
+
+- **Variables**: every numeric script variable of the chosen object, with its value as the
+  scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
+  name). A value that changed within the last second is shown in amber.
+- **Text**: the object's string variables.
+- **Objects**: what can be chosen, each with its distance from the camera: the player's
+  vehicle, the vehicles placed in the world, the 60 nearest vehicles of the AI traffic and the
+  60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to
+  its variables. When the chosen object leaves the world (its tile is unloaded, the AI vehicle
+  is removed), the inspector goes back to the player's vehicle.
+
+What it does and does not do:
+
+- **It only reads.** Once a frame, after the scripts ran, the values of the chosen object are
+  copied for the panel. Nothing is written back, and nothing is read while the panel is
+  closed. A run with the panel open is still a 1:1 comparison run.
+- **The mouse over the panel is the panel's**, and while the filter's field has the keyboard
+  (a click in it; Escape, Enter or a click elsewhere gives it back) the keys are the field's.
+  Everything else stays the game's, the keys included.
+- The names shown are the content's own (its `varlist` files and the game's built-in lists).
+  The values are the Depot's; they carry no claim about OMSI 2's internals.
+- While the Esc menu is open the panel is not drawn (the badge stays) and takes no click.
+
 ## What is planned (not in this version)
 
 In order, one change each (see #500):
 
 1. The launcher-owned local socket and the game's side of it, behind a trait. The message types
-   and framing already exist in the `omsi-devtools-proto` crate.
-2. Variable viewer with editing, macro/toggle status bar.
+   and framing already exist in the `omsi-devtools-proto` crate. Only a tool window in the
+   launcher needs it; the tools drawn in the game do not.
+2. Variable viewer (done, read-only: the inspector above), then editing and the macro/toggle
+   status bar.
 3. Physics view and editor, save to `.bus` with a backup of the original.
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool

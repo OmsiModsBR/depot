@@ -125,7 +125,11 @@ impl Overlay {
                 let add_picture = s.add_picture.take();
                 let add_live = s.add_live.take();
                 let map_picture = s.map_picture.take();
-                let input = if s.add.is_some() || s.tool.is_some() || s.report.is_some() {
+                let input = if s.add.is_some()
+                    || s.tool.is_some()
+                    || s.report.is_some()
+                    || s.dev.is_some()
+                {
                     s.win_input.pop_front()
                 } else {
                     s.win_input.clear();
@@ -252,7 +256,7 @@ impl Overlay {
             }
             Some(crate::ui::WinInput::Wheel(y)) => self.ui.input.wheel = Vec2::new(0.0, y),
             Some(crate::ui::WinInput::Lost) => self.ui.input.down = false,
-            None if add.is_none() && tool.is_none() && report.is_none() => {
+            None if add.is_none() && tool.is_none() && report.is_none() && dev.is_none() => {
                 self.ui.input.down = false
             }
             None => {}
@@ -354,7 +358,12 @@ impl Overlay {
         }
         // (the developer tools stand over every screen of a run in developer mode)
         if let Some(dev) = dev {
-            dev.draw(&mut self.ui, size);
+            let e = dev.draw(&mut self.ui, size);
+            if !e.is_empty() {
+                if let Ok(mut s) = self.shared.lock() {
+                    s.dev_events.extend(e);
+                }
+            }
         }
         let (mut layers, verts, ranges) = self.ui.finish();
         place_layers(&mut layers, area, scale, (w, h));
@@ -620,6 +629,14 @@ impl NewUi {
         }
     }
 
+    /// What clicks in the developer tools asked for since the last call.
+    pub(crate) fn take_dev_events(&self) -> Vec<crate::devtools::DevEvent> {
+        match self.shared.lock() {
+            Ok(mut s) => std::mem::take(&mut s.dev_events),
+            Err(_) => Vec::new(),
+        }
+    }
+
     /// What clicks in the Alt bar's window asked for since the last call.
     pub(crate) fn take_tool_events(&self) -> Vec<omsi_ui::alt_windows::Event> {
         match self.shared.lock() {
@@ -740,6 +757,7 @@ impl App {
         self.add_live_update();
         self.tool_events();
         self.report_events();
+        self.dev_events();
         let alt = self.alt_bar_active().then(|| self.alt_frame());
         let report = self.report_frame();
         // (the report stands over everything else of the game, and pauses it)
