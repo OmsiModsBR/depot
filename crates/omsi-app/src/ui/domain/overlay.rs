@@ -39,6 +39,8 @@ pub struct State {
     pub(in crate::ui) tool: Option<crate::ui::ToolFrame>,
     /// What clicks in it asked for, for the game to apply.
     pub(in crate::ui) tool_events: Vec<omsi_ui::alt_windows::Event>,
+    /// The developer tools, in a game started in developer mode.
+    pub(in crate::ui) dev: Option<crate::devtools::DevFrame>,
     /// The loading screen, while the first area of the map loads.
     pub loading: Option<crate::ui::LoadingFrame>,
     /// Screenshots decoded on their thread and not yet in the GPU.

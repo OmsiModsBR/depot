@@ -283,6 +283,12 @@ pub struct Args {
     /// Skip the launcher and show the in-game start menu instead.
     #[arg(long)]
     pub menu: bool,
+    /// Developer mode, for this run only (docs/DEVELOPER_MODE.md): the game's developer
+    /// tools exist, and the launcher started with it hands it to the games it starts.
+    /// Nothing else switches them on - no setting, no `env.txt`, no variable - and nothing
+    /// of them exists without it, so the option is not listed in `--help` either.
+    #[arg(long, hide = true)]
+    pub dev: bool,
     /// A mod or map archive (.zip) read in place as a content root, without unpacking it;
     /// may be given several times. `OMSI_CONTENT_ZIP` (separated like PATH) does the same.
     #[arg(long = "content-zip")]
