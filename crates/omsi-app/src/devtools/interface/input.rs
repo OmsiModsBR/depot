@@ -26,5 +26,5 @@ pub use super::super::domain::world::{
     ahead_m, world_lines, DutyReading, LaneReading, WorldReading,
 };
 pub use super::super::implementation::draw::{
-    badge_rect, badge_rect_clear, panel_rect, panel_rect_clear,
+    badge_rect, badge_rect_clear, panel_rect, panel_rect_clear, shown,
 };

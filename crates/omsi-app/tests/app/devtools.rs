@@ -196,6 +196,20 @@ fn the_tools_stand_clear_of_the_navigator() {
     assert!(!frame.over(SIZE, badge_rect(SIZE).center()));
 }
 
+/// The tools' texts are kept in English and shown in parts: a name or a file name stays as
+/// it is, the rest is the interface's text (here, with no language set, the English one).
+#[test]
+fn the_tools_texts_keep_names_and_files_as_they_are() {
+    use openomsi_game::testing::devtools::shown;
+    assert_eq!(shown(BADGE_CHANGED_RECORDING), BADGE_CHANGED_RECORDING);
+    assert_eq!(shown("AI vehicle: MAN SD200"), "AI vehicle: MAN SD200");
+    assert_eq!(shown("Recording to run 1.csv"), "Recording to run 1.csv");
+    assert_eq!(
+        shown("Commands applied: 2 \u{b7} not a 1:1 run \u{b7} Saved a.csv"),
+        "Commands applied: 2 \u{b7} not a 1:1 run \u{b7} Saved a.csv"
+    );
+}
+
 /// A reading marks what changed since the one before, for a moment, and marks nothing in
 /// the first reading of an object.
 #[test]

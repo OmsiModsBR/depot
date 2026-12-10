@@ -13,8 +13,9 @@ use omsi_ui::{Rect, Weight};
 /// How far the tools stand from the picture's edges.
 const MARGIN: f32 = 12.0;
 const BADGE_H: f32 = 18.0;
-/// (room for the badge's longest text: a changed run while a record is written)
-const BADGE_W: f32 = 180.0;
+/// (room for the badge's longest text: a changed run while a record is written, in the
+/// longer languages too)
+const BADGE_W: f32 = 230.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
 /// (wide enough for the pages' buttons side by side)
@@ -70,6 +71,31 @@ pub fn panel_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> Rect {
     Rect::new(MARGIN, top, w, (bottom - top).max(0.0))
 }
 
+/// One of the tools' texts in the interface's language. They are kept in English (a record
+/// is named by its object's label, and the log says them), and are made of parts: "Developer
+/// mode · changed · REC", "AI vehicle: <name>", "Commands applied: 2 · not a 1:1 run · <note>",
+/// "Recording to <file>". Each known part is translated; a name or a file stays as it is.
+pub fn shown(s: &str) -> String {
+    let part = |p: &str| -> String {
+        let filled = |key: &str, slot: &str, rest: &str| omsi_ui::tr(key).replace(slot, rest);
+        if let Some(n) = p.strip_prefix("Commands applied: ") {
+            filled("Commands applied: %{n}", "%{n}", n)
+        } else if let Some(f) = p.strip_prefix("Recording to ") {
+            filled("Recording to %{file}", "%{file}", f)
+        } else if let Some(f) = p.strip_prefix("Saved ") {
+            filled("Saved %{file}", "%{file}", f)
+        } else if let Some((kind, name)) = p.split_once(": ").filter(|(k, _)| KINDS.contains(k)) {
+            format!("{}: {name}", omsi_ui::tr(kind))
+        } else {
+            omsi_ui::tr(p).into_owned()
+        }
+    };
+    s.split(" \u{b7} ").map(part).collect::<Vec<_>>().join(" \u{b7} ")
+}
+
+/// The kinds of object a label begins with (`TargetInfo::label`).
+const KINDS: [&str; 4] = ["Player's vehicle", "Placed vehicle", "AI vehicle", "Object"];
+
 impl DevFrame {
     fn badge_rect(&self, size: Vec2) -> Rect {
         badge_rect_clear(size, self.clear)
@@ -102,7 +128,7 @@ impl DevFrame {
         // (a dark plate under it: the badge is read over any picture, a bright sky included)
         ui.p().rounded(badge, 4.0, PANEL.alpha(0.9));
         ui.p().rounded_border(badge, 4.0, 1.0, WARN.alpha(0.6));
-        ui.text_in(&self.badge, badge, 10.0, Weight::Bold, WARN, Align::Center);
+        ui.text_in(&shown(&self.badge), badge, 10.0, Weight::Bold, WARN, Align::Center);
         if ui.interact(id_of("dev-badge"), badge).2 {
             events.push(DevEvent::TogglePanel);
         }
@@ -143,7 +169,7 @@ impl PanelFrame {
         if ui.button("dev-reload", reload, "Reload", None, ButtonKind::Normal) {
             events.push(DevEvent::ReloadScripts);
         }
-        ui.text_in_as_is(&self.title, title.pad(0.0, 0.0), 13.0, Weight::Medium, TEXT);
+        ui.text_in_as_is(&shown(&self.title), title.pad(0.0, 0.0), 13.0, Weight::Medium, TEXT);
         // the Record button: a run record of the chosen object starts or ends
         let (label, kind) = if self.recording {
             ("Stop", ButtonKind::Danger)
@@ -156,7 +182,7 @@ impl PanelFrame {
         if let Some(note) = &self.record_note {
             // (over the heading's line, at its right: the record's file name)
             ui.text_as_is(
-                note,
+                &shown(note),
                 Vec2::new(inner.right(), inner.y + 14.0),
                 11.0,
                 Weight::Regular,
@@ -172,7 +198,7 @@ impl PanelFrame {
         // the status line at the panel's foot: the commands applied and the last one's fate
         let status = Rect::new(inner.x, inner.bottom() - STATUS_H, inner.w, STATUS_H);
         ui.text_in_as_is(
-            &self.status,
+            &shown(&self.status),
             status,
             11.0,
             Weight::Regular,
@@ -420,7 +446,7 @@ impl PanelFrame {
                     events.push(DevEvent::Select(t.target));
                 }
                 let (distance, label) = line.pad(8.0, 0.0).cut_right(60.0);
-                ui.text_in_as_is(&t.label, label, 12.5, Weight::Medium, TEXT);
+                ui.text_in_as_is(&shown(&t.label), label, 12.5, Weight::Medium, TEXT);
                 let base = distance.center().y + 4.5;
                 ui.text_as_is(
                     &t.distance,
