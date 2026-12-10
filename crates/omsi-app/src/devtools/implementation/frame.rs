@@ -8,7 +8,7 @@ use super::super::domain::performance::MemoryReading;
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
-    allow_pass_timers, records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
+    allow_pass_timers, records_dir, scale_for, App, Area, Backend, WinInput, ADAPTER_VRAM_MB, BUILD,
 };
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
@@ -81,7 +81,7 @@ impl App {
             .as_ref()
             .map(|w| w.texture_budget_bytes())
             .filter(|b| *b > 0);
-        let card = omsi_render::ADAPTER_VRAM_MB.load(std::sync::atomic::Ordering::Relaxed);
+        let card = ADAPTER_VRAM_MB.load(std::sync::atomic::Ordering::Relaxed);
         Some(MemoryReading {
             textures,
             meshes,
