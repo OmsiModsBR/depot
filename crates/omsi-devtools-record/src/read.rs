@@ -93,8 +93,12 @@ pub struct RecordView {
     pub changed: bool,
     /// It reached the size limit.
     pub truncated: bool,
-    /// Lines that could not be read (not JSON, or of no known kind).
+    /// Lines that could not be read (not UTF-8, not JSON, longer than [`LINE_MOST_BYTES`],
+    /// or of no known kind).
     pub unread: u64,
+    /// How many times the simulation's clock went back in the record (a session loaded
+    /// anew): the times of the view run on from where they were, so that they only grow.
+    pub clock_back: u64,
     pub from_s: f64,
     pub to_s: f64,
 }
@@ -129,10 +133,51 @@ impl PartBuilder {
     }
 }
 
-/// Read the record of the file `path` ([`read_record`]).
+/// The largest file read as a record: the game stops its own at 50 MB, so a larger one is
+/// no record of it, and reading it whole would take memory for nothing.
+pub const READ_MOST_BYTES: u64 = 128 * 1024 * 1024;
+/// The longest line read; a longer one is counted in `unread` and passed over.
+pub const LINE_MOST_BYTES: usize = 1024 * 1024;
+
+/// Read the record of the file `path` ([`read_record`]); a file larger than
+/// [`READ_MOST_BYTES`] is refused.
 pub fn read_record_file(path: &Path) -> std::io::Result<RecordView> {
     let file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    if size > READ_MOST_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "{} MB, larger than a record can be ({} MB at most)",
+                size / (1024 * 1024),
+                READ_MOST_BYTES / (1024 * 1024)
+            ),
+        ));
+    }
     read_record(std::io::BufReader::new(file))
+}
+
+/// The view's time of the simulation's time `raw`: `raw` moved by `offset`, which grows
+/// whenever the clock goes back so that the view's times only grow.
+struct Clock {
+    offset: f64,
+    last: Option<f64>,
+    back: u64,
+}
+
+impl Clock {
+    fn at(&mut self, raw: f64) -> f64 {
+        let mut t = raw + self.offset;
+        if let Some(last) = self.last {
+            if t < last {
+                self.offset += last - t;
+                self.back += 1;
+                t = last;
+            }
+        }
+        self.last = Some(t);
+        t
+    }
 }
 
 /// Read a record from its lines. A line that is not JSON, or of a kind this build does
@@ -145,12 +190,31 @@ pub fn read_record(input: impl BufRead) -> std::io::Result<RecordView> {
     // at or before its frame, or of the next one when it comes first)
     let mut clock: Option<(u64, f64)> = None;
     let mut timeless: Vec<usize> = Vec::new();
-    for line in input.lines() {
-        let line = line?;
+    let mut time = Clock {
+        offset: 0.0,
+        last: None,
+        back: 0,
+    };
+    let mut input = input;
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        // (a line cut by a crash, even inside a character, is one unread line)
+        if input.read_until(b'\n', &mut raw)? == 0 {
+            break;
+        }
+        if raw.len() > LINE_MOST_BYTES {
+            view.unread += 1;
+            continue;
+        }
+        let Ok(line) = std::str::from_utf8(&raw) else {
+            view.unread += 1;
+            continue;
+        };
         if line.trim().is_empty() {
             continue;
         }
-        let Ok(v) = serde_json::from_str::<Value>(&line) else {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
             view.unread += 1;
             continue;
         };
@@ -176,6 +240,7 @@ pub fn read_record(input: impl BufRead) -> std::io::Result<RecordView> {
                     view.unread += 1;
                     continue;
                 };
+                let t = time.at(t);
                 clock = Some((frame, t));
                 for i in timeless.drain(..) {
                     view.moments[i].sim_s = t;
@@ -237,7 +302,7 @@ pub fn read_record(input: impl BufRead) -> std::io::Result<RecordView> {
                     view.changed = true;
                 }
                 let sim_s = match (v["sim_s"].as_f64(), clock) {
-                    (Some(t), _) => t,
+                    (Some(t), _) => time.at(t),
                     (None, Some((_, t))) => t,
                     (None, None) => {
                         timeless.push(view.moments.len());
@@ -257,6 +322,7 @@ pub fn read_record(input: impl BufRead) -> std::io::Result<RecordView> {
     if let Some(p) = part.take() {
         view.parts.push(p.finish());
     }
+    view.clock_back = time.back;
     // (an object chosen and left before any snapshot of it has nothing to show)
     view.parts
         .retain(|p| !(p.numbers.is_empty() && p.texts.is_empty()));

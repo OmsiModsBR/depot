@@ -5,7 +5,10 @@ use omsi_devtools_proto::{
     Command, Event, EventKind, Hello, PhysicsSnapshot, Snapshot, ToLauncher, VarValue,
     PROTOCOL_VERSION,
 };
-use omsi_devtools_record::{read_record, RunRecord, Series, RECORD_CAP_BYTES};
+use omsi_devtools_record::{
+    read_record, read_record_file, RunRecord, Series, LINE_MOST_BYTES, READ_MOST_BYTES,
+    RECORD_CAP_BYTES,
+};
 use std::time::{Duration, UNIX_EPOCH};
 
 fn snapshot(frame: u64, sim_s: f64, throttle: f32, speed_ms: f32) -> ToLauncher {
@@ -145,4 +148,52 @@ fn a_record_cut_short_is_read_up_to_its_last_whole_line() {
     assert_eq!(view.moments[0].text, "watch a, b");
     assert!(view.parts.is_empty());
     assert_eq!((view.from_s, view.to_s), (0.0, 0.0));
+}
+
+#[test]
+fn a_record_cut_inside_a_character_or_with_a_huge_line_is_read_up_to_there() {
+    let mut bytes = record();
+    // a line far too long, then a crash in the middle of a two-byte character
+    bytes.extend(std::iter::repeat_n(b'x', LINE_MOST_BYTES + 1));
+    bytes.push(b'\n');
+    bytes.extend_from_slice(b"{\"t\":\"obj\",\"frame\":50,\"name\":\"Bus ");
+    bytes.push(0xC3);
+    let view = read_record(&bytes[..]).unwrap();
+    assert_eq!(view.parts.len(), 2);
+    assert_eq!(view.unread, 2);
+}
+
+#[test]
+fn a_clock_that_goes_back_runs_on_in_the_view() {
+    let text = concat!(
+        "{\"t\":\"obj\",\"frame\":1,\"name\":\"bus\"}\n",
+        "{\"t\":\"snap\",\"frame\":1,\"sim_s\":100.0,\"vars\":{\"a\":1.0}}\n",
+        "{\"t\":\"snap\",\"frame\":2,\"sim_s\":101.0,\"vars\":{\"a\":2.0}}\n",
+        // (the session is loaded anew: the clock starts again)
+        "{\"t\":\"snap\",\"frame\":3,\"sim_s\":5.0,\"vars\":{\"a\":3.0}}\n",
+        "{\"t\":\"mark\",\"frame\":4,\"sim_s\":6.0,\"kind\":\"manual\",\"note\":\"#1\"}\n",
+        "{\"t\":\"snap\",\"frame\":5,\"sim_s\":7.0,\"vars\":{\"a\":4.0}}\n",
+    );
+    let view = read_record(text.as_bytes()).unwrap();
+    assert_eq!(view.clock_back, 1);
+    let a = &view.parts[0].numbers[0].1;
+    assert_eq!(
+        a.points,
+        [(100.0, 1.0), (101.0, 2.0), (101.0, 3.0), (103.0, 4.0)]
+    );
+    // the latest value at a time is the one written last by then
+    assert_eq!(a.at(101.0), Some(3.0));
+    assert_eq!(view.moments[0].sim_s, 102.0);
+    assert_eq!((view.from_s, view.to_s), (100.0, 103.0));
+}
+
+#[test]
+fn a_file_larger_than_a_record_can_be_is_refused() {
+    let path = std::env::temp_dir().join(format!("depot_read_big_{}.jsonl", std::process::id()));
+    let f = std::fs::File::create(&path).unwrap();
+    f.set_len(READ_MOST_BYTES + 1).unwrap();
+    drop(f);
+    let err = read_record_file(&path).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    std::fs::remove_file(&path).unwrap();
 }

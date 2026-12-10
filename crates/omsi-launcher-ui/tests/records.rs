@@ -3,8 +3,8 @@
 
 use omsi_devtools_record::{RecordPart, RecordView, Series};
 use omsi_launcher_ui::window::{
-    clock_text, copy_redactor, number_text, records_of, start_reading, take_reading, OpenRecord,
-    RecordFile, RecordsView,
+    clock_text, copy_redactor, graph_columns, number_text, records_of, start_reading, take_reading,
+    GraphColumn, OpenRecord, RecordFile, RecordsView,
 };
 
 fn dir(name: &str) -> std::path::PathBuf {
@@ -266,4 +266,40 @@ fn a_copy_keeps_no_private_path_wherever_it_stands() {
     assert_eq!(done.suspect_lines, 1);
     assert_eq!(done.changed_lines, texts.len() as u64 + 1);
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn a_graph_shows_the_last_value_and_breaks_where_values_are_none() {
+    let values = |first: f32, lowest: f32, highest: f32, last: Option<f32>| GraphColumn::Values {
+        first,
+        lowest,
+        highest,
+        last,
+    };
+    // the value at the record's end is in the last column
+    let s = series(&[(0.0, 0.0), (1.0, 10.0)]);
+    assert_eq!(
+        graph_columns(&s, 0.0, 1.0, 2),
+        [
+            values(0.0, 0.0, 0.0, Some(0.0)),
+            values(10.0, 10.0, 10.0, Some(10.0))
+        ]
+    );
+    // a value that is none breaks the line until a value comes again
+    let s = series(&[(0.0, 1.0), (1.0, f32::NAN), (3.0, 2.0)]);
+    assert_eq!(
+        graph_columns(&s, 0.0, 4.0, 4),
+        [
+            values(1.0, 1.0, 1.0, Some(1.0)),
+            GraphColumn::Breaks,
+            GraphColumn::Holds,
+            values(2.0, 2.0, 2.0, Some(2.0)),
+        ]
+    );
+    // values as far apart as f32 goes keep their bounds
+    let s = series(&[(0.0, f32::MAX), (0.5, -f32::MAX)]);
+    assert_eq!(
+        graph_columns(&s, 0.0, 1.0, 1),
+        [values(f32::MAX, -f32::MAX, f32::MAX, Some(-f32::MAX))]
+    );
 }

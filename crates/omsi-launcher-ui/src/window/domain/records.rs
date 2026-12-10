@@ -2,7 +2,7 @@
 //! game wrote in developer mode, a copy being made to hand to someone else, and the record
 //! open in the viewer.
 
-use omsi_devtools_record::{Exported, RecordPart, RecordView};
+use omsi_devtools_record::{Exported, RecordPart, RecordView, Series};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
@@ -245,4 +245,56 @@ pub fn clock_text(s: f64) -> String {
     } else {
         format!("{m:02}:{sec:02}.{t}")
     }
+}
+
+/// What one column of a graph shows, a unit of width wide.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GraphColumn {
+    /// No value written in its time: the one before holds.
+    Holds,
+    /// Only values that are none: the line breaks.
+    Breaks,
+    /// Values: the first, the lowest and the highest that are some, and whether the last
+    /// one is (none breaks the line after the column).
+    Values {
+        first: f32,
+        lowest: f32,
+        highest: f32,
+        last: Option<f32>,
+    },
+}
+
+/// The columns of a graph of the series `s` from the time `from` to `to`, `columns` of
+/// them; the last one takes the values at `to` too.
+pub fn graph_columns(s: &Series, from: f64, to: f64, columns: usize) -> Vec<GraphColumn> {
+    let span = (to - from).max(1e-6);
+    let points = &s.points;
+    let mut i = 0;
+    (0..columns)
+        .map(|c| {
+            let t1 = from + span * (c + 1) as f64 / columns as f64;
+            let start = i;
+            while i < points.len() && (points[i].0 < t1 || c + 1 == columns) {
+                i += 1;
+            }
+            let values = &points[start..i];
+            let mut finite = values.iter().map(|(_, v)| *v).filter(|v| v.is_finite());
+            let Some(first) = finite.next() else {
+                return if values.is_empty() {
+                    GraphColumn::Holds
+                } else {
+                    GraphColumn::Breaks
+                };
+            };
+            let (lowest, highest) =
+                finite.fold((first, first), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            let end = values[values.len() - 1].1;
+            GraphColumn::Values {
+                first,
+                lowest,
+                highest,
+                last: end.is_finite().then_some(end),
+            }
+        })
+        .collect()
 }

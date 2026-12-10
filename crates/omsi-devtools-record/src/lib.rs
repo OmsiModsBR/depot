@@ -37,7 +37,8 @@ mod writer;
 pub use export::{export_redacted, redact_line, Exported, EXPORTS_DIR, EXPORT_SUFFIX};
 pub use line::TRUNCATED_LINE;
 pub use read::{
-    read_record, read_record_file, Moment, RecordPart, RecordView, Series, PHYSICS_SERIES,
+    read_record, read_record_file, Moment, RecordPart, RecordView, Series, LINE_MOST_BYTES,
+    PHYSICS_SERIES, READ_MOST_BYTES,
 };
 pub use sessions::{prune, records_in, start_in, RECORD_EXTENSION, RECORD_PREFIX, SESSIONS_KEPT};
 pub use writer::{RunRecord, RECORD_CAP_BYTES};

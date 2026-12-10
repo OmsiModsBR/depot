@@ -4,7 +4,7 @@
 
 use super::super::domain::{
     frame::Frame,
-    records::{clock_text, OpenRecord, RecordsView, GRAPHS},
+    records::{clock_text, graph_columns, GraphColumn, OpenRecord, RecordsView, GRAPHS},
 };
 use super::super::interface::output::run_record::{Series, PHYSICS_SERIES};
 use crate::kit::{card, fit_text_as_is, spaced_by};
@@ -160,6 +160,12 @@ pub(crate) fn viewer(f: &mut Frame, view: &mut RecordsView, area: Rect) -> Viewe
     }
     if open.view.truncated {
         notes.push(omsi_ui::tr("Cut at the size limit.").to_string());
+    }
+    if open.view.clock_back > 0 {
+        notes.push(
+            omsi_ui::tr("The simulation's clock went back %{n} times: the times shown run on.")
+                .replace("%{n}", &open.view.clock_back.to_string()),
+        );
     }
     if open.view.unread > 0 {
         notes.push(
@@ -436,56 +442,50 @@ fn plot_series(
     let Some((lo, hi)) = range else {
         return;
     };
+    // (in f64: the values of a series may be as far apart as f32 goes)
+    let (lo, hi) = (f64::from(lo), f64::from(hi));
     let (lo, hi) = if hi - lo < 1e-6 {
         let pad = (lo.abs() * 0.1).max(0.5);
         (lo - pad, hi + pad)
     } else {
         (lo, hi)
     };
-    let span = (to - from).max(1e-6);
-    let y_of = |v: f32| plot.bottom() - 4.0 - (v - lo) / (hi - lo) * (plot.h - 8.0);
+    let y_of =
+        |v: f32| plot.bottom() - 4.0 - ((f64::from(v) - lo) / (hi - lo)) as f32 * (plot.h - 8.0);
     let columns = plot.w.max(1.0) as usize;
     let mut last: Option<Vec2> = None;
-    let mut i = 0;
-    let points = &s.points;
-    for c in 0..columns {
-        let t1 = from + span * (c + 1) as f64 / columns as f64;
+    for (c, column) in graph_columns(s, from, to, columns).into_iter().enumerate() {
         let x = plot.x + c as f32 + 0.5;
-        let (mut lo_v, mut hi_v, mut first) = (f32::INFINITY, f32::NEG_INFINITY, None);
-        while i < points.len() && points[i].0 < t1 {
-            let v = points[i].1;
-            if v.is_finite() {
-                first.get_or_insert(v);
-                lo_v = lo_v.min(v);
-                hi_v = hi_v.max(v);
-            }
-            i += 1;
-        }
-        let Some(first) = first else {
-            // nothing new in this column: the last value holds
-            if let Some(p) = last {
-                if i > 0 {
+        match column {
+            GraphColumn::Holds => {
+                if let Some(p) = last {
                     let next = Vec2::new(x, p.y);
                     f.ui.p().line(p, next, 1.5, color);
                     last = Some(next);
                 }
             }
-            continue;
-        };
-        let at = Vec2::new(x, y_of(first));
-        if let Some(p) = last {
-            f.ui.p().line(p, at, 1.5, color);
+            GraphColumn::Breaks => last = None,
+            GraphColumn::Values {
+                first,
+                lowest,
+                highest,
+                last: end,
+            } => {
+                let at = Vec2::new(x, y_of(first));
+                if let Some(p) = last {
+                    f.ui.p().line(p, at, 1.5, color);
+                }
+                if highest > lowest {
+                    f.ui.p().line(
+                        Vec2::new(x, y_of(lowest)),
+                        Vec2::new(x, y_of(highest)),
+                        1.5,
+                        color,
+                    );
+                }
+                last = end.map(|v| Vec2::new(x, y_of(v)));
+            }
         }
-        if hi_v > lo_v {
-            f.ui.p().line(
-                Vec2::new(x, y_of(lo_v)),
-                Vec2::new(x, y_of(hi_v)),
-                1.5,
-                color,
-            );
-        }
-        let end = points[i - 1].1;
-        last = Some(Vec2::new(x, if end.is_finite() { y_of(end) } else { at.y }));
     }
 }
 

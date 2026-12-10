@@ -286,8 +286,12 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
     skids, green for doors and stops, accent for those by hand, blue for triggers, red for
     commands); dragging moves the cursor, and it goes to a dot when it comes near one.
   - A note when the record is of a run the tools changed (no 1:1 comparison), was cut at the
-    size limit, or has lines this build could not read (a record cut short by a crash is
-    read up to its last whole line).
+    size limit, has lines this build could not read (a record cut short by a crash, even
+    inside a character, is read up to its last whole line; a line over 1 MB is passed
+    over), or its simulation clock went back (a session loaded anew: the times shown run
+    on from where they were, so that they only grow).
+  - A file over 128 MB is not opened (the game stops its records at 50 MB). A graph breaks
+    its line where a value is none.
 
   The viewer only reads the record; **Copy to share** is also at its top.
 
