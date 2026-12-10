@@ -186,10 +186,40 @@ impl App {
         }
     }
 
+    /// Take what was asked of the traced vehicle since it was last taken: to the Events
+    /// page's log and, for those that ran, to the run record being written (a write that
+    /// fails ends the record at the frame's reading, which fails too).
+    fn dev_take_events(&mut self, tools: &mut DevTools, frame: u64) {
+        let Some(traced) = tools.traced else {
+            return;
+        };
+        let asked = self.dev_take_triggers(traced);
+        let title = tools.title();
+        if let Some(recording) = tools.recording.as_mut() {
+            let ran: Vec<String> = asked
+                .iter()
+                .filter(|(_, ran)| *ran)
+                .map(|(name, _)| name.clone())
+                .collect();
+            let _ = recording.triggers(traced, &title, frame, self.clock.run_time, &ran);
+        }
+        tools.triggers_taken(frame, self.clock.run_time, asked);
+    }
+
     /// The Record button: end the record being written, or start one in the folder the
     /// game's log is in. A record that cannot be started says why in the panel and the log.
     fn dev_toggle_record(&mut self) {
         let frame = u64::from(self.total_frames);
+        // (a record that ends: the triggers of the frame just run are still its own)
+        if self
+            .devtools
+            .as_ref()
+            .is_some_and(|t| t.recording.is_some())
+        {
+            let mut tools = self.devtools.take().expect("checked above");
+            self.dev_take_events(&mut tools, frame);
+            self.devtools = Some(tools);
+        }
         let Some(tools) = self.devtools.as_mut() else {
             return;
         };
@@ -257,21 +287,7 @@ impl App {
             tools.events.clear();
             tools.traced = None;
         }
-        if let Some(traced) = tools.traced {
-            let asked = self.dev_take_triggers(traced);
-            // the run record: those that ran, as events (a write that fails ends the
-            // record at the frame's reading, which fails too)
-            let title = tools.title();
-            if let Some(recording) = tools.recording.as_mut() {
-                let ran: Vec<String> = asked
-                    .iter()
-                    .filter(|(_, ran)| *ran)
-                    .map(|(name, _)| name.clone())
-                    .collect();
-                let _ = recording.triggers(traced, &title, frame, self.clock.run_time, &ran);
-            }
-            tools.triggers_taken(frame, self.clock.run_time, asked);
-        }
+        self.dev_take_events(&mut tools, frame);
         let wanted = tools.wants_trace();
         if tools.traced != wanted {
             tools.events.clear();
