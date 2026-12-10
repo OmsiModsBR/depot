@@ -2241,8 +2241,8 @@ fn sound_folder(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
 #[test]
 fn a_sound_reload_reads_the_configuration_and_its_files_again() {
     let (dir, cfg) = sound_folder("ok");
-    let known = vec![dir.join("engine.wav"), dir.join("horn.wav")];
-    let reload = read_sounds_again(&[cfg.clone()], &known, |_| false).unwrap();
+    let reload = read_sounds_again(&[cfg.clone()], |_| false).unwrap();
+    assert_eq!(reload.missing, vec![dir.join("horn.wav")]);
     assert_eq!(reload.configs.len(), 1);
     assert_eq!(reload.configs[0].1.sounds.len(), 2);
     let clip = |name: &str| {
@@ -2256,7 +2256,7 @@ fn a_sound_reload_reads_the_configuration_and_its_files_again() {
     assert!(clip("horn.wav").unwrap().is_none());
     // a sound file changed on disk is read as it is now
     std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 10])).unwrap();
-    let again = read_sounds_again(&[cfg.clone()], &known, |_| false).unwrap();
+    let again = read_sounds_again(&[cfg.clone()], |_| false).unwrap();
     let engine = again
         .clips
         .iter()
@@ -2265,20 +2265,24 @@ fn a_sound_reload_reads_the_configuration_and_its_files_again() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Whole or not at all: a configuration that cannot be read, a sound file that could be
-/// read before and cannot now, or a file named anew that is not there refuses the reload,
-/// with the file in the reason.
+/// Whole or not at all: a configuration that cannot be read, or a sound file that could be
+/// read before and cannot now, refuses the reload, with the file in the reason. A file
+/// named anew that is not there does not (the game plays on without it, as at load): it is
+/// reported.
 #[test]
 fn a_sound_reload_with_a_file_lost_is_refused() {
     let (dir, cfg) = sound_folder("lost");
-    let known = vec![dir.join("engine.wav"), dir.join("horn.wav")];
     // the configuration is gone
-    let why = read_sounds_again(&[dir.join("nothing.cfg")], &known, |_| false).err().unwrap();
+    let why = read_sounds_again(&[dir.join("nothing.cfg")], |_| false)
+        .err()
+        .unwrap();
     assert!(why.contains("nothing.cfg"), "{why}");
     // a file the game had read is broken now
     std::fs::write(dir.join("engine.wav"), b"not a sound").unwrap();
     let engine = dir.join("engine.wav");
-    let why = read_sounds_again(&[cfg.clone()], &known, |p| p == engine).err().unwrap();
+    let why = read_sounds_again(&[cfg.clone()], |p| p == engine)
+        .err()
+        .unwrap();
     assert!(why.contains("engine.wav"), "{why}");
     // a file the configuration names anew and that is not there
     std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 4])).unwrap();
@@ -2287,10 +2291,10 @@ fn a_sound_reload_with_a_file_lost_is_refused() {
         "[sound]\nengine.wav\n1\n\n[sound]\nhorn.wav\n1\n\n[sound]\nbell.wav\n1\n",
     )
     .unwrap();
-    let why = read_sounds_again(&[cfg.clone()], &known, |_| false).err().unwrap();
-    assert!(
-        why.contains("bell.wav") && !why.contains("horn.wav"),
-        "{why}"
+    let reload = read_sounds_again(&[cfg.clone()], |p| p == engine).unwrap();
+    assert_eq!(
+        reload.missing,
+        vec![dir.join("horn.wav"), dir.join("bell.wav")]
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -2311,8 +2315,7 @@ fn reloaded_clips_take_the_cache_s_place() {
     assert!(!engine.has_clip(&dir.join("horn.wav")));
     std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 8])).unwrap();
     std::fs::write(dir.join("horn.wav"), wav_bytes(&[0; 6])).unwrap();
-    let reload =
-        read_sounds_again(&[cfg.clone()], &before.clip_files(), |p| engine.has_clip(p)).unwrap();
+    let reload = read_sounds_again(&[cfg.clone()], |p| engine.has_clip(p)).unwrap();
     // (until it is put in place the cache holds what it had)
     assert_eq!(
         engine.load_clip(&dir.join("engine.wav")).unwrap().frames(),
@@ -2324,6 +2327,28 @@ fn reloaded_clips_take_the_cache_s_place() {
         8
     );
     assert!(engine.has_clip(&dir.join("horn.wav")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A background reading of a file that was started before a reload does not put the
+/// older sound over the one the reload read.
+#[test]
+fn a_background_reading_does_not_undo_a_reload() {
+    let (dir, _cfg) = sound_folder("race");
+    let engine = omsi_audio::AudioEngine::silent();
+    let file = dir.join("big.wav");
+    // (big enough that the reader is still at it when the reload comes)
+    std::fs::write(&file, wav_bytes(&vec![0; 4_000_000])).unwrap();
+    let edited = dir.join("edited.wav");
+    std::fs::write(&edited, wav_bytes(&[0; 3])).unwrap();
+    let fresh = omsi_audio::mixer::read_clip(&edited);
+    assert!(!engine.clips_ready(std::slice::from_ref(&file)));
+    // (the reload's reading of the file as it is now)
+    engine.put_clips(vec![(file.clone(), fresh)]);
+    for _ in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(engine.load_clip(&file).unwrap().frames(), 3);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

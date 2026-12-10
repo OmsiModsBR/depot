@@ -10,20 +10,22 @@ use std::sync::Arc;
 
 /// What a sound reload puts in place, read and checked before anything is changed: the
 /// configurations by file, and the clips they name, read anew (`None`: missing or
-/// unreadable, as it already was).
+/// unreadable).
 pub struct SoundReload {
     pub configs: Vec<(PathBuf, Arc<omsi_vehicle::SoundCfg>)>,
     pub clips: Vec<(PathBuf, Option<Arc<omsi_audio::Clip>>)>,
+    /// The files named that are missing or unreadable (the game plays on without them, as
+    /// when it loads the sounds), for the status line.
+    pub missing: Vec<PathBuf>,
 }
 
 /// Read the sound configurations `files` and the clips they name again. Refused, and
 /// nothing read is kept, when a configuration cannot be read, or when a clip cannot be read
-/// that could be before (`had_clip`, the engine's cache) or that the running sounds did not
-/// name (`known`): a sound file that was missing before and still is does not stand in the
-/// way, as the game plays on without it.
+/// that could be before (`had_clip`, the engine's cache): a broken file stops the reload. A
+/// file that is missing and was not read before (missing then too, or named anew) does not:
+/// the game plays on without it, as when it loads the sounds, and it is in `missing`.
 pub fn read_sounds_again(
     files: &[PathBuf],
-    known: &[PathBuf],
     had_clip: impl Fn(&Path) -> bool,
 ) -> Result<SoundReload, String> {
     let mut configs = Vec::with_capacity(files.len());
@@ -34,6 +36,7 @@ pub fn read_sounds_again(
     }
     let mut clips: Vec<(PathBuf, Option<Arc<omsi_audio::Clip>>)> = Vec::new();
     let mut lost = Vec::new();
+    let mut missing = Vec::new();
     for (path, cfg) in &configs {
         let dir = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
         for file in omsi_audio::SoundSet::clip_paths(cfg, &dir) {
@@ -41,16 +44,27 @@ pub fn read_sounds_again(
                 continue;
             }
             let clip = omsi_audio::mixer::read_clip(&file);
-            if clip.is_none() && (had_clip(&file) || !known.contains(&file)) {
-                lost.push(file.display().to_string());
+            if clip.is_none() {
+                if had_clip(&file) {
+                    lost.push(file.display().to_string());
+                }
+                missing.push(file.clone());
             }
             clips.push((file, clip));
         }
     }
     match lost.len() {
-        0 => Ok(SoundReload { configs, clips }),
-        1 => Err(format!("{}: not readable", lost[0])),
-        n => Err(format!("{}: not readable (and {} more)", lost[0], n - 1)),
+        0 => Ok(SoundReload {
+            configs,
+            clips,
+            missing,
+        }),
+        1 => Err(format!("{}: not readable any more", lost[0])),
+        n => Err(format!(
+            "{}: not readable any more (and {} more)",
+            lost[0],
+            n - 1
+        )),
     }
 }
 
@@ -150,39 +164,10 @@ impl App {
             return Err("the game has no sound".to_string());
         }
         let files = self.dev_sound_files(target)?;
-        // what the running sounds were made from: a file missing then may still be
-        let mut known: Vec<PathBuf> = Vec::new();
-        if let Some(ss) = self.player.as_ref().and_then(|p| p.sounds.as_ref()) {
-            known.extend(ss.clip_files());
-        }
-        let mut cached: Vec<(PathBuf, Arc<omsi_vehicle::SoundCfg>)> = Vec::new();
-        if let Some(t) = self.session.traffic.as_ref() {
-            for car in &t.cars {
-                if let Some(ss) = car.sounds.as_ref() {
-                    known.extend(ss.clip_files());
-                }
-            }
-            cached.extend(
-                t.sound_cfgs
-                    .iter()
-                    .filter_map(|(p, c)| c.clone().map(|c| (p.clone(), c))),
-            );
-        }
-        if let Some(w) = self.world.as_ref() {
-            cached.extend(
-                w.sound_cfgs
-                    .lock()
-                    .iter()
-                    .filter_map(|(p, c)| c.clone().map(|c| (p.clone(), c))),
-            );
-        }
-        for (path, cfg) in cached.iter().filter(|(p, _)| among(&files, p)) {
-            let dir = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-            known.extend(omsi_audio::SoundSet::clip_paths(cfg, &dir));
-        }
         let audio = self.audio.as_ref().expect("checked above");
-        let reload = read_sounds_again(&files, &known, |p| audio.has_clip(p))?;
+        let reload = read_sounds_again(&files, |p| audio.has_clip(p))?;
         let clips = reload.clips.len();
+        let missing = reload.missing.clone();
         audio.put_clips(reload.clips);
         // the configurations the traffic and the world keep, by file
         if let Some(t) = self.session.traffic.as_mut() {
@@ -281,8 +266,19 @@ impl App {
             })
             .collect();
         Ok(format!(
-            "{} ({clips} sound file(s)){}",
+            "{} ({clips} sound file(s){}){}",
             names.join(", "),
+            match missing.first() {
+                None => String::new(),
+                Some(first) => format!(
+                    ", {} not found: {}",
+                    missing.len(),
+                    first
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default()
+                ),
+            },
             if made.is_empty() {
                 String::new()
             } else {

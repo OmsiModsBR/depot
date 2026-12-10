@@ -370,7 +370,12 @@ impl DevTools {
 
     /// The game refused `command` and says `why`: the status line says it.
     pub fn command_refused(&mut self, command: &Command, why: &str) {
-        self.command_note = Some(format!("{}: {why}", command_text(command)));
+        self.command_says(command, why);
+    }
+
+    /// What the game has to say about `command` it made or refused: the status line says it.
+    pub fn command_says(&mut self, command: &Command, text: &str) {
+        self.command_note = Some(format!("{}: {text}", command_text(command)));
     }
 
     /// The game applied or refused `pending` at the frame `frame`: the count and the status

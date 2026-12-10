@@ -865,8 +865,12 @@ impl AudioEngine {
     /// it.
     pub fn put_clips(&self, clips: Vec<(PathBuf, Option<Arc<Clip>>)>) {
         let now = std::time::Instant::now();
+        // (a background reader still at one of these files would put its older reading over
+        // this one: the file leaves its list, and the reader drops what it read)
+        let mut loading = self.loading.lock();
         let mut cache = self.clips.lock();
         for (path, clip) in clips {
+            loading.remove(&path);
             cache.insert(path, (clip, now));
         }
     }
@@ -939,10 +943,14 @@ impl AudioEngine {
                 .spawn(move || {
                     for p in todo {
                         let c = read_clip(&p);
-                        clips
-                            .lock()
-                            .insert(p.clone(), (c, std::time::Instant::now()));
-                        loading.lock().remove(&p);
+                        // (still this reader's file: `put_clips` takes a file off the list
+                        // when it puts a newer reading in, which this one must not replace)
+                        let mut loading = loading.lock();
+                        if loading.remove(&p) {
+                            clips
+                                .lock()
+                                .insert(p.clone(), (c, std::time::Instant::now()));
+                        }
                     }
                 });
             if spawned.is_err() {

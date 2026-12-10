@@ -211,10 +211,10 @@ next sounds are the new ones.
   named anew in them needs the vehicle or the map loaded again).
 - **One point of the frame, whole or not at all.** At the start of the next frame, as a
   script reload. Everything is read first; nothing is changed when a configuration cannot
-  be read, when a sound file that the game had read cannot be read any more (a broken
-  `.wav`), or when a configuration names a file that is not there and was not named before.
-  A file that was missing before and still is does not stand in the way: the game plays on
-  without it, as it did. The status line and `game.log` say why.
+  be read or when a sound file that the game had read cannot be read any more (a broken
+  `.wav`). The status line and `game.log` say why. A file that is not there (missing
+  before, or named anew) does not stand in the way: the game plays on without it, as when
+  it loads the sounds, and the status line says how many are missing and names the first.
 - **Which sounds.** Every loaded holder of one of the configurations: the player's vehicle
   at once (its sounds stop and start again from the new files), the traffic's vehicles and
   the scenery objects (scripted objects and traffic light lamps) of the same files the next
