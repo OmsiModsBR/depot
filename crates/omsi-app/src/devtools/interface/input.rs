@@ -11,6 +11,10 @@ pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, variable_rows, Reading, Sample, Target,
     TargetInfo, RECENT_S,
 };
+pub use super::super::domain::markers::{
+    MarkRow, Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch, HARD_BRAKE_DEFAULT,
+    HARD_BRAKE_MAX, HARD_BRAKE_MIN, MARKS_KEPT, MOVING_MS,
+};
 pub use super::super::domain::performance::{
     perf_lines, PerfMeter, PerfReading, PERF_EVERY_S, PERF_STAGES_MOST,
 };

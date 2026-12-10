@@ -14,6 +14,7 @@
 //! {"t":"obj","frame":5120,"name":"Player's vehicle: MAN_SD200/MAN_SD80.bus"}
 //! {"t":"snap","frame":5120,"sim_s":85.3,"vars":{"throttle_in":0.8},"phys":{"speed_ms":8.2,...}}
 //! {"t":"ev","frame":5118,"kind":"macro","name":"M_door_open"}
+//! {"t":"mark","frame":5122,"sim_s":85.4,"kind":"hard_brake","note":"3.4 m/s² at 42 km/h"}
 //! {"t":"cmd","frame":5121,"cmd":{"set":"throttle_in","value":1.0}}
 //! {"t":"truncated"}
 //! ```

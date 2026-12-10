@@ -2,6 +2,7 @@
 //! object, written as JSON Lines (`omsi-devtools-record`) while the Record button is on.
 
 use super::inspect::{Sample, Target};
+use super::markers::MarkerWatch;
 use super::physics::PhysicsReading;
 use omsi_devtools_proto::{PhysicsSnapshot, Snapshot, TyreState, VarValue, WheelSnapshot};
 use omsi_devtools_record::RunRecord;
@@ -21,6 +22,10 @@ pub struct Recording {
     /// The simulation's time the physics of the object was last written at (none: not
     /// since its line).
     pub(in crate::devtools) physics_at: Option<f64>,
+    /// What the markers' watch remembers of the object's frames before.
+    pub(in crate::devtools) watch: MarkerWatch,
+    /// The object the watch is of (none: not yet, or the player's vehicle is another one).
+    pub(in crate::devtools) watched: Option<Target>,
 }
 
 /// How often a record holds the physics of a vehicle, in seconds of the simulation: ten

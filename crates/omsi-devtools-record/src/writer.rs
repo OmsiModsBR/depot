@@ -1,7 +1,8 @@
 //! A record being written: the messages of one session as lines, up to the cap.
 
 use crate::line::{
-    changed_line, command_line, event_line, header_line, object_line, snapshot_line, TRUNCATED_LINE,
+    changed_line, command_line, event_line, header_line, mark_line, object_line, snapshot_line,
+    TRUNCATED_LINE,
 };
 use omsi_devtools_proto::{Hello, ToLauncher};
 use std::io::{Result, Write};
@@ -65,6 +66,12 @@ impl<W: Write> RunRecord<W> {
     /// another object is chosen.
     pub fn object(&mut self, frame: u64, name: &str) -> Result<()> {
         self.line(&object_line(frame, name))
+    }
+
+    /// Records a marker of the kind `kind` (`hard_brake`, `manual`, ...) at the frame
+    /// `frame`, `sim_s` seconds into the simulation, with its note.
+    pub fn marker(&mut self, frame: u64, sim_s: f64, kind: &str, note: &str) -> Result<()> {
+        self.line(&mark_line(frame, sim_s, kind, note))
     }
 
     /// Marks the record as one of a run the tool changed before it began: `commands` were

@@ -165,6 +165,21 @@ fn only_the_parts_a_snapshot_has_are_in_its_line() {
 }
 
 #[test]
+fn a_marker_is_a_line_with_its_time_kind_and_note() {
+    let mut r = record();
+    r.marker(5122, 85.4, "hard_brake", "3.4 m/s² at 42 km/h")
+        .unwrap();
+    // (a marker changes nothing: the run stays a 1:1 run)
+    assert_eq!(r.commands(), 0);
+    let l = lines(r);
+    assert_eq!(
+        l[1],
+        json!({ "t": "mark", "frame": 5122, "sim_s": 85.4, "kind": "hard_brake",
+            "note": "3.4 m/s² at 42 km/h" })
+    );
+}
+
+#[test]
 fn an_applied_command_is_a_line_and_marks_the_run() {
     let mut r = record();
     assert_eq!(r.commands(), 0);

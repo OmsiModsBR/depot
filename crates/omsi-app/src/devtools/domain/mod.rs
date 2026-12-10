@@ -1,6 +1,7 @@
 pub mod edit;
 pub mod events;
 pub mod inspect;
+pub mod markers;
 pub mod performance;
 pub mod physics;
 pub mod record;

@@ -73,6 +73,16 @@ pub(crate) fn event_line(event: &Event) -> String {
     )
 }
 
+/// The line of a marker: a moment worth finding again in the record (a hard braking, a
+/// stop reached, one marked by hand), of the kind `kind`, at the frame `frame` and the
+/// simulation's time `sim_s`, with what it says beyond its kind.
+pub(crate) fn mark_line(frame: u64, sim_s: f64, kind: &str, note: &str) -> String {
+    finish(
+        "mark",
+        json!({ "frame": frame, "sim_s": sim_s, "kind": kind, "note": note }),
+    )
+}
+
 /// The line of a command the game applied at `frame`.
 pub(crate) fn command_line(frame: u64, command: &Command) -> String {
     let cmd = match command {

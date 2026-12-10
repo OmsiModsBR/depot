@@ -4,6 +4,8 @@
 
 pub(in crate::devtools) use crate::core::app::App;
 pub(in crate::devtools) use crate::core::startup::BUILD;
+/// (whether a vehicle's passenger doors are open, as the passengers see them)
+pub(in crate::devtools) use crate::gameplay::schedule::PlayerDuty;
 pub(in crate::devtools) use crate::ui::domain::menu::{scale_for, Area};
 pub(in crate::devtools) use crate::ui::WinInput;
 

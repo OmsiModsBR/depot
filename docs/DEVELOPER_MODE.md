@@ -44,7 +44,7 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has seven pages:
+click closes it. The panel has eight pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -91,6 +91,9 @@ click closes it. The panel has seven pages:
   waiting for the graphics card). The page times nothing itself: it reads the sums the game
   keeps of its stages anyway. GPU pass times, draw counts and texture memory are not on the
   page yet.
+- **Record**: the markers the run record gets (see "Markers" under the run record below):
+  a switch for each kind, the deceleration from which a braking is hard, the **Mark**
+  button while a record is written, and the markers of the record, newest first.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's
   vehicle, the vehicles placed in the world, the 60 nearest vehicles of the AI traffic and the
   60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to
@@ -221,6 +224,25 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
   open or not: what the page shows of its motion, less what does not change while it runs
   (what moves it, the physics mode, the mass). Ten times a second keeps an hour of driving
   near 20 MB; a scenery object has none.
+- **Markers.** While a record is written, moments worth finding again are written as
+  `mark` lines. The kinds, each switched on or off on the Record page for the run (all on
+  by default):
+  - **Hard braking** (`hard_brake`): the vehicle slows down against its direction of
+    travel at least as hard as the set deceleration (3.0 m/s² by default, 1.5 to 8.0 in
+    steps of 0.5), above 3.6 km/h. Once when it starts; again after it eased to half the
+    value or the vehicle stopped. The note says the deceleration and the speed.
+  - **Skids** (`skid`): the tyres start to slide, spin or lock while the vehicle moves (a
+    vehicle on its rigid body, the player's).
+  - **Doors** (`doors`): the passenger doors open or close, as the passengers see them (the
+    `PAX_Entry/Exit*_Open` variables, or `door_*` for a vehicle without them).
+  - **Stops** (`stop`): the player's vehicle reaches the stop of its duty or leaves it,
+    with the stop's name.
+  - **By hand** (`manual`): the Mark button, numbered in the record.
+
+  A marker is written when something starts, not while it lasts, and the first reading of
+  a vehicle only sets where things stand (doors open when the record starts are no marker).
+  The watch reads only what the record reads already; the choices are not kept for the
+  next run.
 - One file per recording, next to `game.log`: `run-<date>-<time>.jsonl` (UTC), for instance
   `run-20261122-101500.jsonl`.
 - **JSON Lines**: one JSON object a line, its kind in `t`, which comes first.
@@ -240,6 +262,7 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 | `{"t":"obj",...}` | `frame`, `name` | the object the snapshots after it are of, as the panel names it ("Player's vehicle: MAN_SD200/MAN_SD80.bus"); written when the record starts and when another object is chosen. The snapshot after it holds every variable of the object |
 | `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (see below). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
 | `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired. For a `trigger`: one asked of the vehicle whose scripts have a block for it, with the frame at whose start the game took it (it ran between the start of the frame before and then); one the vehicle has no block for is not written |
+| `{"t":"mark",...}` | `frame`, `sim_s`, `kind`, `note` | a marker: `hard_brake`, `skid`, `doors`, `stop` or `manual`, at that frame and time, with what it says beyond its kind (`"3.4 m/s² at 42 km/h"`, `"open"`, `"reached: Marktplatz"`, `"#1"`) |
 | `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the vehicle's scripts compiled again), `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
 | `{"t":"truncated"}` | | the last line of a record that reached the limit |
 

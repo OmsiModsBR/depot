@@ -1,6 +1,7 @@
 //! Starting, writing and ending the run record of a game in developer mode.
 
 use super::super::domain::inspect::{Sample, Target};
+use super::super::domain::markers::{Marker, MarkerInput, MarkerSettings, MarkerWatch};
 use super::super::domain::physics::PhysicsReading;
 use super::super::domain::record::{physics_snapshot, snapshot, Recording};
 use omsi_devtools_proto::{
@@ -24,6 +25,8 @@ impl Recording {
             target: None,
             whole: false,
             physics_at: None,
+            watch: MarkerWatch::default(),
+            watched: None,
         })
     }
 
@@ -84,6 +87,47 @@ impl Recording {
         }))
     }
 
+    /// Watch the reading `input` of the object `target` (shown as `label`) after the frame
+    /// `frame`, `sim_s` seconds into the simulation, and write a `mark` line for each
+    /// marker that `settings` asks for and it brings. Which markers were written.
+    #[allow(clippy::too_many_arguments)]
+    pub fn watch(
+        &mut self,
+        target: Target,
+        label: &str,
+        input: &MarkerInput,
+        settings: &MarkerSettings,
+        frame: u64,
+        sim_s: f64,
+    ) -> std::io::Result<Vec<Marker>> {
+        // (the watch of another object starts afresh: its first reading marks nothing)
+        if self.watched != Some(target) {
+            self.watch = MarkerWatch::default();
+            self.watched = Some(target);
+        }
+        let found = self.watch.step(input, settings);
+        for marker in &found {
+            self.mark(target, label, frame, sim_s, marker)?;
+        }
+        Ok(found)
+    }
+
+    /// Write the marker `marker` of the object `target` (shown as `label`) at the frame
+    /// `frame`, `sim_s` seconds into the simulation: after the object's line when it is
+    /// another one than before.
+    pub fn mark(
+        &mut self,
+        target: Target,
+        label: &str,
+        frame: u64,
+        sim_s: f64,
+        marker: &Marker,
+    ) -> std::io::Result<()> {
+        self.name(target, label, frame)?;
+        self.record
+            .marker(frame, sim_s, marker.kind.code(), &marker.note)
+    }
+
     /// The object's line, when the lines that follow are of another object than before.
     fn name(&mut self, target: Target, label: &str, frame: u64) -> std::io::Result<()> {
         if self.target != Some(target) {
@@ -131,6 +175,7 @@ impl Recording {
     pub fn another_object(&mut self) {
         self.target = None;
         self.physics_at = None;
+        self.watched = None;
     }
 
     /// A reading was taken and not written (the game stands still): what changed in it
