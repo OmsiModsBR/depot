@@ -66,8 +66,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Steam redistributables match SHA256SUMS
-        run: cd assets/steam_redist && sha256sum -c SHA256SUMS
+      - name: No committed third-party binaries
+        run: |
+          # nothing but source and assets may ship as a binary library in the repository
+          if git ls-files | grep -Ei '\.(dll|so|dylib)$'; then
+            echo "A committed binary library needs its origin, licence and hash recorded first" >&2
+            exit 1
+          fi
 
   # Informational quality gates: they never fail the workflow. Each step reports its own
   # outcome in the log and in the job summary; what is still pending is in docs/QUALITY.md.

@@ -1958,11 +1958,6 @@ impl ApplicationHandler for App {
                     let hint = self.on_foot_hint();
                     self.service_msg = Some((hint.into(), 8.0));
                 }
-                // Steam's callbacks (rich presence)
-                #[cfg(steam)]
-                if let Some(steam) = self.steam.as_ref() {
-                    steam.client.run_callbacks();
-                }
                 // OMSI_WATCH_VARS=a,b: every change of those variables of the player's bus
                 if let (Some(p), Some(list)) =
                     (self.player.as_ref(), omsi_cfg::flags::WATCH_VARS.text())

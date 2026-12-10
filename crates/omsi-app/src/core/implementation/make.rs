@@ -310,8 +310,6 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         pad_voice_radio: false,
         arrow_glance: false,
         teleport_pick: false,
-        #[cfg(steam)]
-        steam: None,
         headtrack: None,
         headtrack_failed: None,
         headtrack_scale_last: None,
