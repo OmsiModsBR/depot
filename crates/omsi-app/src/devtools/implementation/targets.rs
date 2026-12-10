@@ -255,6 +255,54 @@ impl App {
         self.dev_vehicle(target).map(read_physics)
     }
 
+    /// The vehicle `target` is, to switch its trace of triggers and take it.
+    fn dev_vehicle_mut(&mut self, target: Target) -> Option<&mut omsi_sim::VehicleInstance> {
+        match target {
+            Target::Player => self.player.as_mut().map(|p| &mut p.vehicle),
+            Target::Placed(uid) => self
+                .placed
+                .iter_mut()
+                .find(|p| p.uid == uid)
+                .map(|p| &mut p.vehicle),
+            Target::Traffic(id) => self
+                .session
+                .traffic
+                .as_mut()
+                .and_then(|t| t.cars.iter_mut().find(|c| c.id == id))
+                .map(|c| &mut c.vehicle),
+            Target::Scenery(_) => None,
+        }
+    }
+
+    /// Keep a trace of the triggers of the vehicle `wanted` and of no other: the one of
+    /// `traced` ends when it is another. Which vehicle has the trace now (none when
+    /// `wanted` is not there).
+    pub(in crate::devtools) fn dev_trace(
+        &mut self,
+        traced: Option<Target>,
+        wanted: Option<Target>,
+    ) -> Option<Target> {
+        if traced != wanted {
+            if let Some(v) = traced.and_then(|t| self.dev_vehicle_mut(t)) {
+                v.trace_triggers(false);
+            }
+        }
+        let v = self.dev_vehicle_mut(wanted?)?;
+        // (also when it was on: the player's vehicle may be another one by now)
+        v.trace_triggers(true);
+        wanted
+    }
+
+    /// The triggers asked of the vehicle `target` since they were last taken.
+    pub(in crate::devtools) fn dev_take_triggers(&mut self, target: Target) -> Vec<(String, bool)> {
+        self.dev_vehicle_mut(target)
+            .map(|v| v.take_trigger_trace())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|t| (t.name, t.ran))
+            .collect()
+    }
+
     /// The vehicle `target` is, when it is one and still there.
     fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
         match target {

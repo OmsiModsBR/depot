@@ -236,11 +236,30 @@ impl App {
     /// developer tools change the simulation, and a game that was not started in developer
     /// mode has no command.
     pub(crate) fn dev_begin_frame(&mut self) {
-        if self.devtools.as_ref().is_none_or(|t| t.pending.is_empty()) {
+        if self
+            .devtools
+            .as_ref()
+            .is_none_or(|t| t.pending.is_empty() && t.traced.is_none() && t.wants_trace().is_none())
+        {
             return;
         }
         let mut tools = self.devtools.take().expect("checked above");
         let frame = u64::from(self.total_frames);
+        // the Events page: take what was asked of its vehicle since the last frame's start,
+        // then keep the trace on the vehicle it wants now (another's events are dropped)
+        if let Some(traced) = tools.traced {
+            let asked = self.dev_take_triggers(traced);
+            tools.triggers_taken(frame, self.clock.run_time, asked);
+        }
+        let wanted = tools.wants_trace();
+        if tools.traced != wanted {
+            tools.events.clear();
+        }
+        tools.traced = self.dev_trace(tools.traced, wanted);
+        if tools.pending.is_empty() {
+            self.devtools = Some(tools);
+            return;
+        }
         let mut refused = None;
         tools.begin_frame(frame, |target, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {

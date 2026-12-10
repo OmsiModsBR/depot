@@ -19,6 +19,7 @@ mod pose;
 pub(crate) mod props;
 pub(crate) mod radio;
 pub(crate) mod scripts;
+pub use scripts::{TriggerAsked, TRIGGER_TRACE_MOST};
 mod skin;
 pub(crate) mod trolley;
 #[cfg(feature = "test-support")]
@@ -121,6 +122,11 @@ pub struct VehicleInstance {
     pub radio_text: Option<String>,
     /// The frequency the station is on where the bus is (`94.6 MHz`), where it is known.
     pub radio_frequency: Option<String>,
+    /// The triggers asked of this vehicle since the trace was last taken, while someone
+    /// keeps one (the developer tools, for the vehicle they show; see `trace_triggers`).
+    /// None, as every vehicle starts: nothing is kept. Only written, never read back by
+    /// the simulation.
+    trigger_trace: Option<Vec<TriggerAsked>>,
     /// Crashes so far and the energy of the latest (J), kept for logs and the HUD.
     pub crashes: u32,
     pub last_impact: f32,
@@ -560,6 +566,7 @@ impl VehicleInstance {
             springs_full: false,
             radio_text: None,
             radio_frequency: None,
+            trigger_trace: None,
             crashes: 0,
             last_impact: 0.0,
             dirt: 0.0,

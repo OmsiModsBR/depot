@@ -143,6 +143,7 @@ impl PanelFrame {
             Tab::Variables => self.draw_variables(ui, body, filter, events),
             Tab::Text => self.draw_strings(ui, body, events),
             Tab::Physics => self.draw_physics(ui, body),
+            Tab::Events => self.draw_events(ui, body),
             Tab::Objects => self.draw_targets(ui, body, events),
         }
     }
@@ -271,6 +272,54 @@ impl PanelFrame {
                 ui.text_in_as_is(text, text_r, 12.5, Weight::Medium, TEXT);
             }
             self.strings.len() as f32 * LINE
+        });
+    }
+
+    /// The Events page: the triggers asked of the chosen vehicle, newest first.
+    fn draw_events(&self, ui: &mut Ui, body: Rect) {
+        let note = if !self.events_of_vehicle {
+            Some("Only a vehicle's triggers are shown".to_string())
+        } else if self.events.is_empty() {
+            Some("No trigger since this page was opened".to_string())
+        } else {
+            None
+        };
+        if let Some(note) = note {
+            ui.text_in(
+                &note,
+                Rect::new(body.x, body.y, body.w, LINE),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+            return;
+        }
+        ui.scroll_area("dev-events", body, &mut |ui, at| {
+            for (k, e) in self.events.iter().enumerate() {
+                let line = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
+                if !ui.rect_visible(line) {
+                    continue;
+                }
+                let (when, name) = line.pad(4.0, 0.0).cut_right(120.0);
+                // (a trigger the vehicle has no block for is written dim)
+                ui.text_in_as_is(
+                    &e.name,
+                    name,
+                    12.5,
+                    Weight::Medium,
+                    if e.ran { TEXT } else { TEXT_FAINT },
+                );
+                ui.text_as_is(
+                    &e.when,
+                    Vec2::new(when.right(), when.center().y + 4.5),
+                    11.5,
+                    Weight::Regular,
+                    TEXT_DIM,
+                    Align::Right,
+                );
+            }
+            self.events.len() as f32 * LINE
         });
     }
 

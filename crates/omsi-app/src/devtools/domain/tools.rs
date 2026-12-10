@@ -2,6 +2,7 @@
 //! them in a frame.
 
 use super::edit::{command_text, Edit, Outcome, Pending};
+use super::events::{EventLog, EventRow, ScriptEvent};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::physics::{physics_lines, PhysicsLine, PhysicsReading};
 use super::record::Recording;
@@ -40,13 +41,21 @@ pub enum Tab {
     Text,
     /// The chosen vehicle's motion as the physics left it.
     Physics,
+    /// The triggers asked of the chosen vehicle.
+    Events,
     /// The objects there are to choose from.
     Objects,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Variables, Tab::Text, Tab::Physics, Tab::Objects];
-    pub const LABELS: [&'static str; 4] = ["Variables", "Text", "Physics", "Objects"];
+    pub const ALL: [Tab; 5] = [
+        Tab::Variables,
+        Tab::Text,
+        Tab::Physics,
+        Tab::Events,
+        Tab::Objects,
+    ];
+    pub const LABELS: [&'static str; 5] = ["Variables", "Text", "Physics", "Events", "Objects"];
 
     pub fn index(self) -> usize {
         Tab::ALL.iter().position(|t| *t == self).unwrap_or(0)
@@ -81,6 +90,10 @@ pub struct DevTools {
     /// The chosen vehicle's motion after the last frame, while the Physics page shows it
     /// (none: the page is not shown, or the object is no vehicle).
     pub physics: Option<PhysicsReading>,
+    /// The triggers asked of the chosen vehicle, while the Events page shows them.
+    pub events: EventLog,
+    /// The vehicle the game keeps a trace of the triggers of, for the Events page.
+    pub(in crate::devtools) traced: Option<Target>,
     /// The run record, while the Record button is on.
     pub recording: Option<Recording>,
     /// What the panel says of the record last ended or refused (its file, or why not).
@@ -111,6 +124,8 @@ impl Default for DevTools {
             pressed: false,
             sample: Sample::default(),
             physics: None,
+            events: EventLog::default(),
+            traced: None,
             recording: None,
             record_note: None,
             edit: None,
@@ -206,6 +221,26 @@ impl DevTools {
             DevEvent::ReloadScripts => self.ask_reload(),
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
+        }
+    }
+
+    /// The vehicle whose triggers the Events page wants now: the chosen one, while the
+    /// panel is open on that page. None otherwise: no trace is kept.
+    pub fn wants_trace(&self) -> Option<Target> {
+        (self.panel && self.tab == Tab::Events && !matches!(self.target, Target::Scenery(_)))
+            .then_some(self.target)
+    }
+
+    /// The game took `asked` (name, whether its block ran) from the traced vehicle at the
+    /// start of frame `frame`, the simulation's time being `time_s`.
+    pub fn triggers_taken(&mut self, frame: u64, time_s: f64, asked: Vec<(String, bool)>) {
+        for (name, ran) in asked {
+            self.events.push(ScriptEvent {
+                frame,
+                time_s,
+                name,
+                ran,
+            });
         }
     }
 
@@ -432,6 +467,8 @@ impl DevTools {
                     .collect(),
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
+                events: self.events.newest_first().map(EventRow::of).collect(),
+                events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
                 targets: self
                     .targets
                     .iter()
@@ -513,6 +550,10 @@ pub struct PanelFrame {
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<PhysicsLine>>,
+    /// The Events page's lines, newest first.
+    pub events: Vec<EventRow>,
+    /// The chosen object is a vehicle: only a vehicle's triggers are shown.
+    pub events_of_vehicle: bool,
     pub targets: Vec<TargetRow>,
 }
 

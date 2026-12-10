@@ -44,7 +44,7 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has four pages:
+click closes it. The panel has five pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -59,6 +59,15 @@ click closes it. The panel has four pages:
   slips or is locked, the ground's friction and its surface kind. Engine, gearbox and brake
   values are the vehicle's script variables and are on the Variables page. The values are
   copied once a frame while the page is shown; a scenery object has no physics to show.
+- **Events**: the triggers asked of the chosen vehicle (a key, a click in the cab, the game
+  itself), newest first, each with the simulation's time and the frame at whose start the
+  game took it. A trigger the vehicle's scripts have no block for is written dim. The latest
+  200 are kept. The list starts when the page is opened and is of one vehicle: choosing
+  another, leaving the page or closing the panel empties it. While the page is open the
+  chosen vehicle keeps a list of the triggers asked of it, which the game takes at the start
+  of each frame; the scripts and the physics never read that list, so the vehicle runs the
+  same with it and without. Macros called inside scripts and a scenery object's triggers are
+  not shown yet.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's
   vehicle, the vehicles placed in the world, the 60 nearest vehicles of the AI traffic and the
   60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to
@@ -153,7 +162,7 @@ In order, one change each (see #500):
    and framing already exist in the `omsi-devtools-proto` crate. Only a tool window in the
    launcher needs it; the tools drawn in the game do not.
 2. Variable viewer with editing (done: the inspector and "Changing a variable" above), then
-   the macro/toggle status bar.
+   the macro/toggle status bar (the triggers: the Events page above; macros not yet).
 3. Physics view (done: the Physics page above) and editor, save to `.bus` with a backup of
    the original.
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading

@@ -4,7 +4,55 @@ use super::weather::relative_humidity;
 use super::VehicleInstance;
 use std::path::Path;
 
+/// A trigger asked of a vehicle, as a trace of them keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TriggerAsked {
+    /// The trigger's name as it was asked for.
+    pub name: String,
+    /// The vehicle's scripts have a `{trigger:...}` block of that name, and it ran.
+    pub ran: bool,
+}
+
+/// The most triggers a trace keeps until it is taken (a trace nobody takes stays small).
+pub const TRIGGER_TRACE_MOST: usize = 256;
+
 impl VehicleInstance {
+    /// Keep a trace of the triggers asked of this vehicle from now on (`on`), or keep none
+    /// and drop what was kept. The trace is a list beside the simulation: the scripts and
+    /// the physics never read it, so a vehicle runs the same with it and without.
+    pub fn trace_triggers(&mut self, on: bool) {
+        match (on, self.trigger_trace.is_some()) {
+            (true, false) => self.trigger_trace = Some(Vec::new()),
+            (false, true) => self.trigger_trace = None,
+            _ => {}
+        }
+    }
+
+    /// Whether a trace of the triggers is kept.
+    pub fn traces_triggers(&self) -> bool {
+        self.trigger_trace.is_some()
+    }
+
+    /// The triggers asked since the trace was last taken, in order; the trace starts empty
+    /// again. Empty when none is kept.
+    pub fn take_trigger_trace(&mut self) -> Vec<TriggerAsked> {
+        self.trigger_trace
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    fn trace_trigger(&mut self, name: &str, ran: bool) {
+        if let Some(trace) = self.trigger_trace.as_mut() {
+            if trace.len() < TRIGGER_TRACE_MOST {
+                trace.push(TriggerAsked {
+                    name: name.to_string(),
+                    ran,
+                });
+            }
+        }
+    }
+
     /// Prepare the text textures with fonts from `lib`.
     pub fn init_text_textures(
         &mut self,
@@ -143,6 +191,7 @@ impl VehicleInstance {
         let mut fired = self
             .vm
             .run_trigger(&p, name, &mut self.state, &mut self.host);
+        self.trace_trigger(name, fired);
         // Several Volvo Wright door scripts expose the actual force-close operation as
         // `bus_dooraft1_external_CL`, while the dashboard `bus_dooraftclose` trigger only
         // sounds the button when its handbrake guard rejects the request.  Use that explicit
@@ -163,12 +212,14 @@ impl VehicleInstance {
                 || self.var("door_3").is_some_and(|door| door > 0.05))
             && p.trigger("bus_dooraft1_external_CL").is_some()
         {
-            fired |= self.vm.run_trigger(
+            let ran = self.vm.run_trigger(
                 &p,
                 "bus_dooraft1_external_CL",
                 &mut self.state,
                 &mut self.host,
             );
+            self.trace_trigger("bus_dooraft1_external_CL", ran);
+            fired |= ran;
         }
         fired
     }
@@ -324,10 +375,11 @@ impl VehicleInstance {
     pub fn trigger_value(&mut self, name: &str) -> Option<f32> {
         let p = self.ty.program.clone();
         self.vm.stacks = Default::default();
-        if !self
+        let ran = self
             .vm
-            .run_trigger(&p, name, &mut self.state, &mut self.host)
-        {
+            .run_trigger(&p, name, &mut self.state, &mut self.host);
+        self.trace_trigger(name, ran);
+        if !ran {
             return None;
         }
         Some(self.vm.stacks.st[0])
