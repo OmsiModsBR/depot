@@ -23,7 +23,7 @@ Releases are published manually after review; see [docs/VERSIONING.md](docs/VERS
 
 ### Privacy
 
-- **Removed.** The Steam integration: the game no longer connects to the Steam client, so it no longer shows its status (Rich Presence) there, and the Steam library (`steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`) is no longer shipped beside the program. Nothing else changes for the player; the game starts without any extra library. The libraries' origin and redistribution terms were never documented, and this removes that gap. Decided in #732 by the four team members. Checked by a build and the tests; not yet run in the game on every platform. (#732)
+- **Removed.** The Steam integration: the game no longer connects to the Steam client, so Steam no longer shows the session as playing, no longer counts it as OMSI 2 playtime and the Steam overlay is no longer available in the game. The Steam library (`steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`) is no longer shipped, and the game no longer needs it beside the program. Nothing else changes for the player. The libraries' origin and redistribution terms were never documented, and this removes that gap. Decided in #732 by the four team members; record in [docs/removed/STEAM_REMOVED.md](docs/removed/STEAM_REMOVED.md). Checked by a Linux x64 build and the tests; not yet run in the game on Windows, Linux and macOS. (#1011)
 
 ### Settings
 

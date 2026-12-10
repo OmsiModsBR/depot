@@ -68,9 +68,9 @@ jobs:
           persist-credentials: false
       - name: No committed third-party binaries
         run: |
-          # nothing but source and assets may ship as a binary library in the repository
-          if git ls-files | grep -Ei '\.(dll|so|dylib)$'; then
-            echo "A committed binary library needs its origin, licence and hash recorded first" >&2
+          # nothing but source and assets may ship as a binary in the repository
+          if git ls-files | grep -Ei '\.(dll|so(\.[0-9]+)*|dylib|exe)$'; then
+            echo "A committed binary needs its origin, licence and hash recorded in docs/DEPENDENCY-PROVENANCE.md first; an approved one also needs this step changed" >&2
             exit 1
           fi
 
