@@ -30,7 +30,7 @@ mod line;
 mod sessions;
 mod writer;
 
-pub use export::{export_redacted, Exported, EXPORTS_DIR, EXPORT_SUFFIX};
+pub use export::{export_redacted, redact_line, Exported, EXPORTS_DIR, EXPORT_SUFFIX};
 pub use line::TRUNCATED_LINE;
 pub use sessions::{prune, records_in, start_in, RECORD_EXTENSION, RECORD_PREFIX, SESSIONS_KEPT};
 pub use writer::{RunRecord, RECORD_CAP_BYTES};

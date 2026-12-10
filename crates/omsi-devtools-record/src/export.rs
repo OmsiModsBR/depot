@@ -1,7 +1,7 @@
-//! A copy of a record to hand to someone else: every line goes through a redaction that
-//! takes the computer's private names out of it (the user's folder, the account's and the
-//! computer's names, the game's folder), and the copy goes to a folder of its own, so that
-//! the records kept are never touched.
+//! A copy of a record to hand to someone else: every text of every line goes through a
+//! redaction that takes the computer's private names out of it (the user's folder, the
+//! account's and the computer's names, the game's folder), and the copy goes to a folder of
+//! its own, so that the records kept are never touched.
 
 use std::borrow::Cow;
 use std::io::{BufRead, BufWriter, Write};
@@ -19,17 +19,25 @@ pub struct Exported {
     pub path: PathBuf,
     /// How many lines the redaction changed.
     pub changed_lines: u64,
+    /// How many lines were left out: no JSON, or not UTF-8 (a line may then hold anything).
+    pub left_out_lines: u64,
+    /// How many lines of the copy still hold a private name where the redaction does not
+    /// look for one (a script's text, say): the copy wants a look before it is sent.
+    pub suspect_lines: u64,
 }
 
-/// Copy the record `record` into the folder `out_dir` (made when it is not there), each
-/// line as `redact` gives it back. A line the redaction would leave as no JSON is written
-/// as JSON again with each of its texts redacted; a line that was no JSON is left out (it
-/// may hold anything). The copy is written beside its final name and renamed when whole, so
-/// that a copy cut short never stands under that name.
+/// Copy the record `record` into the folder `out_dir` (made when it is not there). Each
+/// line that is JSON is copied with every text in it, keys included, as `redact` gives it
+/// back, decoded first (a path after an escape such as `\n` is a path like any other) and
+/// encoded again; the rest of the line stays as it was, in its order. A line that is no
+/// JSON is left out. `still_private` says whether a line of the copy still holds a private
+/// name. The copy is written beside its final name and renamed when whole, so that a copy
+/// cut short never stands under that name.
 pub fn export_redacted(
     record: &Path,
     out_dir: &Path,
     redact: impl Fn(&str) -> Cow<'_, str>,
+    still_private: impl Fn(&str) -> bool,
 ) -> std::io::Result<Exported> {
     let stem = record
         .file_stem()
@@ -38,25 +46,38 @@ pub fn export_redacted(
     std::fs::create_dir_all(out_dir)?;
     let path = out_dir.join(format!("{stem}{EXPORT_SUFFIX}.jsonl"));
     let partial = out_dir.join(format!("{stem}{EXPORT_SUFFIX}.jsonl.part"));
-    let input = std::io::BufReader::new(std::fs::File::open(record)?);
+    let mut input = std::io::BufReader::new(std::fs::File::open(record)?);
     let mut out = BufWriter::new(std::fs::File::create(&partial)?);
-    let mut changed_lines = 0;
+    let mut done = Exported {
+        path: path.clone(),
+        changed_lines: 0,
+        left_out_lines: 0,
+        suspect_lines: 0,
+    };
     let written = (|| {
-        for line in input.lines() {
-            let line = line?;
-            if serde_json::from_str::<serde_json::Value>(&line).is_err() {
+        let mut raw = Vec::new();
+        loop {
+            raw.clear();
+            if input.read_until(b'\n', &mut raw)? == 0 {
+                break;
+            }
+            let Ok(line) = std::str::from_utf8(&raw) else {
+                done.left_out_lines += 1;
+                continue;
+            };
+            let line = line.trim_end_matches(['\n', '\r']);
+            if line.trim().is_empty() {
                 continue;
             }
-            let clean = redact(&line);
-            let clean = if serde_json::from_str::<serde_json::Value>(&clean).is_ok() {
-                clean.into_owned()
-            } else {
-                let mut v: serde_json::Value = serde_json::from_str(&line)?;
-                redact_value(&mut v, &redact);
-                v.to_string()
+            let Some(clean) = redact_line(line, &redact) else {
+                done.left_out_lines += 1;
+                continue;
             };
             if clean != line {
-                changed_lines += 1;
+                done.changed_lines += 1;
+            }
+            if still_private(&clean) {
+                done.suspect_lines += 1;
             }
             out.write_all(clean.as_bytes())?;
             out.write_all(b"\n")?;
@@ -69,28 +90,39 @@ pub fn export_redacted(
     }
     drop(out);
     std::fs::rename(&partial, &path)?;
-    Ok(Exported {
-        path,
-        changed_lines,
-    })
+    Ok(done)
 }
 
-/// Every text of `v`, its keys included, through `redact`.
-fn redact_value(v: &mut serde_json::Value, redact: &impl Fn(&str) -> Cow<'_, str>) {
-    match v {
-        serde_json::Value::String(s) => *s = redact(s).into_owned(),
-        serde_json::Value::Array(items) => {
-            for item in items {
-                redact_value(item, redact);
-            }
+/// The JSON line `line` with each of its texts (keys too) decoded, passed through `redact`
+/// and encoded again, everything between them as it was; none when it is no JSON.
+pub fn redact_line(line: &str, redact: &impl Fn(&str) -> Cow<'_, str>) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(line).ok()?;
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'"' {
+            i += 1;
+            continue;
         }
-        serde_json::Value::Object(map) => {
-            let old = std::mem::take(map);
-            for (k, mut item) in old {
-                redact_value(&mut item, redact);
-                map.insert(redact(&k).into_owned(), item);
-            }
+        // (the line is JSON: a quote outside a text starts one, which ends at the next
+        // quote that no backslash escapes)
+        let start = i;
+        i += 1;
+        while bytes[i] != b'"' {
+            i += if bytes[i] == b'\\' { 2 } else { 1 };
         }
-        _ => {}
+        i += 1;
+        let literal = &line[start..i];
+        let text: String = serde_json::from_str(literal).ok()?;
+        let clean = redact(&text);
+        if clean != text {
+            out.push_str(&line[copied..start]);
+            out.push_str(&serde_json::to_string(clean.as_ref()).ok()?);
+            copied = i;
+        }
     }
+    out.push_str(&line[copied..]);
+    Some(out)
 }

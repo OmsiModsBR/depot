@@ -265,9 +265,17 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
   to the records (`run-<date>-<time>-shared.jsonl`), each line with the computer's private
   names replaced as in the logs: the user's folder by `USER_FOLDER`, the account's and the
   computer's names (where they are a piece of a path) by `USER_NAME` and `COMPUTER_NAME`,
-  and the OMSI 2 folder by `GAME_FOLDER`; the rest of a path stays. Lines that are not JSON
-  are left out. The record itself is not changed, and the copies are not counted among the
+  and the OMSI 2 folder by `GAME_FOLDER`; the rest of a path stays. Each text of a line
+  (keys too) is redacted as it reads, decoded, so a path after a `\n` or `\t` in a text is
+  found like any other; the line keeps its order. Lines that are not JSON or not UTF-8 are
+  left out. The record itself is not changed, and the copies are not counted among the
   5 records kept. Buttons open the records' and the copies' folders.
+
+  What it does not catch: the account's and the computer's names are replaced only where
+  they are a piece of a path, so a text a script wrote ("made by <name>") is copied as it
+  is; the tab says so, and after a copy it counts the lines that still hold either name, in
+  any letter case, to look through. Names written percent-encoded (`%C3%A9`) or in another
+  Unicode normal form than the system's are not recognised either.
 
 | Line | Fields | Meaning |
 |---|---|---|

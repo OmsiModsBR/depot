@@ -10,13 +10,18 @@ fn dir(name: &str) -> std::path::PathBuf {
     d
 }
 
-/// The made-up user's folder, as a test's redaction replaces it.
+/// The made-up user's folder, as a test's redaction replaces it (in a decoded text, whose
+/// backslashes are single).
 fn redact(text: &str) -> Cow<'_, str> {
     if text.contains("zq7fake") {
-        Cow::Owned(text.replace(r"C:\\Users\\zq7fake", "USER_FOLDER"))
+        Cow::Owned(text.replace(r"C:\Users\zq7fake", "USER_FOLDER"))
     } else {
         Cow::Borrowed(text)
     }
+}
+
+fn nothing_left(_: &str) -> bool {
+    false
 }
 
 #[test]
@@ -31,12 +36,12 @@ fn a_copy_is_redacted_line_by_line_and_the_record_stays() {
     );
     std::fs::write(&record, text).unwrap();
     let out = d.join("record-exports");
-    let done = export_redacted(&record, &out, redact).unwrap();
+    let done = export_redacted(&record, &out, redact, nothing_left).unwrap();
     assert_eq!(
         done.path,
         out.join(format!("run-20261122-101500{EXPORT_SUFFIX}.jsonl"))
     );
-    assert_eq!(done.changed_lines, 1);
+    assert_eq!((done.changed_lines, done.left_out_lines), (1, 1));
     let copy = std::fs::read_to_string(&done.path).unwrap();
     assert!(!copy.contains("zq7fake"), "{copy}");
     let lines: Vec<serde_json::Value> = copy
@@ -52,28 +57,43 @@ fn a_copy_is_redacted_line_by_line_and_the_record_stays() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
-/// A redaction that would leave a line no JSON: the line is written again from its JSON,
-/// each text redacted.
+/// Each text is redacted as it reads, decoded: a path after an escape is found, an escape
+/// is never taken for a separator, and keys are texts too.
 #[test]
-fn a_line_the_redaction_breaks_is_redacted_text_by_text() {
-    let d = dir("broken");
+fn texts_are_redacted_decoded_and_encoded_again() {
+    let d = dir("decoded");
     let record = d.join("run-1.jsonl");
-    std::fs::write(&record, "{\"t\":\"obj\",\"frame\":1,\"name\":\"secret\"}\n").unwrap();
-    // (as text the name and a quote after it go; as one text, only the name)
-    fn breaking(text: &str) -> Cow<'_, str> {
-        Cow::Owned(text.replace("secret\"", "X").replace("secret", "X"))
-    }
-    let done = export_redacted(&record, &d.join("out"), breaking).unwrap();
+    std::fs::write(
+        &record,
+        concat!(
+            "{\"t\":\"snap\",\"vars\":{\"m\":\"err:\\nC:\\\\Users\\\\zq7fake\\\\a.txt\",",
+            "\"C:\\\\Users\\\\zq7fake\\\\k\":1,\"n\":\"hello\\nbye\"}}\n",
+        )
+        .as_bytes()
+        .iter()
+        .copied()
+        .chain([b'{', 0xff, b'}', b'\n'])
+        .collect::<Vec<u8>>(),
+    )
+    .unwrap();
+    let suspect = |line: &str| line.contains("hello");
+    let done = export_redacted(&record, &d.join("out"), redact, suspect).unwrap();
     let copy = std::fs::read_to_string(&done.path).unwrap();
-    let v: serde_json::Value = serde_json::from_str(copy.trim()).unwrap();
-    assert_eq!(v["name"], "X");
-    assert_eq!(v["t"], "obj");
+    assert!(!copy.contains("zq7fake"), "{copy}");
+    let v: serde_json::Value = serde_json::from_str(copy.lines().next().unwrap()).unwrap();
+    assert_eq!(v["vars"]["m"], "err:\nUSER_FOLDER\\a.txt");
+    assert_eq!(v["vars"]["USER_FOLDER\\k"], 1);
+    assert_eq!(v["vars"]["n"], "hello\nbye");
+    // (the order of the line stays: `t` first)
+    assert!(copy.starts_with("{\"t\":\"snap\""));
+    // a line that is not UTF-8 is left out; a line still holding a name is counted
+    assert_eq!((done.left_out_lines, done.suspect_lines), (1, 1));
     std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
 fn a_record_that_is_not_there_is_an_error() {
     let d = dir("missing");
-    assert!(export_redacted(&d.join("run-none.jsonl"), &d.join("out"), redact).is_err());
+    assert!(export_redacted(&d.join("run-none.jsonl"), &d.join("out"), redact, nothing_left).is_err());
     std::fs::remove_dir_all(&d).unwrap();
 }

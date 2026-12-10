@@ -1,6 +1,7 @@
 //! What the Developer tab of the Diagnostics page keeps between frames: the run records the
 //! game wrote in developer mode, and a copy being made to hand to someone else.
 
+use omsi_devtools_record::Exported;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
@@ -41,9 +42,9 @@ impl RecordFile {
     }
 }
 
-/// What became of the last copy asked for: its file and how many lines the redaction
-/// changed, or why there is none.
-pub type ExportOutcome = Result<(PathBuf, u64), String>;
+/// What became of the last copy asked for: its file, how many lines the redaction changed
+/// and how many still hold a private name, or why there is none.
+pub type ExportOutcome = Result<Exported, String>;
 
 /// The Developer tab's state.
 #[derive(Default)]
