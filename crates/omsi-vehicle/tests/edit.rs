@@ -233,3 +233,56 @@ fn numbers_no_vehicle_has_are_refused_for_every_key() {
         Err("mass: out of range (0.01 to 1000)".into())
     );
 }
+
+/// Two mirrors of the three kinds, numbered together, and a driver's camera between them.
+const CAMERAS: &str = "[add_camera_reflexion]\r\n-1.2\r\n5.5\r\n2\r\n0\r\n30\r\n201\r\n-2\r\n\r\n\
+    [add_camera_driver]\r\n-0.6\r\n5\r\n1.9\r\n0\r\n60\r\n0\r\n-10\r\n\r\n\
+    [add_camera_reflexion_2]\r\n1.2\r\n5.5\r\n2\r\n0\r\n30\r\n159\r\n-2\r\n0.2\r\n";
+
+#[test]
+fn a_camera_s_values_are_keys_of_their_own() {
+    let def = loaded(CAMERAS);
+    let mirrors = camera_keys(&def, CameraList::Mirror);
+    // (seven a camera, and the one more of the second)
+    assert_eq!(mirrors.len(), 7 + 8);
+    assert_eq!(camera_keys(&def, CameraList::Driver).len(), 7);
+    assert!(camera_keys(&def, CameraList::Pax).is_empty());
+    let fov = FileKey::Camera(CameraList::Mirror, 1, CameraValue::Fov);
+    assert_eq!(fov.get(&def), Some(vec![30.0]));
+    assert_eq!(fov.name(), "camera_reflexion 2 fov");
+    assert_eq!(FileKey::parse("CAMERA_REFLEXION 2 FOV"), Some(fov));
+    assert!(!fov.is_physics());
+    let extra = FileKey::Camera(CameraList::Mirror, 0, CameraValue::Extra);
+    assert_eq!(extra.get(&def), None);
+    let mut changed = def.clone();
+    assert!(extra.set(&mut changed, &[1.0]).is_err());
+    assert!(fov.set(&mut changed, &[180.0]).is_err());
+    assert!(fov.set(&mut changed, &[0.0]).is_err());
+    assert_eq!(changed, def);
+    fov.set(&mut changed, &[35.0]).unwrap();
+    assert_eq!(changed.cameras_reflexion[1].fov, 35.0);
+}
+
+#[test]
+fn a_camera_s_value_is_written_on_its_own_line() {
+    let def = loaded(CAMERAS);
+    let changes = vec![
+        (
+            FileKey::Camera(CameraList::Mirror, 1, CameraValue::Yaw),
+            vec![157.5],
+        ),
+        (
+            FileKey::Camera(CameraList::Mirror, 1, CameraValue::Extra),
+            vec![0.25],
+        ),
+        (
+            FileKey::Camera(CameraList::Driver, 0, CameraValue::Pitch),
+            vec![-12.0],
+        ),
+    ];
+    let out = rewrite(Path::new("bus.bus"), CAMERAS.as_bytes(), &def, &changes).unwrap();
+    let want = CAMERAS
+        .replace("159\r\n-2\r\n0.2", "157.5\r\n-2\r\n0.25")
+        .replace("0\r\n-10\r\n", "0\r\n-12\r\n");
+    assert_eq!(String::from_utf8(out).unwrap(), want);
+}

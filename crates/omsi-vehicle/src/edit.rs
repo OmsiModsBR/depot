@@ -79,6 +79,136 @@ impl AxleValue {
     }
 }
 
+/// A list of cameras of the file: the driver's (`[add_camera_driver]`), the passengers'
+/// (`[add_camera_pax]`) or the mirrors' (`[add_camera_reflexion]`, `_2` and `_static`,
+/// numbered together in the file's order, as the game numbers them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CameraList {
+    Driver,
+    Pax,
+    Mirror,
+}
+
+impl CameraList {
+    pub const ALL: [CameraList; 3] = [CameraList::Driver, CameraList::Pax, CameraList::Mirror];
+
+    /// The list's word in a key's text.
+    pub fn word(self) -> &'static str {
+        match self {
+            CameraList::Driver => "camera_driver",
+            CameraList::Pax => "camera_pax",
+            CameraList::Mirror => "camera_reflexion",
+        }
+    }
+
+    /// The keywords of the blocks that add a camera to the list.
+    fn keywords(self) -> &'static [&'static str] {
+        match self {
+            CameraList::Driver => &["add_camera_driver"],
+            CameraList::Pax => &["add_camera_pax"],
+            CameraList::Mirror => &[
+                "add_camera_reflexion",
+                "add_camera_reflexion_2",
+                "add_camera_reflexion_static",
+            ],
+        }
+    }
+
+    /// The list's cameras in `def`.
+    pub fn of(self, def: &Vehicle) -> &[crate::Camera] {
+        match self {
+            CameraList::Driver => &def.cameras_driver,
+            CameraList::Pax => &def.cameras_pax,
+            CameraList::Mirror => &def.cameras_reflexion,
+        }
+    }
+
+    fn of_mut(self, def: &mut Vehicle) -> &mut Vec<crate::Camera> {
+        match self {
+            CameraList::Driver => &mut def.cameras_driver,
+            CameraList::Pax => &mut def.cameras_pax,
+            CameraList::Mirror => &mut def.cameras_reflexion,
+        }
+    }
+}
+
+/// A value of a camera's block, in the block's order: the place (x right, y forward, z up,
+/// m), the distance from it (m), the field of view, the heading and the pitch (degrees), and
+/// the one more value of an `[add_camera_reflexion_2]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CameraValue {
+    X,
+    Y,
+    Z,
+    Distance,
+    Fov,
+    Yaw,
+    Pitch,
+    Extra,
+}
+
+impl CameraValue {
+    pub const ALL: [CameraValue; 8] = [
+        CameraValue::X,
+        CameraValue::Y,
+        CameraValue::Z,
+        CameraValue::Distance,
+        CameraValue::Fov,
+        CameraValue::Yaw,
+        CameraValue::Pitch,
+        CameraValue::Extra,
+    ];
+
+    /// The value's word in a key's text, and the page's label of it.
+    pub fn word(self) -> &'static str {
+        match self {
+            CameraValue::X => "x",
+            CameraValue::Y => "y",
+            CameraValue::Z => "z",
+            CameraValue::Distance => "distance",
+            CameraValue::Fov => "fov",
+            CameraValue::Yaw => "yaw",
+            CameraValue::Pitch => "pitch",
+            CameraValue::Extra => "extra",
+        }
+    }
+
+    /// Its line in the block, from the keyword's next line.
+    fn place(self) -> usize {
+        CameraValue::ALL
+            .iter()
+            .position(|v| *v == self)
+            .unwrap_or(0)
+    }
+
+    /// Its number in `c`; none for the one more value of a block that has none.
+    fn get(self, c: &crate::Camera) -> Option<f32> {
+        Some(match self {
+            CameraValue::X => c.pos[0],
+            CameraValue::Y => c.pos[1],
+            CameraValue::Z => c.pos[2],
+            CameraValue::Distance => c.dist,
+            CameraValue::Fov => c.fov,
+            CameraValue::Yaw => c.yaw,
+            CameraValue::Pitch => c.pitch,
+            CameraValue::Extra => return c.extra,
+        })
+    }
+
+    fn slot(self, c: &mut crate::Camera) -> Option<&mut f32> {
+        Some(match self {
+            CameraValue::X => &mut c.pos[0],
+            CameraValue::Y => &mut c.pos[1],
+            CameraValue::Z => &mut c.pos[2],
+            CameraValue::Distance => &mut c.dist,
+            CameraValue::Fov => &mut c.fov,
+            CameraValue::Yaw => &mut c.yaw,
+            CameraValue::Pitch => &mut c.pitch,
+            CameraValue::Extra => return c.extra.as_mut(),
+        })
+    }
+}
+
 /// A value of the file: a block's lines, every one a number. Its text (`name`, `parse`) is
 /// the block's keyword, and for an axle its number (from 1) and the value's word: `mass`,
 /// `cog`, `newachse 2 achse_feder`.
@@ -102,6 +232,8 @@ pub enum FileKey {
     InvMinTurnRadius,
     /// A value of the axle at that place (from 0) of the file's `[newachse]` blocks.
     Axle(usize, AxleValue),
+    /// A value of the camera at that place (from 0) of a list of the file's cameras.
+    Camera(CameraList, usize, CameraValue),
 }
 
 /// The keys of the file's physics, in the order the file's blocks are written.
@@ -132,13 +264,20 @@ impl FileKey {
             FileKey::RotPntLong => "rot_pnt_long",
             FileKey::InvMinTurnRadius => "inv_min_turnradius",
             FileKey::Axle(..) => "newachse",
+            FileKey::Camera(list, ..) => list.keywords()[0],
         }
+    }
+
+    /// The key changes the vehicle's body: its physics are made again when it does.
+    pub fn is_physics(self) -> bool {
+        !matches!(self, FileKey::Camera(..))
     }
 
     /// The key as text: the keyword, and an axle's number and word.
     pub fn name(self) -> String {
         match self {
             FileKey::Axle(i, v) => format!("newachse {} {}", i + 1, v.word()),
+            FileKey::Camera(list, i, v) => format!("{} {} {}", list.word(), i + 1, v.word()),
             k => k.keyword().to_string(),
         }
     }
@@ -156,6 +295,15 @@ impl FileKey {
             }
             let v = AxleValue::ALL.into_iter().find(|v| v.word() == word)?;
             return Some(FileKey::Axle(n - 1, v));
+        }
+        if let Some(list) = CameraList::ALL.into_iter().find(|l| l.word() == first) {
+            let n: usize = words.next()?.parse().ok()?;
+            let word = words.next()?;
+            if words.next().is_some() || n == 0 {
+                return None;
+            }
+            let v = CameraValue::ALL.into_iter().find(|v| v.word() == word)?;
+            return Some(FileKey::Camera(list, n - 1, v));
         }
         if words.next().is_some() {
             return None;
@@ -197,6 +345,7 @@ impl FileKey {
             FileKey::RotPntLong => vec![def.rot_pnt_long],
             FileKey::InvMinTurnRadius => vec![def.inv_min_turn_radius],
             FileKey::Axle(i, v) => vec![v.get(def.axles.get(i)?)],
+            FileKey::Camera(list, i, v) => vec![v.get(list.of(def).get(i)?)?],
         })
     }
 
@@ -221,6 +370,10 @@ impl FileKey {
                 AxleValue::WheelDiameter => (0.05, 10.0),
                 AxleValue::Spring | AxleValue::MaxForce | AxleValue::Damper => (0.0, 1.0e9),
             },
+            // (a field of view a picture can be drawn with; angles in degrees, a few turns)
+            FileKey::Camera(_, _, CameraValue::Fov) => (0.1, 179.9),
+            FileKey::Camera(_, _, CameraValue::Yaw | CameraValue::Pitch) => (-1080.0, 1080.0),
+            FileKey::Camera(..) => (-100.0, 100.0),
         }
     }
 
@@ -272,6 +425,11 @@ impl FileKey {
                     *v.slot(a) = values[0];
                 }
             }
+            FileKey::Camera(list, i, v) => {
+                if let Some(slot) = list.of_mut(def).get_mut(i).and_then(|c| v.slot(c)) {
+                    *slot = values[0];
+                }
+            }
         }
         Ok(())
     }
@@ -283,6 +441,29 @@ pub fn physics_keys(def: &Vehicle) -> Vec<FileKey> {
     let mut keys: Vec<FileKey> = BODY.into_iter().filter(|k| k.get(def).is_some()).collect();
     for i in 0..def.axles.len() {
         keys.extend(AxleValue::ALL.into_iter().map(|v| FileKey::Axle(i, v)));
+    }
+    keys
+}
+
+/// The values of `def`'s cameras of `list`, camera by camera in the file's order.
+pub fn camera_keys(def: &Vehicle, list: CameraList) -> Vec<FileKey> {
+    let mut keys = Vec::new();
+    for (i, c) in list.of(def).iter().enumerate() {
+        keys.extend(
+            CameraValue::ALL
+                .into_iter()
+                .filter(|v| v.get(c).is_some())
+                .map(|v| FileKey::Camera(list, i, v)),
+        );
+    }
+    keys
+}
+
+/// Every value of `def`'s file the developer mode changes: the physics', then the cameras'.
+pub fn file_keys(def: &Vehicle) -> Vec<FileKey> {
+    let mut keys = physics_keys(def);
+    for list in CameraList::ALL {
+        keys.extend(camera_keys(def, list));
     }
     keys
 }
@@ -404,9 +585,17 @@ fn lines_of(file: &CfgFile, key: FileKey) -> Option<Vec<usize>> {
     let mut r: CfgReader = file.reader().disabled_blocks();
     let mut found = None;
     let mut axle = 0usize;
+    let mut camera = 0usize;
     while let Some(k) = r.next_keyword() {
         let at = r.pos();
         match key {
+            FileKey::Camera(list, i, v) if list.keywords().contains(&k.as_str()) => {
+                if camera == i {
+                    found = Some(vec![at + v.place()]);
+                }
+                camera += 1;
+            }
+            FileKey::Camera(..) => {}
             FileKey::Axle(i, v) if k == "newachse" => {
                 if axle == i {
                     found = axle_line(file, at, v).map(|l| vec![l]);

@@ -2,12 +2,14 @@
 //! changed and put back at the start of a frame (the commands' one place), and written into
 //! the file when Save is clicked, after a copy of the file is kept.
 
-use super::super::domain::file_values::{changes, file_rows, FileBase, FileBases, FileView};
+use super::super::domain::file_values::{
+    changes, file_rows, FileBase, FileBases, FileSet, FileView,
+};
 use super::super::domain::inspect::Target;
 use super::super::interface::output::{
     backup_stamp, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
 };
-use omsi_vehicle::edit::{keys_in_file, physics_keys, rewrite, FileKey};
+use omsi_vehicle::edit::{file_keys, keys_in_file, physics_keys, rewrite, FileKey};
 use omsi_vehicle::Vehicle;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,13 +62,18 @@ fn store_of(dir: &Path) -> Option<PathBuf> {
     Some(vehicle_backups_dir()?.join(dir.file_name()?))
 }
 
-/// The Physics page's file values of a vehicle of definition `def`; `base` is the file as
-/// it is on the disk, once a value was changed; `given`, the keys the file gives a line of
-/// their own, when known (`omsi_vehicle::edit::keys_in_file`).
-pub fn file_view(def: &Vehicle, base: Option<&FileBase>, given: Option<&[FileKey]>) -> FileView {
-    let keys = physics_keys(def);
-    let rows = file_rows(def, base, &keys, given);
-    let changed = base.map_or(0, |b| changes(def, b, &keys).len());
+/// The file values of `set` of a vehicle of definition `def`; `base` is the file as it is
+/// on the disk, once a value was changed; `given`, the keys the file gives a line of their
+/// own, when known (`omsi_vehicle::edit::keys_in_file`). The count of changed values is
+/// the whole file's, as a save writes them all.
+pub fn file_view(
+    def: &Vehicle,
+    base: Option<&FileBase>,
+    given: Option<&[FileKey]>,
+    set: FileSet,
+) -> FileView {
+    let rows = file_rows(def, base, &set.keys(def), given);
+    let changed = base.map_or(0, |b| changes(def, b, &file_keys(def)).len());
     FileView::Rows {
         file: short_name(&def.path),
         rows,
@@ -112,23 +119,25 @@ pub fn set_file_value(
     let before = (*v.ty.def).clone();
     let mut def = before.clone();
     key.set(&mut def, values)?;
-    put_in_use(v, def, true)?;
+    put_in_use(v, def, key.is_physics())?;
     bases.keep(&before.path, &before);
     Ok(())
 }
 
 /// Put the file values of the vehicle `v` back as its file gives them (`bases`), its bodies
-/// made again.
+/// made again when a value of its physics was changed.
 pub fn revert_file_values(
     v: &mut omsi_sim::VehicleInstance,
     bases: &FileBases,
 ) -> Result<(), String> {
     let base = bases.of(&v.ty.def.path).ok_or("no value is changed")?;
     let now: &Vehicle = &v.ty.def;
-    if changes(now, base, &physics_keys(now)).is_empty() {
+    if changes(now, base, &file_keys(now)).is_empty() {
         return Err("no value is changed".into());
     }
-    put_in_use(v, base.def.clone(), true)
+    // (a body whose physics values were not changed is not made again)
+    let physics = !changes(now, base, &physics_keys(now)).is_empty();
+    put_in_use(v, base.def.clone(), physics)
 }
 
 /// Write into the file of `def` the values it has other numbers for than the file (`base`),
@@ -144,7 +153,7 @@ pub fn write_file(
     if base.path != def.path {
         return Err("no value is changed".into());
     }
-    let changed = changes(def, base, &physics_keys(def));
+    let changed = changes(def, base, &file_keys(def));
     if changed.is_empty() {
         return Err("no value is changed".into());
     }
@@ -173,6 +182,7 @@ impl App {
         target: Target,
         bases: &FileBases,
         given: &mut Option<(PathBuf, Vec<FileKey>)>,
+        set: FileSet,
     ) -> FileView {
         if target != Target::Player {
             return FileView::NotPlayers;
@@ -184,14 +194,15 @@ impl App {
         if given.as_ref().is_none_or(|(path, _)| *path != def.path) {
             // (a file that cannot be read: every value counts as given; a save says why not)
             let keys = CfgFile::read(&def.path)
-                .map(|f| keys_in_file(&f, &physics_keys(def)))
-                .unwrap_or_else(|_| physics_keys(def));
+                .map(|f| keys_in_file(&f, &file_keys(def)))
+                .unwrap_or_else(|_| file_keys(def));
             *given = Some((def.path.clone(), keys));
         }
         file_view(
             def,
             bases.of(&def.path),
             given.as_ref().map(|(_, k)| k.as_slice()),
+            set,
         )
     }
 
