@@ -55,8 +55,11 @@ click closes it. The panel has seven pages:
   shows it at the top too.
   Between a variable's name and its value, small and faint, stands where a script last wrote
   it: the script file's name and the line (`cockpit.osc:120`). It counts from the moment the
-  page shows the object: a variable no script wrote since (one only `{init}` sets, or one
-  only the game itself writes) has none. Only the scripts' own stores are counted (`(S.L.x)`,
+  object's trace began (the page showing it, or before that the Events page or a record of
+  the same vehicle): a variable no script wrote since (one only `{init}` sets, or one only
+  the game itself writes) has none. The few scripts the game corrects when it loads them
+  (two line displays' matrix scripts and a door script) can show lines shifted from their
+  files after the place of the correction. Only the scripts' own stores are counted (`(S.L.x)`,
   `(S.$.x)`): when the game writes a variable too (an engine variable, a callback's result, a
   value changed from this panel), the place shown is still the last script line that wrote
   it. After the scripts are reloaded the places start anew. While the Variables or Text page
@@ -90,7 +93,9 @@ click closes it. The panel has seven pages:
   itself), newest first, each with the simulation's time and the frame at whose start the
   game took it. A trigger the vehicle's scripts have no block for is written dim. Under each
   trigger come the macros its block ran, in order, further in the deeper they were called
-  (a macro that a macro called); past 64 a line says how many more there were. The macros
+  (a macro that a macro called); past 64, or when the trace was full, a line says how many
+  more there were. When the trace was full in a frame, nothing is said of that frame's
+  `{frame}` macros (the list would lack some). The macros
   that the vehicle's `{frame}` blocks run are not listed frame after frame: a line says when
   one *started in {frame}* (it ran in this frame and not in the one before; when the page
   opens, every macro the frame runs) and when one *stopped in {frame}*. While the game stands
@@ -236,7 +241,8 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
   still a 1:1 comparison run.
 - Today a record holds the script variables (numbers and strings) and, for a vehicle, the
   triggers that ran as `ev` lines of kind `trigger`, each followed by the macros its block ran
-  as `ev` lines of kind `macro`. The macros the `{frame}` blocks run are not written, `ev`
+  as `ev` lines of kind `macro` (the first 64 of a trigger; the record does not say how many
+  more there were). The macros the `{frame}` blocks run are not written, `ev`
   lines of kind `toggle` and the `phys` part of a snapshot are in the format but not written
   yet.
 - One file per recording, next to `game.log`: `run-<date>-<time>.jsonl` (UTC), for instance

@@ -789,6 +789,27 @@ fn a_traced_vehicle_notes_the_macros_its_scripts_ran() {
     assert_eq!(v.take_frame_macros(), None);
 }
 
+/// When the machine's trace is full, a trigger's macros that could not be kept are counted
+/// as the trigger's, not as the frame's.
+#[test]
+fn a_full_trace_counts_a_trigger_s_lost_macros_as_its_own() {
+    let osc = "{frame}\n(M.L.tick)\n{end}\n{macro:tick}\n1 (S.L.other)\n{end}\n\
+               {trigger:knock}\n(M.L.tick) (M.L.tick) (M.L.tick)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    v.trace_triggers(true);
+    // (nobody takes the frame's macros: the trace fills up)
+    for _ in 0..omsi_script::MACRO_TRACE_MOST + 2 {
+        v.update_scripts_only(0.0);
+    }
+    v.trigger("knock");
+    let trace = v.take_trigger_trace();
+    assert!(trace[0].macros.is_empty());
+    assert_eq!(trace[0].macros_more, 3);
+    let frame = v.take_frame_macros().unwrap();
+    assert_eq!(frame.lost, 2);
+    assert_eq!(frame.names, ["tick"]);
+}
+
 /// A vehicle whose macros are traced computes as one whose are not, frame after frame.
 #[test]
 fn a_vehicle_with_traced_macros_runs_as_one_that_is_not() {
@@ -945,6 +966,24 @@ fn the_inspector_says_where_a_value_was_written() {
     let panel = t.frame(0.0).panel.unwrap();
     assert_eq!(panel.written_at[speed].as_deref(), Some("x.osc:01"));
     assert_eq!(panel.written_at[other], None);
+}
+
+/// A reading of another program (the player sits in a vehicle of another kind) drops the
+/// places of the one before, even with as many variables and the same places.
+#[test]
+fn another_program_drops_the_places_of_the_one_before() {
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
+        String::new()
+    });
+    s.take_writers(|_| Some((0, 3)), |_| None, |_| "old.osc:4".to_string());
+    assert_eq!(s.written_at[0].as_deref(), Some("old.osc:4"));
+    s.take(&reading(2, &names, &[1.0, 2.0], &[], &[]), 2.0, |_| {
+        String::new()
+    });
+    s.take_writers(|_| Some((0, 3)), |_| None, |_| "new.osc:9".to_string());
+    assert_eq!(s.written_at[0].as_deref(), Some("new.osc:9"));
 }
 
 /// A vehicle whose variables' writers are traced computes as one whose are not.

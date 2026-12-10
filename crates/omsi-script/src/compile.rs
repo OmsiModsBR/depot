@@ -722,11 +722,18 @@ impl<'a> Compiler<'a> {
             );
         }
         for (line_no, toks) in lines {
+            // the line the token stands on: a logical line holds more than one when a string
+            // goes on over the next lines (its line breaks are the only ones in it), and
+            // what follows the string's closing quote is on its last line
+            let mut at = line_no;
             for t in toks {
                 // (each instruction's line, for the developer tools to say where a value
                 // was written)
                 if let Some((_, block, _)) = cur.as_mut() {
-                    block.at_line(line_no);
+                    block.at_line(at);
+                }
+                if let Tok::Str(s) = &t {
+                    at += s.matches('\n').count();
                 }
                 match t {
                     Tok::Brace(b) => {

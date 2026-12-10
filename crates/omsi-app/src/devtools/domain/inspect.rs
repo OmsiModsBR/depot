@@ -154,6 +154,8 @@ impl Sample {
             self.names = Arc::new(names);
             self.program = reading.program;
             self.changed_at = vec![-1.0; n];
+            // (a place of another program is no place of this one)
+            self.forget_writers();
             self.values = reading.values.to_vec();
         } else {
             for (i, (old, new)) in self.values.iter_mut().zip(reading.values).enumerate() {
