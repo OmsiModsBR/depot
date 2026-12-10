@@ -18,14 +18,17 @@ pub enum Drawing {
     Lanes,
     /// The way each AI vehicle near the camera is about to drive.
     Paths,
+    /// The boxes the collisions test around the camera.
+    Collision,
 }
 
 impl Drawing {
-    pub const ALL: [Drawing; 4] = [
+    pub const ALL: [Drawing; 5] = [
         Drawing::Forces,
         Drawing::Mass,
         Drawing::Lanes,
         Drawing::Paths,
+        Drawing::Collision,
     ];
 
     /// Its place in [`Drawing::ALL`].
@@ -40,6 +43,7 @@ impl Drawing {
             Drawing::Mass => "Centre of gravity",
             Drawing::Lanes => "Lanes and splines",
             Drawing::Paths => "AI paths",
+            Drawing::Collision => "Collision shapes",
         }
     }
 
@@ -57,6 +61,9 @@ impl Drawing {
             }
             Drawing::Paths => {
                 "The way each AI vehicle near the camera drives next; a red bar where it waits, a line to the vehicle it follows; the chosen one brighter"
+            }
+            Drawing::Collision => {
+                "The boxes the collisions test near the camera: objects white, posts that break off amber, AI vehicles blue, the player's vehicle green"
             }
         }
     }
@@ -123,6 +130,14 @@ pub enum Ink {
     Wait,
     /// From an AI vehicle to the one it follows.
     Lead,
+    /// A box of the scenery's collisions (an object's box or a part of its mesh).
+    Solid,
+    /// A post that breaks off at its foot when a vehicle runs into it.
+    Pole,
+    /// An AI vehicle's box.
+    Vehicle,
+    /// The player's vehicle's box.
+    Own,
 }
 
 /// A line in the world, relative to the sketch's origin (m).
@@ -624,6 +639,47 @@ pub fn sketch_paths(sketch: &mut Sketch, paths: &[AiPath]) {
         if let Some(lead) = p.lead {
             sketch.line(p.at + DVec3::Z, lead + DVec3::Z, Ink::Lead, 1.5);
         }
+        if sketch.is_full() {
+            return;
+        }
+    }
+}
+
+/// What a collision box belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShapeKind {
+    /// The scenery: an object's box, a part of its collision mesh.
+    Solid,
+    /// A post that breaks off (`[crashmode_pole]`).
+    Pole,
+    /// An AI vehicle.
+    Vehicle,
+    /// The player's vehicle.
+    Own,
+}
+
+/// A box the collisions test, as the Collision shapes drawing shows it: upright, its
+/// footprint turned, copied from the collision world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    /// Its footprint's corners, in turn, world.
+    pub corners: [DVec2; 4],
+    /// The heights of its floor and its top, world.
+    pub z0: f64,
+    pub z1: f64,
+    pub kind: ShapeKind,
+}
+
+/// The Collision shapes drawing of `shapes`, nearest first: each its twelve edges.
+pub fn sketch_shapes(sketch: &mut Sketch, shapes: &[Shape]) {
+    for s in shapes {
+        let (ink, width) = match s.kind {
+            ShapeKind::Solid => (Ink::Solid, 1.0),
+            ShapeKind::Pole => (Ink::Pole, 1.5),
+            ShapeKind::Vehicle => (Ink::Vehicle, 1.5),
+            ShapeKind::Own => (Ink::Own, 2.0),
+        };
+        sketch.upright_box(s.corners, s.z0, s.z1, ink, width);
         if sketch.is_full() {
             return;
         }

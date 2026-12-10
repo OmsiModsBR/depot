@@ -2360,6 +2360,39 @@ fn the_tools_draw_over_the_game_s_picture() {
     frame.world =
         Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
     shoot("dev-19-ai-paths", Some(frame));
+    // the collision shapes beside the same road: a shelter and two posts on the pavement,
+    // an AI car ahead and the player's bus box around the camera
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Paths,
+    ));
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Collision,
+    ));
+    use openomsi_game::testing::devtools::{sketch_shapes, Shape, ShapeKind};
+    let upright = |x: f64, y: f64, w: f64, l: f64, z1: f64, kind: ShapeKind| Shape {
+        corners: [
+            glam::DVec2::new(x - w / 2.0, y - l / 2.0),
+            glam::DVec2::new(x + w / 2.0, y - l / 2.0),
+            glam::DVec2::new(x + w / 2.0, y + l / 2.0),
+            glam::DVec2::new(x - w / 2.0, y + l / 2.0),
+        ],
+        z0: 0.0,
+        z1,
+        kind,
+    };
+    let shapes = vec![
+        upright(0.0, -2.0, 2.5, 12.0, 3.1, ShapeKind::Own),
+        upright(1.75, 22.0, 1.8, 4.4, 1.5, ShapeKind::Vehicle),
+        upright(7.0, 30.0, 1.6, 4.0, 2.6, ShapeKind::Solid),
+        upright(5.6, 18.0, 0.15, 0.15, 2.4, ShapeKind::Pole),
+        upright(5.6, 40.0, 0.15, 0.15, 2.4, ShapeKind::Pole),
+    ];
+    let mut sketch = openomsi_game::testing::devtools::Sketch::new(camera.position);
+    sketch_shapes(&mut sketch, &shapes);
+    let mut frame = t.frame(5.2);
+    frame.world =
+        Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
+    shoot("dev-20-collision", Some(frame));
 }
 
 mod drawings {
@@ -2798,5 +2831,49 @@ mod path_drawings {
         );
         assert_eq!(s.lines.len(), 1);
         assert_eq!(s.lines[0].ink, Ink::ChosenPath);
+    }
+}
+
+mod shape_drawings {
+    use glam::{DVec2, DVec3};
+    use omsi_sim::collision::Obb;
+    use openomsi_game::testing::devtools::{shape_of, sketch_shapes, Ink, ShapeKind, Sketch};
+
+    /// A collision box is drawn where the collisions have it: its footprint turned with
+    /// its heading, from its floor to its top.
+    #[test]
+    fn a_collision_box_is_drawn_where_the_collisions_have_it() {
+        // a box 2 m across and 4 m long, 3 m high, its middle 1 m ahead of an object at
+        // (10, 20, 5) turned east
+        let b = Obb::from_box(
+            [2.0, 4.0, 3.0, 0.0, 1.0, 1.5],
+            DVec3::new(10.0, 20.0, 5.0),
+            90.0,
+        );
+        let s = shape_of(&b, ShapeKind::Solid);
+        assert_eq!((s.z0, s.z1), (5.0, 8.0));
+        let centre = s.corners.iter().copied().sum::<DVec2>() / 4.0;
+        assert!(
+            (centre - DVec2::new(11.0, 20.0)).length() < 1e-9,
+            "{centre:?}"
+        );
+        // (turned east, it is long along x)
+        let xs: Vec<f64> = s.corners.iter().map(|c| c.x).collect();
+        let span = xs.iter().cloned().fold(f64::MIN, f64::max)
+            - xs.iter().cloned().fold(f64::MAX, f64::min);
+        assert!((span - 4.0).abs() < 1e-9, "{span}");
+        let mut sk = Sketch::new(DVec3::ZERO);
+        sketch_shapes(
+            &mut sk,
+            &[
+                s,
+                shape_of(&b, ShapeKind::Pole),
+                shape_of(&b, ShapeKind::Vehicle),
+                shape_of(&b, ShapeKind::Own),
+            ],
+        );
+        assert_eq!(sk.lines.len(), 4 * 12);
+        let inks: Vec<Ink> = sk.lines.chunks(12).map(|c| c[0].ink).collect();
+        assert_eq!(inks, [Ink::Solid, Ink::Pole, Ink::Vehicle, Ink::Own]);
     }
 }
