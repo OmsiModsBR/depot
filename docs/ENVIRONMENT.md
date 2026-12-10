@@ -209,6 +209,7 @@ The `OMSI_*` variables the game reads, as declared in `omsi_cfg::flags`. "env.tx
 | `OMSI_NO_PUDDLE_REFLECTIONS` | switch | `omsi-app::settings` |  | Wet roads reflect no scene. |
 | `OMSI_NO_PUDDLE_VEHICLE` | switch | `omsi-render::gpu::debug` |  | Puddles reflect no vehicles. |
 | `OMSI_NO_RENDER_POOL` | switch | `omsi-render::gpu::debug` |  | The draw lists encoded on the frame's own thread, not on a pool. |
+| `OMSI_NO_SKY_MAP` | switch | `omsi-render::gpu::debug` |  | Draw no Enhanced sky occlusion map: the ambient occlusion is the screen's alone (to compare the map's cost and look). |
 | `OMSI_NO_SMOKE` | switch | `omsi-app::settings` |  | No smoke. |
 | `OMSI_NO_SNOWFALL` | switch | `omsi-app::settings` |  | No falling snow. |
 | `OMSI_NO_SPLINE_BATCHING` | switch | `omsi-app::scene` |  | The splines drawn one by one. |
@@ -241,6 +242,8 @@ The `OMSI_*` variables the game reads, as declared in `omsi_cfg::flags`. "env.tx
 | `OMSI_SHADOW_NEAR_EVERY_FRAME` | switch | `omsi-render::gpu::debug` |  | The near shadow map drawn again every frame. |
 | `OMSI_SKIP_OBJECT` | text | `omsi-app::scene` |  | Leave out the scenery objects whose file name contains this text. |
 | `OMSI_SKIP_PIPE` | text | `omsi-render::gpu::debug` |  | The pipelines of these kinds left out (comma-separated numbers), to time what each costs. |
+| `OMSI_SKY_MAP_DUMP` | switch | `omsi-render::gpu::debug` |  | Read the Enhanced sky occlusion map back at each drawing and log what changed since the last one (slow: waits for the GPU). |
+| `OMSI_SKY_MAP_HOLD` | switch | `omsi-render::gpu::debug` |  | Draw the Enhanced sky occlusion map once and keep it until the camera has moved (to tell a map that changes from one drawing to the next from one read wrongly). |
 | `OMSI_SPOT_SELECT` | number | `omsi-app::lights` |  | Switch on this spotlight (as `Spot_Select` would), to check the headlights in a picture. |
 | `OMSI_SURFACE_BIAS` | number | `omsi-render::gpu::debug` |  | The depth bias of surfaces drawn on the ground (default -24). |
 | `OMSI_SURFACE_FLUSH` | number | `omsi-app::scene` |  | How far (m, 0.12 by default) the ground may stand over a flush surface before it is cut away. |
@@ -256,7 +259,7 @@ The `OMSI_*` variables the game reads, as declared in `omsi_cfg::flags`. "env.tx
 | `OMSI_TRACE_VARS` | text | `omsi-app::offscreen` |  | Offscreen: log these variables every half second (`a,b,$c`; `$` reads a string). |
 | `OMSI_TRAFFIC_ALL_GROUPS` | switch | `omsi-app::traffic` |  | The vehicle groups the map keeps to some roads drive everywhere. |
 | `OMSI_TRIGGER_ALL` | switch | `omsi-app::offscreen` |  | Offscreen: fire every trigger of the player's bus and list the ones that change nothing. |
-| `OMSI_VEHICLE_SKY_STRENGTH` | number | `omsi-render::gpu::debug` |  | How strongly a vehicle's inside is darkened by the sky its glass hides (Enhanced; 1 the baked share, 0.5 the default, half its stops; 0 none). |
+| `OMSI_VEHICLE_SKY_STRENGTH` | number | `omsi-render::gpu::debug` |  | How strongly a vehicle's inside is darkened by the sky its glass hides (Enhanced; 1 the baked share, 0.15 the default; 0 none; the glass always darkens by its full share). |
 | `OMSI_WARM_FRAMES` | number | `omsi-app::offscreen` |  | Offscreen: draw this many frames before the picture. |
 | `OMSI_WATCH_VARS` | text | `omsi-app::app_events` |  | Log every change of these variables of the player's bus (`a,b`). |
 | `OMSI_WETNESS` | number | `omsi-app::puddles` |  | How wet the roads are (0 to 1), in place of what the weather made of them. |
@@ -292,4 +295,4 @@ The `OMSI_*` variables the game reads, as declared in `omsi_cfg::flags`. "env.tx
 | Variable | Value | Read by | env.txt | What it does |
 | --- | --- | --- | --- | --- |
 | `OMSI_BUILD` | text | `omsi-app::startup` |  | The commit and date the game was built from, set by `omsi-app`'s `build.rs` for the compiler (read with `env!`, not at run time). |
-| `OMSI_INSTANCE` | text | `omsi-launcher-core::instances` |  | The launcher's id for a game it started (the game's LAN files are named after it). |
+| `OMSI_INSTANCE` | text | `omsi-launcher-core::instances` |  | The launcher's id for a game it started (the game's LAN files and its "window shown" file are named after it). |

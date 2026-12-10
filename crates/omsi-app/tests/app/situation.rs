@@ -479,3 +479,109 @@ fn a_rider_keeps_the_ride_that_is_left() {
     x.task = Task::InBusToExit;
     assert_eq!(SavedRider::from_pax(&x, 0.0).unwrap().seat, None);
 }
+
+/// A situation loaded from the game (the pause menu's "Load the quicksave", the restart
+/// after a lost graphics device) starts the game as the launcher's "continue" does: the
+/// same command line, so the same session comes back. Built by hand it had left the people
+/// out, and a bus saved with passengers came back empty. Here a saved articulated bus with
+/// passengers is read back through both command lines.
+#[test]
+fn a_situation_loaded_from_the_game_starts_as_from_the_launcher() {
+    use omsi_content::situation::{Situation, SituationVehicle};
+    let dir = std::env::temp_dir().join(format!("depot_sit_reload_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let osn = dir.join("quicksave.osn");
+    let turned = |deg: f64| {
+        let h = deg.to_radians() / 2.0;
+        [0.0, h.sin(), 0.0, h.cos(), 0.0, 0.0, 0.0, 0.0, 0.0]
+    };
+    Situation {
+        name: "Quicksave".into(),
+        map: "maps/Berlin/global.cfg".into(),
+        vehicles: vec![
+            SituationVehicle {
+                file: "Vehicles/MAN_NL_NG/MAN_GN92_main.bus".into(),
+                orientation: turned(350.0),
+                is_my_vehicle: true,
+                ..Default::default()
+            },
+            SituationVehicle {
+                file: "Vehicles/MAN_NL_NG/MAN_GN92_trail.bus".into(),
+                orientation: turned(10.0),
+                coupled_with: Some(-1),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    }
+    .save(&osn)
+    .unwrap();
+    let riders = vec![rider(3, Some("Terminal")), rider(12, None)];
+    assert_eq!(save_riders(&osn, &riders), 2);
+
+    // the session the player is in: started by the launcher, with people and traffic
+    let root = dir.join("omsi");
+    let session = Args::parse_from([
+        "depot",
+        "--root",
+        &root.to_string_lossy(),
+        "--driver",
+        "Drivers/Zane.odr",
+        "--traffic",
+        "45",
+        "--passengers",
+        "--monitor-at=-1500,300",
+        "--log-level",
+        "debug",
+    ]);
+    let from_launcher = omsi_launcher_lib::situation_args(&omsi_launcher_lib::SituationStart {
+        root: &root,
+        situation: &osn.to_string_lossy(),
+        driver: Some("Drivers/Zane.odr"),
+        traffic: 45,
+        passengers: true,
+    });
+    let from_game = reload_args(&session, &osn, false);
+    // the launcher's command line, then what only a running game knows
+    assert_eq!(from_game[..from_launcher.len()], from_launcher[..]);
+    assert_eq!(
+        from_game[from_launcher.len()..],
+        ["--monitor-at=-1500,300", "--log-level=debug"]
+    );
+    assert_eq!(
+        reload_args(&session, &osn, true)[from_launcher.len()],
+        "--autostart"
+    );
+
+    // and the game each starts: the same people, traffic, passengers and bend
+    let start = |line: &[String]| {
+        let mut args =
+            Args::try_parse_from(std::iter::once("depot".to_string()).chain(line.iter().cloned()))
+                .unwrap();
+        let file = PathBuf::from(args.situation.clone().unwrap());
+        apply_situation_parsed(&Situation::load(&file).unwrap(), &mut args);
+        args
+    };
+    for args in [start(&from_launcher), start(&from_game)] {
+        assert!(args.passengers);
+        assert_eq!(args.traffic, 45);
+        assert_eq!(args.driver.as_deref(), Some("Drivers/Zane.odr"));
+        assert_eq!(args.situation_riders, riders);
+        assert_eq!(args.situation_trailers.len(), 1);
+        // (the file holds the turn to three places: a twentieth of a degree)
+        assert!(
+            (args.situation_trailers[0] - 20.0).abs() < 0.1,
+            "{:?}",
+            args.situation_trailers
+        );
+    }
+    assert_eq!(start(&from_game).monitor_at.as_deref(), Some("-1500,300"));
+
+    // a session without people stays without them
+    let quiet = Args::parse_from(["depot", "--root", &root.to_string_lossy()]);
+    let line = reload_args(&quiet, &osn, false);
+    assert!(!line.iter().any(|a| a == "--passengers"), "{line:?}");
+    assert!(!start(&line).passengers);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
