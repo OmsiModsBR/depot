@@ -213,6 +213,12 @@ fn a_tall_navigator_puts_the_panel_beside_it() {
         "{panel:?} too small to show"
     );
     assert!(panel.right() <= small.x && panel.bottom() <= small.y);
+    // (a narrower navigator than the badge: the panel stands clear of the badge too)
+    let narrow = [10.0, 223.0, 210.0, 470.0];
+    let badge = badge_rect_clear(small, Some(narrow));
+    let panel = panel_rect_clear(small, Some(narrow));
+    assert!(panel.x >= badge.right(), "{panel:?} over {badge:?}");
+    assert!(panel.h >= 160.0, "{panel:?} too short to show");
 
     let tiny = Vec2::new(400.0, 220.0);
     let mut t = tools();

@@ -73,7 +73,8 @@ pub fn panel_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> Rect {
         // panel then stands beside it, at the right, its whole height; where there is no
         // room there either, it goes back to its own place, over the navigator)
         if bottom - top < PANEL_MIN.y {
-            let x = c[2] + 8.0;
+            // (right of the navigator and of the badge above it, which is wider)
+            let x = c[2].max(MARGIN + BADGE_W) + 8.0;
             let side = PANEL_W.min((size.x - MARGIN - x).max(0.0));
             let bottom = size.y - MARGIN - BADGE_H - 8.0;
             if side >= PANEL_MIN.x && bottom - PANEL_TOP >= PANEL_MIN.y {
