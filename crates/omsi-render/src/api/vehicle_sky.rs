@@ -1,7 +1,7 @@
 //! The public methods for the vehicles' sky volumes (Enhanced): register a baked volume,
 //! give each vehicle body a record of it and its pose, and tie instances to their record.
 
-use crate::lighting::vehicle_sky::{SkyVolume, NO_RECORD};
+use crate::lighting::vehicle_sky::{SkyVolume, MAX_PARTS as VEHICLE_SKY_PARTS, NO_RECORD};
 use crate::renderer::lists::{shadow_caster, ShadowCaster};
 use crate::renderer::Renderer;
 use crate::scene::{mark_changed, MaterialId, Scene};
@@ -33,6 +33,23 @@ impl Renderer {
     /// Where record `rec`'s body stands this frame: its origin (world) and rotation.
     pub fn set_vehicle_sky_pose(&self, scene: &mut Scene, rec: u32, origin: DVec3, rotation: Mat4) {
         scene.vehicle_sky.set_pose(rec, origin, rotation);
+    }
+
+    /// The moving parts record `rec`'s volume holds the opening of: the part numbers given
+    /// to `BlockingSet::add_moving_mesh`, in the order `set_vehicle_sky_open` takes them.
+    pub fn vehicle_sky_parts<'a>(&self, scene: &'a Scene, rec: u32) -> &'a [u8] {
+        scene.vehicle_sky.parts(rec)
+    }
+
+    /// How far each of record `rec`'s moving parts stands open this frame (0 closed, 1 fully),
+    /// in the order of [`Renderer::vehicle_sky_parts`].
+    pub fn set_vehicle_sky_open(
+        &self,
+        scene: &mut Scene,
+        rec: u32,
+        open: [f32; VEHICLE_SKY_PARTS],
+    ) {
+        scene.vehicle_sky.set_open(rec, open);
     }
 
     /// Let record `rec` go (its type goes with its last record). The instances tied to it
