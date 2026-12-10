@@ -3,6 +3,7 @@
 
 use super::edit::{command_text, Edit, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
+use super::history::{Graph, History};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::performance::{perf_lines, PerfMeter};
 use super::physics::{physics_lines, PhysicsLine, PhysicsReading};
@@ -99,6 +100,8 @@ pub struct DevTools {
     /// the order they were pinned. They stay for the run, whatever object is chosen: an
     /// object that has a variable of a pinned name shows it first, filter or not.
     pub pinned: Vec<String>,
+    /// The pinned variables' values over the last seconds, for the Variables page's graph.
+    pub history: History,
     /// The filter's field has the keyboard.
     pub filter_focus: bool,
     /// Keys the field took: their release is its too.
@@ -148,6 +151,7 @@ impl Default for DevTools {
             chosen: None,
             filter: String::new(),
             pinned: Vec::new(),
+            history: History::default(),
             filter_focus: false,
             taken: Default::default(),
             pressed: false,
@@ -520,6 +524,9 @@ impl DevTools {
                 recent: (0..self.sample.values.len())
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
+                graph: (self.tab == Tab::Variables)
+                    .then(|| self.history.graph())
+                    .flatten(),
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
                 world: self.world.as_ref().map(world_lines),
@@ -613,6 +620,9 @@ pub struct PanelFrame {
     pub recent: Vec<bool>,
     /// Per value: its variable is pinned to the top of the list.
     pub pinned: Vec<bool>,
+    /// The graph of the pinned variables over the last seconds, on the Variables page;
+    /// none while no variable of the object is pinned.
+    pub graph: Option<Graph>,
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<PhysicsLine>>,

@@ -324,6 +324,7 @@ impl App {
             return;
         }
         let mut refused = None;
+        let applied = tools.applied;
         tools.begin_frame(frame, |target, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
                 Ok(types) => {
@@ -342,6 +343,10 @@ impl App {
         });
         if let Some(why) = refused {
             tools.command_refused(&Command::ReloadScripts, &why);
+        }
+        // (the Variables page's graph marks when a command changed the simulation)
+        if tools.applied > applied {
+            tools.history.mark(self.clock.run_time);
         }
         self.devtools = Some(tools);
     }
@@ -395,6 +400,12 @@ impl App {
         tools.world = (tools.panel && tools.tab == Tab::World)
             .then(|| self.dev_read_world(tools.target))
             .flatten();
+        if read {
+            // (the Variables page's graph: the pinned variables' values of this reading)
+            tools
+                .history
+                .take(&tools.pinned, &tools.sample, self.clock.run_time);
+        }
         if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)
             tools.target_lost();

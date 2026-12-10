@@ -19,6 +19,7 @@ use openomsi_game::testing::devtools::{
     Target, TargetInfo, TyreReading, WheelReading, BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
+use openomsi_game::testing::devtools::{thin, History, GRAPHED_MOST, HISTORY_S};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
@@ -1073,6 +1074,153 @@ fn a_pinned_variable_stays_at_the_top_of_the_list() {
         t.apply(DevEvent::PinVar(i));
     }
     assert_eq!(t.pinned.len(), PINS_MOST);
+}
+
+/// The graph keeps the pinned variables' values of the readings, in the order they were
+/// pinned and no more than the most, over the last seconds of the simulation's time.
+#[test]
+fn the_graph_keeps_the_pinned_variables_values() {
+    let names = strings(&[
+        "Door_Front",
+        "Engine_RPM",
+        "Velocity",
+        "Wiper",
+        "Gear",
+        "Brake",
+    ]);
+    let mut sample = Sample::default();
+    let mut h = History::default();
+    let take = |sample: &mut Sample, h: &mut History, pins: &[&str], t: f64, values: &[f32]| {
+        sample.take(&reading(1, &names, values, &[], &[]), t, |_| String::new());
+        let pins: Vec<String> = pins.iter().map(|p| p.to_string()).collect();
+        h.take(&pins, sample, t);
+    };
+    // nothing pinned: no graph
+    take(&mut sample, &mut h, &[], 0.0, &[0.0; 6]);
+    assert_eq!(h.graph(), None);
+    // pinned in this order, one of a name the object has not
+    let pins = ["velocity", "nothing", "door_front"];
+    for i in 0..=10 {
+        let t = 1.0 + f64::from(i) * 0.1;
+        take(
+            &mut sample,
+            &mut h,
+            &pins,
+            t,
+            &[1.0, 800.0, i as f32, 0.0, 0.0, 0.0],
+        );
+    }
+    let g = h.graph().unwrap();
+    let names_of: Vec<&str> = g.lines.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names_of, ["Velocity", "Door_Front"]);
+    let v = &g.lines[0];
+    assert_eq!((v.min, v.max), (Some(0.0), Some(10.0)));
+    assert_eq!(v.points.len(), 11);
+    // (the newest at the right, up its range; a value that stays the same across the middle)
+    assert_eq!(v.points.last().unwrap(), &[1.0, 1.0]);
+    assert_eq!(v.points[0][1], 0.0);
+    assert!((v.points[0][0] - (1.0 - 1.0 / HISTORY_S as f32)).abs() < 1e-4);
+    assert!(g.lines[1].points.iter().all(|p| p[1] == 0.5));
+    assert!(g.marks.is_empty());
+    // no more than the most are drawn
+    let all: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    take(&mut sample, &mut h, &all, 3.0, &[0.0; 6]);
+    assert_eq!(h.graph().unwrap().lines.len(), GRAPHED_MOST);
+    // a variable that stays pinned keeps its points; one let go goes
+    take(&mut sample, &mut h, &["velocity"], 3.5, &[0.0; 6]);
+    let g = h.graph().unwrap();
+    assert_eq!(g.lines.len(), 1);
+    assert_eq!(g.lines[0].points.len(), 13);
+}
+
+/// The graph forgets what is older than its time, keeps a point at most every sixtieth of a
+/// second, marks the commands, and starts afresh for another object or a time that went
+/// back.
+#[test]
+fn the_graph_keeps_its_time_and_marks_the_commands() {
+    let names = strings(&["Velocity"]);
+    let mut sample = Sample::default();
+    let mut h = History::default();
+    let pins = vec!["velocity".to_string()];
+    let take = |sample: &mut Sample, h: &mut History, program: usize, t: f64, v: f32| {
+        sample.take(&reading(program, &names, &[v], &[], &[]), t, |_| {
+            String::new()
+        });
+        h.take(&pins, sample, t);
+    };
+    // 240 frames a second for a second: 60 points
+    for i in 0..240 {
+        take(&mut sample, &mut h, 1, f64::from(i) / 240.0, i as f32);
+    }
+    let n = h.graph().unwrap().lines[0].points.len();
+    assert!((59..=61).contains(&n), "{n}");
+    h.mark(0.5);
+    // further than the graph's time: the old points and the mark are gone
+    take(&mut sample, &mut h, 1, 0.5 + HISTORY_S + 0.1, 1.0);
+    let g = h.graph().unwrap();
+    assert!(g.marks.is_empty());
+    assert!(g.lines[0].points.iter().all(|p| p[0] >= 0.0));
+    assert!(g.lines[0].points.len() < n);
+    h.mark(HISTORY_S + 0.6);
+    assert_eq!(h.graph().unwrap().marks.len(), 1);
+    // a value that is no number leaves a gap, and counts for no range
+    take(&mut sample, &mut h, 1, HISTORY_S + 1.0, f32::NAN);
+    let g = h.graph().unwrap();
+    assert!(g.lines[0].points.last().unwrap()[1].is_nan());
+    assert!(g.lines[0].min.unwrap().is_finite());
+    // another object: afresh
+    sample.clear();
+    take(&mut sample, &mut h, 2, HISTORY_S + 2.0, 5.0);
+    let g = h.graph().unwrap();
+    assert_eq!(g.lines[0].points.len(), 1);
+    assert!(g.marks.is_empty());
+    // the time went back (the session was loaded again): afresh
+    take(&mut sample, &mut h, 2, 1.0, 6.0);
+    assert_eq!(h.graph().unwrap().lines[0].points.len(), 1);
+    h.clear();
+    assert_eq!(h.graph(), None);
+}
+
+/// The panel has the graph on the Variables page only, and only with a pinned variable.
+#[test]
+fn the_variables_page_shows_the_graph_of_the_pinned_variables() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["Door_Front", "Velocity"]);
+    t.sample
+        .take(&reading(1, &names, &[1.0, 12.0], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.history.take(&t.pinned.clone(), &t.sample, 0.0);
+    assert_eq!(t.frame(0.0).panel.unwrap().graph, None);
+    t.apply(DevEvent::PinVar(1));
+    t.history.take(&t.pinned.clone(), &t.sample, 0.1);
+    let graph = t.frame(0.0).panel.unwrap().graph.unwrap();
+    assert_eq!(graph.lines[0].name, "Velocity");
+    t.apply(DevEvent::Tab(Tab::Text.index()));
+    assert_eq!(t.frame(0.0).panel.unwrap().graph, None);
+}
+
+/// A graph's line is thinned to the lowest and the highest of every two units across, in
+/// their order, and breaks where a value was no number.
+#[test]
+fn a_graph_line_is_thinned_and_keeps_its_peaks() {
+    // 1000 points across 100 units: 50 columns
+    let points: Vec<[f32; 2]> = (0..1000)
+        .map(|i| {
+            let x = i as f32 / 1000.0;
+            // (a single high point in the middle)
+            [x, if i == 500 { 1.0 } else { 0.25 }]
+        })
+        .collect();
+    let thinned = thin(&points, 100.0);
+    assert!(thinned.len() <= 50 * 4, "{}", thinned.len());
+    assert!(thinned.iter().flatten().any(|p| p[1] == 1.0));
+    assert_eq!(thinned.first().unwrap().unwrap(), points[0]);
+    assert_eq!(thinned.last().unwrap().unwrap(), points[999]);
+    let gap = thin(&[[0.0, 0.1], [0.5, f32::NAN], [1.0, 0.2]], 100.0);
+    assert_eq!(gap, [Some([0.0, 0.1]), None, Some([1.0, 0.2])]);
 }
 
 /// A click on the pin at a line's left pins, and one on the rest of the line edits.
@@ -2196,7 +2344,27 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.apply(DevEvent::PinVar(2));
     t.apply(DevEvent::PinVar(40));
     shoot("dev-14-pinned", Some(t.frame(5.2)));
+    // the graph of the pinned variables: twenty seconds of a bus pulling away, a command
+    // halfway
+    t.apply(DevEvent::PinVar(1));
+    for i in 0..=1200 {
+        let s = f64::from(i) / 60.0;
+        let mut v = values.clone();
+        v[2] = (s * 2.2).min(36.0) as f32 + (s * 3.0).sin() as f32 * 0.4;
+        v[40] = if (s as u32 / 3) % 2 == 0 { 0.0 } else { 1.0 };
+        v[1] = 650.0 + ((s * 0.9).sin() as f32 + 1.0) * 700.0;
+        t.sample
+            .take(&reading(1, &names, &v, &text_names, &texts), s, |_| {
+                String::new()
+            });
+        t.history.take(&t.pinned.clone(), &t.sample, s);
+        if i == 700 {
+            t.history.mark(s);
+        }
+    }
+    shoot("dev-15-history", Some(t.frame(20.0)));
     t.pinned.clear();
+    t.history.clear();
     assert_ne!(variables, badge);
     let dir = std::env::temp_dir().join(format!("depot_dev_shot_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

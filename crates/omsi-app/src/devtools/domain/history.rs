@@ -1,0 +1,183 @@
+//! The Variables page's graph: the pinned variables' values over the last [`HISTORY_S`]
+//! seconds of the simulation's time, and the moments a command of the panel changed the
+//! simulation. It is kept from the readings the inspector takes anyway (`Sample`): it reads
+//! nothing of the game itself, and writes nothing.
+
+use super::inspect::Sample;
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+/// How far back the graph goes, in seconds of the simulation's time (a pause stops it).
+pub const HISTORY_S: f64 = 20.0;
+/// The most variables drawn: the first ones pinned that the chosen object has.
+pub const GRAPHED_MOST: usize = 4;
+/// The shortest time between two points of a variable, in seconds: at most 60 points a
+/// second are kept, whatever the frame rate.
+pub const HISTORY_STEP_S: f64 = 1.0 / 60.0;
+
+/// One variable's points: the simulation's time and the value.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Series {
+    /// The name as the object's script declares it.
+    name: String,
+    /// Its place in the sample's values.
+    index: usize,
+    points: VecDeque<(f64, f32)>,
+}
+
+/// The pinned variables' values over the last seconds (see the module).
+#[derive(Clone, Debug, Default)]
+pub struct History {
+    series: Vec<Series>,
+    /// When a command changed the simulation (the simulation's time).
+    marks: VecDeque<f64>,
+    /// The names the series were found in (the sample's own: another set of names is
+    /// another object, and the graph starts afresh).
+    names: Option<Arc<Vec<String>>>,
+    /// The pins the series were chosen by.
+    pins: Vec<String>,
+    /// The time of the last reading.
+    now: Option<f64>,
+}
+
+impl History {
+    /// After the frame's reading `sample`, at the simulation's time `t`: the first
+    /// [`GRAPHED_MOST`] variables of `pinned` (lower case, in the order they were pinned)
+    /// that the object has get a point each.
+    pub fn take(&mut self, pinned: &[String], sample: &Sample, t: f64) {
+        let other = !self
+            .names
+            .as_ref()
+            .is_some_and(|n| Arc::ptr_eq(n, &sample.names));
+        // (the simulation's time went back: a session loaded again)
+        if other || self.now.is_some_and(|now| t < now) {
+            self.series.clear();
+            self.marks.clear();
+            self.names = Some(sample.names.clone());
+            self.pins.clear();
+        }
+        if other || self.pins != pinned {
+            self.choose(pinned, &sample.names);
+        }
+        self.now = Some(t);
+        for s in &mut self.series {
+            let Some(&v) = sample.values.get(s.index) else {
+                continue;
+            };
+            // (one point in each sixtieth of a second, the first one in it)
+            let slot = |at: f64| (at / HISTORY_STEP_S).floor();
+            if s.points.back().is_some_and(|&(at, _)| slot(at) >= slot(t)) {
+                continue;
+            }
+            s.points.push_back((t, v));
+            while s.points.front().is_some_and(|&(at, _)| t - at > HISTORY_S) {
+                s.points.pop_front();
+            }
+        }
+        while self.marks.front().is_some_and(|&at| t - at > HISTORY_S) {
+            self.marks.pop_front();
+        }
+    }
+
+    /// The series for `pinned` among `names`: those kept keep their points.
+    fn choose(&mut self, pinned: &[String], names: &[String]) {
+        self.pins = pinned.to_vec();
+        let mut wanted: Vec<(usize, usize)> = Vec::new(); // (pin's place, value's place)
+                                                          // (nothing pinned: the names are not gone through)
+        for (i, name) in names.iter().enumerate().filter(|_| !pinned.is_empty()) {
+            let lower = name.to_lowercase();
+            if let Some(p) = pinned.iter().position(|p| *p == lower) {
+                // (two variables of one name: the first one)
+                if !wanted.iter().any(|w| w.0 == p) {
+                    wanted.push((p, i));
+                }
+            }
+        }
+        wanted.sort_unstable();
+        wanted.truncate(GRAPHED_MOST);
+        let mut old = std::mem::take(&mut self.series);
+        self.series = wanted
+            .into_iter()
+            .map(
+                |(_, index)| match old.iter().position(|s| s.index == index) {
+                    Some(k) => old.swap_remove(k),
+                    None => Series {
+                        name: names[index].clone(),
+                        index,
+                        points: VecDeque::new(),
+                    },
+                },
+            )
+            .collect();
+    }
+
+    /// A command changed the simulation at the simulation's time `t`: the graph marks it.
+    pub fn mark(&mut self, t: f64) {
+        self.marks.push_back(t);
+    }
+
+    /// Forget everything: the next reading starts afresh.
+    pub fn clear(&mut self) {
+        *self = History::default();
+    }
+
+    /// What the graph draws now; none while no variable is graphed.
+    pub fn graph(&self) -> Option<Graph> {
+        let now = self.now?;
+        if self.series.is_empty() {
+            return None;
+        }
+        let x = |at: f64| (1.0 - (now - at) / HISTORY_S).clamp(0.0, 1.0) as f32;
+        let lines = self
+            .series
+            .iter()
+            .map(|s| {
+                let finite = s.points.iter().map(|p| p.1).filter(|v| v.is_finite());
+                let (min, max) = finite.fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), v| {
+                    (a.min(v), b.max(v))
+                });
+                let span = max - min;
+                let y = |v: f32| {
+                    if !v.is_finite() {
+                        f32::NAN
+                    } else if span > 0.0 && span.is_finite() {
+                        (v - min) / span
+                    } else {
+                        // (a value that stays the same: a line across the middle)
+                        0.5
+                    }
+                };
+                GraphLine {
+                    name: s.name.clone(),
+                    min: min.is_finite().then_some(min),
+                    max: max.is_finite().then_some(max),
+                    points: s.points.iter().map(|&(at, v)| [x(at), y(v)]).collect(),
+                }
+            })
+            .collect();
+        Some(Graph {
+            lines,
+            marks: self.marks.iter().map(|&at| x(at)).collect(),
+        })
+    }
+}
+
+/// The graph as the panel draws it: the time across, from [`HISTORY_S`] ago (0) to now
+/// (1); each variable up its own range, from its lowest value (0) to its highest (1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Graph {
+    pub lines: Vec<GraphLine>,
+    /// Where a command changed the simulation, across.
+    pub marks: Vec<f32>,
+}
+
+/// A variable of the graph.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GraphLine {
+    pub name: String,
+    /// Its lowest and highest value over the graph's time (none before a finite one).
+    pub min: Option<f32>,
+    pub max: Option<f32>,
+    /// `[across, up]`, both 0..1; up is NaN where the value was not a number.
+    pub points: Vec<[f32; 2]>,
+}

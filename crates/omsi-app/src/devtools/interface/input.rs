@@ -7,6 +7,9 @@ pub use super::super::domain::edit::{
     command_text, parse_number, Edit, Outcome, Pending, NUMBER_MAX,
 };
 pub use super::super::domain::events::{left_behind, EventLog, EventRow, ScriptEvent, EVENTS_KEPT};
+pub use super::super::domain::history::{
+    Graph, GraphLine, History, GRAPHED_MOST, HISTORY_S, HISTORY_STEP_S,
+};
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, variable_rows, Reading, Sample, Target,
     TargetInfo, RECENT_S,
@@ -26,5 +29,5 @@ pub use super::super::domain::world::{
     ahead_m, world_lines, DutyReading, LaneReading, WorldReading,
 };
 pub use super::super::implementation::draw::{
-    badge_rect, badge_rect_clear, panel_rect, panel_rect_clear, shown,
+    badge_rect, badge_rect_clear, panel_rect, panel_rect_clear, shown, thin,
 };
