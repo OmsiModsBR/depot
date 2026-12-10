@@ -2,6 +2,7 @@
 //! ask for, and the reading of the chosen object after the frame's scripts.
 
 use super::super::domain::edit::{command_text, Outcome};
+use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
@@ -248,6 +249,14 @@ impl App {
         // the Events page and the run record: take what was asked of their vehicle since the
         // last frame's start, then keep the trace on the vehicle wanted now (another's
         // events are dropped)
+        // (the player sits in another vehicle than the one traced: the one left ends its
+        // trace, and what the page shows of it goes)
+        let player_uid = self.player.as_ref().map(|p| p.uid);
+        if let Some(left) = left_behind(tools.traced, tools.traced_uid, player_uid) {
+            self.dev_trace(Some(left), None);
+            tools.events.clear();
+            tools.traced = None;
+        }
         if let Some(traced) = tools.traced {
             let asked = self.dev_take_triggers(traced);
             // the run record: those that ran, as events (a write that fails ends the
@@ -268,6 +277,7 @@ impl App {
             tools.events.clear();
         }
         tools.traced = self.dev_trace(tools.traced, wanted);
+        tools.traced_uid = player_uid.filter(|_| tools.traced == Some(Target::Player));
         if tools.pending.is_empty() {
             self.devtools = Some(tools);
             return;

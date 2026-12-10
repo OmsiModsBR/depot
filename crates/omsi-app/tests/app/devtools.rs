@@ -618,6 +618,47 @@ fn a_vehicle_traces_its_triggers_only_while_told_to() {
     assert!(v.take_trigger_trace().is_empty());
 }
 
+/// A trial of triggers, which leaves the vehicle as it was, leaves its trace as it was too.
+#[test]
+fn a_trial_of_triggers_is_not_in_the_trace() {
+    let osc = "{trigger:knock}\n(L.L.speed) 1 + (S.L.speed)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\n", "label\n");
+    v.trace_triggers(true);
+    v.trigger("knock");
+    let speed = v.var("speed").unwrap();
+    v.trial_triggers(&["knock", "knock", "absent"]);
+    assert_eq!(v.var("speed").unwrap(), speed);
+    v.trigger("absent");
+    let trace = v.take_trigger_trace();
+    let got: Vec<(&str, bool)> = trace.iter().map(|t| (t.name.as_str(), t.ran)).collect();
+    assert_eq!(got, [("knock", true), ("absent", false)]);
+    // (without a trace a trial keeps none either)
+    v.trace_triggers(false);
+    v.trial_triggers(&["knock"]);
+    assert!(!v.traces_triggers());
+}
+
+/// When the player's vehicle is traced and the player sits in another one, the one left
+/// (a placed vehicle now) is the one whose trace ends.
+#[test]
+fn the_vehicle_the_player_left_ends_its_trace() {
+    use openomsi_game::testing::devtools::left_behind;
+    let player = Some(Target::Player);
+    assert_eq!(left_behind(player, Some(4), Some(4)), None);
+    assert_eq!(
+        left_behind(player, Some(4), Some(9)),
+        Some(Target::Placed(4))
+    );
+    // (on foot with no vehicle: the one traced was left too)
+    assert_eq!(left_behind(player, Some(4), None), Some(Target::Placed(4)));
+    assert_eq!(left_behind(player, None, Some(9)), None);
+    assert_eq!(
+        left_behind(Some(Target::Traffic(4)), Some(4), Some(9)),
+        None
+    );
+    assert_eq!(left_behind(None, None, Some(9)), None);
+}
+
 /// A vehicle whose triggers are traced runs as one whose are not.
 #[test]
 fn a_traced_vehicle_runs_as_one_that_is_not() {
