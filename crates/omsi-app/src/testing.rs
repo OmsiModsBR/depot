@@ -17,7 +17,8 @@ pub fn script_test_vehicle(
 
 /// A two-axle bus of 12 t without scripts, on its rigid body (as the player's vehicle runs),
 /// standing at the origin facing north: its front axle 4 m ahead of the model origin, its
-/// rear axle 2 m behind, the wheels 1 m across, the tyres 2 m apart.
+/// rear axle 2 m behind, the wheels 1 m across, the tyres 2 m apart, its centre of gravity
+/// 1 m ahead of the origin and 1.2 m up.
 pub fn rigid_test_vehicle() -> omsi_sim::VehicleInstance {
     let axle = |long: f32, driven: bool| omsi_vehicle::Axle {
         long,
@@ -34,7 +35,9 @@ pub fn rigid_test_vehicle() -> omsi_sim::VehicleInstance {
         steel_share: None,
     };
     let def = omsi_vehicle::Vehicle {
-        mass: 12_000.0,
+        mass: 12.0,
+        cog: Some([0.0, 1.0, 1.2]),
+        cog_height: 1.2,
         moment_of_inertia: [30_000.0, 6_000.0, 30_000.0],
         bounding_box: Some([2.5, 12.0, 3.0, 0.0, 1.0, 1.5]),
         axles: vec![axle(4.0, false), axle(-2.0, true)],
