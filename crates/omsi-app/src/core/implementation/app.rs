@@ -23,6 +23,8 @@ use glam::DVec3;
 use omsi_render::{Camera, Renderer, Scene, SurfaceState};
 use std::sync::Arc;
 use std::time::Instant;
+use winit::application::ApplicationHandler;
+use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
@@ -73,6 +75,36 @@ impl App {
             return;
         }
         self.create_window(event_loop, None);
+        self.show_window(event_loop);
+    }
+
+    /// The game's window is opened hidden and shown here, with its first picture in it (the
+    /// loading screen, or the menu). Shown at once, it stood there unpainted while the
+    /// renderer opened and the map's first files were read: a black screen with a blank
+    /// rectangle in it for some seconds, between the launcher's window and the loading screen.
+    ///
+    /// The first frame is drawn from here: Windows asks no hidden window to paint, so waiting
+    /// for the redraw request would wait for ever. It takes the time (the first frame builds
+    /// what every later one draws with); the second, drawn as soon as the window is shown,
+    /// takes a frame's time, and is the one seen where a picture drawn into a hidden window
+    /// is not kept (X11). The launcher that started this game keeps its own window until the
+    /// file written here says that the game's is there.
+    pub(crate) fn show_window(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        self.window_event(event_loop, window.id(), WindowEvent::RedrawRequested);
+        window.set_visible(true);
+        // (OMSI_BACKGROUND=1: a test window leaves the keyboard where it is)
+        if !omsi_cfg::flags::BACKGROUND.is_set() {
+            window.focus_window();
+        }
+        self.window_event(event_loop, window.id(), WindowEvent::RedrawRequested);
+        log::info!(
+            "window: shown with its first picture after {:.2} s",
+            self.started.elapsed().as_secs_f64()
+        );
+        omsi_launcher_lib::mark_game_window_shown();
     }
 
     /// The game's window (or the launcher's, handed over on a phone), its surface and the
@@ -110,7 +142,9 @@ impl App {
         let mut attrs = Window::default_attributes()
             .with_title("Project Depot")
             .with_inner_size(fit)
-            .with_window_icon(crate::core::startup::window_icon());
+            .with_window_icon(crate::core::startup::window_icon())
+            // (shown with its first picture: see `show_window`)
+            .with_visible(false);
         if let Some(at) = at {
             attrs = attrs.with_position(at);
         }

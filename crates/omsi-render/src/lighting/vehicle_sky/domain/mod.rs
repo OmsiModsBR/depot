@@ -7,7 +7,7 @@ use omsi_geometry::MeshData;
 use std::sync::Arc;
 
 /// Changes whenever the bake's output for the same input changes (the disk cache's key).
-pub const BAKE_VERSION: u32 = 2;
+pub const BAKE_VERSION: u32 = 4;
 /// The side of a cell (m): seat rows, the space under the seats and the window band apart.
 pub const CELL: f32 = 0.2;
 /// How far the grid reaches past the vehicle's blocking geometry on every side (m).
@@ -18,6 +18,11 @@ pub const MAX_CELLS: usize = 65_536;
 pub const RAYS: usize = 96;
 /// Sun directions the sunlight let in is tabled for (vehicle frame, the whole sphere).
 pub const SUN_DIRS: usize = 64;
+/// Moving parts (doors, windows) a volume keeps the opening of (four bytes of a word).
+pub const MAX_PARTS: usize = 4;
+/// Moving parts the bake weighs, keeping the `MAX_PARTS` that let the most sky in (part
+/// numbers 1 to 31: one bit each of a word, 0 the fixed body).
+pub const MAX_CANDIDATES: usize = 31;
 /// The reflectance the enclosure model never goes past (a white box would bounce forever).
 pub const MAX_REFLECTANCE: f32 = 0.9;
 
@@ -168,6 +173,8 @@ pub struct BlockingSet {
     pub(crate) mesh: MeshData,
     /// Per triangle, its slot in `slots`.
     pub(crate) tri_slot: Vec<u32>,
+    /// Per triangle, the moving part it belongs to (0: none, else 1..=MAX_CANDIDATES).
+    pub(crate) tri_part: Vec<u8>,
     pub(crate) slots: Vec<BlockingSlot>,
     pub(crate) coupling: Vec<CouplingFace>,
 }
@@ -181,6 +188,24 @@ impl BlockingSet {
     /// `k` blocks, None for a slot that casts nothing. Triangles with a coordinate that is no
     /// number, or of no area, are left out.
     pub fn add_mesh(&mut self, mesh: &MeshData, transform: Mat4, slots: &[Option<BlockingSlot>]) {
+        self.add_moving_mesh(mesh, transform, slots, 0);
+    }
+
+    /// The same, for a mesh of moving part `part` (1..=`MAX_CANDIDATES`; 0 none: a part out
+    /// of that range stays where it is): placed as it stands closed, and the bake weighs how
+    /// much more sky the inside sees with the part out of the way.
+    pub fn add_moving_mesh(
+        &mut self,
+        mesh: &MeshData,
+        transform: Mat4,
+        slots: &[Option<BlockingSlot>],
+        part: u8,
+    ) {
+        let part = if (part as usize) <= MAX_CANDIDATES {
+            part
+        } else {
+            0
+        };
         let normal_xf = transform.inverse().transpose();
         let mut slot_index: Vec<Option<u32>> = Vec::with_capacity(slots.len());
         for s in slots {
@@ -231,6 +256,7 @@ impl BlockingSet {
                     self.mesh.uvs.push(uv);
                 }
                 self.tri_slot.push(si);
+                self.tri_part.push(part);
             }
         }
         let end = self.mesh.indices.len() as u32;
@@ -335,6 +361,9 @@ pub struct SkyVolume {
     /// [`CELL_WORDS`] packed words per cell (`pack_cell`), x fastest, then y, then z.
     pub cells: Vec<u32>,
     pub bounce: BounceModel,
+    /// The moving parts the cells hold the opening of, in the order of `Cell::opened`: the
+    /// part numbers given to `BlockingSet::add_moving_mesh`.
+    pub parts: Vec<u8>,
 }
 
 /// One cell's values: `v` the share of directions open to the sky (glass counting by what
@@ -346,17 +375,22 @@ pub struct SkyVolume {
 /// `v`, `m` and `z2` are the open share projected on the first spherical harmonics plus the
 /// zonal one of the second band round the vehicle's up axis: a face of normal `n` sees
 /// `v + 2 m·n + 5/4 z2 P2(n.z)` of the sky. Without `z2` a window band round the inside
-/// reads up to half as bright again on a face looking up.
+/// reads up to half as bright again on a face looking up. `opened[k]` is what `v` gains
+/// with the volume's moving part `k` open (out of the way). `v_clear` is `v` with every pane
+/// clear: `v / v_clear` is how much the glass dims the sky there, which the shader keeps
+/// whole while it shows the rest of the darkening at its strength.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Cell {
     pub v: f32,
     pub enclosure: f32,
     pub m: Vec3,
     pub z2: f32,
+    pub opened: [f32; MAX_PARTS],
+    pub v_clear: f32,
 }
 
 /// Packed words per cell.
-pub const CELL_WORDS: usize = 2;
+pub const CELL_WORDS: usize = 4;
 /// Bits of `m`'s components in a packed cell.
 const M_BITS: u32 = 10;
 const M_MAX: f32 = ((1 << (M_BITS - 1)) - 1) as f32;
@@ -365,8 +399,9 @@ const V_MAX: f32 = 4095.0;
 const E_MAX: f32 = 255.0;
 const Z2_MAX: f32 = 4095.0;
 
-/// A cell as two words: the first `v` in bits 0-11, `enclosure` in 12-19 and `z2` in 20-31
-/// (-0.5 to 1); the second `m.x`, `m.y`, `m.z` in 10 bits each (signed, ±0.5 as ±511).
+/// A cell as four words: the first `v` in bits 0-11, `enclosure` in 12-19 and `z2` in 20-31
+/// (-0.5 to 1); the second `m.x`, `m.y`, `m.z` in 10 bits each (signed, ±0.5 as ±511); the
+/// third `opened` in 8 bits each, part 0 lowest; the fourth `v_clear` in bits 0-11.
 pub fn pack_cell(c: Cell) -> [u32; CELL_WORDS] {
     let v = (c.v.clamp(0.0, 1.0) * V_MAX).round() as u32;
     let e = (c.enclosure.clamp(0.0, 1.0) * E_MAX).round() as u32;
@@ -375,6 +410,12 @@ pub fn pack_cell(c: Cell) -> [u32; CELL_WORDS] {
     [
         v | e << 12 | z << 20,
         q(c.m.x) | q(c.m.y) << M_BITS | q(c.m.z) << (2 * M_BITS),
+        c.opened
+            .iter()
+            .enumerate()
+            .map(|(k, o)| ((o.clamp(0.0, 1.0) * 255.0).round() as u32) << (8 * k))
+            .sum(),
+        (c.v_clear.clamp(0.0, 1.0) * V_MAX).round() as u32,
     ]
 }
 
@@ -388,6 +429,8 @@ pub fn unpack_cell(w: [u32; CELL_WORDS]) -> Cell {
         enclosure: ((w[0] >> 12) & 255) as f32 / E_MAX,
         m: Vec3::new(dq(0), dq(M_BITS), dq(2 * M_BITS)),
         z2: (w[0] >> 20) as f32 / Z2_MAX * 1.5 - 0.5,
+        opened: std::array::from_fn(|k| ((w[2] >> (8 * k)) & 255) as f32 / 255.0),
+        v_clear: (w[3] & 4095) as f32 / V_MAX,
     }
 }
 
