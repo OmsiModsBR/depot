@@ -626,11 +626,11 @@ impl VehiclesView {
                         );
                         clipped(
                             ui,
-                            &omsi_ui::tr(&name).to_uppercase(),
+                            &omsi_ui::tr(&name),
                             head.x + 36.0,
                             head.y + GROUP_H - 12.0,
                             head.w - 76.0,
-                            11.5,
+                            12.5,
                             Weight::Bold,
                             MUTED,
                         );

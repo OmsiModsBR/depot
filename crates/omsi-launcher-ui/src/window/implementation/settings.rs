@@ -1272,7 +1272,7 @@ fn accent_card(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
     let x = r.x + 16.0;
     let iw = r.w - 32.0;
     if changed(o, st) {
-        let tw = ui.width(&omsi_ui::tr(o.label).to_uppercase(), 12.0, Weight::Bold) * 1.12;
+        let tw = crate::kit::card_title_width(ui, o.label);
         ui.p()
             .circle(Vec2::new(x + tw + 10.0, r.y + 22.0), 3.0, accent());
     }
