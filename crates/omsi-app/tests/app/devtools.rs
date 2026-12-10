@@ -2117,6 +2117,29 @@ fn a_scenery_reload_runs_the_changed_script_and_keeps_the_values() {
     std::fs::remove_dir_all(&other_dir).unwrap();
 }
 
+/// An object made from the type before a reload and placed after it (a tile that was being
+/// loaded) runs an older program: the next reload gives it the new one too.
+#[test]
+fn a_scenery_reload_reaches_an_object_of_an_older_program() {
+    let (slot, scripts, dir) = file_scenery_type("older", COUNT_BY_ONE, "count\nstart\n");
+    let mut late = placed(&slot);
+    // a reload the late object missed
+    let swaps = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap();
+    for (_, new) in swaps {
+        slot.replace(new);
+    }
+    std::fs::write(
+        dir.join("main.osc"),
+        "{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    let swaps = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap();
+    assert!(give_new_program(&mut late, &swaps));
+    late.update(1.0 / 60.0, &Default::default());
+    assert_eq!(late.var("count"), Some(10.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A scenery object's script with a new error, or with other variables, is refused with
 /// the reason, and nothing is exchanged: the objects run the script they had.
 #[test]

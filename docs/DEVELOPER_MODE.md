@@ -191,8 +191,8 @@ that no longer name the same variables in the same order.
 - **What stays as it was.** What the game worked out when the object was placed: whether
   it needs updating every frame at all (an object without a `{frame}` that gets one needs
   its tile loaded again), and whether it shows the buses due at its stop. An object on a
-  tile that is being loaded at the moment of the reload keeps the old scripts; reload
-  again once the tile is in.
+  tile that is being loaded at the moment of the reload may come in with the old scripts;
+  the next reload gives it the new ones.
 - **What is not reloaded.** The `.sco` file itself (a changed script list in it needs the
   map loaded again), the model and the sounds. An object that is only in the list for its
   pages (`[htmltexture]`) has no scripts of its own to reload; the status line says so.

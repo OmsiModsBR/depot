@@ -221,9 +221,10 @@ pub fn reload_scripts(
     Ok(types.len())
 }
 
-/// A scenery object type's program as the script reload exchanges it: the program in use
-/// before and the one compiled again from the same files.
-pub type ProgramSwap = (Arc<omsi_script::Program>, Arc<omsi_script::Program>);
+/// A scenery object type's program as the script reload exchanges it: every program the
+/// type's slot held before (an object made while a tile was being loaded may still run an
+/// older one) and the one compiled again from the same files.
+pub type ProgramSwap = (Vec<Arc<omsi_script::Program>>, Arc<omsi_script::Program>);
 
 /// Compile the scripts of the scenery object types `types` (each its program's slot and its
 /// `.sco`'s script files) again from their files, the builtin variables from the game
@@ -243,7 +244,7 @@ pub fn recompile_scenery(
             omsi_sim::scenery::compile_scenery_quietly(root, scripts),
         )
         .map_err(|e| e.to_string())?;
-        swaps.push((old, Arc::new(new)));
+        swaps.push((slot.generations(), Arc::new(new)));
     }
     Ok(swaps)
 }
@@ -252,7 +253,10 @@ pub fn recompile_scenery(
 /// takes the place of. It keeps its variables' values (the variables are the same ones),
 /// and no `{init}` runs again. Whether it was one of them.
 pub fn give_new_program(o: &mut omsi_sim::scenery::SceneryInstance, swaps: &[ProgramSwap]) -> bool {
-    match swaps.iter().find(|(old, _)| Arc::ptr_eq(old, &o.program)) {
+    match swaps
+        .iter()
+        .find(|(old, _)| old.iter().any(|p| Arc::ptr_eq(p, &o.program)))
+    {
         Some((_, new)) => {
             o.program = new.clone();
             true
