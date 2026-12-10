@@ -293,6 +293,11 @@ impl App {
         if traced != wanted {
             if let Some(v) = traced.and_then(|t| self.dev_vehicle_mut(t)) {
                 v.trace_triggers(false);
+            } else if let (Some(Target::Placed(uid)), Some(p)) = (traced, self.player.as_mut()) {
+                // (the placed vehicle that was traced is the player's now)
+                if p.uid == uid {
+                    p.vehicle.trace_triggers(false);
+                }
             }
         }
         let v = self.dev_vehicle_mut(wanted?)?;
