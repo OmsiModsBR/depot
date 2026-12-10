@@ -2,7 +2,8 @@
 //! object, written as JSON Lines (`omsi-devtools-record`) while the Record button is on.
 
 use super::inspect::{Sample, Target};
-use omsi_devtools_proto::{Snapshot, VarValue};
+use super::physics::PhysicsReading;
+use omsi_devtools_proto::{PhysicsSnapshot, Snapshot, TyreState, VarValue, WheelSnapshot};
 use omsi_devtools_record::RunRecord;
 use std::fs::File;
 use std::io::BufWriter;
@@ -17,7 +18,14 @@ pub struct Recording {
     pub(in crate::devtools) target: Option<Target>,
     /// That object's every value has been written since its line.
     pub(in crate::devtools) whole: bool,
+    /// The simulation's time the physics of the object was last written at (none: not
+    /// since its line).
+    pub(in crate::devtools) physics_at: Option<f64>,
 }
+
+/// How often a record holds the physics of a vehicle, in seconds of the simulation: ten
+/// times a second, so that an hour of driving stays well under the record's limit.
+pub const PHYSICS_EVERY_S: f64 = 0.1;
 
 impl std::fmt::Debug for Recording {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -34,6 +42,54 @@ impl Recording {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default()
+    }
+}
+
+impl Recording {
+    /// Whether the physics of `target` is due in the snapshot of the time `sim_s`: in the
+    /// first one of an object, then every [`PHYSICS_EVERY_S`] (and again when the
+    /// simulation's time went back, a session loaded anew).
+    pub fn physics_due(&self, target: Target, sim_s: f64) -> bool {
+        if self.target != Some(target) || !self.whole {
+            return true;
+        }
+        self.physics_at
+            .is_none_or(|at| sim_s < at || sim_s - at >= PHYSICS_EVERY_S - 1e-9)
+    }
+}
+
+/// What the record holds of a vehicle's physics reading: what the Physics page shows of
+/// its motion, less what does not change while it runs (what moves it, the physics mode,
+/// its mass, which wheels are driven).
+pub fn physics_snapshot(r: &PhysicsReading) -> PhysicsSnapshot {
+    PhysicsSnapshot {
+        position: r.position,
+        heading_deg: r.heading_deg,
+        pitch_deg: r.pitch_deg,
+        bank_deg: r.bank_deg,
+        speed_ms: r.speed_ms,
+        accel: r.accel,
+        steer_deg: r.steer_deg,
+        controls: r.controls,
+        road_grade_pct: r.road_grade,
+        skidding: r.skidding,
+        wheels: r
+            .wheels
+            .iter()
+            .flatten()
+            .map(|w| WheelSnapshot {
+                rpm: w.rpm,
+                suspension_travel_m: w.suspension_m,
+                load_n: w.tyre.map(|t| t.load_n),
+                on_ground: w.tyre.map(|t| t.on_ground),
+                tyre: w.tyre.map(|t| match (t.locked, t.slipping) {
+                    (true, _) => TyreState::Locked,
+                    (false, true) => TyreState::Slipping,
+                    (false, false) => TyreState::Gripping,
+                }),
+            })
+            .collect(),
+        joints_deg: r.joints_deg.clone(),
     }
 }
 

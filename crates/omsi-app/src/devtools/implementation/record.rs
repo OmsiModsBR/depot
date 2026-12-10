@@ -1,7 +1,8 @@
 //! Starting, writing and ending the run record of a game in developer mode.
 
 use super::super::domain::inspect::{Sample, Target};
-use super::super::domain::record::{snapshot, Recording};
+use super::super::domain::physics::PhysicsReading;
+use super::super::domain::record::{physics_snapshot, snapshot, Recording};
 use omsi_devtools_proto::{
     Command, Event, EventKind, Hello, Snapshot, ToLauncher, PROTOCOL_VERSION,
 };
@@ -22,26 +23,34 @@ impl Recording {
             path,
             target: None,
             whole: false,
+            physics_at: None,
         })
     }
 
     /// Write the reading `sample` of the object `target` (shown as `label`), taken at `now`
-    /// in the frame `frame`, `sim_s` seconds into the simulation: the object's line when it
-    /// is another one than before, with every value of it; otherwise what changed.
+    /// in the frame `frame`, `sim_s` seconds into the simulation, with the vehicle's
+    /// `physics` when it was read for this snapshot ([`Recording::physics_due`]): the
+    /// object's line when it is another one than before, with every value of it; otherwise
+    /// what changed.
+    #[allow(clippy::too_many_arguments)]
     pub fn write(
         &mut self,
         target: Target,
         label: &str,
         sample: &Sample,
+        physics: Option<&PhysicsReading>,
         frame: u64,
         sim_s: f64,
         now: f64,
     ) -> std::io::Result<()> {
         self.name(target, label, frame)?;
         let first = !std::mem::replace(&mut self.whole, true);
-        self.record.message(&ToLauncher::Snapshot(snapshot(
-            sample, frame, sim_s, now, first,
-        )))
+        let mut snap = snapshot(sample, frame, sim_s, now, first);
+        if let Some(physics) = physics {
+            snap.physics = Some(physics_snapshot(physics));
+            self.physics_at = Some(sim_s);
+        }
+        self.record.message(&ToLauncher::Snapshot(snap))
     }
 
     /// Write the triggers of the object `target` (shown as `label`) that ran, as the game
@@ -81,6 +90,7 @@ impl Recording {
             self.record.object(frame, label)?;
             self.target = Some(target);
             self.whole = false;
+            self.physics_at = None;
         }
         Ok(())
     }
@@ -120,6 +130,7 @@ impl Recording {
     /// are written whole.
     pub fn another_object(&mut self) {
         self.target = None;
+        self.physics_at = None;
     }
 
     /// A reading was taken and not written (the game stands still): what changed in it

@@ -377,12 +377,25 @@ impl App {
             // the run record: this frame's reading (none while the game stands still)
             let title = tools.title();
             if let Some(recording) = tools.recording.as_mut() {
+                let sim_s = self.clock.run_time;
+                // (the vehicle's physics, ten times a second: the Physics page's reading
+                // when it has one of this frame)
+                let physics = recording
+                    .physics_due(tools.target, sim_s)
+                    .then(|| {
+                        tools
+                            .physics
+                            .clone()
+                            .or_else(|| self.dev_read_physics(tools.target))
+                    })
+                    .flatten();
                 let written = recording.write(
                     tools.target,
                     &title,
                     &tools.sample,
+                    physics.as_ref(),
                     u64::from(self.total_frames),
-                    self.clock.run_time,
+                    sim_s,
                     now,
                 );
                 let full = recording.full();

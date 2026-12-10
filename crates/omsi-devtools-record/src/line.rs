@@ -1,6 +1,8 @@
 //! The lines of a run record: one JSON object each, its kind in `t`.
 
-use omsi_devtools_proto::{Command, Event, EventKind, Hello, PhysicsSnapshot, Snapshot, VarValue};
+use omsi_devtools_proto::{
+    Command, Event, EventKind, Hello, PhysicsSnapshot, Snapshot, TyreState, VarValue,
+};
 use serde_json::{json, Map, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -92,23 +94,75 @@ fn value_json(value: &VarValue) -> Value {
     }
 }
 
-fn physics_json(physics: &PhysicsSnapshot) -> Value {
-    let wheels: Vec<Value> = physics
+/// The physics of a snapshot. The numbers are rounded to what the readings can tell apart
+/// (a millimetre, a hundredth of a degree), so that a line stays short; the parts only a
+/// vehicle on its rigid body has are left out for another one.
+fn physics_json(p: &PhysicsSnapshot) -> Value {
+    let wheels: Vec<Value> = p
         .wheels
         .iter()
         .map(|w| {
-            json!({
-                "load_n": w.load_n,
-                "slip": w.slip,
-                "suspension_travel_m": w.suspension_travel_m,
-            })
+            let mut wheel = Map::new();
+            wheel.insert("rpm".into(), round(w.rpm.into(), 1));
+            wheel.insert(
+                "suspension_m".into(),
+                round(w.suspension_travel_m.into(), 4),
+            );
+            if let Some(load) = w.load_n {
+                wheel.insert("load_n".into(), round(load.into(), 0));
+            }
+            if let Some(on_ground) = w.on_ground {
+                wheel.insert("on_ground".into(), json!(on_ground));
+            }
+            if let Some(tyre) = w.tyre {
+                wheel.insert(
+                    "tyre".into(),
+                    json!(match tyre {
+                        TyreState::Gripping => "grip",
+                        TyreState::Slipping => "slip",
+                        TyreState::Locked => "locked",
+                    }),
+                );
+            }
+            Value::Object(wheel)
         })
         .collect();
-    json!({
-        "position": physics.position,
-        "velocity": physics.velocity,
-        "wheels": wheels,
-    })
+    let mut phys = Map::new();
+    phys.insert("position".into(), json!(p.position.map(|x| round(x, 3))));
+    phys.insert("heading_deg".into(), round(p.heading_deg, 2));
+    phys.insert("pitch_deg".into(), round(p.pitch_deg.into(), 2));
+    phys.insert("bank_deg".into(), round(p.bank_deg.into(), 2));
+    phys.insert("speed_ms".into(), round(p.speed_ms.into(), 3));
+    phys.insert("accel".into(), json!(p.accel.map(|x| round(x.into(), 3))));
+    phys.insert("steer_deg".into(), round(p.steer_deg.into(), 2));
+    phys.insert(
+        "controls".into(),
+        json!(p.controls.map(|x| round(x.into(), 3))),
+    );
+    if let Some(grade) = p.road_grade_pct {
+        phys.insert("grade_pct".into(), round(grade.into(), 2));
+    }
+    if let Some(skidding) = p.skidding {
+        phys.insert("skidding".into(), json!(skidding));
+    }
+    phys.insert("wheels".into(), Value::Array(wheels));
+    if !p.joints_deg.is_empty() {
+        phys.insert(
+            "joints_deg".into(),
+            json!(p
+                .joints_deg
+                .iter()
+                .map(|x| round((*x).into(), 2))
+                .collect::<Vec<_>>()),
+        );
+    }
+    Value::Object(phys)
+}
+
+/// `x` to `decimals` places, as a JSON number; one that is none (not finite) is `null`.
+fn round(x: f64, decimals: i32) -> Value {
+    let scale = 10f64.powi(decimals);
+    json!((x * scale).round() / scale)
 }
 
 /// The fields `fields` (an object) as one line of the kind `kind`: `t` comes first, so that

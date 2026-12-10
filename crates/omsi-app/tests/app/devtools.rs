@@ -13,10 +13,10 @@ use openomsi_game::testing::devtools::{
     Pending, BADGE_CHANGED, BADGE_CHANGED_RECORDING, NUMBER_MAX,
 };
 use openomsi_game::testing::devtools::{
-    badge_rect, order_targets, panel_rect, passes, physics_lines, read_physics, read_vehicle,
-    scenery_key, snapshot, value_text, Availability, DevEvent, DevFrame, DevTools, KeyAnswer,
-    PhysicsReading, Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading, WheelReading,
-    BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
+    badge_rect, order_targets, panel_rect, passes, physics_lines, physics_snapshot, read_physics,
+    read_vehicle, scenery_key, snapshot, value_text, Availability, DevEvent, DevFrame, DevTools,
+    KeyAnswer, PhysicsReading, Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading,
+    WheelReading, BADGE, BADGE_RECORDING, FILTER_MAX, PHYSICS_EVERY_S, RECENT_S,
 };
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
@@ -1083,7 +1083,7 @@ fn a_record_holds_the_triggers_that_ran() {
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 2.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 2.0)
+    rec.write(Target::Player, "Player's vehicle", &s, None, 100, 2.0, 2.0)
         .unwrap();
     rec.triggers(
         Target::Player,
@@ -1185,20 +1185,20 @@ fn a_record_loses_nothing_over_a_pause_or_a_change_of_vehicle() {
     let mut s = Sample::default();
     let none = |_: usize| String::new();
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, none);
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+    rec.write(Target::Player, "Player's vehicle", &s, None, 100, 2.0, 1.0)
         .unwrap();
     // paused: `a` changes in a reading that is not written
     s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 2.0, none);
     rec.stood_still();
     // running again, nothing changes in this reading
     s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 3.0, none);
-    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1, 3.0)
+    rec.write(Target::Player, "Player's vehicle", &s, None, 101, 2.1, 3.0)
         .unwrap();
     // the player sits in another bus: the reading starts afresh
     let other = strings(&["x"]);
     s.take(&reading(2, &other, &[4.0], &[], &[]), 4.0, none);
     rec.another_object();
-    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2, 4.0)
+    rec.write(Target::Player, "Player's vehicle", &s, None, 102, 2.2, 4.0)
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
@@ -1228,18 +1228,18 @@ fn a_record_is_written_as_json_lines() {
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+    rec.write(Target::Player, "Player's vehicle", &s, None, 100, 2.0, 1.0)
         .unwrap();
     s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 2.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1, 2.0)
+    rec.write(Target::Player, "Player's vehicle", &s, None, 101, 2.1, 2.0)
         .unwrap();
     // (a frame in which nothing changed writes no line)
     s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 3.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2, 3.0)
+    rec.write(Target::Player, "Player's vehicle", &s, None, 102, 2.2, 3.0)
         .unwrap();
     let other = strings(&["x"]);
     s.clear();
@@ -1250,6 +1250,7 @@ fn a_record_is_written_as_json_lines() {
         Target::Traffic(7),
         "AI vehicle: Golf/golf.ovh",
         &s,
+        None,
         103,
         2.3,
         4.0,
@@ -1290,6 +1291,115 @@ fn a_record_is_written_as_json_lines() {
     // (no command line: reading and recording change nothing, the run stays a 1:1 run)
     assert!(lines.iter().all(|l| l["t"] != "cmd"));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A record holds the chosen vehicle's physics in its first snapshot and then ten times a
+/// second of the simulation, as the Physics page reads it, its numbers rounded.
+#[test]
+fn a_record_holds_the_vehicle_s_physics_ten_times_a_second() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_record_phys_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    let names = strings(&["a"]);
+    let mut s = Sample::default();
+    let physics = physics_reading();
+    // the first snapshot of an object holds its physics
+    assert!(rec.physics_due(Target::Player, 2.0));
+    s.take(&reading(1, &names, &[1.0], &[], &[]), 1.0, |_| {
+        String::new()
+    });
+    rec.write(
+        Target::Player,
+        "Player's vehicle",
+        &s,
+        Some(&physics),
+        100,
+        2.0,
+        1.0,
+    )
+    .unwrap();
+    // then not before a tenth of a second has passed in the simulation
+    assert!(!rec.physics_due(Target::Player, 2.05));
+    s.take(&reading(1, &names, &[2.0], &[], &[]), 2.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, "Player's vehicle", &s, None, 101, 2.05, 2.0)
+        .unwrap();
+    assert!(rec.physics_due(Target::Player, 2.0 + PHYSICS_EVERY_S));
+    // (a snapshot with the physics alone, nothing else changed, is a line too)
+    s.take(&reading(1, &names, &[2.0], &[], &[]), 3.0, |_| {
+        String::new()
+    });
+    rec.write(
+        Target::Player,
+        "Player's vehicle",
+        &s,
+        Some(&physics),
+        102,
+        2.1,
+        3.0,
+    )
+    .unwrap();
+    // another object, or the simulation's time going back, wants them again at once
+    assert!(rec.physics_due(Target::Traffic(7), 2.12));
+    assert!(rec.physics_due(Target::Player, 1.0));
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let lines: Vec<serde_json::Value> = std::fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 5);
+    let phys = &lines[2]["phys"];
+    assert_eq!(
+        phys["position"],
+        serde_json::json!([1204.25, -310.5, 41.02])
+    );
+    assert_eq!(phys["heading_deg"], 91.5);
+    assert_eq!(phys["speed_ms"], 10.0);
+    assert_eq!(phys["steer_deg"], 3.25);
+    assert_eq!(phys["controls"], serde_json::json!([0.5, 0.0, 0.0, 0.125]));
+    assert_eq!(phys["grade_pct"], 1.5);
+    assert_eq!(phys["skidding"], false);
+    assert_eq!(phys["joints_deg"], serde_json::json!([-12.5]));
+    // (the pitch is a float32: rounded, it reads as written)
+    assert_eq!(phys["pitch_deg"], -0.4);
+    assert_eq!(phys["accel"], serde_json::json!([0.1, 0.85, 0.0]));
+    let wheels = phys["wheels"].as_array().unwrap();
+    assert_eq!(wheels.len(), 4, "two axles, left and right");
+    assert_eq!(
+        wheels[2],
+        serde_json::json!({"rpm": 212.4, "suspension_m": 0.0314, "load_n": 34000.0,
+            "on_ground": true, "tyre": "slip"})
+    );
+    assert!(lines[3].get("phys").is_none(), "{}", lines[3]);
+    assert_eq!(lines[4]["sim_s"], 2.1);
+    assert!(lines[4].get("vars").is_none(), "{}", lines[4]);
+    assert_eq!(lines[4]["phys"]["speed_ms"], 10.0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The physics a record holds is what the Physics page reads, less what does not change.
+#[test]
+fn the_record_s_physics_is_the_page_s_reading() {
+    let r = physics_reading();
+    let p = physics_snapshot(&r);
+    assert_eq!(p.position, r.position);
+    assert_eq!(p.speed_ms, r.speed_ms);
+    assert_eq!(p.wheels.len(), 4);
+    assert_eq!(p.wheels[1].load_n, Some(20500.0));
+    let mut kinematic = r.clone();
+    for axle in kinematic.wheels.iter_mut() {
+        for w in axle.iter_mut() {
+            w.tyre = None;
+        }
+    }
+    let p = physics_snapshot(&kinematic);
+    assert!(p
+        .wheels
+        .iter()
+        .all(|w| w.load_n.is_none() && w.tyre.is_none()));
 }
 
 /// The Record button asks the game for a record; while one is written the badge says so,
@@ -1656,7 +1766,7 @@ fn the_snapshot_after_a_command_holds_every_value() {
         });
     };
     read(&mut s, 0.0, 1.0);
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+    rec.write(Target::Player, "Player's vehicle", &s, None, 100, 2.0, 1.0)
         .unwrap();
     // (paused: the command is applied and read back, and no snapshot is written)
     rec.command(Target::Player, "Player's vehicle", 101, &set("a", 0.5))
@@ -1664,7 +1774,7 @@ fn the_snapshot_after_a_command_holds_every_value() {
     read(&mut s, 0.5, 1.5);
     // (running again: nothing changed in this reading)
     read(&mut s, 0.5, 3.0);
-    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.1, 3.0)
+    rec.write(Target::Player, "Player's vehicle", &s, None, 102, 2.1, 3.0)
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
@@ -1691,7 +1801,7 @@ fn an_applied_command_is_in_the_run_record() {
     s.take(&reading(1, &names, &[0.5, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+    rec.write(Target::Player, "Player's vehicle", &s, None, 100, 2.0, 1.0)
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();

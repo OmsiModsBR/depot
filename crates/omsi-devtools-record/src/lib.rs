@@ -12,7 +12,7 @@
 //! {"t":"run","protocol":2,"build":"0.3.0","started":"2026-11-22T10:15:00Z"}
 //! {"t":"changed","frame":5120,"commands":2}
 //! {"t":"obj","frame":5120,"name":"Player's vehicle: MAN_SD200/MAN_SD80.bus"}
-//! {"t":"snap","frame":5120,"sim_s":85.3,"vars":{"throttle_in":0.8},"phys":{...}}
+//! {"t":"snap","frame":5120,"sim_s":85.3,"vars":{"throttle_in":0.8},"phys":{"speed_ms":8.2,...}}
 //! {"t":"ev","frame":5118,"kind":"macro","name":"M_door_open"}
 //! {"t":"cmd","frame":5121,"cmd":{"set":"throttle_in","value":1.0}}
 //! {"t":"truncated"}
