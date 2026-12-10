@@ -104,6 +104,7 @@ Releases are published manually after review; see [docs/VERSIONING.md](docs/VERS
 
 ### Scripts and diagnostics
 
+- **Added.** Developer mode can now be switched on for one run with the `--dev` parameter (`depot --dev` opens the launcher in it; a game started by hand takes it too), as well as with Settings → Developer → *Enable developer mode*. In both cases the launcher hands `--dev` to the game it starts, and the game reads nothing else: no setting, no `env.txt`, no environment variable, and the parameter is not listed in `--help`. A game in developer mode shows a small "Developer mode" badge at the bottom left of its picture and logs that the mode is on; it has no other tool yet (they follow, see #500). A game started without it has none of this and does no extra work. Vanilla (DirectX 9) draws no developer tools, the badge included, and its log says so. No change for players. Checked by automated tests only; not yet in the game. (#979)
 - **Added.** A vehicle script that calls a macro whose every definition sits above the call (higher in the same file, or in an earlier script of the list) now gets one warning per file and macro in the game log. OMSI 2 rejects such calls as invalid macro names, so the feature works in Depot but not in OMSI 2; Depot still runs the macro, and the warning tells the mod author to move the definition below its callers. Checked by automated tests and against one OMSI 2 log. (#968)
 
 ### In-game interface (Esc menu, Alt bar, windows, loading, trip report)
