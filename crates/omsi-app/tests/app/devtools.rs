@@ -2798,6 +2798,19 @@ mod path_drawings {
         assert!((p - DVec3::new(5.0, 10.0, 0.0)).length() < 1e-9);
         assert!((d - DVec3::X).length() < 1e-9);
         assert!(along(&way, 25.0).is_none());
+        // on a slope, metres are counted as the traffic counts them on its lanes (along
+        // the slope, not in plan): 75 m up a 60 m long, 45 m high climb is its top
+        let up = [
+            DVec3::ZERO,
+            DVec3::new(0.0, 60.0, 45.0),
+            DVec3::new(0.0, 100.0, 45.0),
+        ];
+        let (p, _) = along(&up, 75.0).unwrap();
+        assert!((p - up[1]).length() < 1e-9);
+        let lanes = vec![LaneBuilder::polyline(up.to_vec(), LaneKind::Street, 3.5)];
+        assert!((lanes[0].dist[1] - 75.0).abs() < 1e-3);
+        let way = way_along(&lanes, 0, 0.0, &[], 75.0);
+        assert!((*way.last().unwrap() - up[1]).length() < 1e-6);
     }
 
     /// A way is a line, the chosen one wider; where it waits a red bar across it; a line to

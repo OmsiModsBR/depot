@@ -99,7 +99,7 @@ pub fn way_along(
     for points in std::iter::once(rest).chain(lanes_then) {
         for p in points {
             let last = *out.last().expect("the start is in");
-            let step = (*p - last).truncate().length();
+            let step = (*p - last).length();
             if step >= left {
                 out.push(last.lerp(*p, left / step.max(1e-9)));
                 return out;
