@@ -569,7 +569,7 @@ fn play(f: &mut Frame, pv: &mut PhoneView, room: &mut dyn Showroom, body: Rect) 
         "p-start",
         start,
         label,
-        Some("play_arrow"),
+        Some("o-play"),
         ButtonKind::Primary,
     ) {
         crate::window::start_from_phone(f);
@@ -613,7 +613,7 @@ fn bar(f: &mut Frame, pv: &mut PhoneView, r: Rect, title: &str, search: bool) ->
             field,
             &mut pv.filter,
             "Search…",
-            Some("search"),
+            Some("o-search"),
         );
     }
     clicked
@@ -1441,7 +1441,7 @@ fn time_sheet(f: &mut Frame, r: Rect) -> bool {
         "p-time-done",
         Rect::new(left.x, left.bottom() - 52.0, left.w, 52.0),
         "Done",
-        Some("check"),
+        Some("o-check"),
         ButtonKind::Primary,
     );
     // Weather has a phone/tablet layout of its own; keep the same choices and editors as

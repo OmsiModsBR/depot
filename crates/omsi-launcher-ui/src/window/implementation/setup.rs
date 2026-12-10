@@ -1320,7 +1320,7 @@ fn foot(f: &mut Frame, view: &mut SetupView, r: Rect) {
         dim_button(f.ui, save, "Save");
     } else if f
         .ui
-        .button("cfg-save", save, "Save", Some("save"), ButtonKind::Primary)
+        .button("cfg-save", save, "Save", Some("o-save"), ButtonKind::Primary)
     {
         save_folders(f, view);
     }

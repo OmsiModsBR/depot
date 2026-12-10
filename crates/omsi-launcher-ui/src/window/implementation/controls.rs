@@ -248,7 +248,7 @@ pub fn controls(
             } else {
                 "Filter…"
             },
-            Some("search"),
+            Some("o-search"),
         );
         if sec == 0
             && f.ui.button(
@@ -259,7 +259,7 @@ pub fn controls(
                 } else {
                     "Add event…"
                 },
-                Some(if cv.events[sec] { "arrow_back" } else { "add" }),
+                Some(if cv.events[sec] { "arrow_back" } else { "o-plus" }),
                 ButtonKind::Normal,
             )
         {
@@ -297,7 +297,7 @@ pub fn controls(
                             &format!("kb-event-{row}"),
                             rr,
                             &shown,
-                            Some("add"),
+                            Some("o-plus"),
                             ButtonKind::Ghost,
                         ) {
                             picked = Some(action.clone());
@@ -389,7 +389,7 @@ pub fn controls(
                 Rect::new(inner.x, list_top, inner.w, 36.0),
                 &omsi_ui::tr("Add \"%{action}\" and give it a key")
                     .replace("%{action}", new_action),
-                Some("add"),
+                Some("o-plus"),
                 ButtonKind::Normal,
             ) {
                 if let Some(a) = f
@@ -435,7 +435,7 @@ pub fn controls(
                     let pr = Rect::new(rr.right() - 222.0, rr.y + 5.0, 26.0, rr.h - 10.0);
                     let (hp, _, cp) = ui.interact(id_of(&format!("kb-{sec}-{i}-more")), pr);
                     ui.icon(
-                        "add",
+                        "o-plus",
                         pr.center(),
                         16.0,
                         if hp { accent() } else { TEXT_FAINT },
@@ -482,7 +482,7 @@ pub fn controls(
                     let xr = Rect::new(rr.right() - 32.0, rr.y + 5.0, 26.0, rr.h - 10.0);
                     let (hx, _, cx) = ui.interact(id ^ 1, xr);
                     ui.icon(
-                        "close",
+                        "o-close",
                         xr.center(),
                         16.0,
                         if hx { DANGER } else { TEXT_FAINT },

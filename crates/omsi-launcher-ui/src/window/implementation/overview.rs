@@ -4,7 +4,7 @@
 
 use super::super::domain::{frame::Frame, overview::Overview};
 use super::super::interface::output::{core, root_problem, Page, Ui};
-use crate::kit::{action, card, clipped, dot, text, Status};
+use crate::kit::{action, action_quiet, card, clipped, dot, text, Status};
 use crate::look::*;
 use glam::Vec2;
 use omsi_cfg::logfile::LogLevel;
@@ -14,14 +14,23 @@ use omsi_ui::{Rect, Weight};
 pub fn diagnostics_overview(f: &mut Frame, area: Rect, seen: &Overview) -> Option<Page> {
     let y = area.y;
     let col = (area.w - 16.0) * 0.5;
-    let left = Rect::new(area.x, y, col, 300.0);
-    let right = Rect::new(area.x + col + 16.0, y, col, 300.0);
-    build_card(f, left, seen);
+    // (with the pages in a bar at the top the page is less tall than the three cards as
+    // designed: they then stand closer, so the log card ends inside the page and not under
+    // the status line at the window's foot)
+    let tight = area.h < TOP_CARD_H + 16.0 + LOG_CARD_H + 24.0;
+    let top_h = if tight { TOP_CARD_TIGHT_H } else { TOP_CARD_H };
+    let left = Rect::new(area.x, y, col, top_h);
+    let right = Rect::new(area.x + col + 16.0, y, col, top_h);
+    build_card(f, left, seen, if tight { 36.0 } else { 40.0 });
     let open = folder_card(f, right);
-    let y2 = y + 316.0;
+    let y2 = y + top_h + 16.0;
     // (never shorter than what it holds, so its note keeps the room under it the other two
     // cards give theirs)
-    let rest = (area.bottom() - y2 - 24.0).max(LOG_CARD_H);
+    let rest = (area.bottom() - y2 - 24.0).max(if tight {
+        LOG_CARD_TIGHT_H
+    } else {
+        LOG_CARD_H
+    });
     log_card(f, Rect::new(area.x, y2, area.w, rest));
     open
 }
@@ -87,6 +96,12 @@ pub fn diagnostics_status(f: &mut Frame, r: Rect, seen: &Overview) {
 /// The log card's least height: its three lines, the switch, the button and the note under
 /// it, with the room at its foot the other cards keep under theirs.
 const LOG_CARD_H: f32 = 290.0;
+/// The same in a page too short for it: the button right under the switch.
+const LOG_CARD_TIGHT_H: f32 = 258.0;
+/// The height of the two cards at the top, and in a page too short for it (the lines of
+/// "This build" then 36 apart, as the log card's are).
+const TOP_CARD_H: f32 = 300.0;
+const TOP_CARD_TIGHT_H: f32 = 280.0;
 
 /// The log levels as the Diagnostics page names them, in the order of `LogLevel::ALL`.
 const LOG_LEVEL_LABELS: [&str; 4] = ["Error", "Warning", "Info", "Debug"];
@@ -121,25 +136,33 @@ fn line(ui: &mut Ui, r: Rect, y: f32, x: f32, label: &str, value: &str) {
     );
 }
 
-fn build_card(f: &mut Frame, r: Rect, seen: &Overview) {
+/// `pitch`: how far apart the card's four lines are.
+fn build_card(f: &mut Frame, r: Rect, seen: &Overview, pitch: f32) {
     let (version, build) = f.host.version();
     card(f.ui, r, "This build", None);
     let x = value_x(f.ui, r, &["Version", "Build", "System", "Graphics"]);
     line(f.ui, r, r.y + 72.0, x, "Version", version);
-    line(f.ui, r, r.y + 112.0, x, "Build", build);
-    line(f.ui, r, r.y + 152.0, x, "System", std::env::consts::OS);
+    line(f.ui, r, r.y + 72.0 + pitch, x, "Build", build);
+    line(
+        f.ui,
+        r,
+        r.y + 72.0 + pitch * 2.0,
+        x,
+        "System",
+        std::env::consts::OS,
+    );
     let adapter = if seen.adapter.is_empty() {
         "not known yet".to_string()
     } else {
         seen.adapter.to_string()
     };
-    line(f.ui, r, r.y + 192.0, x, "Graphics", &adapter);
+    line(f.ui, r, r.y + 72.0 + pitch * 3.0, x, "Graphics", &adapter);
     let b = Rect::new(r.x + 19.0, r.bottom() - 84.0, r.w - 38.0, 44.0);
     if action(
         f.ui,
         "diagnostics:report",
         b,
-        "REPORT A PROBLEM",
+        "Report a problem",
         "Opens a new issue on the project's page, with this build filled in.",
         true,
     ) {
@@ -191,11 +214,11 @@ fn folder_card(f: &mut Frame, r: Rect) -> Option<Page> {
         status.color(),
     );
     let b = Rect::new(r.x + 19.0, r.bottom() - 84.0, r.w - 38.0, 44.0);
-    if action(
+    if action_quiet(
         f.ui,
         "diagnostics:setup",
         b,
-        "OPEN SETUP",
+        "Open Setup",
         "Choose the folder or look at what is installed.",
         true,
     ) {
@@ -259,11 +282,11 @@ fn log_card(f: &mut Frame, r: Rect) {
         "How much the next games started from here write to their log. Error: errors only. Warning: errors and warnings. Info: the usual log. Debug: also everything the game loads and every failure, so the file is larger. Each log is written again when its program starts.",
     );
     let b = Rect::new(r.x + 19.0, r.bottom() - 84.0, r.w - 38.0, 44.0);
-    if action(
+    if action_quiet(
         f.ui,
         "diagnostics:copy-log",
         b,
-        "COPY ITS PATH",
+        "Copy its path",
         "The path goes on the clipboard, to paste where you send it from.",
         true,
     ) {
