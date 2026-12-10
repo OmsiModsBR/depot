@@ -56,6 +56,38 @@ pub struct AltCtx {
     pub loose_vehicles: bool,
 }
 
+/// Whether the bar and its windows can be shown at all: only on the plain window. A headset
+/// (`vr`) and a triple screen (`triple`) have a layout of their own and keep the Esc menu's
+/// lists for what the bar does.
+pub fn available(vr: bool, triple: bool) -> bool {
+    !vr && !triple
+}
+
+/// Where a player on foot is told to get a vehicle from: the bar's "Add vehicle" where the bar
+/// can be shown (`bar`), else the Esc menu's "Place a vehicle" (the only place that has it
+/// there).
+pub fn on_foot_hint(bar: bool) -> &'static str {
+    if bar {
+        "On foot: Alt menu, Add vehicle, then G at its driver's door to drive it"
+    } else {
+        "On foot: Esc menu, Place a vehicle..., then G at its driver's door to drive it"
+    }
+}
+
+/// What a player is told after the vehicle `name` was removed from under them (see
+/// [`on_foot_hint`] for `bar`).
+pub fn removed_hint(name: &str, bar: bool) -> String {
+    if bar {
+        format!(
+            "{name} removed: you are on foot (Alt menu: Add vehicle, or G at a bus's driver's door)"
+        )
+    } else {
+        format!(
+            "{name} removed: you are on foot (Esc menu: Place a vehicle, or G at a bus's driver's door)"
+        )
+    }
+}
+
 /// Why a button for something the game does not have yet cannot be used.
 pub const NOT_YET: &str = "Not in the game yet";
 

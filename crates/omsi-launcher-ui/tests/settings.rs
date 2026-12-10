@@ -383,6 +383,48 @@ fn every_shown_option_has_its_control() {
     }
 }
 
+/// Advanced graphics is a part of Graphics, listed right under it as "Advanced", and holds the
+/// shadows and the reflections with the textures and the LED displays; the night's brightness
+/// stays in Graphics.
+#[test]
+fn advanced_graphics_is_a_part_of_graphics_with_the_shadows_and_reflections() {
+    let advanced = SECTIONS
+        .iter()
+        .position(|s| *s == "Advanced graphics")
+        .unwrap();
+    assert_eq!(section_parent(advanced), Some((GRAPHICS, "Advanced")));
+    assert_eq!(advanced, GRAPHICS + 1, "listed right under its section");
+    assert!((0..SECTIONS.len())
+        .filter(|s| *s != advanced)
+        .all(|s| section_parent(s).is_none()));
+    let place = |key: &str| {
+        let o = OPTS.iter().find(|o| o.key == key).unwrap();
+        (o.sec, o.group)
+    };
+    for key in [
+        "shadows",
+        "shadow_size",
+        "ssao",
+        "shadow_casters",
+        "shadow_blobs",
+    ] {
+        assert_eq!(place(key), (advanced, "Light and shadows"), "{key}");
+    }
+    for key in [
+        "reflections",
+        "mirror_size",
+        "mirror_refresh",
+        "rain_reflections",
+        "humans_in_rain_reflections",
+    ] {
+        assert_eq!(place(key), (advanced, "Reflections"), "{key}");
+    }
+    for key in ["texture_memory", "led_glow"] {
+        assert_eq!(place(key).0, advanced, "{key}");
+    }
+    assert_eq!(place("night_brightness"), (GRAPHICS, "View"));
+}
+
 /// Every option of the Graphics and Advanced graphics sections, VR and the triple screen has a
 /// row in the graphics modes' table (spec 001, FR-020).
 #[test]
