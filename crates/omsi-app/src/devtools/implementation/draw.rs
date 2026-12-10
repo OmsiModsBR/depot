@@ -511,6 +511,10 @@ pub fn ink_color(ink: Ink) -> Color {
         Ink::Flight => Color::hex(0x9fa8ff),
         Ink::Spline => Color::hex(0xffffff).alpha(0.8),
         Ink::ChosenLane => Color::hex(0xffd23f),
+        Ink::Path => Color::hex(0x4fd1e8).alpha(0.85),
+        Ink::ChosenPath => Color::hex(0x7df9ff),
+        Ink::Wait => Color::hex(0xff4d4d),
+        Ink::Lead => Color::hex(0xffa64d),
     }
 }
 

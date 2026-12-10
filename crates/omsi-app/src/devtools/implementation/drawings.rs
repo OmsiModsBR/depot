@@ -3,8 +3,8 @@
 //! made only while one is on, and read only.
 
 use super::super::domain::drawings::{
-    sketch_lanes, sketch_masses, sketch_wheels, spline_middle, BodyMass, Drawing, Drawings,
-    LaneShape, Picture, Sketch, Way, WheelForce,
+    sketch_lanes, sketch_masses, sketch_paths, sketch_wheels, spline_middle, AiPath, BodyMass,
+    Drawing, Drawings, LaneShape, Picture, Sketch, Way, WheelForce, PATH_AHEAD_M,
 };
 use super::super::domain::inspect::Target;
 use super::super::interface::output::App;
@@ -28,6 +28,67 @@ const LANES_REACH_M: f64 = 120.0;
 /// How far from a vehicle a street lane still counts as the one it is on, m (as on the
 /// World page).
 const ON_LANE_M: f64 = 60.0;
+
+/// The AI paths drawing without AI traffic.
+const NO_AI: &str = "No AI vehicle is near the camera";
+
+/// How far from the camera the AI vehicles' ways are drawn, m, and how many at most (the
+/// nearest).
+const PATHS_REACH_M: f64 = 150.0;
+const PATHS_MOST: usize = 60;
+
+/// The way along `lanes` from `s` metres along lane `lane`, then along each of `then` in
+/// turn, `ahead` metres long at most: their points, the first where the way starts.
+pub fn way_along(
+    lanes: &[omsi_sim::traffic::Lane],
+    lane: usize,
+    s: f32,
+    then: &[usize],
+    ahead: f64,
+) -> Vec<DVec3> {
+    let mut out = Vec::new();
+    let Some(first) = lanes.get(lane) else {
+        return out;
+    };
+    let mut left = ahead;
+    // (the start: the point `s` along the first lane)
+    let s = s.max(0.0);
+    let k = first
+        .dist
+        .iter()
+        .position(|d| *d > s)
+        .unwrap_or(first.dist.len());
+    match k {
+        0 => out.extend(first.points.first().copied()),
+        k if k >= first.points.len() => out.extend(first.points.last().copied()),
+        k => {
+            let (d0, d1) = (first.dist[k - 1], first.dist[k]);
+            let t = ((s - d0) / (d1 - d0).max(1e-6)) as f64;
+            out.push(first.points[k - 1].lerp(first.points[k], t));
+        }
+    }
+    if out.is_empty() {
+        return out;
+    }
+    let rest = first.points.get(k..).unwrap_or(&[]);
+    let lanes_then = then
+        .iter()
+        .filter_map(|i| lanes.get(*i))
+        .map(|l| &l.points[..]);
+    for points in std::iter::once(rest).chain(lanes_then) {
+        for p in points {
+            let last = *out.last().expect("the start is in");
+            let step = (*p - last).truncate().length();
+            if step >= left {
+                out.push(last.lerp(*p, left / step.max(1e-9)));
+                return out;
+            }
+            left -= step;
+            out.push(*p);
+        }
+    }
+    out
+}
 
 /// The stretch of `points` that comes within `reach` of `c` in plan, by their places: from
 /// the point before the first one within reach to the point after the last one (empty
@@ -156,6 +217,7 @@ impl App {
                 Drawing::Forces => self.dev_sketch_forces(target, &mut sketch),
                 Drawing::Mass => self.dev_sketch_masses(target, &mut sketch),
                 Drawing::Lanes => self.dev_sketch_lanes(target, camera.position, &mut sketch),
+                Drawing::Paths => self.dev_sketch_paths(target, camera.position, &mut sketch),
             };
             if let Err(why) = drawn {
                 none[d.index()] = Some(why);
@@ -250,6 +312,72 @@ impl App {
         // (the chosen vehicle's lane over the others)
         lanes.sort_by_key(|l| l.chosen);
         sketch_lanes(sketch, &lanes, &middles);
+        Ok(())
+    }
+
+    /// The AI paths drawing: the ways of the AI vehicles nearest the camera.
+    fn dev_sketch_paths(
+        &self,
+        target: Target,
+        camera: DVec3,
+        sketch: &mut Sketch,
+    ) -> Result<(), &'static str> {
+        let t = self.session.traffic.as_ref().ok_or(NO_AI)?;
+        let mut near: Vec<(f64, usize)> = t
+            .cars
+            .iter()
+            .enumerate()
+            .map(|(i, c)| ((c.vehicle.position - camera).length(), i))
+            .filter(|(d, _)| *d <= PATHS_REACH_M)
+            .collect();
+        if near.is_empty() {
+            return Err(NO_AI);
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.truncate(PATHS_MOST);
+        let lanes = &t.net.lanes;
+        let mut paths: Vec<AiPath> = near
+            .into_iter()
+            .map(|(_, i)| {
+                let c = &t.cars[i];
+                let st = &c.state;
+                // the way it drives: the lane it moves over to while it changes lanes, else
+                // its own; then the lanes it chose for after it, or its route's
+                let way = match st.change.as_ref() {
+                    Some(change) => {
+                        way_along(lanes, change.to, change.s_to, &st.change_plan, PATH_AHEAD_M)
+                    }
+                    None => {
+                        let mut then: Vec<usize> = st.planned_next.into_iter().collect();
+                        then.extend(st.ahead.iter().copied());
+                        if then.is_empty() {
+                            then.extend(st.route.iter().skip(st.route_index + 1).copied());
+                        }
+                        way_along(lanes, st.lane, st.s, &then, PATH_AHEAD_M)
+                    }
+                };
+                // where it waits: the line it gives way at, or the light it stopped for
+                let wait_m = c
+                    .wait_at
+                    .filter(|_| c.yielding || c.held)
+                    .or(c.light_at.filter(|_| c.light_hold))
+                    .map(f64::from);
+                let lead = c
+                    .lead_car
+                    .and_then(|id| t.cars.iter().find(|o| o.id == id))
+                    .map(|o| o.vehicle.position);
+                AiPath {
+                    way,
+                    wait_m,
+                    lead,
+                    at: c.vehicle.position,
+                    chosen: target == Target::Traffic(c.id),
+                }
+            })
+            .collect();
+        // (the chosen vehicle's over the others)
+        paths.sort_by_key(|p| p.chosen);
+        sketch_paths(sketch, &paths);
         Ok(())
     }
 }

@@ -140,6 +140,13 @@ bus's body, and are left out while the Esc menu is open.
   middle line of each spline the lanes were laid along, found from its lanes (a lane moved
   back across by its offset). A spline without a `[path]`, and an object's paths, have no
   middle line here; the drawing needs a map with its traffic network loaded.
+- **AI paths**: for the 60 AI vehicles nearest the camera within 150 m, the way each drives
+  next, 90 m ahead of where it is on its lane: its lane on, then the lanes it chose for
+  after it (or its route's, for a timetable bus); during a lane change, the lane it moves
+  over to. A red bar across the way where it waits (the line it gives way at, the light it
+  stopped for), and an orange line to the vehicle it follows. The chosen AI vehicle's way is
+  wider and brighter. The way is its plan as it stands after the frame: the vehicle may
+  change it.
 
 What holds for every drawing:
 
@@ -231,9 +238,9 @@ In order, one change each (see #500):
    the original.
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
    a vehicle's scripts" above; scenery objects not yet) and sounds.
-7. In-game overlays (wheel forces, centre of gravity, lanes and splines: done, "Drawings
-   over the world" above; bounding box, axles, pivots), drawn only when the tool asks for
-   them.
+7. In-game overlays (wheel forces, centre of gravity, lanes and splines, AI paths: done,
+   "Drawings over the world" above; bounding box, axles, pivots), drawn only when the tool
+   asks for them.
 8. The run record (done for script variables and triggers, below), then its other events and
    physics values,
    and the recorded-session viewer.

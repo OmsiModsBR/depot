@@ -16,10 +16,17 @@ pub enum Drawing {
     /// The traffic's lanes around the camera and the middle lines of the splines they run
     /// along.
     Lanes,
+    /// The way each AI vehicle near the camera is about to drive.
+    Paths,
 }
 
 impl Drawing {
-    pub const ALL: [Drawing; 3] = [Drawing::Forces, Drawing::Mass, Drawing::Lanes];
+    pub const ALL: [Drawing; 4] = [
+        Drawing::Forces,
+        Drawing::Mass,
+        Drawing::Lanes,
+        Drawing::Paths,
+    ];
 
     /// Its place in [`Drawing::ALL`].
     pub fn index(self) -> usize {
@@ -32,6 +39,7 @@ impl Drawing {
             Drawing::Forces => "Wheel forces",
             Drawing::Mass => "Centre of gravity",
             Drawing::Lanes => "Lanes and splines",
+            Drawing::Paths => "AI paths",
         }
     }
 
@@ -46,6 +54,9 @@ impl Drawing {
             }
             Drawing::Lanes => {
                 "Lanes near the camera, arrows the way they run: streets grey, pavements green, rails brown; splines white; the chosen vehicle's lane yellow"
+            }
+            Drawing::Paths => {
+                "The way each AI vehicle near the camera drives next; a red bar where it waits, a line to the vehicle it follows; the chosen one brighter"
             }
         }
     }
@@ -104,6 +115,14 @@ pub enum Ink {
     Spline,
     /// The lane the chosen vehicle is on.
     ChosenLane,
+    /// The way an AI vehicle is about to drive.
+    Path,
+    /// The way the chosen AI vehicle is about to drive.
+    ChosenPath,
+    /// Where an AI vehicle waits (a red light, a vehicle with the right of way).
+    Wait,
+    /// From an AI vehicle to the one it follows.
+    Lead,
 }
 
 /// A line in the world, relative to the sketch's origin (m).
@@ -546,4 +565,67 @@ pub fn spline_middle(
             *p - right * (offset as f64 * side)
         })
         .collect()
+}
+
+/// An AI vehicle's way as the AI paths drawing shows it, copied from its driver.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiPath {
+    /// The points it drives along next, from where it is, world.
+    pub way: Vec<DVec3>,
+    /// How far along its way it waits (m), when it does.
+    pub wait_m: Option<f64>,
+    /// Where the vehicle it follows stands, world.
+    pub lead: Option<DVec3>,
+    /// Where it stands, world.
+    pub at: DVec3,
+    /// It is the chosen object.
+    pub chosen: bool,
+}
+
+/// How far ahead an AI vehicle's way is drawn, m.
+pub const PATH_AHEAD_M: f64 = 90.0;
+/// How high over the road the paths are drawn, m: over the lanes of the Lanes drawing.
+const PATH_LIFT_M: f64 = 0.3;
+
+/// The point `m` metres along `way` in plan, with the way's direction there (none when the
+/// way is shorter, or has no length).
+pub fn along(way: &[DVec3], m: f64) -> Option<(DVec3, DVec3)> {
+    let mut walked = 0.0;
+    for w in way.windows(2) {
+        let d = w[1] - w[0];
+        let length = d.truncate().length();
+        if length < 1e-9 {
+            continue;
+        }
+        if walked + length >= m {
+            return Some((w[0] + d * ((m - walked) / length).max(0.0), d / d.length()));
+        }
+        walked += length;
+    }
+    None
+}
+
+/// The AI paths drawing of `paths`: each its way a line, the chosen one wider and
+/// brighter; a red bar across it where it waits; a line from it to the vehicle it follows.
+pub fn sketch_paths(sketch: &mut Sketch, paths: &[AiPath]) {
+    let up = DVec3::Z * PATH_LIFT_M;
+    for p in paths {
+        let (ink, width) = if p.chosen {
+            (Ink::ChosenPath, 3.0)
+        } else {
+            (Ink::Path, 2.0)
+        };
+        let way: Vec<DVec3> = p.way.iter().map(|q| *q + up).collect();
+        sketch.polyline(&way, ink, width);
+        if let Some((at, dir)) = p.wait_m.and_then(|m| along(&way, m)) {
+            let side = DVec3::new(dir.y, -dir.x, 0.0).normalize_or_zero() * 1.4;
+            sketch.line(at - side, at + side, Ink::Wait, 4.0);
+        }
+        if let Some(lead) = p.lead {
+            sketch.line(p.at + DVec3::Z, lead + DVec3::Z, Ink::Lead, 1.5);
+        }
+        if sketch.is_full() {
+            return;
+        }
+    }
 }
