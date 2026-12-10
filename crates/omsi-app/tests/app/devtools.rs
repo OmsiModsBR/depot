@@ -2352,7 +2352,70 @@ mod drawings {
         );
         // (from one side to the other it crosses the picture)
         let left = Vec4::new(-20.0, 0.0, 0.5, 10.0);
-        assert!(clip_segment(left, right).is_some());
+        let (a, b) = clip_segment(left, right).unwrap();
+        // (and is cut a little past the picture's sides, not drawn out to them)
+        assert!((a.x / a.w + 1.1).abs() < 1e-5 && (b.x / b.w - 1.1).abs() < 1e-5);
+        // a segment ending just at the camera's plane is kept to there
+        let at_plane = Vec4::new(0.0, 0.0, 0.5, 0.05);
+        let (_, b) = clip_segment(ahead, at_plane).unwrap();
+        assert!((b.w - 0.05).abs() < 1e-6, "{b:?}");
+    }
+
+    /// A line passing a few centimetres in front of the camera far to the side is cut at
+    /// the picture's side: its ends stay within a little of the picture, not thousands of
+    /// pictures away.
+    #[test]
+    fn a_line_close_to_the_camera_stays_near_the_picture() {
+        let close = Vec4::new(500.0, 0.0, 0.5, 0.06);
+        let ahead = Vec4::new(0.0, 0.0, 0.5, 10.0);
+        let (a, b) = clip_segment(close, ahead).unwrap();
+        for p in [a, b] {
+            assert!(p.x.abs() / p.w <= 1.1 + 1e-4, "{p:?}");
+            assert!(p.y.abs() / p.w <= 1.1 + 1e-4, "{p:?}");
+        }
+        assert_eq!(b, ahead);
+        // the same seen through a camera: a lane crossing 6 cm in front of the lens
+        let camera = camera();
+        let view_proj = camera.view_proj(SIZE.x / SIZE.y, camera.position);
+        let mut s = Sketch::new(camera.position);
+        s.line(
+            camera.position + DVec3::new(-40.0, 0.06, 0.0),
+            camera.position + DVec3::new(40.0, 0.06, 0.0),
+            Ink::Grip,
+            2.0,
+        );
+        for l in s.project(view_proj).lines {
+            assert!(l.a.abs().max_element() <= 1.1 + 1e-3, "{l:?}");
+            assert!(l.b.abs().max_element() <= 1.1 + 1e-3, "{l:?}");
+        }
+    }
+
+    /// A value that is not a number or is infinite (a vehicle whose physics blew up) is
+    /// never drawn: no line, no dot, no text.
+    #[test]
+    fn values_that_are_not_numbers_are_not_drawn() {
+        let ahead = Vec4::new(0.0, 0.0, 0.5, 10.0);
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for k in 0..4 {
+                let mut b = Vec4::new(1.0, 1.0, 0.5, 10.0);
+                b[k] = bad;
+                assert_eq!(clip_segment(ahead, b), None, "{b:?}");
+                assert_eq!(clip_segment(b, ahead), None, "{b:?}");
+            }
+        }
+        let camera = camera();
+        let ahead = camera.position + DVec3::new(0.0, 10.0, 0.0);
+        let mut s = Sketch::new(camera.position);
+        for bad in [f64::NAN, f64::INFINITY] {
+            let p = DVec3::new(bad, 10.0, 2.0);
+            s.line(ahead, p, Ink::Grip, 2.0);
+            s.arrow(ahead, p, Ink::Grip, 2.0);
+            s.mark(p, Ink::Grip, 4.0);
+            s.label(p, "x".into(), Ink::Grip);
+        }
+        let picture = s.project(camera.view_proj(SIZE.x / SIZE.y, camera.position));
+        assert!(picture.lines.is_empty(), "{:?}", picture.lines);
+        assert!(picture.marks.is_empty() && picture.labels.is_empty());
     }
 
     /// A point straight ahead of the camera lands in the middle of the picture, one above
