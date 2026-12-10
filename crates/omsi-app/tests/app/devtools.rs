@@ -1179,7 +1179,7 @@ fn the_graph_keeps_the_pinned_variables_values() {
     let take = |sample: &mut Sample, h: &mut History, pins: &[&str], t: f64, values: &[f32]| {
         sample.take(&reading(1, &names, values, &[], &[]), t, |_| String::new());
         let pins: Vec<String> = pins.iter().map(|p| p.to_string()).collect();
-        h.take(&pins, sample, t);
+        h.take(None, &pins, sample, t);
     };
     // nothing pinned: no graph
     take(&mut sample, &mut h, &[], 0.0, &[0.0; 6]);
@@ -1233,7 +1233,7 @@ fn the_graph_keeps_its_time_and_marks_the_commands() {
         sample.take(&reading(program, &names, &[v], &[], &[]), t, |_| {
             String::new()
         });
-        h.take(&pins, sample, t);
+        h.take(None, &pins, sample, t);
     };
     // 240 frames a second for a second: 60 points
     for i in 0..240 {
@@ -1264,6 +1264,12 @@ fn the_graph_keeps_its_time_and_marks_the_commands() {
     // the time went back (the session was loaded again): afresh
     take(&mut sample, &mut h, 2, 1.0, 6.0);
     assert_eq!(h.graph().unwrap().lines[0].points.len(), 1);
+    // the player sits in another vehicle of the same type (the same names): afresh
+    h.take(Some(7), &pins, &sample, 1.5);
+    h.take(Some(7), &pins, &sample, 1.6);
+    assert_eq!(h.graph().unwrap().lines[0].points.len(), 2);
+    h.take(Some(8), &pins, &sample, 1.7);
+    assert_eq!(h.graph().unwrap().lines[0].points.len(), 1);
     h.clear();
     assert_eq!(h.graph(), None);
 }
@@ -1278,10 +1284,10 @@ fn the_variables_page_shows_the_graph_of_the_pinned_variables() {
         .take(&reading(1, &names, &[1.0, 12.0], &[], &[]), 0.0, |_| {
             String::new()
         });
-    t.history.take(&t.pinned.clone(), &t.sample, 0.0);
+    t.history.take(None, &t.pinned.clone(), &t.sample, 0.0);
     assert_eq!(t.frame(0.0).panel.unwrap().graph, None);
     t.apply(DevEvent::PinVar(1));
-    t.history.take(&t.pinned.clone(), &t.sample, 0.1);
+    t.history.take(None, &t.pinned.clone(), &t.sample, 0.1);
     let graph = t.frame(0.0).panel.unwrap().graph.unwrap();
     assert_eq!(graph.lines[0].name, "Velocity");
     t.apply(DevEvent::Tab(Tab::Text.index()));
@@ -2443,7 +2449,7 @@ fn the_tools_draw_over_the_game_s_picture() {
             .take(&reading(1, &names, &v, &text_names, &texts), s, |_| {
                 String::new()
             });
-        t.history.take(&t.pinned.clone(), &t.sample, s);
+        t.history.take(None, &t.pinned.clone(), &t.sample, s);
         if i == 700 {
             t.history.mark(s);
         }
