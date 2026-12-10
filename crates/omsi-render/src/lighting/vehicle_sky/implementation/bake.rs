@@ -7,7 +7,7 @@
 
 use crate::lighting::vehicle_sky::domain::{
     fibonacci, pack_cell, sun_direction, BakeError, BlockingSet, BounceModel, Cell, SkyVolume,
-    SlotClass, CELL, MARGIN, MAX_CELLS, MAX_REFLECTANCE, RAYS, SUN_DIRS,
+    SlotClass, CELL, MARGIN, MAX_CANDIDATES, MAX_CELLS, MAX_PARTS, MAX_REFLECTANCE, RAYS, SUN_DIRS,
 };
 use glam::{Quat, Vec2, Vec3};
 use omsi_geometry::TriTree;
@@ -25,6 +25,9 @@ const SIDE: f32 = 1.0;
 const INSIDE_ENCLOSURE: f32 = 0.85;
 /// Rounds of filling the cells inside solids from their neighbours.
 const FILL_ROUNDS: usize = 24;
+/// A moving part is kept only when opening it lets in at least this much sky, summed over
+/// the inside cells (in cells' worth of open sky).
+const MIN_PART_GAIN: f32 = 0.05;
 
 /// What one ray met.
 #[derive(Debug, Clone, Copy)]
@@ -35,8 +38,40 @@ struct Ray {
     glass: bool,
     /// It left through a coupling face.
     joint: bool,
+    /// Nothing opaque stops it: it would see the sky with every pane clear.
+    open: bool,
     /// The nearest triangle that stops or dims it: (distance, triangle, seen from behind).
     nearest: Option<(f32, usize, bool)>,
+    /// Per moving part (part number - 1), what the ray's transmission gains with that part
+    /// out of the way, the others closed.
+    gain: [f32; MAX_CANDIDATES],
+}
+
+/// What a ray crossed before the fixed geometry, if any, stopped it.
+#[derive(Default)]
+struct Crossed {
+    /// Panes: (distance, transmission, part).
+    panes: Vec<(f32, f32, u8)>,
+    /// Bit `p` set: an opaque face of moving part `p` lies in the way.
+    opaque_parts: u32,
+}
+
+impl Crossed {
+    /// The transmission through the panes, leaving out those of part `skip` (0 skips none).
+    fn through(&self, skip: u8) -> f32 {
+        let mut transmission = 1.0;
+        let mut last = f32::NEG_INFINITY;
+        for &(t, tr, part) in &self.panes {
+            if skip != 0 && part == skip {
+                continue;
+            }
+            if t - last > SAME_PANE {
+                transmission *= tr;
+            }
+            last = t;
+        }
+        transmission
+    }
 }
 
 /// The raw values of a cell before packing.
@@ -46,12 +81,36 @@ struct Raw {
     m: Vec3,
     z2: f32,
     enclosure: f32,
+    /// Per moving part (part number - 1), what `v` gains with the part open.
+    dv: [f32; MAX_CANDIDATES],
+    /// The open share with every pane clear (and through the coupling faces).
+    vo: f32,
+    voj: f32,
     /// Through the coupling faces: the share, the mean direction and the zonal term,
     /// waiting for the neighbour's inside visibility.
     vj: f32,
     mj: Vec3,
     z2j: f32,
     solid: bool,
+}
+
+impl Raw {
+    /// Add `w` times the values of `o` (all but `solid`): the one place a new value is
+    /// summed, for the blends between cells.
+    fn add_scaled(&mut self, o: &Raw, w: f32) {
+        self.v += o.v * w;
+        self.m += o.m * w;
+        self.z2 += o.z2 * w;
+        self.enclosure += o.enclosure * w;
+        self.vj += o.vj * w;
+        self.vo += o.vo * w;
+        self.voj += o.voj * w;
+        self.mj += o.mj * w;
+        self.z2j += o.z2j * w;
+        for (s, o) in self.dv.iter_mut().zip(o.dv) {
+            *s += o * w;
+        }
+    }
 }
 
 struct Tracer<'a> {
@@ -131,53 +190,79 @@ impl Tracer<'_> {
         far.max(0.0)
     }
 
-    fn trace(&self, o: Vec3, d: Vec3, panes: &mut Vec<(f32, f32)>) -> Ray {
+    /// Trace a ray. Opaque faces of moving parts do not stop it: it goes on to the fixed
+    /// geometry so that what it gains with each part open is known (`gains`; without, the
+    /// gains are left at 0, for the sun's rays, which only ask what the closed body lets in).
+    fn trace(&self, o: Vec3, d: Vec3, crossed: &mut Crossed, gains: bool) -> Ray {
         let t_max = self.exit(o, d);
         let mut stopped = false;
         let mut nearest: Option<(f32, usize, bool)> = None;
-        panes.clear();
+        crossed.panes.clear();
+        crossed.opaque_parts = 0;
         self.tree
             .ray_hits(o, d, t_max, &self.set.mesh, |k, t, u, v| {
                 let k = k as usize;
                 let class = &self.set.slots[self.set.tri_slot[k / 3] as usize].class;
+                let part = self.set.tri_part[k / 3];
                 let uv = self.uv(k, u, v);
-                let stop = match class {
+                let opaque = match class {
                     SlotClass::Solid => true,
                     SlotClass::CutOut { coverage } => {
                         coverage.as_ref().is_none_or(|img| img.alpha(uv) >= 0.5)
                     }
                     SlotClass::Glass { .. } => false,
                 };
-                if !stop {
-                    if !matches!(class, SlotClass::Glass { .. }) {
-                        // through the hole of a cut-out
-                        return false;
+                if opaque {
+                    if part == 0 {
+                        stopped = true;
+                    } else {
+                        crossed.opaque_parts |= 1 << part;
                     }
-                    panes.push((t, Self::pane_transmission(class, uv)));
+                } else if matches!(class, SlotClass::Glass { .. }) {
+                    crossed
+                        .panes
+                        .push((t, Self::pane_transmission(class, uv), part));
                 } else {
-                    stopped = true;
+                    // through the hole of a cut-out
+                    return false;
                 }
                 if nearest.is_none_or(|n| t < n.0) {
                     nearest = Some((t, k, d.dot(self.normal(k, u, v)) > 0.0));
                 }
-                stop
+                opaque && part == 0
             });
+        let glass = !crossed.panes.is_empty();
         if stopped {
             return Ray {
                 transmission: 0.0,
-                glass: !panes.is_empty(),
+                glass,
                 joint: false,
+                open: false,
                 nearest,
+                gain: [0.0; MAX_CANDIDATES],
             };
         }
-        panes.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut transmission = 1.0;
-        let mut last = f32::NEG_INFINITY;
-        for &(t, tr) in panes.iter() {
-            if t - last > SAME_PANE {
-                transmission *= tr;
+        crossed.panes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let transmission = if crossed.opaque_parts == 0 {
+            crossed.through(0)
+        } else {
+            0.0
+        };
+        let mut gain = [0.0; MAX_CANDIDATES];
+        let mut parts = crossed.opaque_parts;
+        for &(_, _, p) in &crossed.panes {
+            parts |= 1 << p;
+        }
+        parts &= !1;
+        if !gains {
+            parts = 0;
+        }
+        while parts != 0 {
+            let p = parts.trailing_zeros() as u8;
+            parts &= parts - 1;
+            if crossed.opaque_parts & !(1 << p) == 0 {
+                gain[p as usize - 1] = (crossed.through(p) - transmission).max(0.0);
             }
-            last = t;
         }
         let joint = self.set.coupling.iter().any(|f| {
             if (f.front && d.y <= 1e-6) || (!f.front && d.y >= -1e-6) {
@@ -195,9 +280,11 @@ impl Tracer<'_> {
         });
         Ray {
             transmission,
-            glass: !panes.is_empty(),
+            glass,
             joint,
+            open: crossed.opaque_parts == 0,
             nearest,
+            gain,
         }
     }
 
@@ -222,14 +309,26 @@ impl Tracer<'_> {
 
     fn cell(&self, centre: Vec3, rot: Quat) -> Raw {
         let centre = self.this_side(centre);
-        let mut panes = Vec::new();
+        let mut crossed = Crossed::default();
         let mut raw = Raw::default();
         let (mut open_geo, mut back) = (0usize, 0usize);
         for r in 0..RAYS {
             let d = rot * fibonacci(r, RAYS);
-            let ray = self.trace(centre, d, &mut panes);
+            let ray = self.trace(centre, d, &mut crossed, true);
             if ray.nearest.is_some_and(|n| n.2) {
                 back += 1;
+            }
+            if ray.open {
+                if ray.joint {
+                    raw.voj += 1.0;
+                } else {
+                    raw.vo += 1.0;
+                }
+            }
+            if !ray.joint {
+                for (dv, g) in raw.dv.iter_mut().zip(ray.gain) {
+                    *dv += g;
+                }
             }
             if ray.transmission <= 0.0 {
                 continue;
@@ -255,6 +354,11 @@ impl Tracer<'_> {
         raw.vj /= n;
         raw.mj /= n;
         raw.z2j /= n;
+        raw.vo /= n;
+        raw.voj /= n;
+        for dv in &mut raw.dv {
+            *dv /= n;
+        }
         raw.enclosure = 1.0 - open_geo as f32 / n;
         raw.solid = raw.v <= 0.0 && raw.vj <= 0.0 && back * 5 > RAYS * 3;
         raw
@@ -355,6 +459,7 @@ pub fn bake(set: &BlockingSet) -> Result<SkyVolume, BakeError> {
     };
     for r in raw.iter_mut() {
         r.v = (r.v + s * r.vj).min(1.0);
+        r.vo = (r.vo + s * r.voj).clamp(r.v, 1.0);
         r.m += r.mj * s;
         r.z2 += r.z2j * s;
     }
@@ -368,14 +473,21 @@ pub fn bake(set: &BlockingSet) -> Result<SkyVolume, BakeError> {
         sky_in: s,
         sun_in: sun_let_in(&tracer, &inside),
     };
+    let parts = kept_parts(&raw);
     let cells = raw
         .iter()
         .flat_map(|r| {
+            let mut opened = [0.0; MAX_PARTS];
+            for (o, &p) in opened.iter_mut().zip(&parts) {
+                *o = r.dv[p as usize - 1];
+            }
             pack_cell(Cell {
                 v: r.v,
                 enclosure: r.enclosure,
                 m: r.m,
                 z2: r.z2,
+                opened,
+                v_clear: r.vo,
             })
         })
         .collect();
@@ -385,7 +497,25 @@ pub fn bake(set: &BlockingSet) -> Result<SkyVolume, BakeError> {
         dims,
         cells,
         bounce,
+        parts,
     })
+}
+
+/// The moving parts whose opening lets the most sky into the inside (at most `MAX_PARTS`,
+/// those that let in at least `MIN_PART_GAIN`), the most first; ties to the lower number.
+fn kept_parts(raw: &[Raw]) -> Vec<u8> {
+    let mut total = [0.0f32; MAX_CANDIDATES];
+    for r in raw.iter().filter(|r| r.enclosure >= INSIDE_ENCLOSURE) {
+        for (t, dv) in total.iter_mut().zip(r.dv) {
+            *t += dv;
+        }
+    }
+    let mut order: Vec<usize> = (0..MAX_CANDIDATES)
+        .filter(|&k| total[k] >= MIN_PART_GAIN)
+        .collect();
+    order.sort_by(|&a, &b| total[b].total_cmp(&total[a]).then(a.cmp(&b)));
+    order.truncate(MAX_PARTS);
+    order.into_iter().map(|k| k as u8 + 1).collect()
 }
 
 /// Cells inside a closed solid take the mean of their neighbours outside one, round by
@@ -416,33 +546,17 @@ fn fill_solids(raw: &mut [Raw], dims: [u32; 3]) {
                         if a < 0 || b < 0 || c < 0 || a >= nx || b >= ny || c >= nz {
                             continue;
                         }
-                        let o = raw[idx(a, b, c)];
+                        let o = &raw[idx(a, b, c)];
                         if o.solid {
                             continue;
                         }
-                        sum.v += o.v;
-                        sum.m += o.m;
-                        sum.z2 += o.z2;
-                        sum.enclosure += o.enclosure;
-                        sum.vj += o.vj;
-                        sum.mj += o.mj;
-                        sum.z2j += o.z2j;
+                        sum.add_scaled(o, 1.0);
                         n += 1.0;
                     }
                     if n > 0.0 {
-                        changed.push((
-                            i,
-                            Raw {
-                                v: sum.v / n,
-                                m: sum.m / n,
-                                z2: sum.z2 / n,
-                                enclosure: sum.enclosure / n,
-                                vj: sum.vj / n,
-                                mj: sum.mj / n,
-                                z2j: sum.z2j / n,
-                                solid: false,
-                            },
-                        ));
+                        let mut mean = Raw::default();
+                        mean.add_scaled(&sum, 1.0 / n);
+                        changed.push((i, mean));
                     }
                 }
             }
@@ -484,14 +598,7 @@ impl Grid<'_> {
                 * (if o.z > 0.0 { f.z } else { 1.0 - f.z });
             let i = q.x as usize
                 + self.dims[0] as usize * (q.y as usize + self.dims[1] as usize * q.z as usize);
-            let r = self.raw[i];
-            out.v += r.v * w;
-            out.m += r.m * w;
-            out.z2 += r.z2 * w;
-            out.enclosure += r.enclosure * w;
-            out.vj += r.vj * w;
-            out.mj += r.mj * w;
-            out.z2j += r.z2j * w;
+            out.add_scaled(&self.raw[i], w);
         }
         out
     }
@@ -558,7 +665,7 @@ fn sun_let_in(tracer: &Tracer, inside: &[bool]) -> Vec<f32> {
         .into_par_iter()
         .map(|sk| {
             let s = sun_direction(sk);
-            let mut panes = Vec::new();
+            let mut crossed = Crossed::default();
             let mut sum = 0.0;
             for &t in &glass {
                 let k = t * 3;
@@ -582,11 +689,11 @@ fn sun_let_in(tracer: &Tracer, inside: &[bool]) -> Vec<f32> {
                         (u, v) = (1.0 - u, 1.0 - v);
                     }
                     let at = p(0) + (p(1) - p(0)) * u + (p(2) - p(0)) * v;
-                    let out = tracer.trace(at + s * 0.005, s, &mut panes);
+                    let out = tracer.trace(at + s * 0.005, s, &mut crossed, false);
                     if out.transmission < 1.0 || out.glass {
                         continue;
                     }
-                    let inward = tracer.trace(at - s * 0.005, -s, &mut panes);
+                    let inward = tracer.trace(at - s * 0.005, -s, &mut crossed, false);
                     let Some((_, hit, _)) = inward.nearest else {
                         continue;
                     };

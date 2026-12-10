@@ -121,9 +121,10 @@ fn the_factor_kneels_and_a_load_sinks_without_levelling() {
     );
 }
 
-/// T8-10 (SC-013): a leaf bus barely moves under a small load, below the leaves' breakaway, and
-/// after a large one is taken off again it stands higher on its leaves by about `F_c / k`
-/// (half the width `2 · F_c` of its loop).
+/// T8-10 (SC-013): under a small load, below the leaves' breakaway, a leaf bus gives way less
+/// than its springs alone would (the friction stiffens the pack), and after a large one is taken
+/// off again it stands higher on its leaves by about `F_c / (k + F_c / β)` (what is left of
+/// half the width `2 · F_c` of its loop once the friction has turned round with the travel).
 #[test]
 fn leaves_stick_below_breakaway_and_keep_a_loop() {
     let def = &v1_typed(Some(SuspensionType::Leaf), 1.8, None)[0];
@@ -131,11 +132,14 @@ fn leaves_stick_below_breakaway_and_keep_a_loop() {
     let s0: Vec<f32> = rb.wheels().iter().map(|w| w.compression()).collect();
     load(&mut rb, 200.0, 2.0);
     hold(&mut rb, 3.0);
+    let rest: f32 = rb.wheels().iter().map(|w| w.rest_load()).sum();
     for (w, s) in rb.wheels().iter().zip(&s0) {
+        // the springs alone would give way by the side's share of the load over their rate
+        let springs = 200.0 * G * w.rest_load() / rest / w.spring();
+        let moved = (w.compression() - s).abs();
         assert!(
-            (w.compression() - s).abs() < 0.001,
-            "moved {} m",
-            w.compression() - s
+            moved < 0.9 * springs,
+            "moved {moved} m, the springs alone {springs} m"
         );
     }
     load(&mut rb, 3000.0, 3.0);
@@ -143,8 +147,10 @@ fn leaves_stick_below_breakaway_and_keep_a_loop() {
     load(&mut rb, 0.0, 3.0);
     hold(&mut rb, 5.0);
     for (w, s) in rb.wheels().iter().zip(&s0) {
-        // the leaves hold it down by their friction on the way back up
-        let want = 0.10 * p0(w) / w.spring();
+        // the leaves hold it down by their friction on the way back up; the friction turns
+        // round over 10 mm as the travel comes back, which takes off part of it
+        let f_c = 0.05 * p0(w);
+        let want = f_c / (w.spring() + f_c / 0.010);
         let got = w.compression() - s;
         assert!(
             (got - want).abs() < 0.2 * want,
@@ -234,4 +240,74 @@ fn a_biarticulated_air_bus_stands_at_the_design_travel() {
             );
         }
     }
+}
+
+/// The pitch of a bus after a kick, rolling at 10 m/s: the times (s) at which it crosses its
+/// mean, ignoring wobbles under 0.002 deg.
+fn pitch_crossings(def: &Vehicle) -> Vec<f32> {
+    use support::manoeuvre::hold_speed;
+    use support::model::{build, launch, step};
+    let defs = vec![def.clone()];
+    let (mut b, j) = build(&defs, Engine::Depot);
+    launch(&mut b, 10.0);
+    let free = vec![vec![0.0; b[0].wheels().len()]];
+    for _ in 0..240 {
+        let t = hold_speed(&b, 10.0);
+        step(&mut b, &j, &free, t, 0.0);
+    }
+    let om = b[0].omega();
+    b[0].set_omega(om + glam::Vec3::new(0.08, 0.0, 0.0));
+    let mut xs = Vec::new();
+    for _ in 0..300 {
+        let t = hold_speed(&b, 10.0);
+        step(&mut b, &j, &free, t, 0.0);
+        xs.push(b[0].heading_pitch_bank().1);
+    }
+    let mean = xs[270..].iter().sum::<f32>() / 30.0;
+    let mut crossings = Vec::new();
+    let mut last = 0.0f32;
+    for (i, x) in xs.iter().enumerate() {
+        let d = x - mean;
+        if d.abs() < 0.002 {
+            continue;
+        }
+        if last != 0.0 && d.signum() != last.signum() {
+            crossings.push(i as f32 * DT);
+        }
+        last = d;
+    }
+    crossings
+}
+
+/// A leaf bus with the calculator's springs (1.8 Hz, a third of critical damping) and a physical
+/// pitch inertia pitches after a kick at about the frequency the same springs give without the
+/// leaves' friction, and swings at least twice: the friction of a bus's leaf pack damps the
+/// pitch, it does not stiffen it.
+#[test]
+fn a_leaf_bus_pitches_at_its_springs_frequency() {
+    let physical = |kind| {
+        let mut def = support::vehicles::v1_tuned(1.8, 0.35).remove(0);
+        for a in def.axles.iter_mut() {
+            a.suspension = kind;
+        }
+        def.moment_of_inertia = [130.0, 13.0, 128.0];
+        def
+    };
+    let leaf = pitch_crossings(&physical(Some(SuspensionType::Leaf)));
+    let plain = pitch_crossings(&physical(None));
+    assert!(
+        leaf.len() >= 3,
+        "the leaf bus stops in {} half swings",
+        leaf.len()
+    );
+    assert!(
+        plain.len() >= 3,
+        "the plain bus stops in {} half swings",
+        plain.len()
+    );
+    let (f_leaf, f_plain) = (1.0 / (leaf[2] - leaf[0]), 1.0 / (plain[2] - plain[0]));
+    assert!(
+        f_leaf < 1.25 * f_plain,
+        "the leaf bus pitches at {f_leaf} Hz, its springs alone at {f_plain} Hz"
+    );
 }
