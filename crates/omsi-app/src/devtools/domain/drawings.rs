@@ -172,6 +172,8 @@ pub struct Label3 {
 pub const LINES_MOST: usize = 12_000;
 /// The most labels a sketch takes.
 pub const LABELS_MOST: usize = 64;
+/// The most dots a sketch takes.
+pub const MARKS_MOST: usize = 2_000;
 
 /// The drawings of a frame in the world, around `origin` (the camera), in f32 metres from
 /// it: small numbers, as the renderer keeps them.
@@ -239,6 +241,9 @@ impl Sketch {
     }
 
     pub fn mark(&mut self, at: DVec3, ink: Ink, radius: f32) {
+        if self.marks.len() >= MARKS_MOST {
+            return;
+        }
         let at = self.rel(at);
         self.marks.push(Mark3 { at, ink, radius });
     }
@@ -283,7 +288,8 @@ impl Sketch {
         }
         let point = |p: Vec3| {
             let c = clip(p);
-            (c.w > NEAR_W && c.x.abs() <= c.w * 1.05 && c.y.abs() <= c.w * 1.05).then(|| ndc(c))
+            (c.is_finite() && c.w > NEAR_W && c.x.abs() <= c.w * 1.05 && c.y.abs() <= c.w * 1.05)
+                .then(|| ndc(c))
         };
         Picture {
             lines,
@@ -320,21 +326,43 @@ fn ndc(c: Vec4) -> Vec2 {
     Vec2::new(c.x / c.w, c.y / c.w)
 }
 
-/// The part of the segment between the clip-space points `a` and `b` in front of the
-/// camera, or none when there is none, or when it lies wholly beside the picture.
+/// How far beside the picture a line is still drawn, in picture widths from its middle
+/// (1 is its edge): a little past it, so that a line's end is never seen.
+const SIDE_MARGIN: f32 = 1.1;
+
+/// The part of the segment between the clip-space points `a` and `b` that shows: in front
+/// of the camera and within the picture (with a small margin), or none when no part of it
+/// does. A point with a value that is not a number or infinite (a vehicle whose physics
+/// blew up) gives none.
 pub fn clip_segment(a: Vec4, b: Vec4) -> Option<(Vec4, Vec4)> {
-    let (a, b) = match (a.w > NEAR_W, b.w > NEAR_W) {
-        (false, false) => return None,
-        (true, true) => (a, b),
-        (true, false) => (a, a + (b - a) * ((NEAR_W - a.w) / (b.w - a.w))),
-        (false, true) => (b + (a - b) * ((NEAR_W - b.w) / (a.w - b.w)), b),
-    };
-    // (both ends beyond the same edge of the picture: nothing of it shows)
-    let beyond = (a.x > a.w && b.x > b.w)
-        || (a.x < -a.w && b.x < -b.w)
-        || (a.y > a.w && b.y > b.w)
-        || (a.y < -a.w && b.y < -b.w);
-    (!beyond).then_some((a, b))
+    if !(a.is_finite() && b.is_finite()) {
+        return None;
+    }
+    // (cut against the near plane and the four sides, each `f(p) >= 0` inside and `f`
+    // linear in clip space, so the cut is the line's own point there)
+    let planes: [fn(Vec4) -> f32; 5] = [
+        |p| p.w - NEAR_W,
+        |p| SIDE_MARGIN * p.w - p.x,
+        |p| SIDE_MARGIN * p.w + p.x,
+        |p| SIDE_MARGIN * p.w - p.y,
+        |p| SIDE_MARGIN * p.w + p.y,
+    ];
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for f in planes {
+        let (fa, fb) = (f(a), f(b));
+        if fa < 0.0 && fb < 0.0 {
+            return None;
+        }
+        if fa < 0.0 {
+            t0 = t0.max(fa / (fa - fb));
+        } else if fb < 0.0 {
+            t1 = t1.min(fa / (fa - fb));
+        }
+        if t0 > t1 {
+            return None;
+        }
+    }
+    Some((a + (b - a) * t0, a + (b - a) * t1))
 }
 
 /// A line on the picture, in normalized device coordinates.
