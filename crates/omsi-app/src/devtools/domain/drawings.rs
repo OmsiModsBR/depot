@@ -587,13 +587,14 @@ pub const PATH_AHEAD_M: f64 = 90.0;
 /// How high over the road the paths are drawn, m: over the lanes of the Lanes drawing.
 const PATH_LIFT_M: f64 = 0.3;
 
-/// The point `m` metres along `way` in plan, with the way's direction there (none when the
+/// The point `m` metres along `way`, measured as the traffic measures its lanes (slopes
+/// included), with the way's direction there (none when the
 /// way is shorter, or has no length).
 pub fn along(way: &[DVec3], m: f64) -> Option<(DVec3, DVec3)> {
     let mut walked = 0.0;
     for w in way.windows(2) {
         let d = w[1] - w[0];
-        let length = d.truncate().length();
+        let length = d.length();
         if length < 1e-9 {
             continue;
         }
