@@ -23,6 +23,8 @@ pub(super) struct UniformInputs<'a> {
     pub(super) grid: [f32; 4],
     pub(super) lamp_shadows: &'a [LampShadow],
     pub(super) schedule: &'a ShadowSchedule,
+    /// The sky occlusion map's matrix, when it is read this picture.
+    pub(super) sky_map: Option<Mat4>,
 }
 
 impl Renderer {
@@ -39,6 +41,7 @@ impl Renderer {
             grid,
             lamp_shadows,
             schedule,
+            sky_map,
         } = *inputs;
         let FrameFeatures {
             glass_on,
@@ -103,7 +106,8 @@ impl Renderer {
                 lighting.cloud_density,
                 lighting.cloud_offset[0],
                 lighting.cloud_offset[1],
-                if ao_on { 1.0 } else { 0.0 },
+                // (the AO texture holds the sky occlusion map's shade too)
+                if ao_on || sky_map.is_some() { 1.0 } else { 0.0 },
             ],
             // (w: the heading the sphere maps are laid out by in the headset, see
             // `set_env_heading`; flagged by cam_up.w)
@@ -228,6 +232,7 @@ impl Renderer {
                 0.0,
                 0.0,
             ],
+            sky_map_view_proj: sky_map.unwrap_or(Mat4::IDENTITY).to_cols_array_2d(),
             flash: lighting
                 .storm
                 .and_then(|s| s.flash)

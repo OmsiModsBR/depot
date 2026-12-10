@@ -1958,7 +1958,8 @@ impl ApplicationHandler for App {
                         let yaw = c.yaw as f64;
                         self.start_on_foot(glam::DVec3::new(p.x, p.y, z), yaw);
                     }
-                    self.service_msg = Some(("On foot: Esc menu, Place a vehicle..., then G at its driver's door to drive it".into(), 8.0));
+                    let hint = self.on_foot_hint();
+                    self.service_msg = Some((hint.into(), 8.0));
                 }
                 // Steam's callbacks (rich presence)
                 #[cfg(steam)]
