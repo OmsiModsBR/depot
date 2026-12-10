@@ -6,10 +6,10 @@ use super::super::domain::{
     frame::Frame,
     records::{clock_text, OpenRecord, RecordsView, GRAPHS},
 };
+use super::super::interface::output::run_record::{Series, PHYSICS_SERIES};
 use crate::kit::{card, fit_text_as_is, spaced_by};
 use crate::look::*;
 use glam::Vec2;
-use omsi_devtools_record::{Series, PHYSICS_SERIES};
 use omsi_ui::paint::{Align, Color};
 use omsi_ui::widgets::{id_of, ButtonKind};
 use omsi_ui::{Rect, Weight};

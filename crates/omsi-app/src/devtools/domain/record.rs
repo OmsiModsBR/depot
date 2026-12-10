@@ -26,6 +26,10 @@ pub struct Recording {
     pub(in crate::devtools) watch: MarkerWatch,
     /// The object the watch is of (none: not yet, or the player's vehicle is another one).
     pub(in crate::devtools) watched: Option<Target>,
+    /// The player's vehicle the watch is of, while it watches the player's vehicle.
+    pub(in crate::devtools) watched_vehicle: Option<u64>,
+    /// The markers by hand written in this record, which numbers them.
+    pub(in crate::devtools) by_hand: u32,
 }
 
 /// How often a record holds the physics of a vehicle, in seconds of the simulation: ten
