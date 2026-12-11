@@ -408,6 +408,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         governor_wait_prev: 0.0,
         hidden_frames: 0,
         exiting: false,
+        quit_ask: false,
         stand_in: None,
         cpu_mark: None,
         touch: touch::Touch::new(),

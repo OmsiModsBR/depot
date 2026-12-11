@@ -35,7 +35,11 @@ pub fn card(ui: &mut Ui, r: Rect, title: &str, note: Option<&str>) {
     ui.p()
         .rounded(r, omsi_ui::theme::RADIUS, omsi_ui::theme::surface(PANEL));
     ui.p().rounded_border(r, omsi_ui::theme::RADIUS, 1.0, LINE);
-    let room = r.w - 34.0 - note.map_or(0.0, |n| ui.width(n, 12.0 * TEXT_SCALE, Weight::Regular) + 16.0);
+    let room = r.w
+        - 34.0
+        - note.map_or(0.0, |n| {
+            ui.width(n, 12.0 * TEXT_SCALE, Weight::Regular) + 16.0
+        });
     let s = fit_title(ui, title, CARD_TITLE_PX, CARD_TITLE_WEIGHT, room);
     line(
         ui,
