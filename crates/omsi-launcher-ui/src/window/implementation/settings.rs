@@ -11,7 +11,6 @@ use super::omsi2_modules::module_card;
 use super::omsi2_plugins::plugins_card as omsi2_plugins_card;
 use crate::Page as UiPage;
 use glam::Vec2;
-use omsi_cfg::GraphicsMode;
 use omsi_ui::paint::Align;
 use omsi_ui::theme::*;
 use omsi_ui::widgets::{id_of, ButtonKind, Ui};
@@ -615,15 +614,16 @@ fn option_row(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
         ui.p()
             .circle(Vec2::new(x + lw + 9.0, r.y + 16.0), 3.0, accent());
     }
-    // (the line under the name: what it does, then when a change takes effect - or why it is fixed)
-    let (when, wc) = match &locked {
-        Some(_) => ("Locked".to_string(), WARN),
-        None => (
-            omsi_ui::tr(o.when.text()).into_owned(),
-            if o.when == When::Now { OK } else { TEXT_DIM },
-        ),
+    // (the line under the name: what it does, then why it is fixed, or "At once" for the few
+    // options that apply at once - the next start is the rule, said once by the page)
+    let when = match &locked {
+        Some(_) => Some(("Locked".to_string(), WARN)),
+        None if o.when == When::Now => Some((omsi_ui::tr(o.when.text()).into_owned(), OK)),
+        None => None,
     };
-    let ww = ui.width(&when, 11.5, Weight::Regular);
+    let ww = when
+        .as_ref()
+        .map_or(0.0, |(w, _)| ui.width(w, 11.5, Weight::Regular));
     let hint = match &locked {
         Some(t) => t
             .split_once(" - ")
@@ -635,7 +635,7 @@ fn option_row(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
     if !hint.is_empty() {
         // (a hint too long for the row is cut, but never its separator: the two texts would
         // read as one)
-        let sep = " · ";
+        let sep = if when.is_some() { " · " } else { "" };
         let sw = ui.width(sep, 11.5, Weight::Regular);
         let h = crate::kit::fit_text(ui, &hint, 11.5, (room - ww - sw).max(20.0));
         let h = format!("{h}{sep}");
@@ -649,14 +649,16 @@ fn option_row(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
         );
         wx += ui.width(&h, 11.5, Weight::Regular);
     }
-    ui.text_in(
-        &when,
-        Rect::new(wx, r.y + 26.0, ww + 4.0, 16.0),
-        11.5,
-        Weight::Regular,
-        wc,
-        Align::Left,
-    );
+    if let Some((when, wc)) = &when {
+        ui.text_in(
+            when,
+            Rect::new(wx, r.y + 26.0, ww + 4.0, 16.0),
+            11.5,
+            Weight::Regular,
+            *wc,
+            Align::Left,
+        );
+    }
     if let Some(t) = &locked {
         let value = t.split_once(" - ").map(|x| x.0).unwrap_or(t);
         ui.p().rounded(ctrl, 4.0, FIELD.alpha(0.6));
@@ -788,28 +790,8 @@ fn mode_card(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
         choose(o, st, &value);
         after(o.key, st);
     }
-    let names = GraphicsMode::CHOICES
-        .iter()
-        .map(|x| omsi_ui::tr(x.1).into_owned())
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let nh = ui.paragraph(
-        &names,
-        Vec2::new(field.x, field.bottom() + 8.0),
-        fw,
-        11.5,
-        Weight::Regular,
-        TEXT_DIM,
-    );
-    ui.text_in(
-        "Next start",
-        Rect::new(field.x, field.bottom() + 10.0 + nh, fw, 16.0),
-        11.5,
-        Weight::Regular,
-        TEXT_DIM,
-        Align::Left,
-    );
-    // (one line per mode, what it draws)
+    // (one line per mode, what it draws: the modes' names are not listed again under the
+    // field, nor when the choice takes effect - the next start, as the page says)
     let tx = field.right() + 24.0;
     let tw = (r.right() - 16.0 - tx).max(100.0);
     let mut y = top + 2.0;

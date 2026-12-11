@@ -180,14 +180,19 @@ pub fn heading_beside(
     );
     let px = 14.5;
     let line = omsi_ui::tr(line);
-    let line = if w.is_finite() {
-        kit::fit_text_as_is(ui, &line, px, Weight::Regular, w)
-    } else {
-        line.to_string()
-    };
+    let base = top + 103.0;
+    if w.is_finite() && ui.fonts.width_as_is(&line, px, Weight::Regular) > w + 0.5 {
+        // (a subtitle cut by a narrow window keeps its whole under the mouse, sliding or in a
+        // tooltip: a page can say something there only it says, as when its changes apply)
+        let cap = ui.fonts.cap_height(px, Weight::Regular);
+        let h = 22.0;
+        let r = Rect::new(x, base - cap * 0.5 - h * 0.5, w, h);
+        ui.text_in_as_is(&line, r, px, Weight::Regular, MUTED);
+        return;
+    }
     ui.text_as_is(
         &line,
-        Vec2::new(x, top + 103.0),
+        Vec2::new(x, base),
         px,
         Weight::Regular,
         MUTED,
