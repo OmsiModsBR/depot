@@ -2,9 +2,9 @@
 //! files are read again, and every loaded holder of those configurations makes its sounds
 //! anew from them. Whole or not at all; the game makes it at the start of a frame only.
 
-use super::super::domain::inspect::{scenery_key, Target};
+use super::super::domain::inspect::Target;
 use super::super::interface::output::App;
-use super::targets::same_file;
+use super::targets::{same_file, Found};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -173,17 +173,9 @@ fn among(files: &[PathBuf], path: &Path) -> bool {
 impl App {
     /// The sound configurations of the object `target`, when it is there and has any.
     fn dev_sound_files(&self, target: Target) -> Result<Vec<PathBuf>, String> {
-        let files = match target {
-            Target::Scenery(key) => {
-                let w = self.world.as_ref().ok_or("the object is gone")?;
-                let scripted = w.scripted.lock();
-                let o = scripted
-                    .iter()
-                    .find(|o| scenery_key(o.pos) == key)
-                    .ok_or("the object is gone")?;
-                scenery_sound_file(&o.ty).into_iter().collect()
-            }
-            _ => vehicle_sound_files(self.dev_vehicle(target).ok_or("the object is gone")?),
+        let files = match self.dev_find(target).ok_or("the object is gone")? {
+            Found::Vehicle(v) => vehicle_sound_files(v),
+            Found::Scenery(o) => scenery_sound_file(&o.ty).into_iter().collect(),
         };
         if files.is_empty() {
             return Err("the object has no sounds".to_string());

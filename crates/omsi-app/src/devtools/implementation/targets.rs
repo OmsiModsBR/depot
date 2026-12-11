@@ -266,51 +266,51 @@ pub(super) fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| fold(*x) == fold(*y))
 }
 
+/// The object a target is, while it is borrowed: one lookup for every page and command.
+pub(super) enum Found<'a> {
+    Vehicle(&'a omsi_sim::VehicleInstance),
+    /// (holds the lock of the scripted objects: let it go before taking another lock)
+    Scenery(parking_lot::MappedMutexGuard<'a, crate::world::scene::ScriptedObject>),
+}
+
+/// [`Found`], to change.
+pub(super) enum FoundMut<'a> {
+    Vehicle(&'a mut omsi_sim::VehicleInstance),
+    /// (holds the lock of the scripted objects: let it go before taking another lock)
+    Scenery(parking_lot::MappedMutexGuard<'a, crate::world::scene::ScriptedObject>),
+}
+
 impl App {
-    /// Apply `command` to the object `target`. The game calls it at one point only, the
-    /// start of a frame, before the input and the scripts of that frame.
-    pub(in crate::devtools) fn dev_apply(&mut self, target: Target, command: &Command) -> Outcome {
-        match target {
-            Target::Player => match self.player.as_mut() {
-                Some(p) => apply_to_vehicle(&mut p.vehicle, command),
-                None => Outcome::Gone,
-            },
-            Target::Placed(uid) => match self.placed.iter_mut().find(|p| p.uid == uid) {
-                Some(p) => apply_to_vehicle(&mut p.vehicle, command),
-                None => Outcome::Gone,
-            },
-            Target::Traffic(id) => {
-                let car = self
-                    .session
-                    .traffic
-                    .as_mut()
-                    .and_then(|t| t.cars.iter_mut().find(|c| c.id == id));
-                match car {
-                    Some(car) => apply_to_vehicle(&mut car.vehicle, command),
-                    None => Outcome::Gone,
-                }
-            }
+    /// The object `target` is, when it is still there.
+    pub(super) fn dev_find(&self, target: Target) -> Option<Found<'_>> {
+        let vehicle = match target {
+            Target::Player => self.player.as_ref().map(|p| &p.vehicle),
+            Target::Placed(uid) => self
+                .placed
+                .iter()
+                .find(|p| p.uid == uid)
+                .map(|p| &p.vehicle),
+            Target::Traffic(id) => self
+                .session
+                .traffic
+                .as_ref()
+                .and_then(|t| t.cars.iter().find(|c| c.id == id))
+                .map(|c| &c.vehicle),
             Target::Scenery(key) => {
-                let Some(w) = self.world.as_ref() else {
-                    return Outcome::Gone;
-                };
-                let mut scripted = w.scripted.lock();
-                match scripted.iter_mut().find(|o| scenery_key(o.pos) == key) {
-                    Some(o) => apply_to_scenery(&mut o.inst, command),
-                    None => Outcome::Gone,
-                }
+                let w = self.world.as_ref()?;
+                return parking_lot::MutexGuard::try_map(w.scripted.lock(), |all| {
+                    all.iter_mut().find(|o| scenery_key(o.pos) == key)
+                })
+                .ok()
+                .map(Found::Scenery);
             }
-        }
+        };
+        vehicle.map(Found::Vehicle)
     }
 
-    /// `target`'s motion after the last frame, when it is a vehicle that is there.
-    pub(in crate::devtools) fn dev_read_physics(&self, target: Target) -> Option<PhysicsReading> {
-        self.dev_vehicle(target).map(read_physics)
-    }
-
-    /// The vehicle `target` is, to switch its trace of triggers and take it.
-    fn dev_vehicle_mut(&mut self, target: Target) -> Option<&mut omsi_sim::VehicleInstance> {
-        match target {
+    /// The object `target` is, to change, when it is still there.
+    fn dev_find_mut(&mut self, target: Target) -> Option<FoundMut<'_>> {
+        let vehicle = match target {
             Target::Player => self.player.as_mut().map(|p| &mut p.vehicle),
             Target::Placed(uid) => self
                 .placed
@@ -323,7 +323,38 @@ impl App {
                 .as_mut()
                 .and_then(|t| t.cars.iter_mut().find(|c| c.id == id))
                 .map(|c| &mut c.vehicle),
-            Target::Scenery(_) => None,
+            Target::Scenery(key) => {
+                let w = self.world.as_ref()?;
+                return parking_lot::MutexGuard::try_map(w.scripted.lock(), |all| {
+                    all.iter_mut().find(|o| scenery_key(o.pos) == key)
+                })
+                .ok()
+                .map(FoundMut::Scenery);
+            }
+        };
+        vehicle.map(FoundMut::Vehicle)
+    }
+
+    /// Apply `command` to the object `target`. The game calls it at one point only, the
+    /// start of a frame, before the input and the scripts of that frame.
+    pub(in crate::devtools) fn dev_apply(&mut self, target: Target, command: &Command) -> Outcome {
+        match self.dev_find_mut(target) {
+            Some(FoundMut::Vehicle(v)) => apply_to_vehicle(v, command),
+            Some(FoundMut::Scenery(mut o)) => apply_to_scenery(&mut o.inst, command),
+            None => Outcome::Gone,
+        }
+    }
+
+    /// `target`'s motion after the last frame, when it is a vehicle that is there.
+    pub(in crate::devtools) fn dev_read_physics(&self, target: Target) -> Option<PhysicsReading> {
+        self.dev_vehicle(target).map(read_physics)
+    }
+
+    /// The vehicle `target` is, to switch its trace of triggers and take it.
+    fn dev_vehicle_mut(&mut self, target: Target) -> Option<&mut omsi_sim::VehicleInstance> {
+        match self.dev_find_mut(target)? {
+            FoundMut::Vehicle(v) => Some(v),
+            FoundMut::Scenery(_) => None,
         }
     }
 
@@ -363,14 +394,10 @@ impl App {
 
     /// Where `target` stands: its place and, for a vehicle, its heading.
     fn dev_place(&self, target: Target) -> Option<(DVec3, Option<f64>)> {
-        if let Target::Scenery(key) = target {
-            let w = self.world.as_ref()?;
-            let scripted = w.scripted.lock();
-            let o = scripted.iter().find(|o| scenery_key(o.pos) == key)?;
-            return Some((o.pos, None));
+        match self.dev_find(target)? {
+            Found::Vehicle(v) => Some((v.position, Some(v.heading))),
+            Found::Scenery(o) => Some((o.pos, None)),
         }
-        let v = self.dev_vehicle(target)?;
-        Some((v.position, Some(v.heading)))
     }
 
     /// The world around `target` after the last frame, when it is there. Reads only.
@@ -457,20 +484,9 @@ impl App {
 
     /// The vehicle `target` is, when it is one and still there.
     pub(super) fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
-        match target {
-            Target::Player => self.player.as_ref().map(|p| &p.vehicle),
-            Target::Placed(uid) => self
-                .placed
-                .iter()
-                .find(|p| p.uid == uid)
-                .map(|p| &p.vehicle),
-            Target::Traffic(id) => self
-                .session
-                .traffic
-                .as_ref()
-                .and_then(|t| t.cars.iter().find(|c| c.id == id))
-                .map(|c| &c.vehicle),
-            Target::Scenery(_) => None,
+        match self.dev_find(target)? {
+            Found::Vehicle(v) => Some(v),
+            Found::Scenery(_) => None,
         }
     }
 
@@ -542,12 +558,9 @@ impl App {
             return Err("the object is gone".to_string());
         };
         // (one lock at a time: the types first, then the objects)
-        let chosen = {
-            let scripted = w.scripted.lock();
-            let Some(o) = scripted.iter().find(|o| scenery_key(o.pos) == key) else {
-                return Err("the object is gone".to_string());
-            };
-            o.ty.clone()
+        let chosen = match self.dev_find(Target::Scenery(key)) {
+            Some(Found::Scenery(o)) => o.ty.clone(),
+            _ => return Err("the object is gone".to_string()),
         };
         if chosen.program.is_none() {
             return Err("the object has no scripts of its own".to_string());
@@ -676,36 +689,13 @@ impl App {
         sample: &mut Sample,
         now: f64,
     ) -> bool {
-        match target {
-            Target::Player => match self.player.as_ref() {
-                Some(p) => read_vehicle(&p.vehicle, sample, now),
-                // (on foot, or before the vehicle is there: nothing to show, and no other
-                // object to fall back to)
-                None => sample.clear(),
-            },
-            Target::Placed(uid) => match self.placed.iter().find(|p| p.uid == uid) {
-                Some(p) => read_vehicle(&p.vehicle, sample, now),
-                None => return false,
-            },
-            Target::Traffic(id) => {
-                let car = self
-                    .session
-                    .traffic
-                    .as_ref()
-                    .and_then(|t| t.cars.iter().find(|c| c.id == id));
-                match car {
-                    Some(car) => read_vehicle(&car.vehicle, sample, now),
-                    None => return false,
-                }
-            }
-            Target::Scenery(key) => {
-                let Some(w) = self.world.as_ref() else {
-                    return false;
-                };
-                let scripted = w.scripted.lock();
-                let Some(o) = scripted.iter().find(|o| scenery_key(o.pos) == key) else {
-                    return false;
-                };
+        match self.dev_find(target) {
+            Some(Found::Vehicle(v)) => read_vehicle(v, sample, now),
+            // (on foot, or before the vehicle is there: nothing to show, and no other
+            // object to fall back to)
+            None if target == Target::Player => sample.clear(),
+            None => return false,
+            Some(Found::Scenery(o)) => {
                 let program = &o.inst.program;
                 let reading = Reading {
                     // (the type's slot, as a vehicle's: the same after a script reload, whose
