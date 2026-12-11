@@ -674,6 +674,9 @@ pub mod ui {
         pub use crate::ui::domain::windows::*;
     }
 }
+pub mod real_time {
+    pub use crate::core::domain::real_time::{gap, jump_restarts_timetable, TIMETABLE_RESTART_SECS};
+}
 pub mod metar_sync {
     pub use crate::weather::metar_sync::*;
 }
