@@ -1,10 +1,10 @@
 //! The Diagnostics page's Developer tab: the run records listed newest first, and a copy to
 //! share without the computer's private names, and the viewer of one.
 
-use omsi_devtools_record::{RecordPart, RecordView, Series};
+use omsi_devtools_record::{PhysicsSeries, RecordPart, RecordView, Series, ValueName};
 use omsi_launcher_ui::window::{
-    clock_text, copy_redactor, graph_columns, number_text, records_of, start_reading, take_reading,
-    GraphColumn, OpenRecord, RecordFile, RecordsView,
+    clock_text, copy_redactor, number_text, records_of, start_reading, take_reading, OpenRecord,
+    RecordFile, RecordsView,
 };
 
 fn dir(name: &str) -> std::path::PathBuf {
@@ -83,6 +83,14 @@ fn series(points: &[(f64, f32)]) -> Series {
     }
 }
 
+fn phys(series: PhysicsSeries) -> ValueName {
+    ValueName::Physics(series)
+}
+
+fn var(name: &str) -> ValueName {
+    ValueName::Variable(name.to_string())
+}
+
 /// A record of a bus from 10 s to 20 s with the physics' speed and two variables, then a
 /// tram with one variable.
 fn two_objects() -> RecordView {
@@ -93,10 +101,13 @@ fn two_objects() -> RecordView {
                 from_s: 10.0,
                 to_s: 20.0,
                 numbers: vec![
-                    ("Speed (km/h)".into(), series(&[(10.0, 0.0), (15.0, 30.5)])),
-                    ("Throttle".into(), series(&[(10.0, 0.25)])),
-                    ("engine_n".into(), series(&[(12.0, 700.0)])),
-                    ("door_0".into(), series(&[(10.0, 1.0)])),
+                    (
+                        phys(PhysicsSeries::Speed),
+                        series(&[(10.0, 0.0), (15.0, 30.5)]),
+                    ),
+                    (phys(PhysicsSeries::Throttle), series(&[(10.0, 0.25)])),
+                    (var("engine_n"), series(&[(12.0, 700.0)])),
+                    (var("door_0"), series(&[(10.0, 1.0)])),
                 ],
                 texts: [("ibis_line".to_string(), vec![(11.0, "92".to_string())])].into(),
             },
@@ -104,7 +115,7 @@ fn two_objects() -> RecordView {
                 name: "tram".into(),
                 from_s: 20.0,
                 to_s: 25.0,
-                numbers: vec![("pantograph".into(), series(&[(20.0, 1.0)]))],
+                numbers: vec![(var("pantograph"), series(&[(20.0, 1.0)]))],
                 ..Default::default()
             },
         ],
@@ -125,6 +136,22 @@ fn an_opened_record_graphs_speed_and_throttle_first_with_the_cursor_at_its_start
     assert_eq!((open.cursor_s, open.graphs), (20.0, [Some(0), None, None]));
 }
 
+/// A graph is thinned once for its value and width, and again when either changes.
+#[test]
+fn a_graph_is_thinned_again_only_when_its_value_or_width_changes() {
+    let mut open = OpenRecord::new(file("run.jsonl"), two_objects());
+    let first = open.graph(0, 10).unwrap();
+    assert_eq!(first.columns.len(), 10);
+    assert_eq!(first.range, Some((0.0, 30.5)));
+    let at = first.columns.as_ptr();
+    assert_eq!(open.graph(0, 10).unwrap().columns.as_ptr(), at, "kept");
+    assert_eq!(open.graph(0, 20).unwrap().columns.len(), 20);
+    open.toggle_graph(0);
+    assert!(open.graph(0, 20).is_none(), "a free place has no graph");
+    open.toggle_graph(3);
+    assert_eq!(open.graph(0, 20).unwrap().range, Some((1.0, 1.0)));
+}
+
 #[test]
 fn a_graph_keeps_its_place_and_a_second_click_takes_it_away() {
     let mut open = OpenRecord::new(file("run.jsonl"), two_objects());
@@ -143,7 +170,11 @@ fn a_graph_keeps_its_place_and_a_second_click_takes_it_away() {
 fn the_values_at_the_cursor_are_the_last_written_by_then() {
     let mut open = OpenRecord::new(file("run.jsonl"), two_objects());
     open.cursor_to(11.5);
-    let rows = open.values_at_cursor();
+    let rows: Vec<(String, String)> = open
+        .values_at_cursor()
+        .into_iter()
+        .map(|(n, v)| (n.text().to_string(), v))
+        .collect();
     assert_eq!(
         rows,
         [
@@ -266,40 +297,4 @@ fn a_copy_keeps_no_private_path_wherever_it_stands() {
     assert_eq!(done.suspect_lines, 1);
     assert_eq!(done.changed_lines, texts.len() as u64 + 1);
     std::fs::remove_dir_all(&d).unwrap();
-}
-
-#[test]
-fn a_graph_shows_the_last_value_and_breaks_where_values_are_none() {
-    let values = |first: f32, lowest: f32, highest: f32, last: Option<f32>| GraphColumn::Values {
-        first,
-        lowest,
-        highest,
-        last,
-    };
-    // the value at the record's end is in the last column
-    let s = series(&[(0.0, 0.0), (1.0, 10.0)]);
-    assert_eq!(
-        graph_columns(&s, 0.0, 1.0, 2),
-        [
-            values(0.0, 0.0, 0.0, Some(0.0)),
-            values(10.0, 10.0, 10.0, Some(10.0))
-        ]
-    );
-    // a value that is none breaks the line until a value comes again
-    let s = series(&[(0.0, 1.0), (1.0, f32::NAN), (3.0, 2.0)]);
-    assert_eq!(
-        graph_columns(&s, 0.0, 4.0, 4),
-        [
-            values(1.0, 1.0, 1.0, Some(1.0)),
-            GraphColumn::Breaks,
-            GraphColumn::Holds,
-            values(2.0, 2.0, 2.0, Some(2.0)),
-        ]
-    );
-    // values as far apart as f32 goes keep their bounds
-    let s = series(&[(0.0, f32::MAX), (0.5, -f32::MAX)]);
-    assert_eq!(
-        graph_columns(&s, 0.0, 1.0, 1),
-        [values(f32::MAX, -f32::MAX, f32::MAX, Some(-f32::MAX))]
-    );
 }

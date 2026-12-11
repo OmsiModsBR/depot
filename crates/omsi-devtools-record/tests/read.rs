@@ -75,7 +75,7 @@ fn each_object_has_its_values_over_time() {
     let bus = &view.parts[0];
     assert_eq!(bus.name, "Player's vehicle: bus.bus");
     assert_eq!((bus.from_s, bus.to_s), (10.0, 12.0));
-    let names: Vec<&str> = bus.numbers.iter().map(|(n, _)| n.as_str()).collect();
+    let names: Vec<&str> = bus.numbers.iter().map(|(n, _)| n.text()).collect();
     // the physics first (a vehicle without a value has no series of it), then the variables
     assert_eq!(
         names,
@@ -111,7 +111,7 @@ fn markers_triggers_and_commands_are_moments_by_time() {
         [
             // (a trigger is timed by the snapshot that brought it)
             (11.0, "trigger", "kw_doors"),
-            (11.0, "cmd", "throttle_in = 1.0"),
+            (11.0, "cmd", "throttle_in = 1"),
             (11.5, "hard_brake", "3.5 m/s² at 18 km/h"),
         ]
     );
@@ -145,7 +145,7 @@ fn a_record_cut_short_is_read_up_to_its_last_whole_line() {
     let view = read_record(watched.as_bytes()).unwrap();
     // choosing what is watched changes nothing of the run
     assert!(!view.changed);
-    assert_eq!(view.moments[0].text, "watch a, b");
+    assert_eq!(view.moments[0].text, "subscribe to 2 names");
     assert!(view.parts.is_empty());
     assert_eq!((view.from_s, view.to_s), (0.0, 0.0));
 }
@@ -196,4 +196,45 @@ fn a_file_larger_than_a_record_can_be_is_refused() {
     let err = read_record_file(&path).unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
     std::fs::remove_file(&path).unwrap();
+}
+
+/// The writer and the reader share one layout: every line written reads back as a
+/// [`Line`] that writes the same line again, and a series of the physics is found by its
+/// kind, not by its place or its text.
+#[test]
+fn every_line_written_reads_back_as_the_same_line() {
+    use omsi_devtools_record::{Line, PhysicsSeries, ValueName, TRUNCATED_LINE};
+    let text = String::from_utf8(record()).unwrap();
+    for l in text.lines() {
+        let line: Line = serde_json::from_str(l).unwrap_or_else(|e| panic!("{l}: {e}"));
+        assert_eq!(serde_json::to_string(&line).unwrap(), l);
+    }
+    assert_eq!(
+        serde_json::to_string(&Line::Truncated).unwrap() + "\n",
+        TRUNCATED_LINE
+    );
+    let view = read_record(&record()[..]).unwrap();
+    let speed = view.parts[0]
+        .numbers
+        .iter()
+        .find(|(n, _)| *n == ValueName::Physics(PhysicsSeries::Speed))
+        .map(|(_, s)| s.points.clone())
+        .unwrap();
+    assert_eq!(speed, vec![(10.0, 0.0), (11.0, 18.0), (12.0, 36.0)]);
+}
+
+/// A `phys` part that lacks a field (a record written before the field was) reads with the
+/// field's default rather than not at all.
+#[test]
+fn a_physics_part_without_some_fields_is_read() {
+    let text = concat!(
+        r#"{"t":"obj","frame":1,"name":"bus"}"#,
+        "\n",
+        r#"{"t":"snap","frame":1,"sim_s":1.0,"phys":{"speed_ms":2.0,"controls":[0.5,0,0,0]}}"#,
+        "\n"
+    );
+    let view = read_record(text.as_bytes()).unwrap();
+    assert_eq!(view.unread, 0);
+    let speed = &view.parts[0].numbers[0].1;
+    assert_eq!(speed.points, vec![(1.0, 7.2)]);
 }

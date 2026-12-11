@@ -2,7 +2,8 @@
 //! game wrote in developer mode, a copy being made to hand to someone else, and the record
 //! open in the viewer.
 
-use omsi_devtools_record::{Exported, RecordPart, RecordView, Series};
+use omsi_devtools_record::{Exported, PhysicsSeries, RecordPart, RecordView, ValueName};
+use omsi_ui::graph::Column;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
@@ -81,7 +82,22 @@ pub const GRAPHS: usize = 3;
 
 /// The values graphed first when a record is opened, those of them the object has (else
 /// its first values).
-const FIRST_GRAPHS: [&str; 3] = ["Speed (km/h)", "Throttle", "Brake"];
+const FIRST_GRAPHS: [PhysicsSeries; 3] = [
+    PhysicsSeries::Speed,
+    PhysicsSeries::Throttle,
+    PhysicsSeries::Brake,
+];
+
+/// What a graph place last drew: of which value, how many columns wide, the value's range
+/// and its columns. A graph is thinned again only when one of these changes, not every
+/// frame.
+pub struct GraphCache {
+    value: usize,
+    count: usize,
+    /// The lowest and the highest value of the series (none: it has no finite one).
+    pub range: Option<(f32, f32)>,
+    pub columns: Vec<Column>,
+}
 
 /// A record open in the viewer.
 pub struct OpenRecord {
@@ -99,6 +115,8 @@ pub struct OpenRecord {
     /// The cursor was moved along the record (not to a moment of the list): the list shows
     /// the moment it is at.
     pub follow: bool,
+    /// Per graph place, what it last drew.
+    cache: [Option<GraphCache>; GRAPHS],
 }
 
 impl OpenRecord {
@@ -112,6 +130,7 @@ impl OpenRecord {
             graphs: [None; GRAPHS],
             next_place: 0,
             follow: false,
+            cache: [None, None, None],
         };
         open.show_part(0);
         open
@@ -126,6 +145,7 @@ impl OpenRecord {
     pub fn show_part(&mut self, part: usize) {
         self.part = part.min(self.view.parts.len().saturating_sub(1));
         self.graphs = [None; GRAPHS];
+        self.cache = [None, None, None];
         self.next_place = 0;
         self.follow = true;
         let Some(p) = self.view.parts.get(self.part) else {
@@ -133,8 +153,12 @@ impl OpenRecord {
             return;
         };
         self.cursor_s = p.from_s;
-        let index = |name: &str| p.numbers.iter().position(|(n, _)| n == name);
-        let mut graphs: Vec<usize> = FIRST_GRAPHS.iter().filter_map(|n| index(n)).collect();
+        let index = |series: PhysicsSeries| {
+            p.numbers
+                .iter()
+                .position(|(n, _)| *n == ValueName::Physics(series))
+        };
+        let mut graphs: Vec<usize> = FIRST_GRAPHS.into_iter().filter_map(index).collect();
         for i in 0..p.numbers.len() {
             if graphs.len() >= GRAPHS {
                 break;
@@ -146,6 +170,30 @@ impl OpenRecord {
         for (place, g) in graphs.into_iter().enumerate() {
             self.graphs[place] = Some(g);
         }
+    }
+
+    /// The graph of the place `place`, `count` columns wide over the whole record: thinned
+    /// again only when its value or its width changed. None for a free place.
+    pub fn graph(&mut self, place: usize, count: usize) -> Option<&GraphCache> {
+        let value = (*self.graphs.get(place)?)?;
+        let fresh = self.cache[place]
+            .as_ref()
+            .is_some_and(|c| c.value == value && c.count == count);
+        if !fresh {
+            let series = &self.view.parts.get(self.part)?.numbers.get(value)?.1;
+            self.cache[place] = Some(GraphCache {
+                value,
+                count,
+                range: series.range(),
+                columns: omsi_ui::graph::columns(
+                    &series.points,
+                    self.view.from_s,
+                    self.view.to_s,
+                    count,
+                ),
+            });
+        }
+        self.cache[place].as_ref()
     }
 
     /// The place of the value `i` among the graphs, if it is graphed.
@@ -196,12 +244,12 @@ impl OpenRecord {
 
     /// The shown object's values at the cursor: (name, value as text), the numbers first.
     /// A value not yet written by then reads "–".
-    pub fn values_at_cursor(&self) -> Vec<(String, String)> {
+    pub fn values_at_cursor(&self) -> Vec<(ValueName, String)> {
         let Some(p) = self.shown() else {
             return Vec::new();
         };
         let t = self.cursor_s;
-        let mut rows: Vec<(String, String)> = p
+        let mut rows: Vec<(ValueName, String)> = p
             .numbers
             .iter()
             .map(|(n, s)| (n.clone(), s.at(t).map_or("–".into(), number_text)))
@@ -211,7 +259,7 @@ impl OpenRecord {
             let text = i
                 .checked_sub(1)
                 .map_or("–".into(), |i| format!("\"{}\"", texts[i].1));
-            rows.push((n.clone(), text));
+            rows.push((ValueName::Variable(n.clone()), text));
         }
         rows
     }
@@ -245,56 +293,4 @@ pub fn clock_text(s: f64) -> String {
     } else {
         format!("{m:02}:{sec:02}.{t}")
     }
-}
-
-/// What one column of a graph shows, a unit of width wide.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum GraphColumn {
-    /// No value written in its time: the one before holds.
-    Holds,
-    /// Only values that are none: the line breaks.
-    Breaks,
-    /// Values: the first, the lowest and the highest that are some, and whether the last
-    /// one is (none breaks the line after the column).
-    Values {
-        first: f32,
-        lowest: f32,
-        highest: f32,
-        last: Option<f32>,
-    },
-}
-
-/// The columns of a graph of the series `s` from the time `from` to `to`, `columns` of
-/// them; the last one takes the values at `to` too.
-pub fn graph_columns(s: &Series, from: f64, to: f64, columns: usize) -> Vec<GraphColumn> {
-    let span = (to - from).max(1e-6);
-    let points = &s.points;
-    let mut i = 0;
-    (0..columns)
-        .map(|c| {
-            let t1 = from + span * (c + 1) as f64 / columns as f64;
-            let start = i;
-            while i < points.len() && (points[i].0 < t1 || c + 1 == columns) {
-                i += 1;
-            }
-            let values = &points[start..i];
-            let mut finite = values.iter().map(|(_, v)| *v).filter(|v| v.is_finite());
-            let Some(first) = finite.next() else {
-                return if values.is_empty() {
-                    GraphColumn::Holds
-                } else {
-                    GraphColumn::Breaks
-                };
-            };
-            let (lowest, highest) =
-                finite.fold((first, first), |(lo, hi), v| (lo.min(v), hi.max(v)));
-            let end = values[values.len() - 1].1;
-            GraphColumn::Values {
-                first,
-                lowest,
-                highest,
-                last: end.is_finite().then_some(end),
-            }
-        })
-        .collect()
 }

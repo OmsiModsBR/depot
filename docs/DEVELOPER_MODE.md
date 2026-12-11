@@ -292,6 +292,11 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
     on from where they were, so that they only grow).
   - A file over 128 MB is not opened (the game stops its records at 50 MB). A graph breaks
     its line where a value is none.
+  - Memory: the viewer keeps 16 bytes for each number the record wrote and, for each text,
+    the text and 32 bytes. For a record of the physics and variables with ordinary names
+    that is less than the file's size (a full record of 50 MB: under 50 MB); a record of
+    one-letter variables that change every frame can take three to five times its size.
+    A graph is thinned to its width once, and again only when its value or width changes.
 
   The viewer only reads the record; **Copy to share** is also at its top.
 

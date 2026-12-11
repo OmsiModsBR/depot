@@ -4,12 +4,13 @@
 
 use super::super::domain::{
     frame::Frame,
-    records::{clock_text, graph_columns, GraphColumn, OpenRecord, RecordsView, GRAPHS},
+    records::{clock_text, OpenRecord, RecordsView, GRAPHS},
 };
-use super::super::interface::output::run_record::{Series, PHYSICS_SERIES};
+use super::super::interface::output::run_record::ValueName;
 use crate::kit::{card, fit_text_as_is, spaced_by};
 use crate::look::*;
 use glam::Vec2;
+use omsi_ui::graph::Column;
 use omsi_ui::paint::{Align, Color};
 use omsi_ui::widgets::{id_of, ButtonKind};
 use omsi_ui::{Rect, Weight};
@@ -59,11 +60,10 @@ pub(crate) fn moment_name(kind: &str) -> String {
 
 /// A value's name as the viewer shows it: the physics' translated, a script variable's as
 /// the script writes it.
-fn value_name(name: &str) -> String {
-    if PHYSICS_SERIES.contains(&name) {
-        omsi_ui::tr(name).to_string()
-    } else {
-        name.to_string()
+fn value_name(name: &ValueName) -> String {
+    match name {
+        ValueName::Physics(series) => omsi_ui::tr(series.label()).to_string(),
+        ValueName::Variable(name) => name.clone(),
     }
 }
 
@@ -355,8 +355,9 @@ fn graphs_column(f: &mut Frame, open: &mut OpenRecord, r: Rect) {
     let mut cursor_to = None;
     for slot in 0..GRAPHS {
         let card_r = Rect::new(r.x, r.y + slot as f32 * (h + gap), r.w, h);
-        let Some((name, series)) =
-            open.graphs[slot].and_then(|i| open.shown().and_then(|p| p.numbers.get(i)))
+        let Some(name) = open.graphs[slot]
+            .and_then(|i| open.shown().and_then(|p| p.numbers.get(i)))
+            .map(|(name, _)| name.clone())
         else {
             card(f.ui, card_r, "", None);
             f.ui.text_in(
@@ -374,7 +375,16 @@ fn graphs_column(f: &mut Frame, open: &mut OpenRecord, r: Rect) {
             );
             continue;
         };
-        let range = series.range();
+        let plot = Rect::new(
+            card_r.x + 14.0,
+            card_r.y + 40.0,
+            card_r.w - 28.0,
+            (card_r.h - 52.0).max(20.0),
+        );
+        let Some(graph) = open.graph(slot, plot.w.max(1.0) as usize) else {
+            continue;
+        };
+        let range = graph.range;
         let note = range.map(|(lo, hi)| {
             format!(
                 "{} – {}",
@@ -385,7 +395,7 @@ fn graphs_column(f: &mut Frame, open: &mut OpenRecord, r: Rect) {
         card(f.ui, card_r, "", note.as_deref());
         let title = fit_text_as_is(
             f.ui,
-            &value_name(name).to_uppercase(),
+            &value_name(&name).to_uppercase(),
             12.5,
             Weight::Bold,
             card_r.w * 0.55,
@@ -400,22 +410,8 @@ fn graphs_column(f: &mut Frame, open: &mut OpenRecord, r: Rect) {
             FG,
             0.08,
         );
-        let plot = Rect::new(
-            card_r.x + 14.0,
-            card_r.y + 40.0,
-            card_r.w - 28.0,
-            (card_r.h - 52.0).max(20.0),
-        );
         f.ui.p().rounded(plot, 4.0, PANEL_2);
-        plot_series(
-            f,
-            series,
-            range,
-            open.view.from_s,
-            open.view.to_s,
-            plot,
-            graph_color(slot),
-        );
+        plot_columns(f, &graph.columns, range, plot, graph_color(slot));
         cursor_line(f, open, plot);
         let (_, held, _) = f.ui.interact(id_of(&format!("viewer-graph-{slot}")), plot);
         if held {
@@ -428,14 +424,13 @@ fn graphs_column(f: &mut Frame, open: &mut OpenRecord, r: Rect) {
     }
 }
 
-/// The series `s` from `from` to `to` in `plot`: one column a unit wide, its lowest to its
-/// highest value, joined to the column before (a value holds until the next one).
-fn plot_series(
+/// A series thinned to `columns` (`omsi_ui::graph`), whose values span `range`, in `plot`:
+/// one column a unit wide, its lowest to its highest value, joined to the column before (a
+/// value holds until the next one).
+fn plot_columns(
     f: &mut Frame,
-    s: &Series,
+    columns: &[Column],
     range: Option<(f32, f32)>,
-    from: f64,
-    to: f64,
     plot: Rect,
     color: Color,
 ) {
@@ -452,20 +447,19 @@ fn plot_series(
     };
     let y_of =
         |v: f32| plot.bottom() - 4.0 - ((f64::from(v) - lo) / (hi - lo)) as f32 * (plot.h - 8.0);
-    let columns = plot.w.max(1.0) as usize;
     let mut last: Option<Vec2> = None;
-    for (c, column) in graph_columns(s, from, to, columns).into_iter().enumerate() {
+    for (c, column) in columns.iter().copied().enumerate() {
         let x = plot.x + c as f32 + 0.5;
         match column {
-            GraphColumn::Holds => {
+            Column::Holds => {
                 if let Some(p) = last {
                     let next = Vec2::new(x, p.y);
                     f.ui.p().line(p, next, 1.5, color);
                     last = Some(next);
                 }
             }
-            GraphColumn::Breaks => last = None,
-            GraphColumn::Values {
+            Column::Breaks => last = None,
+            Column::Values {
                 first,
                 lowest,
                 highest,

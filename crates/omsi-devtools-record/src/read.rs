@@ -2,23 +2,87 @@
 //! series of each value over the simulation's time, the markers, the triggers and the
 //! commands, part by part (a part is what was recorded of one object).
 
-use serde_json::Value;
+use crate::line::{CmdLine, Line, VarLine};
+use omsi_devtools_proto::PhysicsSnapshot;
 use std::collections::BTreeMap;
 use std::io::BufRead;
 use std::path::Path;
 
-/// The values of the `phys` part of a snapshot that are kept as series, with the name the
-/// viewer gives each (they come before the script variables in its list).
-pub const PHYSICS_SERIES: [&str; 8] = [
-    "Speed (km/h)",
-    "Acceleration forward (m/s²)",
-    "Throttle",
-    "Brake",
-    "Clutch",
-    "Steering",
-    "Steering angle (°)",
-    "Road grade (%)",
-];
+/// A value of the `phys` part of a snapshot that is kept as a series (they come before the
+/// script variables in the viewer's list, in this order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhysicsSeries {
+    Speed,
+    ForwardAccel,
+    Throttle,
+    Brake,
+    Clutch,
+    Steering,
+    SteerAngle,
+    RoadGrade,
+}
+
+impl PhysicsSeries {
+    /// Every series, in the order of the viewer's list.
+    pub const ALL: [PhysicsSeries; 8] = [
+        PhysicsSeries::Speed,
+        PhysicsSeries::ForwardAccel,
+        PhysicsSeries::Throttle,
+        PhysicsSeries::Brake,
+        PhysicsSeries::Clutch,
+        PhysicsSeries::Steering,
+        PhysicsSeries::SteerAngle,
+        PhysicsSeries::RoadGrade,
+    ];
+
+    /// The name the viewer gives the series (a text to translate).
+    pub fn label(self) -> &'static str {
+        match self {
+            PhysicsSeries::Speed => "Speed (km/h)",
+            PhysicsSeries::ForwardAccel => "Acceleration forward (m/s²)",
+            PhysicsSeries::Throttle => "Throttle",
+            PhysicsSeries::Brake => "Brake",
+            PhysicsSeries::Clutch => "Clutch",
+            PhysicsSeries::Steering => "Steering",
+            PhysicsSeries::SteerAngle => "Steering angle (°)",
+            PhysicsSeries::RoadGrade => "Road grade (%)",
+        }
+    }
+
+    /// The series' value in the physics `p`; none when the vehicle has no such part (the
+    /// road's grade of a vehicle on its kinematic model).
+    pub fn of(self, p: &PhysicsSnapshot) -> Option<f32> {
+        // (the driver's inputs: throttle, brake, clutch, steering)
+        let [throttle, brake, clutch, steering] = p.controls;
+        match self {
+            PhysicsSeries::Speed => Some(p.speed_ms * 3.6),
+            PhysicsSeries::ForwardAccel => Some(p.forward_accel()),
+            PhysicsSeries::Throttle => Some(throttle),
+            PhysicsSeries::Brake => Some(brake),
+            PhysicsSeries::Clutch => Some(clutch),
+            PhysicsSeries::Steering => Some(steering),
+            PhysicsSeries::SteerAngle => Some(p.steer_deg),
+            PhysicsSeries::RoadGrade => p.road_grade_pct,
+        }
+    }
+}
+
+/// The name of a value of a part: a series of the physics, or a script variable's name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ValueName {
+    Physics(PhysicsSeries),
+    Variable(String),
+}
+
+impl ValueName {
+    /// The name as text: the series' label (a text to translate), the variable's own name.
+    pub fn text(&self) -> &str {
+        match self {
+            ValueName::Physics(series) => series.label(),
+            ValueName::Variable(name) => name,
+        }
+    }
+}
 
 /// A value over time: (the simulation's time in seconds, the value), oldest first.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -72,9 +136,9 @@ pub struct RecordPart {
     pub name: String,
     pub from_s: f64,
     pub to_s: f64,
-    /// The numbers: the physics' series first ([`PHYSICS_SERIES`], those the part has),
-    /// then the script variables by name.
-    pub numbers: Vec<(String, Series)>,
+    /// The numbers: the physics' series first (in the order of [`PhysicsSeries::ALL`],
+    /// those the part has), then the script variables by name.
+    pub numbers: Vec<(ValueName, Series)>,
     /// The string variables: (time, text) each.
     pub texts: BTreeMap<String, Vec<(f64, String)>>,
 }
@@ -116,13 +180,17 @@ struct PartBuilder {
 
 impl PartBuilder {
     fn finish(self) -> RecordPart {
-        let mut numbers: Vec<(String, Series)> = PHYSICS_SERIES
-            .iter()
+        let mut numbers: Vec<(ValueName, Series)> = PhysicsSeries::ALL
+            .into_iter()
             .zip(self.physics)
             .filter(|(_, s)| !s.points.is_empty())
-            .map(|(n, s)| (n.to_string(), s))
+            .map(|(n, s)| (ValueName::Physics(n), s))
             .collect();
-        numbers.extend(self.vars);
+        numbers.extend(
+            self.vars
+                .into_iter()
+                .map(|(n, s)| (ValueName::Variable(n), s)),
+        );
         RecordPart {
             name: self.name,
             from_s: self.from_s.unwrap_or(self.to_s),
@@ -214,33 +282,42 @@ pub fn read_record(input: impl BufRead) -> std::io::Result<RecordView> {
         if line.trim().is_empty() {
             continue;
         }
-        let Ok(v) = serde_json::from_str::<Value>(line) else {
+        // (a line of a kind this build does not know, or not of its layout, is no line)
+        let Ok(line) = serde_json::from_str::<Line>(line) else {
             view.unread += 1;
             continue;
         };
-        let frame = v["frame"].as_u64().unwrap_or(0);
-        match v["t"].as_str().unwrap_or("") {
-            "run" => {
-                view.build = v["build"].as_str().unwrap_or("").to_string();
-                view.started = v["started"].as_str().unwrap_or("").to_string();
+        let (frame, sim_s, kind, text) = match line {
+            Line::Run { build, started, .. } => {
+                view.build = build;
+                view.started = started;
+                continue;
             }
-            "changed" => view.changed = true,
-            "truncated" => view.truncated = true,
-            "obj" => {
+            Line::Changed { .. } => {
+                view.changed = true;
+                continue;
+            }
+            Line::Truncated => {
+                view.truncated = true;
+                continue;
+            }
+            Line::Obj { name, .. } => {
                 if let Some(p) = part.take() {
                     view.parts.push(p.finish());
                 }
                 part = Some(PartBuilder {
-                    name: v["name"].as_str().unwrap_or("").to_string(),
+                    name,
                     ..Default::default()
                 });
+                continue;
             }
-            "snap" => {
-                let Some(t) = v["sim_s"].as_f64() else {
-                    view.unread += 1;
-                    continue;
-                };
-                let t = time.at(t);
+            Line::Snap {
+                frame,
+                sim_s,
+                vars,
+                phys,
+            } => {
+                let t = time.at(sim_s);
                 clock = Some((frame, t));
                 for i in timeless.drain(..) {
                     view.moments[i].sim_s = t;
@@ -248,76 +325,65 @@ pub fn read_record(input: impl BufRead) -> std::io::Result<RecordView> {
                 let p = part.get_or_insert_with(PartBuilder::default);
                 p.from_s.get_or_insert(t);
                 p.to_s = t;
-                if let Some(vars) = v["vars"].as_object() {
-                    for (name, value) in vars {
-                        match value {
-                            Value::String(text) => p
-                                .texts
-                                .entry(name.clone())
-                                .or_default()
-                                .push((t, text.clone())),
-                            // (a number that is none is written as null)
-                            _ => p
-                                .vars
-                                .entry(name.clone())
-                                .or_default()
-                                .push(t, value.as_f64().map_or(f32::NAN, |x| x as f32)),
-                        }
+                for (name, value) in vars {
+                    match value {
+                        VarLine::Text(text) => p.texts.entry(name).or_default().push((t, text)),
+                        // (a number that is none is written as null)
+                        VarLine::Number(x) => p
+                            .vars
+                            .entry(name)
+                            .or_default()
+                            .push(t, x.map_or(f32::NAN, |x| x as f32)),
                     }
                 }
-                if let Some(phys) = v.get("phys").filter(|p| p.is_object()) {
-                    let num = |x: &Value| x.as_f64().map(|x| x as f32);
-                    let controls = &phys["controls"];
-                    let values = [
-                        num(&phys["speed_ms"]).map(|s| s * 3.6),
-                        num(&phys["accel"][1]),
-                        num(&controls[0]),
-                        num(&controls[1]),
-                        num(&controls[2]),
-                        num(&controls[3]),
-                        num(&phys["steer_deg"]),
-                        num(&phys["grade_pct"]),
-                    ];
-                    for (series, value) in p.physics.iter_mut().zip(values) {
-                        if let Some(value) = value {
+                if let Some(phys) = phys {
+                    for (series, kind) in p.physics.iter_mut().zip(PhysicsSeries::ALL) {
+                        if let Some(value) = kind.of(&phys) {
                             series.push(t, value);
                         }
                     }
                 }
+                continue;
             }
-            kind @ ("ev" | "cmd" | "mark") => {
-                let (kind, text) = match kind {
-                    "ev" => (
-                        v["kind"].as_str().unwrap_or("trigger").to_string(),
-                        v["name"].as_str().unwrap_or("").to_string(),
-                    ),
-                    "cmd" => ("cmd".to_string(), command_text(&v["cmd"])),
-                    _ => (
-                        v["kind"].as_str().unwrap_or("").to_string(),
-                        v["note"].as_str().unwrap_or("").to_string(),
-                    ),
-                };
+            Line::Ev { frame, kind, name } => {
+                let kind = serde_json::to_value(kind)
+                    .ok()
+                    .and_then(|k| k.as_str().map(str::to_string))
+                    .unwrap_or_default();
+                (frame, None, kind, name)
+            }
+            Line::Mark {
+                frame,
+                sim_s,
+                kind,
+                note,
+            } => (frame, Some(sim_s), kind, note),
+            Line::Cmd { frame, cmd } => {
                 // (choosing what the snapshots hold changes nothing of the run)
-                if kind == "cmd" && v["cmd"].get("subscribe").is_none() {
+                if !matches!(cmd, CmdLine::Subscribe { .. }) {
                     view.changed = true;
                 }
-                let sim_s = match (v["sim_s"].as_f64(), clock) {
-                    (Some(t), _) => time.at(t),
-                    (None, Some((_, t))) => t,
-                    (None, None) => {
-                        timeless.push(view.moments.len());
-                        0.0
-                    }
+                let text = match cmd.command() {
+                    Some(command) => command.text(|v| format!("{v}")),
+                    None => serde_json::to_string(&cmd).unwrap_or_default(),
                 };
-                view.moments.push(Moment {
-                    frame,
-                    sim_s,
-                    kind,
-                    text,
-                });
+                (frame, None, "cmd".to_string(), text)
             }
-            _ => view.unread += 1,
-        }
+        };
+        let sim_s = match (sim_s, clock) {
+            (Some(t), _) => time.at(t),
+            (None, Some((_, t))) => t,
+            (None, None) => {
+                timeless.push(view.moments.len());
+                0.0
+            }
+        };
+        view.moments.push(Moment {
+            frame,
+            sim_s,
+            kind,
+            text,
+        });
     }
     if let Some(p) = part.take() {
         view.parts.push(p.finish());
@@ -342,24 +408,4 @@ pub fn read_record(input: impl BufRead) -> std::io::Result<RecordView> {
         view.to_s = 0.0;
     }
     Ok(view)
-}
-
-/// A command of a `cmd` line as text: `throttle_in = 1`, `reload scripts`.
-fn command_text(cmd: &Value) -> String {
-    if let Some(name) = cmd["set"].as_str() {
-        let value = match &cmd["value"] {
-            Value::String(s) => format!("\"{s}\""),
-            other => other.to_string(),
-        };
-        return format!("{name} = {value}");
-    }
-    if let Some(names) = cmd["subscribe"].as_array() {
-        let names: Vec<&str> = names.iter().filter_map(|n| n.as_str()).collect();
-        return format!("watch {}", names.join(", "));
-    }
-    match &cmd["reload"] {
-        Value::String(s) => format!("reload {s}"),
-        Value::Null => cmd.to_string(),
-        other => format!("reload file {other}"),
-    }
 }

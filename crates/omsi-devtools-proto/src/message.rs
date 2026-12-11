@@ -20,7 +20,9 @@ pub enum VarValue {
     Text(String),
 }
 
+/// (In a run record: `macro`, `trigger` or `toggle`.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum EventKind {
     Macro,
     Trigger,
@@ -55,6 +57,7 @@ pub enum TyreState {
 /// The serde names and the rounding are those of a run record's `phys` line
 /// (`omsi-devtools-record`); the wire's bytes hold neither names nor rounding.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WheelSnapshot {
     #[serde(serialize_with = "round::<1, _, _>")]
     pub rpm: f32,
@@ -73,8 +76,10 @@ pub struct WheelSnapshot {
 ///
 /// Serialized as it is, this is the `phys` object of a run record: the field names and the
 /// rounding below are the record's. (No field is left out when it is none: the wire's
-/// format is not self-describing, so a record writes `null` for it.)
+/// format is not self-describing, so a record writes `null` for it.) A field a record's
+/// line lacks reads as its default.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PhysicsSnapshot {
     /// The model origin in the world, m.
     #[serde(serialize_with = "round::<3, _, _>")]
@@ -111,6 +116,13 @@ pub struct PhysicsSnapshot {
     pub joints_deg: Vec<f32>,
 }
 
+impl PhysicsSnapshot {
+    /// The body's acceleration along its length, forward positive (`accel`'s y), m/s².
+    pub fn forward_accel(&self) -> f32 {
+        self.accel[1]
+    }
+}
+
 /// One frame of the watched vehicle. Variables are only the ones the tool subscribed to and
 /// only those that changed since the previous snapshot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -142,6 +154,23 @@ pub enum Command {
     /// Compile the watched vehicle's scripts again from their files, all of them, and put
     /// the result in the running program's place: whole, or not at all.
     ReloadScripts,
+}
+
+impl Command {
+    /// The command as the tools write it for a person (`throttle_in = 1`, `reload
+    /// scripts`), a number as `number` writes it: the panel's notes and the record viewer's
+    /// moments say it alike.
+    pub fn text(&self, number: impl Fn(f32) -> String) -> String {
+        match self {
+            Command::SetVariable { name, value } => match value {
+                VarValue::Float(v) => format!("{name} = {}", number(*v)),
+                VarValue::Text(t) => format!("{name} = \"{t}\""),
+            },
+            Command::Reload { file_index } => format!("reload file {file_index}"),
+            Command::ReloadScripts => "reload scripts".to_string(),
+            Command::Subscribe { names } => format!("subscribe to {} names", names.len()),
+        }
+    }
 }
 
 /// Game to launcher.
