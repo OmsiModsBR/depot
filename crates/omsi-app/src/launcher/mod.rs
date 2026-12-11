@@ -369,12 +369,12 @@ impl Launcher {
             if let Some(popup) = popup {
                 window::open_start_window(frame!(app), &mut app.start, popup);
             }
-            // (diagnostics:3: a tab of the Diagnostics page, by its place)
-            if let Some(n) = p
+            // (diagnostics:developer: a tab of the Diagnostics page, by its name)
+            if let Some(tab) = p
                 .strip_prefix("diagnostics:")
-                .and_then(|n| n.parse::<usize>().ok())
+                .and_then(diagnostics::DiagTab::named)
             {
-                app.pages.diag.tab = n;
+                app.pages.diag.tab = tab;
             }
             // (controls:reload, controls:add: the keyboard's windows)
             match p.split_once(':').filter(|x| x.0 == "controls").map(|x| x.1) {

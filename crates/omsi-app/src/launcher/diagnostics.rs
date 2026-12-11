@@ -9,12 +9,64 @@ use super::{Launcher, Page};
 use omsi_launcher_ui::window;
 use omsi_ui::Rect;
 
+/// A tab of the Diagnostics page, in the order of its tab bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DiagTab {
+    #[default]
+    Overview,
+    Integrity,
+    AiTraffic,
+    /// The run records of developer mode, listed only in that mode.
+    Developer,
+}
+
+impl DiagTab {
+    /// Every tab, in the order of the bar.
+    pub const ALL: [DiagTab; 4] = [
+        DiagTab::Overview,
+        DiagTab::Integrity,
+        DiagTab::AiTraffic,
+        DiagTab::Developer,
+    ];
+
+    /// The tab as the bar names it.
+    pub fn label(self) -> &'static str {
+        match self {
+            DiagTab::Overview => "Overview",
+            DiagTab::Integrity => "Integrity",
+            DiagTab::AiTraffic => "AI traffic",
+            DiagTab::Developer => "Developer",
+        }
+    }
+
+    /// What the tab is for, as its tip says.
+    pub fn tip(self) -> &'static str {
+        match self {
+            DiagTab::Overview => "This build, the OMSI 2 folder, the game's log and the games running.",
+            DiagTab::Integrity => "A complete check of a map or a vehicle, on request.",
+            DiagTab::AiTraffic => "A map's AI lists as the game takes them on a chosen day: car groups, bus fleet, parked cars, people and traffic density.",
+            DiagTab::Developer => "The run records of developer mode, and a copy of one to share without your private names.",
+        }
+    }
+
+    /// The tab a page parameter names (`diagnostics:developer`, `diagnostics:ai-traffic`).
+    pub fn named(name: &str) -> Option<DiagTab> {
+        DiagTab::ALL
+            .into_iter()
+            .find(|t| t.label().to_ascii_lowercase().replace(' ', "-") == name)
+    }
+
+    /// The tab's place in the bar.
+    fn index(self) -> usize {
+        DiagTab::ALL.iter().position(|t| *t == self).unwrap_or(0)
+    }
+}
+
 /// The Diagnostics page's tab and what its tabs keep.
 #[derive(Default)]
 pub struct DiagView {
-    /// The page's tab: 0 the overview, 1 the integrity check, 2 the AI traffic, 3 the run
-    /// records of developer mode.
-    pub tab: usize,
+    /// The page's tab.
+    pub tab: DiagTab,
     /// The Integrity tab (`omsi_launcher_ui::window::integrity_check`).
     pub check: omsi_launcher_ui::window::CheckView,
     /// The AI traffic tab.
@@ -26,12 +78,13 @@ pub struct DiagView {
 impl DiagView {
     /// A window lies over the page (the page sees no mouse meanwhile).
     pub fn dialog_open(&self) -> bool {
-        (self.tab == 1 && self.check.export_open()) || (self.tab == 2 && self.ai.dialog_open())
+        (self.tab == DiagTab::Integrity && self.check.export_open())
+            || (self.tab == DiagTab::AiTraffic && self.ai.dialog_open())
     }
 
     /// The AI traffic tab shows one of its vehicles in the preview.
     pub fn shows_vehicle(&self) -> bool {
-        self.tab == 2 && self.ai.shows_vehicle()
+        self.tab == DiagTab::AiTraffic && self.ai.shows_vehicle()
     }
 }
 
@@ -42,36 +95,32 @@ pub fn draw(l: &mut Launcher, area: Rect) {
     let bar = Rect::new(body.x, body.y, body.w, 36.0);
     // (the Developer tab only while developer mode is on in the launcher)
     let developer = window::developer_tab_shown();
-    if !developer && l.pages.diag.tab == 3 {
-        l.pages.diag.tab = 0;
+    if !developer && l.pages.diag.tab == DiagTab::Developer {
+        l.pages.diag.tab = DiagTab::Overview;
     }
-    let labels: &[&str] = if developer {
-        &["Overview", "Integrity", "AI traffic", "Developer"]
+    let shown = if developer {
+        &DiagTab::ALL[..]
     } else {
-        &["Overview", "Integrity", "AI traffic"]
+        &DiagTab::ALL[..3]
     };
-    let mut tab = l.pages.diag.tab;
+    let labels: Vec<&str> = shown.iter().map(|t| t.label()).collect();
+    let tips: Vec<&str> = shown.iter().map(|t| t.tip()).collect();
+    let mut tab = l.pages.diag.tab.index();
     let tabs_w: f32 = if developer { 540.0 } else { 420.0 };
     let tabs_r = Rect::new(bar.x, bar.y, tabs_w.min(bar.w), bar.h);
-    if l.ui.segmented("diag-tab", tabs_r, &mut tab, labels) {
-        l.pages.diag.tab = tab;
+    if l.ui.segmented("diag-tab", tabs_r, &mut tab, &labels) {
+        l.pages.diag.tab = shown.get(tab).copied().unwrap_or_default();
     }
-    let tips: &[&str] = &[
-        "This build, the OMSI 2 folder, the game's log and the games running.",
-        "A complete check of a map or a vehicle, on request.",
-        "A map's AI lists as the game takes them on a chosen day: car groups, bus fleet, parked cars, people and traffic density.",
-        "The run records of developer mode, and a copy of one to share without your private names.",
-    ];
-    l.ui.segmented_tips(tabs_r, &tips[..labels.len()]);
+    l.ui.segmented_tips(tabs_r, &tips);
     let below = Rect::new(area.x, body.y + 52.0, area.w, area.bottom() - body.y - 52.0);
     match l.pages.diag.tab {
-        1 => window::integrity_check(frame!(l), &mut l.pages.diag.check, below),
-        2 => {
+        DiagTab::Integrity => window::integrity_check(frame!(l), &mut l.pages.diag.check, below),
+        DiagTab::AiTraffic => {
             window::ai_traffic_tab(frame!(l), &mut l.pages.diag.ai, below);
             picture(l);
         }
-        3 => window::developer_tab(frame!(l), &mut l.pages.diag.records, below),
-        _ => {
+        DiagTab::Developer => window::developer_tab(frame!(l), &mut l.pages.diag.records, below),
+        DiagTab::Overview => {
             // (the status at the right of the tabs, where the bar has room)
             let at = tabs_r.right() + 16.0;
             let adapter = l.adapter.clone();
@@ -90,7 +139,7 @@ pub fn draw(l: &mut Launcher, area: Rect) {
 
 /// The window over the page: the AI traffic's editor, or the integrity report's export.
 pub fn dialog(l: &mut Launcher) {
-    if l.pages.diag.tab == 2 {
+    if l.pages.diag.tab == DiagTab::AiTraffic {
         window::ai_traffic_dialog(frame!(l), &mut l.pages.diag.ai);
         picture(l);
     } else {
