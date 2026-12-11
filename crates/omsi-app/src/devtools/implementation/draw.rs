@@ -387,7 +387,7 @@ impl PanelFrame {
             let line = Rect::new(body.x, y, body.w, 26.0);
             let mut on = self.markers.watches(*kind);
             if ui.toggle(&format!("dev-marker-{i}"), line, &mut on, kind.label()) {
-                events.push(DevEvent::ToggleMarker(i));
+                events.push(DevEvent::ToggleMarker(*kind));
             }
             y += 28.0;
             if *kind == MarkerKind::HardBrake {
@@ -462,7 +462,7 @@ impl PanelFrame {
                 let (when, what) = line.pad(4.0, 0.0).cut_right(120.0);
                 let (kind, note) = what.cut_left(what.w * 0.45);
                 ui.text_in(
-                    kind_name(m.kind),
+                    m.kind.short_label(),
                     kind,
                     12.5,
                     Weight::Medium,
@@ -547,17 +547,6 @@ fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[PhysicsLine]>, 
         }
         lines.len() as f32 * LINE
     });
-}
-
-/// A marker's kind as a line of the Record page's list names it.
-fn kind_name(kind: MarkerKind) -> &'static str {
-    match kind {
-        MarkerKind::Manual => "By hand",
-        MarkerKind::HardBrake => "Hard braking",
-        MarkerKind::Skid => "Skid",
-        MarkerKind::Doors => "Doors",
-        MarkerKind::Stop => "Bus stop",
-    }
 }
 
 /// The field a value is typed into, in place of the value on its line.

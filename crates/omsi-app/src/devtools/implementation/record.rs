@@ -78,27 +78,23 @@ impl Recording {
         }))
     }
 
-    /// Watch the reading `input` of the object `target` (shown as `label`) after the frame
-    /// `frame`, `sim_s` seconds into the simulation, and write a `mark` line for each
-    /// marker that `settings` asks for and it brings. Which markers were written.
-    #[allow(clippy::too_many_arguments)]
+    /// Watch the reading `input` of the object at `at` after its frame, and write a `mark`
+    /// line for each marker that `settings` asks for and it brings. Which markers were
+    /// written.
     pub fn watch(
         &mut self,
-        target: Target,
-        label: &str,
-        input: &MarkerInput,
+        at: RecordAt,
+        input: &MarkerInput<'_>,
         settings: &MarkerSettings,
-        frame: u64,
-        sim_s: f64,
     ) -> std::io::Result<Vec<Marker>> {
         // (the watch of another object starts afresh: its first reading marks nothing)
-        if self.watched != Some(target) {
+        if self.watched != Some(at.target) {
             self.watch = MarkerWatch::default();
-            self.watched = Some(target);
+            self.watched = Some(at.target);
         }
         let found = self.watch.step(input, settings);
         for marker in &found {
-            self.mark(target, label, frame, sim_s, marker)?;
+            self.mark(at, marker)?;
         }
         Ok(found)
     }
@@ -115,39 +111,24 @@ impl Recording {
         }
     }
 
-    /// Write a marker by hand of the object `target` (shown as `label`) at the frame `frame`,
-    /// `sim_s` seconds into the simulation, numbered after those of this record before it.
-    /// The marker written.
-    pub fn mark_by_hand(
-        &mut self,
-        target: Target,
-        label: &str,
-        frame: u64,
-        sim_s: f64,
-    ) -> std::io::Result<Marker> {
+    /// Write a marker by hand of the object at `at`, numbered after those of this record
+    /// before it. The marker written.
+    pub fn mark_by_hand(&mut self, at: RecordAt) -> std::io::Result<Marker> {
         let marker = Marker {
             kind: MarkerKind::Manual,
             note: format!("#{}", self.by_hand + 1),
         };
-        self.mark(target, label, frame, sim_s, &marker)?;
+        self.mark(at, &marker)?;
         self.by_hand += 1;
         Ok(marker)
     }
 
-    /// Write the marker `marker` of the object `target` (shown as `label`) at the frame
-    /// `frame`, `sim_s` seconds into the simulation: after the object's line when it is
+    /// Write the marker `marker` of the object at `at`: after the object's line when it is
     /// another one than before.
-    pub fn mark(
-        &mut self,
-        target: Target,
-        label: &str,
-        frame: u64,
-        sim_s: f64,
-        marker: &Marker,
-    ) -> std::io::Result<()> {
-        self.name(target, label, frame)?;
+    pub fn mark(&mut self, at: RecordAt, marker: &Marker) -> std::io::Result<()> {
+        self.name(at.target, at.label, at.frame)?;
         self.record
-            .marker(frame, sim_s, marker.kind.code(), &marker.note)
+            .marker(at.frame, at.sim_s, marker.kind.code(), &marker.note)
     }
 
     /// The object's line, when the lines that follow are of another object than before.

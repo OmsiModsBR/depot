@@ -2309,7 +2309,7 @@ fn the_tools_draw_over_the_game_s_picture() {
     let dir = std::env::temp_dir().join(format!("depot_dev_shot3_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     t.recording = Some(Recording::start(&dir, "test").unwrap());
-    t.apply(DevEvent::ToggleMarker(1));
+    t.apply(DevEvent::ToggleMarker(MarkerKind::Skid));
     let found = [
         Marker {
             kind: MarkerKind::Doors,
@@ -2342,7 +2342,7 @@ fn the_tools_draw_over_the_game_s_picture() {
 
 /// What the markers' watch reads of a vehicle moving at `kmh` with the forward
 /// acceleration `accel`.
-fn motion(kmh: f32, accel: f32) -> MarkerInput {
+fn motion(kmh: f32, accel: f32) -> MarkerInput<'static> {
     MarkerInput {
         speed_ms: kmh / 3.6,
         forward_accel: accel,
@@ -2412,7 +2412,7 @@ fn skids_doors_and_stops_are_marked_when_they_change() {
         speed_ms: if stop { 0.0 } else { 10.0 },
         skidding: Some(skid),
         doors_open: Some(doors),
-        at_stop: Some((stop, Some("Marktplatz".into()))),
+        at_stop: Some((stop, Some("Marktplatz"))),
         ..Default::default()
     };
     // (doors open at the start: where things stand, no marker)
@@ -2430,7 +2430,7 @@ fn skids_doors_and_stops_are_marked_when_they_change() {
     w.step(&at(false, false, true), &settings);
     // (left: named as when it was reached, though the duty names the next one now)
     let leaving = MarkerInput {
-        at_stop: Some((false, Some("Rathaus".into()))),
+        at_stop: Some((false, Some("Rathaus"))),
         ..at(false, false, false)
     };
     let found = w.step(&leaving, &settings);
@@ -2456,24 +2456,10 @@ fn markers_are_lines_of_the_record_and_lines_of_the_page() {
     t.recording = Some(Recording::start(&dir, "test").unwrap());
     let mut rec = t.recording.take().unwrap();
     let settings = t.markers;
-    rec.watch(
-        Target::Player,
-        "Player's vehicle",
-        &motion(50.0, 0.0),
-        &settings,
-        10,
-        1.0,
-    )
-    .unwrap();
+    rec.watch(at(10, 1.0), &motion(50.0, 0.0), &settings)
+        .unwrap();
     let found = rec
-        .watch(
-            Target::Player,
-            "Player's vehicle",
-            &motion(50.0, -4.0),
-            &settings,
-            11,
-            1.1,
-        )
+        .watch(at(11, 1.1), &motion(50.0, -4.0), &settings)
         .unwrap();
     assert_eq!(found.len(), 1);
     t.marked(&found, 11, 1.1);
@@ -2481,18 +2467,19 @@ fn markers_are_lines_of_the_record_and_lines_of_the_page() {
         kind: MarkerKind::Manual,
         note: "#1".into(),
     };
-    rec.mark(Target::Player, "Player's vehicle", 12, 1.2, &by_hand)
-        .unwrap();
+    rec.mark(at(12, 1.2), &by_hand).unwrap();
     t.marked(&[by_hand], 12, 1.2);
     // (another object: its first reading only sets where things stand)
     assert!(rec
         .watch(
-            Target::Traffic(3),
-            "AI vehicle: Golf/golf.ovh",
+            RecordAt {
+                target: Target::Traffic(3),
+                label: "AI vehicle: Golf/golf.ovh",
+                frame: 13,
+                sim_s: 1.3
+            },
             &motion(50.0, -4.0),
-            &settings,
-            13,
-            1.3
+            &settings
         )
         .unwrap()
         .is_empty());
@@ -2516,7 +2503,7 @@ fn markers_are_lines_of_the_record_and_lines_of_the_page() {
     assert_eq!(p.marks[0].kind, MarkerKind::Manual);
     assert_eq!(p.marks[0].when, "1.20 s · f12");
     // the page's switches
-    t.apply(DevEvent::ToggleMarker(2));
+    t.apply(DevEvent::ToggleMarker(MarkerKind::Doors));
     assert!(!t.markers.watches(MarkerKind::Doors));
     assert!(t.markers.watches(MarkerKind::Manual));
     t.apply(DevEvent::HardBrake(false));
@@ -2537,25 +2524,23 @@ fn another_player_vehicle_starts_the_watch_afresh_and_markers_by_hand_count_on()
     let label = "Player's vehicle";
     rec.player_vehicle_is(Some(1));
     assert!(rec
-        .watch(Target::Player, label, &doors(false), &settings, 1, 0.1)
+        .watch(at(1, 0.1), &doors(false), &settings)
         .unwrap()
         .is_empty());
     // the player takes another vehicle of the same type, whose doors are open: no marker
     rec.player_vehicle_is(Some(2));
     assert!(rec
-        .watch(Target::Player, label, &doors(true), &settings, 2, 0.2)
+        .watch(at(2, 0.2), &doors(true), &settings)
         .unwrap()
         .is_empty());
     // the same vehicle on: its doors closing is one
     rec.player_vehicle_is(Some(2));
-    let found = rec
-        .watch(Target::Player, label, &doors(false), &settings, 3, 0.3)
-        .unwrap();
+    let found = rec.watch(at(3, 0.3), &doors(false), &settings).unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].kind, MarkerKind::Doors);
     // markers by hand are numbered by the record, past any list of the page
     for n in 1..=3 {
-        let m = rec.mark_by_hand(Target::Player, label, 4, 0.4).unwrap();
+        let m = rec.mark_by_hand(at(4, 0.4)).unwrap();
         assert_eq!(m.note, format!("#{n}"));
     }
     rec.end().unwrap();

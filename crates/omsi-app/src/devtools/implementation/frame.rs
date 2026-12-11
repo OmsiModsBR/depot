@@ -203,7 +203,13 @@ impl App {
         let Some(recording) = tools.recording.as_mut() else {
             return;
         };
-        match recording.mark_by_hand(tools.target, &title, frame, sim_s) {
+        let at = RecordAt {
+            target: tools.target,
+            label: &title,
+            frame,
+            sim_s,
+        };
+        match recording.mark_by_hand(at) {
             Ok(marker) => tools.marked(&[marker], frame, sim_s),
             Err(e) => log::warn!("developer mode: the marker was not written: {e}"),
         }
@@ -410,11 +416,10 @@ impl App {
             if let Some(recording) = tools.recording.as_mut() {
                 let sim_s = self.clock.run_time;
                 let frame = u64::from(self.total_frames);
-                // (the vehicle's physics: ten times a second in the record, every frame
-                // for the markers of its motion; the Physics page's reading when it has
-                // one of this frame)
-                let physics_due = recording.physics_due(tools.target, sim_s);
-                let physics = (physics_due || tools.markers.watches_motion())
+                // (the vehicle's physics, ten times a second: the Physics page's reading
+                // when it has one of this frame)
+                let physics = recording
+                    .physics_due(tools.target, sim_s)
                     .then(|| {
                         tools
                             .physics
@@ -428,24 +433,14 @@ impl App {
                     frame,
                     sim_s,
                 };
-                let mut written = recording.write(
-                    at,
-                    &tools.sample,
-                    physics.as_ref().filter(|_| physics_due),
-                    now,
-                );
+                let mut written = recording.write(at, &tools.sample, physics.as_ref(), now);
                 // the markers: what the watch finds in this frame's reading
                 if written.is_ok() {
                     recording.player_vehicle_is(self.player.as_ref().map(|p| p.uid));
-                    if let Some(input) = self.dev_marker_input(tools.target, physics.as_ref()) {
-                        match recording.watch(
-                            tools.target,
-                            &title,
-                            &input,
-                            &tools.markers,
-                            frame,
-                            sim_s,
-                        ) {
+                    // (what the watch reads every frame: three numbers of the motion, the
+                    // doors and the stop, not the whole physics reading)
+                    if let Some(input) = self.dev_marker_input(tools.target) {
+                        match recording.watch(at, &input, &tools.markers) {
                             Ok(found) => marked = found,
                             Err(e) => written = Err(e),
                         }
