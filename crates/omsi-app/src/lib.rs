@@ -90,6 +90,7 @@ pub fn run() -> Result<()> {
     // (the HTTP client writes each address it asks at debug level, a key in its query too -
     // OpenWeather's is one: never below warnings, whatever RUST_LOG says)
     logger.filter_module("ureq", log::LevelFilter::Warn);
+    logger.filter_module("ureq::unit", log::LevelFilter::Warn);
     // Every log file stops at the cap (`omsi_cfg::logfile`), its last line saying so, and
     // holds a placeholder where the user's folder or name would show.
     let private = omsi_cfg::logfile::Redactor::of_this_machine();

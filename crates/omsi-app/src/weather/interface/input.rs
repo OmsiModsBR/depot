@@ -2,6 +2,7 @@
 
 pub(crate) use super::super::domain::metar_sync;
 pub(crate) use super::super::domain::real_world as real_world_rules;
+pub(crate) use super::super::domain::real_world::RealWorld;
 pub(crate) use super::super::domain::lightning;
 pub(crate) use super::super::domain::storm;
 pub(crate) use super::super::domain::thunder;
