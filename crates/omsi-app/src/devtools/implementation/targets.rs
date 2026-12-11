@@ -40,7 +40,10 @@ fn file_name(path: &std::path::Path) -> String {
 pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64) {
     let program = &v.ty.program;
     let reading = Reading {
-        // (the type's slot: the same after a reload, whose variables are the same ones)
+        // (the type's slot, not the program: the inspector keeps its names and marks over
+        // a reload. That holds only because a reload is refused unless the new program
+        // names the same variables in the same order, `VehicleType::fitting`; if that
+        // check is ever loosened, this identity has to change with the program.)
         program: program as *const omsi_sim::ProgramSlot as usize,
         names: &program.var_names,
         values: &v.state.vars,
