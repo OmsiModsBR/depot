@@ -80,6 +80,7 @@ impl App {
 
     pub(crate) fn close_game_menu(&mut self) {
         self.key_capture = None;
+        self.quit_ask = false;
         if self.menu_edit_icao {
             if let Some(w) = self.window.as_ref() {
                 w.set_ime_allowed(false);
@@ -558,6 +559,7 @@ impl App {
                             | crate::hud::lists::ListKind::RouteNumbers
                             | crate::hud::lists::ListKind::Hofs
                             | crate::hud::lists::ListKind::Spots
+                            | crate::hud::lists::ListKind::Others
                     ) =>
                 {
                     self.close_game_menu()
