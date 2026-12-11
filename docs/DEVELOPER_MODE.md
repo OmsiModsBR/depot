@@ -284,9 +284,14 @@ hundredth of a degree, a thousandth of a m/s):
 | `accel` | the body's acceleration without gravity, `[right, forward, up]`, m/s² |
 | `steer_deg` | the front wheels' steering angle, degrees, positive to the right |
 | `controls` | the driver's inputs: `[throttle, brake, clutch, steering]` |
-| `grade_pct`, `skidding` | the road's grade under the body (%) and whether the tyres slide; a vehicle on its rigid body only |
-| `wheels` | per axle from the front, its left wheel then its right one: `rpm`, `suspension_m` (the spring's travel, positive pushed up), and on a rigid body `load_n`, `on_ground` and `tyre` (`grip`, `slip` or `locked`) |
-| `joints_deg` | per coupled part, front to back, the angle of its joint with the part before it; left out for a vehicle of one part |
+| `grade_pct`, `skidding` | the road's grade under the body (%) and whether the tyres slide; a vehicle on its rigid body only (`null` for another one) |
+| `wheels` | per axle from the front, a pair: its left wheel, then its right one. Each has `rpm`, `suspension_m` (the spring's travel, positive pushed up), and on a rigid body `load_n`, `on_ground` and `tyre` (`grip`, `slip` or `locked`; all three `null` for another vehicle) |
+| `joints_deg` | per coupled part, front to back, the angle of its joint with the part before it; empty for a vehicle of one part |
+
+The `phys` object is the protocol's `PhysicsSnapshot` as serde writes it: its field names and
+its rounding are on the struct, so the record and the protocol have one layout. A part only
+some vehicles have is `null` rather than left out, as the wire format (not self-describing)
+cannot leave a field out.
 
 A record with a `cmd` or a `changed` line is of a run the tool changed. Such a run is not a 1:1 comparison
 run. CSV for graphs is an export made from a record later; the record is the only source.

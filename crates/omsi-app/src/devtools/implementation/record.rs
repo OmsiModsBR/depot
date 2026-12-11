@@ -3,7 +3,7 @@
 use super::super::domain::inspect::{Sample, Target};
 use super::super::domain::markers::{Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch};
 use super::super::domain::physics::PhysicsReading;
-use super::super::domain::record::{physics_snapshot, snapshot, Recording};
+use super::super::domain::record::{physics_snapshot, sim_ms, snapshot, RecordAt, Recording};
 use omsi_devtools_proto::{
     Command, Event, EventKind, Hello, Snapshot, ToLauncher, PROTOCOL_VERSION,
 };
@@ -32,50 +32,39 @@ impl Recording {
         })
     }
 
-    /// Write the reading `sample` of the object `target` (shown as `label`), taken at `now`
-    /// in the frame `frame`, `sim_s` seconds into the simulation, with the vehicle's
+    /// Write the reading `sample` of the object at `at`, taken at `now`, with the vehicle's
     /// `physics` when it was read for this snapshot ([`Recording::physics_due`]): the
     /// object's line when it is another one than before, with every value of it; otherwise
     /// what changed.
-    #[allow(clippy::too_many_arguments)]
     pub fn write(
         &mut self,
-        target: Target,
-        label: &str,
+        at: RecordAt,
         sample: &Sample,
         physics: Option<&PhysicsReading>,
-        frame: u64,
-        sim_s: f64,
         now: f64,
     ) -> std::io::Result<()> {
-        self.name(target, label, frame)?;
+        self.name(at.target, at.label, at.frame)?;
         let first = !std::mem::replace(&mut self.whole, true);
-        let mut snap = snapshot(sample, frame, sim_s, now, first);
+        let mut snap = snapshot(sample, at.frame, at.sim_s, now, first);
         if let Some(physics) = physics {
             snap.physics = Some(physics_snapshot(physics));
-            self.physics_at = Some(sim_s);
+            self.physics_at = Some(sim_ms(at.sim_s));
         }
         self.record.message(&ToLauncher::Snapshot(snap))
     }
 
-    /// Write the triggers of the object `target` (shown as `label`) that ran, as the game
-    /// took them at the start of the frame `frame`, `sim_s` seconds into the simulation: an
-    /// event line each, after the object's line when it is another one than before.
-    pub fn triggers(
-        &mut self,
-        target: Target,
-        label: &str,
-        frame: u64,
-        sim_s: f64,
-        ran: &[String],
-    ) -> std::io::Result<()> {
+    /// Write the triggers of the object at `at` that ran, as the game took them at the
+    /// start of its frame: an event line each, after the object's line when it is another
+    /// one than before.
+    pub fn triggers(&mut self, at: RecordAt, ran: &[String]) -> std::io::Result<()> {
         if ran.is_empty() {
             return Ok(());
         }
-        self.name(target, label, frame)?;
+        let frame = at.frame;
+        self.name(at.target, at.label, frame)?;
         self.record.message(&ToLauncher::Snapshot(Snapshot {
             frame,
-            sim_time_s: sim_s,
+            sim_time_s: at.sim_s,
             vars: Vec::new(),
             events: ran
                 .iter()

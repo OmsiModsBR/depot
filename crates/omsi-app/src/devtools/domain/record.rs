@@ -3,7 +3,7 @@
 
 use super::inspect::{Sample, Target};
 use super::markers::MarkerWatch;
-use super::physics::PhysicsReading;
+use super::physics::{PhysicsReading, WheelReading};
 use omsi_devtools_proto::{PhysicsSnapshot, Snapshot, TyreState, VarValue, WheelSnapshot};
 use omsi_devtools_record::RunRecord;
 use std::fs::File;
@@ -19,9 +19,9 @@ pub struct Recording {
     pub(in crate::devtools) target: Option<Target>,
     /// That object's every value has been written since its line.
     pub(in crate::devtools) whole: bool,
-    /// The simulation's time the physics of the object was last written at (none: not
-    /// since its line).
-    pub(in crate::devtools) physics_at: Option<f64>,
+    /// The simulation's time the physics of the object was last written at, in whole
+    /// milliseconds (none: not since its line).
+    pub(in crate::devtools) physics_at: Option<i64>,
     /// What the markers' watch remembers of the object's frames before.
     pub(in crate::devtools) watch: MarkerWatch,
     /// The object the watch is of (none: not yet, or the player's vehicle is another one).
@@ -32,9 +32,25 @@ pub struct Recording {
     pub(in crate::devtools) by_hand: u32,
 }
 
-/// How often a record holds the physics of a vehicle, in seconds of the simulation: ten
-/// times a second, so that an hour of driving stays well under the record's limit.
-pub const PHYSICS_EVERY_S: f64 = 0.1;
+/// How often a record holds the physics of a vehicle, in milliseconds of the simulation:
+/// ten times a second, so that an hour of driving stays well under the record's limit.
+pub const PHYSICS_EVERY_MS: i64 = 100;
+
+/// The simulation's time `sim_s` (seconds) in whole milliseconds, as the record counts
+/// it between two physics lines.
+pub fn sim_ms(sim_s: f64) -> i64 {
+    (sim_s * 1000.0).round() as i64
+}
+
+/// Where the lines of a record stand: of which object (`target`, shown as `label`), in
+/// which frame and how many seconds into the simulation.
+#[derive(Debug, Clone, Copy)]
+pub struct RecordAt<'a> {
+    pub target: Target,
+    pub label: &'a str,
+    pub frame: u64,
+    pub sim_s: f64,
+}
 
 impl std::fmt::Debug for Recording {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -56,14 +72,15 @@ impl Recording {
 
 impl Recording {
     /// Whether the physics of `target` is due in the snapshot of the time `sim_s`: in the
-    /// first one of an object, then every [`PHYSICS_EVERY_S`] (and again when the
+    /// first one of an object, then every [`PHYSICS_EVERY_MS`] (and again when the
     /// simulation's time went back, a session loaded anew).
     pub fn physics_due(&self, target: Target, sim_s: f64) -> bool {
         if self.target != Some(target) || !self.whole {
             return true;
         }
+        let now = sim_ms(sim_s);
         self.physics_at
-            .is_none_or(|at| sim_s < at || sim_s - at >= PHYSICS_EVERY_S - 1e-9)
+            .is_none_or(|at| now < at || now - at >= PHYSICS_EVERY_MS)
     }
 }
 
@@ -85,20 +102,24 @@ pub fn physics_snapshot(r: &PhysicsReading) -> PhysicsSnapshot {
         wheels: r
             .wheels
             .iter()
-            .flatten()
-            .map(|w| WheelSnapshot {
-                rpm: w.rpm,
-                suspension_travel_m: w.suspension_m,
-                load_n: w.tyre.map(|t| t.load_n),
-                on_ground: w.tyre.map(|t| t.on_ground),
-                tyre: w.tyre.map(|t| match (t.locked, t.slipping) {
-                    (true, _) => TyreState::Locked,
-                    (false, true) => TyreState::Slipping,
-                    (false, false) => TyreState::Gripping,
-                }),
-            })
+            .map(|axle| axle.each_ref().map(wheel_snapshot))
             .collect(),
         joints_deg: r.joints_deg.clone(),
+    }
+}
+
+/// What the record holds of a wheel's reading.
+fn wheel_snapshot(w: &WheelReading) -> WheelSnapshot {
+    WheelSnapshot {
+        rpm: w.rpm,
+        suspension_travel_m: w.suspension_m,
+        load_n: w.tyre.map(|t| t.load_n),
+        on_ground: w.tyre.map(|t| t.on_ground),
+        tyre: w.tyre.map(|t| match (t.locked, t.slipping) {
+            (true, _) => TyreState::Locked,
+            (false, true) => TyreState::Slipping,
+            (false, false) => TyreState::Gripping,
+        }),
     }
 }
 

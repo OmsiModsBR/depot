@@ -4,7 +4,7 @@
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
-use super::super::domain::record::Recording;
+use super::super::domain::record::{RecordAt, Recording};
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{records_dir, scale_for, App, Area, WinInput, BUILD};
 use glam::Vec2;
@@ -224,7 +224,13 @@ impl App {
                 .filter(|(_, ran)| *ran)
                 .map(|(name, _)| name.clone())
                 .collect();
-            let _ = recording.triggers(traced, &title, frame, self.clock.run_time, &ran);
+            let at = RecordAt {
+                target: traced,
+                label: &title,
+                frame,
+                sim_s: self.clock.run_time,
+            };
+            let _ = recording.triggers(at, &ran);
         }
         tools.triggers_taken(frame, self.clock.run_time, asked);
     }
@@ -416,13 +422,16 @@ impl App {
                             .or_else(|| self.dev_read_physics(tools.target))
                     })
                     .flatten();
-                let mut written = recording.write(
-                    tools.target,
-                    &title,
-                    &tools.sample,
-                    physics.as_ref().filter(|_| physics_due),
+                let at = RecordAt {
+                    target: tools.target,
+                    label: &title,
                     frame,
                     sim_s,
+                };
+                let mut written = recording.write(
+                    at,
+                    &tools.sample,
+                    physics.as_ref().filter(|_| physics_due),
                     now,
                 );
                 // the markers: what the watch finds in this frame's reading
