@@ -417,7 +417,6 @@ impl App {
     /// vehicles and of the player's vehicle within reach of the camera, nearest first.
     fn dev_sketch_shapes(&self, camera: DVec3, sketch: &mut Sketch) -> Result<(), &'static str> {
         let world = self.world.as_ref().ok_or(NO_MAP)?;
-        let collision = world.collision.lock().clone();
         let reach = omsi_sim::collision::Obb::point(camera, SHAPES_REACH_M);
         let mut shapes: Vec<(f64, Shape)> = Vec::new();
         let mut add = |b: &omsi_sim::collision::Obb, kind: ShapeKind| {
@@ -428,13 +427,11 @@ impl App {
         };
         // posts the player's vehicle knocked over: it no longer collides with them, and the
         // scene has laid them down
-        let knocked: Vec<i64> = self
-            .player
-            .as_ref()
-            .map(|p| p.vehicle.knocked.clone())
-            .unwrap_or_default();
-        for b in collision.obstacles_near(&reach) {
-            if !still_collides(&b, &knocked) {
+        let knocked: &[i64] = self.player.as_ref().map_or(&[], |p| &p.vehicle.knocked[..]);
+        // (queried under the lock, which is let go before anything is drawn)
+        let near = world.collision.lock().obstacles_near(&reach);
+        for b in near {
+            if !still_collides(&b, knocked) {
                 continue;
             }
             let kind = if b.pole.is_some() {
@@ -464,10 +461,13 @@ impl App {
         if shapes.is_empty() {
             return Err(NO_SHAPE);
         }
-        shapes.sort_by(|a, b| a.0.total_cmp(&b.0));
-        shapes.truncate(SHAPES_MOST);
-        let shapes: Vec<Shape> = shapes.into_iter().map(|(_, s)| s).collect();
-        sketch_shapes(sketch, &shapes);
+        // (the nearest first, so that the line cap leaves out the farthest)
+        if shapes.len() > SHAPES_MOST {
+            shapes.select_nth_unstable_by(SHAPES_MOST, |a, b| a.0.total_cmp(&b.0));
+            shapes.truncate(SHAPES_MOST);
+        }
+        shapes.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        sketch_shapes(sketch, shapes.iter().map(|(_, s)| s));
         Ok(())
     }
 }

@@ -700,7 +700,7 @@ pub struct Shape {
 }
 
 /// The Collision shapes drawing of `shapes`, nearest first: each its twelve edges.
-pub fn sketch_shapes(sketch: &mut Sketch, shapes: &[Shape]) {
+pub fn sketch_shapes<'a>(sketch: &mut Sketch, shapes: impl IntoIterator<Item = &'a Shape>) {
     for s in shapes {
         let (ink, width) = match s.kind {
             ShapeKind::Solid => (Ink::Solid, 1.0),
