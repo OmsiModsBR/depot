@@ -15,13 +15,14 @@ use std::path::Path;
 /// A value of an axle's block (`[newachse]`) the developer mode changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AxleValue {
-    Long,
-    MaxWidth,
-    MinWidth,
-    WheelDiameter,
-    Spring,
-    MaxForce,
-    Damper,
+    // (each its place in the block, as `ALL` lists them)
+    Long = 0,
+    MaxWidth = 1,
+    MinWidth = 2,
+    WheelDiameter = 3,
+    Spring = 4,
+    MaxForce = 5,
+    Damper = 6,
 }
 
 impl AxleValue {
@@ -51,7 +52,7 @@ impl AxleValue {
     /// Its place in an axle block of the old kind, which lists the values without their
     /// words (`Vehicle::parse`).
     fn place(self) -> usize {
-        AxleValue::ALL.iter().position(|v| *v == self).unwrap_or(0)
+        self as usize
     }
 
     fn get(self, a: &crate::Axle) -> f32 {
@@ -137,14 +138,15 @@ impl CameraList {
 /// the one more value of an `[add_camera_reflexion_2]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CameraValue {
-    X,
-    Y,
-    Z,
-    Distance,
-    Fov,
-    Yaw,
-    Pitch,
-    Extra,
+    // (each its line in the block after the keyword, as `ALL` lists them)
+    X = 0,
+    Y = 1,
+    Z = 2,
+    Distance = 3,
+    Fov = 4,
+    Yaw = 5,
+    Pitch = 6,
+    Extra = 7,
 }
 
 impl CameraValue {
@@ -175,10 +177,7 @@ impl CameraValue {
 
     /// Its line in the block, from the keyword's next line.
     fn place(self) -> usize {
-        CameraValue::ALL
-            .iter()
-            .position(|v| *v == self)
-            .unwrap_or(0)
+        self as usize
     }
 
     /// Its number in `c`; none for the one more value of a block that has none.
@@ -251,6 +250,23 @@ const BODY: [FileKey; 8] = [
 /// The most values a key has.
 pub const VALUES_MOST: usize = 8;
 
+/// The rest of a key of a numbered block, `<n> <value>` (`newachse 2 achse_feder`,
+/// `camera_reflexion 1 fov`): the block's place, counted from 0, and the value of `all`
+/// whose word (`word_of`) it names. None for a block 0, an unknown word or more words.
+fn numbered<'a, V: Copy>(
+    mut words: impl Iterator<Item = &'a str>,
+    all: &[V],
+    word_of: fn(V) -> &'static str,
+) -> Option<(usize, V)> {
+    let n: usize = words.next()?.parse().ok()?;
+    let word = words.next()?;
+    if words.next().is_some() || n == 0 {
+        return None;
+    }
+    let v = all.iter().copied().find(|v| word_of(*v) == word)?;
+    Some((n - 1, v))
+}
+
 impl FileKey {
     /// The block's keyword.
     pub fn keyword(self) -> &'static str {
@@ -288,22 +304,12 @@ impl FileKey {
         let mut words = lower.split_whitespace();
         let first = words.next()?;
         if first == "newachse" {
-            let n: usize = words.next()?.parse().ok()?;
-            let word = words.next()?;
-            if words.next().is_some() || n == 0 {
-                return None;
-            }
-            let v = AxleValue::ALL.into_iter().find(|v| v.word() == word)?;
-            return Some(FileKey::Axle(n - 1, v));
+            let (n, v) = numbered(words, &AxleValue::ALL, AxleValue::word)?;
+            return Some(FileKey::Axle(n, v));
         }
         if let Some(list) = CameraList::ALL.into_iter().find(|l| l.word() == first) {
-            let n: usize = words.next()?.parse().ok()?;
-            let word = words.next()?;
-            if words.next().is_some() || n == 0 {
-                return None;
-            }
-            let v = CameraValue::ALL.into_iter().find(|v| v.word() == word)?;
-            return Some(FileKey::Camera(list, n - 1, v));
+            let (n, v) = numbered(words, &CameraValue::ALL, CameraValue::word)?;
+            return Some(FileKey::Camera(list, n, v));
         }
         if words.next().is_some() {
             return None;
@@ -389,7 +395,11 @@ impl FileKey {
             // (a field of view a picture is drawn with: the game draws one of 1° or less
             // with its own 50° instead; angles in degrees, a few turns)
             FileKey::Camera(_, _, CameraValue::Fov) => (1.1, 179.9),
+            // (degrees) a heading or a pitch is read whatever its turns; three turns either way
+            // hold any file's way of writing one (-180..180, 0..360, a turn added) and stop
+            // a slip of the keyboard
             FileKey::Camera(_, _, CameraValue::Yaw | CameraValue::Pitch) => (-1080.0, 1080.0),
+            // (m) a camera's place and distance, on or near the vehicle as the points above
             FileKey::Camera(..) => (-100.0, 100.0),
         }
     }

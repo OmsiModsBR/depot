@@ -261,6 +261,23 @@ impl App {
         )
     }
 
+    /// The player's vehicle and every other holder of a vehicle type: the placed and the AI
+    /// vehicles (their coupled parts with them). None without a player's vehicle.
+    fn dev_player_and_others(
+        &mut self,
+    ) -> Option<(
+        &mut omsi_sim::VehicleInstance,
+        Vec<&mut omsi_sim::VehicleInstance>,
+    )> {
+        let player = &mut self.player.as_mut()?.vehicle;
+        let mut others: Vec<&mut omsi_sim::VehicleInstance> =
+            self.placed.iter_mut().map(|p| &mut p.vehicle).collect();
+        if let Some(t) = self.session.traffic.as_mut() {
+            others.extend(t.cars.iter_mut().map(|c| &mut c.vehicle));
+        }
+        Some((player, others))
+    }
+
     /// [`set_file_value`] of the player's vehicle, the only one whose file is changed here,
     /// then, for a value of the physics, of the other vehicles of its type (a camera's
     /// value builds no body again).
@@ -274,15 +291,8 @@ impl App {
         if target != Target::Player {
             return Err("only the player's vehicle's file".into());
         }
-        let p = self.player.as_mut().ok_or("no vehicle")?;
-        // (every other holder of a type: the placed and the AI vehicles, their coupled
-        // parts with them)
-        let mut others: Vec<&mut omsi_sim::VehicleInstance> =
-            self.placed.iter_mut().map(|p| &mut p.vehicle).collect();
-        if let Some(t) = self.session.traffic.as_mut() {
-            others.extend(t.cars.iter_mut().map(|c| &mut c.vehicle));
-        }
-        set_file_value_of_all(&mut p.vehicle, others, key, values, bases)
+        let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
+        set_file_value_of_all(player, others, key, values, bases)
     }
 
     /// [`revert_file_values`] of the player's vehicle, then, when a value of the physics
@@ -295,15 +305,8 @@ impl App {
         if target != Target::Player {
             return Err("only the player's vehicle's file".into());
         }
-        let p = self.player.as_mut().ok_or("no vehicle")?;
-        // (every other holder of a type: the placed and the AI vehicles, their coupled
-        // parts with them)
-        let mut others: Vec<&mut omsi_sim::VehicleInstance> =
-            self.placed.iter_mut().map(|p| &mut p.vehicle).collect();
-        if let Some(t) = self.session.traffic.as_mut() {
-            others.extend(t.cars.iter_mut().map(|c| &mut c.vehicle));
-        }
-        revert_file_values_of_all(&mut p.vehicle, others, bases)
+        let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
+        revert_file_values_of_all(player, others, bases)
     }
 
     /// The Save button: write the player's vehicle's changed file values into its file,
