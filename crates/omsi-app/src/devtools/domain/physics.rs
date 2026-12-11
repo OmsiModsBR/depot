@@ -3,6 +3,8 @@
 //! reading is a copy: the page never reads the vehicle while it is drawn, and nothing here
 //! writes to one.
 
+use omsi_sim::physics::Engine;
+
 /// What a wheel's tyre does on the ground. Only a vehicle on its rigid body knows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TyreReading {
@@ -19,6 +21,39 @@ pub struct TyreReading {
     pub surface: u8,
 }
 
+/// What moves a vehicle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BodyModel {
+    /// The rigid body on its tyres.
+    Rigid,
+    /// The simple model that follows its path.
+    #[default]
+    Kinematic,
+}
+
+impl BodyModel {
+    /// As the page writes it.
+    pub fn label(self) -> &'static str {
+        match self {
+            BodyModel::Rigid => "Rigid body",
+            BodyModel::Kinematic => "Kinematic model",
+        }
+    }
+}
+
+/// The physics mode `mode` as the settings name it.
+pub fn mode_label(mode: Engine) -> &'static str {
+    match mode {
+        Engine::Classic => "OMSI Classic",
+        Engine::Depot => "Project Depot Physics",
+    }
+}
+
+/// A whole turn folded into 0..360 degrees, as a compass reads.
+pub fn compass_deg(a: f64) -> f64 {
+    a.rem_euclid(360.0)
+}
+
 /// A wheel in a reading.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelReading {
@@ -32,14 +67,15 @@ pub struct WheelReading {
 /// A vehicle's motion after a frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PhysicsReading {
-    /// What moves the vehicle: "Rigid body" or "Kinematic model".
-    pub model: &'static str,
-    /// The physics mode it runs in, as the settings name it.
-    pub mode: &'static str,
+    /// What moves the vehicle.
+    pub model: BodyModel,
+    /// The physics mode it runs in.
+    pub mode: Engine,
     pub mass_kg: f32,
     /// The model origin in the world, m.
     pub position: [f64; 3],
-    /// Degrees, clockwise from north.
+    /// Degrees, clockwise from north, as the vehicle holds it (any number of turns; the
+    /// page writes it within 0..360).
     pub heading_deg: f64,
     pub pitch_deg: f32,
     pub bank_deg: f32,
@@ -106,8 +142,8 @@ fn line(label: impl Into<String>, value: impl Into<String>) -> PhysicsLine {
 pub fn physics_lines(r: &PhysicsReading) -> Vec<PhysicsLine> {
     let mut all = vec![
         PhysicsLine::head("Body"),
-        line("Model", r.model),
-        line("Physics mode", r.mode),
+        line("Model", r.model.label()),
+        line("Physics mode", mode_label(r.mode)),
         line("Mass", format!("{:.0} kg", r.mass_kg)),
         line(
             "Position",
@@ -116,7 +152,7 @@ pub fn physics_lines(r: &PhysicsReading) -> Vec<PhysicsLine> {
                 r.position[0], r.position[1], r.position[2]
             ),
         ),
-        line("Heading", format!("{:.2}°", r.heading_deg)),
+        line("Heading", format!("{:.2}°", compass_deg(r.heading_deg))),
         line("Pitch", format!("{:.2}°", r.pitch_deg)),
         line("Bank", format!("{:.2}°", r.bank_deg)),
         line(
