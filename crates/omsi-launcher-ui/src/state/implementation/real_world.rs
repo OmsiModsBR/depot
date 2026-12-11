@@ -67,4 +67,25 @@ impl State {
             d.real_place = Some(p);
         }
     }
+
+    /// The place's date today (`2026-12-11`) when the start follows its real time and its
+    /// offset from UTC is known; None otherwise (the date chosen stays).
+    pub fn real_date(&self) -> Option<String> {
+        let on = self.choice.real_time && !self.omsi2_engine() && core::realworld::key_present();
+        if !on {
+            return None;
+        }
+        let (p, _) = core::realworld::start_place(
+            &self.config.root,
+            &self.choice.map,
+            self.choice.real_place.clone(),
+        )?;
+        let off = core::realworld::RealWorldFile::load().offset_of(&p)?;
+        let utc = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs_f64();
+        let l = core::realworld::local_now(utc, off)?;
+        Some(format!("{:04}-{:02}-{:02}", l.year, l.month, l.day))
+    }
 }

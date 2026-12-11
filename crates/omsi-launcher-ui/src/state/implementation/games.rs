@@ -108,14 +108,18 @@ impl State {
 
     /// The duty as the backend takes it.
     pub fn duty(&self) -> core::Duty {
-        let hof = if self.choice.hof_manual {
-            self.choice.hof.clone()
+        // (the real time of a place: the date is the place's today, and the map's depot
+        // file for that date is the one picked)
+        let mut choice = self.choice.clone();
+        if let Some(date) = self.real_date() {
+            choice.date = date;
+        }
+        let hof = if choice.hof_manual {
+            choice.hof.clone()
         } else {
-            self.default_hof()
+            core::start::default_hof(&self.config.root, &choice, self.map(), self.bus())
         };
-        let mut d = self
-            .choice
-            .to_duty(hof, self.picked_trip(), &self.config.profile);
+        let mut d = choice.to_duty(hof, self.picked_trip(), &self.config.profile);
         self.real_world_duty(&mut d);
         d
     }
