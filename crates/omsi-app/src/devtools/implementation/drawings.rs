@@ -55,11 +55,8 @@ pub fn way_along(
     let mut left = ahead;
     // (the start: the point `s` along the first lane)
     let s = s.max(0.0);
-    let k = first
-        .dist
-        .iter()
-        .position(|d| *d > s)
-        .unwrap_or(first.dist.len());
+    // (`dist` grows along the lane: the first point past `s`, by halves)
+    let k = first.dist.partition_point(|d| *d <= s);
     match k {
         0 => out.extend(first.points.first().copied()),
         k if k >= first.points.len() => out.extend(first.points.last().copied()),

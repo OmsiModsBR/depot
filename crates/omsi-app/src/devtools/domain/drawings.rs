@@ -200,8 +200,14 @@ impl Sketch {
 
     /// The lines between the points `pts` in turn.
     pub fn polyline(&mut self, pts: &[DVec3], ink: Ink, width: f32) {
+        self.polyline_raised(pts, DVec3::ZERO, ink, width);
+    }
+
+    /// The lines between the points `pts` in turn, each point moved by `by` (no copy of
+    /// the points is made).
+    pub fn polyline_raised(&mut self, pts: &[DVec3], by: DVec3, ink: Ink, width: f32) {
         for w in pts.windows(2) {
-            self.line(w[0], w[1], ink, width);
+            self.line(w[0] + by, w[1] + by, ink, width);
         }
     }
 
@@ -640,11 +646,10 @@ pub fn sketch_paths(sketch: &mut Sketch, paths: &[AiPath]) {
         } else {
             (Ink::Path, 2.0)
         };
-        let way: Vec<DVec3> = p.way.iter().map(|q| *q + up).collect();
-        sketch.polyline(&way, ink, width);
-        if let Some((at, dir)) = p.wait_m.and_then(|m| along(&way, m)) {
+        sketch.polyline_raised(&p.way, up, ink, width);
+        if let Some((at, dir)) = p.wait_m.and_then(|m| along(&p.way, m)) {
             let side = DVec3::new(dir.y, -dir.x, 0.0).normalize_or_zero() * 1.4;
-            sketch.line(at - side, at + side, Ink::Wait, 4.0);
+            sketch.line(at + up - side, at + up + side, Ink::Wait, 4.0);
         }
         if let Some(lead) = p.lead {
             sketch.line(p.at + DVec3::Z, lead + DVec3::Z, Ink::Lead, 1.5);
