@@ -472,7 +472,7 @@ impl App {
     }
 
     /// The vehicle `target` is, when it is one and still there.
-    fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
+    pub(super) fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
         match target {
             Target::Player => self.player.as_ref().map(|p| &p.vehicle),
             Target::Placed(uid) => self

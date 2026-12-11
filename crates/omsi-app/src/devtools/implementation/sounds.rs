@@ -108,6 +108,63 @@ fn scenery_sound_file(ty: &crate::world::scene::ObjectType) -> Option<PathBuf> {
         .clone()
 }
 
+/// The kept configurations `kept` (the traffic's or the world's, by file): `cfg` in the
+/// place of every one of the file `path`, under whichever spelling it was kept.
+fn put_cfg(
+    kept: &mut hashbrown::HashMap<PathBuf, Option<Arc<omsi_vehicle::SoundCfg>>>,
+    path: &Path,
+    cfg: &Arc<omsi_vehicle::SoundCfg>,
+) {
+    let keys: Vec<PathBuf> = kept
+        .keys()
+        .filter(|k| same_file(k, path))
+        .cloned()
+        .collect();
+    for k in keys {
+        kept.insert(k, Some(cfg.clone()));
+    }
+    kept.insert(path.to_path_buf(), Some(cfg.clone()));
+}
+
+/// What a sound reload did, for the log and the status line.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SoundsReloaded {
+    /// The configurations read again (their file names).
+    pub configs: Vec<String>,
+    /// How many sound files they name.
+    pub clips: usize,
+    /// The named sound files that are not there or not readable (their file names).
+    pub missing: Vec<String>,
+    /// Who made their sounds anew at once ("the player's vehicle", "3 AI vehicle(s)").
+    pub made: Vec<String>,
+}
+
+impl std::fmt::Display for SoundsReloaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} ({} sound file(s)",
+            self.configs.join(", "),
+            self.clips
+        )?;
+        if let Some(first) = self.missing.first() {
+            write!(f, ", {} not found: {first}", self.missing.len())?;
+        }
+        write!(f, ")")?;
+        if !self.made.is_empty() {
+            write!(f, ", made anew for {}", self.made.join(", "))?;
+        }
+        Ok(())
+    }
+}
+
+/// A file's name, for the status line.
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
 /// Whether `path` is one of `files`.
 fn among(files: &[PathBuf], path: &Path) -> bool {
     files.iter().any(|f| same_file(f, path))
@@ -126,23 +183,7 @@ impl App {
                     .ok_or("the object is gone")?;
                 scenery_sound_file(&o.ty).into_iter().collect()
             }
-            Target::Player => match self.player.as_ref() {
-                Some(p) => vehicle_sound_files(&p.vehicle),
-                None => return Err("the object is gone".to_string()),
-            },
-            Target::Placed(uid) => match self.placed.iter().find(|p| p.uid == uid) {
-                Some(p) => vehicle_sound_files(&p.vehicle),
-                None => return Err("the object is gone".to_string()),
-            },
-            Target::Traffic(id) => {
-                let car = self
-                    .session
-                    .traffic
-                    .as_ref()
-                    .and_then(|t| t.cars.iter().find(|c| c.id == id))
-                    .ok_or("the object is gone")?;
-                vehicle_sound_files(&car.vehicle)
-            }
+            _ => vehicle_sound_files(self.dev_vehicle(target).ok_or("the object is gone")?),
         };
         if files.is_empty() {
             return Err("the object has no sounds".to_string());
@@ -170,32 +211,12 @@ impl App {
         let missing = reload.missing.clone();
         audio.put_clips(reload.clips);
         // the configurations the traffic and the world keep, by file
-        if let Some(t) = self.session.traffic.as_mut() {
-            for (path, cfg) in &reload.configs {
-                let keys: Vec<PathBuf> = t
-                    .sound_cfgs
-                    .keys()
-                    .filter(|k| same_file(k, path))
-                    .cloned()
-                    .collect();
-                for k in keys {
-                    t.sound_cfgs.insert(k, Some(cfg.clone()));
-                }
-                t.sound_cfgs.insert(path.clone(), Some(cfg.clone()));
+        for (path, cfg) in &reload.configs {
+            if let Some(t) = self.session.traffic.as_mut() {
+                put_cfg(&mut t.sound_cfgs, path, cfg);
             }
-        }
-        if let Some(w) = self.world.as_ref() {
-            let mut cfgs = w.sound_cfgs.lock();
-            for (path, cfg) in &reload.configs {
-                let keys: Vec<PathBuf> = cfgs
-                    .keys()
-                    .filter(|k| same_file(k, path))
-                    .cloned()
-                    .collect();
-                for k in keys {
-                    cfgs.insert(k, Some(cfg.clone()));
-                }
-                cfgs.insert(path.clone(), Some(cfg.clone()));
+            if let Some(w) = self.world.as_ref() {
+                put_cfg(&mut *w.sound_cfgs.lock(), path, cfg);
             }
         }
         // the holders: their sounds stop and are made anew
@@ -257,33 +278,12 @@ impl App {
         if objects > 0 {
             made.push(format!("{objects} scenery object(s)"));
         }
-        let names: Vec<String> = files
-            .iter()
-            .map(|f| {
-                f.file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default()
-            })
-            .collect();
-        Ok(format!(
-            "{} ({clips} sound file(s){}){}",
-            names.join(", "),
-            match missing.first() {
-                None => String::new(),
-                Some(first) => format!(
-                    ", {} not found: {}",
-                    missing.len(),
-                    first
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_default()
-                ),
-            },
-            if made.is_empty() {
-                String::new()
-            } else {
-                format!(", made anew for {}", made.join(", "))
-            }
-        ))
+        Ok(SoundsReloaded {
+            configs: files.iter().map(|f| name_of(f)).collect(),
+            clips,
+            missing: missing.iter().map(|f| name_of(f)).collect(),
+            made,
+        }
+        .to_string())
     }
 }

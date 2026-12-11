@@ -225,6 +225,11 @@ next sounds are the new ones.
   depends on the sounds; the run is still marked as changed, as by every command (the
   badge, the status line, `game.log`, a `cmd` line `{"reload":"sounds"}` in a run record
   being written).
+- **The frame waits for the reading.** The configurations and every sound file they name
+  are read on the game's own thread at the start of that frame, so a bus with tens of MB
+  of `.wav` files holds the picture for as long as reading them takes. It is a developer
+  button, pressed by hand; the sounds the game loads in normal play are still read in the
+  background.
 - A game that was not started in developer mode has no sound reload.
 
 ## What is planned (not in this version)

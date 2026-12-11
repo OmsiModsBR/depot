@@ -20,7 +20,7 @@ use openomsi_game::testing::devtools::{
 };
 use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
-use openomsi_game::testing::devtools::{read_sounds_again, vehicle_sound_files};
+use openomsi_game::testing::devtools::{read_sounds_again, vehicle_sound_files, SoundsReloaded};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
@@ -2350,6 +2350,28 @@ fn a_background_reading_does_not_undo_a_reload() {
     }
     assert_eq!(engine.load_clip(&file).unwrap().frames(), 3);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What a sound reload did reads as one line: the configurations, the files, the missing
+/// ones with the first named, and who made their sounds anew at once.
+#[test]
+fn a_sound_reload_says_what_it_did_in_one_line() {
+    let mut done = SoundsReloaded {
+        configs: vec!["sound.cfg".into(), "sound_ai.cfg".into()],
+        clips: 12,
+        ..Default::default()
+    };
+    assert_eq!(
+        done.to_string(),
+        "sound.cfg, sound_ai.cfg (12 sound file(s))"
+    );
+    done.missing = vec!["horn.wav".into(), "bell.wav".into()];
+    done.made = vec!["the player's vehicle".into(), "3 AI vehicle(s)".into()];
+    assert_eq!(
+        done.to_string(),
+        "sound.cfg, sound_ai.cfg (12 sound file(s), 2 not found: horn.wav), made anew for \
+         the player's vehicle, 3 AI vehicle(s)"
+    );
 }
 
 /// A vehicle's sound configurations: `[sound]` and `[sound_ai]` of it and of its coupled
