@@ -4,9 +4,9 @@
 use omsi_devtools_proto::Command;
 use omsi_vehicle::Vehicle;
 use openomsi_game::testing::devtools::{
-    command_text, file_view, revert_file_values, revert_file_values_of_all, set_file_value,
-    set_file_value_of_all, write_file, DevEvent, DevTools, FileBase, FileBases, FileSet, FileView,
-    Outcome, Pending, PhysicsView, RowGroup, Tab, Target,
+    command_text, file_view, revert_file_values, revert_file_values_of_all, save_target,
+    set_file_value, set_file_value_of_all, write_file, DevEvent, DevTools, FileBase, FileBases,
+    FileSet, FileView, Outcome, Pending, PhysicsView, RowGroup, Tab, Target,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -596,4 +596,16 @@ fn a_mirror_s_change_is_live_saved_and_reverted() {
     assert!(!revert_file_values(&mut v, &bases).unwrap());
     assert_eq!(v.ty.def.cameras_reflexion[1].yaw, 159.0);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The panel names the file Save writes into before the click: from the game's `Vehicles`
+/// folder on (any case), or the whole path of a file in none.
+#[test]
+fn the_file_save_writes_into_is_named_from_the_vehicles_folder() {
+    let inside = Path::new("/games/OMSI 2/Vehicles/MAN_SD200/SD200.bus");
+    assert_eq!(save_target(inside), "Vehicles/MAN_SD200/SD200.bus");
+    let lower = Path::new("/games/OMSI 2/vehicles/Bus/a.bus");
+    assert_eq!(save_target(lower), "vehicles/Bus/a.bus");
+    let outside = Path::new("/tmp/bus/a.bus");
+    assert_eq!(save_target(outside), "/tmp/bus/a.bus");
 }

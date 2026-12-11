@@ -1,12 +1,21 @@
 //! A vehicle's type: its definition, compiled scripts, model, meshes and paint schemes.
 
-mod def_slot;
 mod paint_schemes;
-mod program_slot;
 
-pub use def_slot::{DefSlot, DEF_REPLACEMENTS_MOST};
 pub use paint_schemes::{load_paint_schemes, PaintScheme};
-pub use program_slot::ProgramSlot;
+
+/// A type's definition (its `.bus` file as read), which the developer mode's file values
+/// (`omsi_vehicle::edit`) can put changed values in the place of between two frames.
+pub type DefSlot = crate::slot::Slot<omsi_vehicle::Vehicle>;
+/// A type's compiled scripts, which the developer mode's script reload can exchange for a
+/// newer build of the same files between two frames.
+pub type ProgramSlot = crate::slot::Slot<std::sync::Arc<omsi_script::Program>>;
+
+impl From<omsi_script::Program> for ProgramSlot {
+    fn from(program: omsi_script::Program) -> Self {
+        Self::new(std::sync::Arc::new(program))
+    }
+}
 
 use super::builtins::{builtin_str_vars, builtin_vars};
 use super::winding::{winding_pack, WindingVotes};

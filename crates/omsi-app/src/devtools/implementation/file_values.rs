@@ -76,27 +76,37 @@ pub fn file_view(
     let changed = base.map_or(0, |b| changes(def, b, &file_keys(def)).len());
     FileView::Rows {
         file: short_name(&def.path),
+        target: save_target(&def.path),
         rows,
         changed,
     }
 }
 
+/// The file at `path` as the panel names it before Save writes into it: from the last
+/// `Vehicles` folder on (any case), else the whole path.
+pub fn save_target(path: &Path) -> String {
+    let parts: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    match parts
+        .iter()
+        .rposition(|p| p.eq_ignore_ascii_case("vehicles"))
+    {
+        Some(i) => parts[i..].join("/"),
+        None => path.to_string_lossy().into_owned(),
+    }
+}
+
 /// Put `def` in the place of the definition of the type of the vehicle `v` (every holder
 /// of the type reads it from now on), and make the vehicle's bodies of the type again from
-/// it when `refit`; `def` back out, and the type as it was, when they cannot be made again
-/// or the type's definition was replaced too often in the run.
+/// it when `refit`; the type as it was when they cannot be made again.
 fn put_in_use(v: &mut omsi_sim::VehicleInstance, def: Vehicle, refit: bool) -> Result<(), String> {
-    // (room for the change and for taking it back)
-    if v.ty.def.replaced() + 2 > omsi_sim::DEF_REPLACEMENTS_MOST {
-        return Err("too many changes of this vehicle in one run: load it again".into());
-    }
     let before = (*v.ty.def).clone();
     let ty = v.ty.clone();
-    ty.def
-        .replace(def)
-        .map_err(|_| "the definition could not be replaced")?;
+    ty.def.replace(def);
     if refit && !v.refit_bodies_of(&ty) {
-        let _ = ty.def.replace(before);
+        ty.def.replace(before);
         v.refit_bodies_of(&ty);
         return Err("the body could not be made again".into());
     }

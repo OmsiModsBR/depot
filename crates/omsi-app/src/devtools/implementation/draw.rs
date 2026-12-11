@@ -473,7 +473,7 @@ impl PanelFrame {
                 Align::Left,
             );
         };
-        let (file, rows, changed) = match &self.file {
+        let (file, target, rows, changed) = match &self.file {
             None => return note(ui, "Reading the file's values"),
             Some(FileView::NotPlayers) => {
                 return note(ui, "Only the player's vehicle's file is changed here")
@@ -481,9 +481,10 @@ impl PanelFrame {
             Some(FileView::NoVehicle) => return note(ui, "The player is in no vehicle"),
             Some(FileView::Rows {
                 file,
+                target,
                 rows,
                 changed,
-            }) => (file, rows, *changed),
+            }) => (file, target, rows, *changed),
         };
         // the file's name, and how many of its values the running vehicle has changed
         let head = Rect::new(body.x, body.y, body.w, 18.0);
@@ -524,6 +525,14 @@ impl PanelFrame {
             ) {
                 events.push(DevEvent::RevertFile);
             }
+            // (the file Save writes into, named before the click)
+            let into = Rect::new(
+                revert.right() + 10.0,
+                foot.y,
+                foot.right() - revert.right() - 10.0,
+                26.0,
+            );
+            ui.text_in_as_is(target, into, 11.0, Weight::Regular, TEXT_DIM);
         } else {
             ui.text_in(
                 "Changes reach the vehicle at once; the file only on Save",
