@@ -208,8 +208,12 @@ impl App {
             self.metar_rx = None;
             self.weather_cycle = None;
             self.weather_blend = None;
-            let now = self.real_world.clock_s;
-            self.real_world.throttle.now(now);
+            // (asked again at once - unless OpenWeather asked to wait, or an error is being
+            // backed off: switching does not get around that)
+            if self.real_world.throttle.failures() == 0 && !self.real_world.throttle.stopped() {
+                let now = self.real_world.clock_s;
+                self.real_world.throttle.now(now);
+            }
         }
     }
 

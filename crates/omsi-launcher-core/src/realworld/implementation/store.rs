@@ -42,11 +42,25 @@ pub fn save_key(typed: &str) -> bool {
         return false;
     };
     let tmp = path.with_extension("key.tmp");
-    if std::fs::write(&tmp, &sealed).is_err() {
+    let _ = std::fs::remove_file(&tmp);
+    if write_new_private(&tmp, &sealed).is_err() {
         return false;
     }
     owner_only(&tmp);
     std::fs::rename(&tmp, &path).is_ok()
+}
+
+/// A new file only its owner can read from the start (no moment readable by others).
+fn write_new_private(p: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(p)?.write_all(bytes)
 }
 
 /// The key, when one is kept and can be read.
