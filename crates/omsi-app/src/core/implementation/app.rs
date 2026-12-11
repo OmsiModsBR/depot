@@ -114,12 +114,6 @@ impl App {
         event_loop: &ActiveEventLoop,
         given: Option<Arc<Window>>,
     ) {
-        // Steam's rich presence starts before the game window (see `steam.rs`)
-        #[cfg(steam)]
-        if self.steam.is_none() {
-            self.steam = crate::core::steam::Steam::start();
-        }
-
         // --size sets the window's size in points as well (1600x900 unless given)
         let (lw, lh) = self
             .args

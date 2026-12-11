@@ -6,14 +6,14 @@ use glam::Vec2;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
-    apply_to_vehicle, command_text, parse_number, reload_scripts, types_of_files, Edit, Outcome,
-    Pending, BADGE_CHANGED, BADGE_CHANGED_RECORDING, NUMBER_MAX,
+    apply_to, command_text, parse_number, reload_scripts, types_of_files, Edit, Outcome, Pending,
+    BADGE_CHANGED, BADGE_CHANGED_RECORDING, NUMBER_MAX,
 };
 use openomsi_game::testing::devtools::{
     badge_rect, order_targets, panel_rect, passes, physics_lines, read_physics, read_vehicle,
-    scenery_key, snapshot, value_text, Availability, DevEvent, DevFrame, DevTools, KeyAnswer,
-    PhysicsReading, Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading, WheelReading,
-    BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
+    scenery_key, snapshot, value_text, DevEvent, DevFrame, DevTools, KeyAnswer, PhysicsReading,
+    Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading, WheelReading, BADGE,
+    BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
@@ -66,22 +66,20 @@ fn the_parameter_alone_opens_the_launcher() {
 
 #[test]
 fn a_run_without_the_parameter_has_no_tools() {
-    assert_eq!(Availability::of(false), Availability::Off);
-    assert!(DevTools::for_run(Availability::Off).is_none());
+    assert!(DevTools::for_run(false).is_none());
 }
 
 /// The parameter alone decides: the tools are there in every graphics mode (the graphics
 /// mode is no part of the question).
 #[test]
 fn the_parameter_gives_the_tools_in_every_graphics_mode() {
-    assert_eq!(Availability::of(true), Availability::On);
-    assert!(DevTools::for_run(Availability::of(true)).is_some());
+    assert!(DevTools::for_run(true).is_some());
 }
 
 /// A run in developer mode says so in its picture.
 #[test]
 fn a_run_in_developer_mode_shows_the_badge() {
-    let tools = DevTools::for_run(Availability::On).unwrap();
+    let tools = DevTools::for_run(true).unwrap();
     let frame = tools.frame(0.0);
     assert_eq!(frame.badge, BADGE);
     assert!(frame.panel.is_none());
@@ -95,7 +93,7 @@ fn a_run_in_developer_mode_shows_the_badge() {
 const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
 
 fn tools() -> DevTools {
-    DevTools::for_run(Availability::On).unwrap()
+    DevTools::for_run(true).unwrap()
 }
 
 /// Draw `frame` twice with the mouse at `at`: pressed, then released. What the click asked.
@@ -597,7 +595,7 @@ fn a_record_s_snapshot_holds_what_changed() {
         1.0,
         |_| String::new(),
     );
-    let all = snapshot(&s, 10, 0.5, 1.0, true);
+    let all = snapshot(&s, 10, 0.5, true);
     assert_eq!((all.frame, all.sim_time_s), (10, 0.5));
     assert_eq!(
         all.vars,
@@ -607,7 +605,7 @@ fn a_record_s_snapshot_holds_what_changed() {
             ("label".to_string(), VarValue::Text("92".into())),
         ]
     );
-    assert!(snapshot(&s, 10, 0.5, 1.0, false).vars.is_empty());
+    assert!(snapshot(&s, 10, 0.5, false).vars.is_empty());
     let texts = strings(&["N92"]);
     s.take(
         &reading(1, &names, &[1.0, 5.0], &text_names, &texts),
@@ -615,7 +613,7 @@ fn a_record_s_snapshot_holds_what_changed() {
         |_| String::new(),
     );
     assert_eq!(
-        snapshot(&s, 11, 0.6, 2.0, false).vars,
+        snapshot(&s, 11, 0.6, false).vars,
         [
             ("b".to_string(), VarValue::Float(5.0)),
             ("label".to_string(), VarValue::Text("N92".into())),
@@ -627,7 +625,7 @@ fn a_record_s_snapshot_holds_what_changed() {
         3.0,
         |_| String::new(),
     );
-    assert!(snapshot(&s, 12, 0.7, 3.0, false).vars.is_empty());
+    assert!(snapshot(&s, 12, 0.7, false).vars.is_empty());
 }
 
 /// What a reading holds that was not written (the game stood still) is in the next
@@ -642,20 +640,26 @@ fn a_record_loses_nothing_over_a_pause_or_a_change_of_vehicle() {
     let mut s = Sample::default();
     let none = |_: usize| String::new();
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, none);
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+    assert!(
+        rec.names_next(Target::Player),
+        "a new record names its object"
+    );
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
         .unwrap();
+    assert!(!rec.names_next(Target::Player), "the same object: no title");
     // paused: `a` changes in a reading that is not written
     s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 2.0, none);
     rec.stood_still();
     // running again, nothing changes in this reading
     s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 3.0, none);
-    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1, 3.0)
+    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1)
         .unwrap();
     // the player sits in another bus: the reading starts afresh
     let other = strings(&["x"]);
     s.take(&reading(2, &other, &[4.0], &[], &[]), 4.0, none);
     rec.another_object();
-    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2, 4.0)
+    assert!(rec.names_next(Target::Player), "another vehicle is named");
+    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2)
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
@@ -685,18 +689,18 @@ fn a_record_is_written_as_json_lines() {
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
         .unwrap();
     s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 2.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1, 2.0)
+    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1)
         .unwrap();
     // (a frame in which nothing changed writes no line)
     s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 3.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2, 3.0)
+    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2)
         .unwrap();
     let other = strings(&["x"]);
     s.clear();
@@ -709,7 +713,6 @@ fn a_record_is_written_as_json_lines() {
         &s,
         103,
         2.3,
-        4.0,
     )
     .unwrap();
     assert!(!rec.full());
@@ -857,34 +860,31 @@ fn a_command_sets_the_variable_it_names() {
     use omsi_devtools_proto::{Command, VarValue};
     let mut v = script_test_vehicle("{frame}\n{end}\n", "speed\nother\n", "label\n");
     let before = v.state.vars.clone();
-    assert_eq!(
-        apply_to_vehicle(&mut v, &set("other", 7.5)),
-        Outcome::Applied
-    );
+    assert_eq!(apply_to(&mut v, &set("other", 7.5)), Outcome::Applied);
     assert_eq!(v.var("other"), Some(7.5));
     let changed: Vec<usize> = (0..before.len())
         .filter(|&i| before[i].to_bits() != v.state.vars[i].to_bits())
         .collect();
     assert_eq!(changed.len(), 1);
-    assert_eq!(
-        apply_to_vehicle(&mut v, &set("nothing", 1.0)),
-        Outcome::UnknownName
-    );
+    assert_eq!(apply_to(&mut v, &set("nothing", 1.0)), Outcome::UnknownName);
     let text = Command::SetVariable {
         name: "label".into(),
         value: VarValue::Text("92".into()),
     };
-    assert_eq!(apply_to_vehicle(&mut v, &text), Outcome::Applied);
+    assert_eq!(apply_to(&mut v, &text), Outcome::Applied);
     assert_eq!(v.str_var("label"), "92");
     let no_text = Command::SetVariable {
         name: "speed".into(),
         value: VarValue::Text("92".into()),
     };
-    assert_eq!(apply_to_vehicle(&mut v, &no_text), Outcome::UnknownName);
+    assert_eq!(apply_to(&mut v, &no_text), Outcome::UnknownName);
     assert_eq!(
-        apply_to_vehicle(&mut v, &Command::Reload { file_index: 0 }),
+        apply_to(&mut v, &Command::Reload { file_index: 0 }),
         Outcome::Unsupported
     );
+    // a state that has no slot for a string the program names: nothing written, no failure
+    v.state.str_vars.clear();
+    assert_eq!(apply_to(&mut v, &text), Outcome::Gone);
 }
 
 /// The readings of the inspector leave a vehicle's run as it is: two vehicles of the same
@@ -1065,8 +1065,8 @@ fn the_frame_s_start_applies_each_waiting_command_to_its_object_only() {
     t.begin_frame(2, |target, command| {
         seen.push(target);
         match target {
-            Target::Player => apply_to_vehicle(&mut player, command),
-            Target::Placed(7) => apply_to_vehicle(&mut other, command),
+            Target::Player => apply_to(&mut player, command),
+            Target::Placed(7) => apply_to(&mut other, command),
             _ => Outcome::Gone,
         }
     });
@@ -1113,7 +1113,7 @@ fn the_snapshot_after_a_command_holds_every_value() {
         });
     };
     read(&mut s, 0.0, 1.0);
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
         .unwrap();
     // (paused: the command is applied and read back, and no snapshot is written)
     rec.command(Target::Player, "Player's vehicle", 101, &set("a", 0.5))
@@ -1121,7 +1121,7 @@ fn the_snapshot_after_a_command_holds_every_value() {
     read(&mut s, 0.5, 1.5);
     // (running again: nothing changed in this reading)
     read(&mut s, 0.5, 3.0);
-    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.1, 3.0)
+    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.1)
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
@@ -1148,7 +1148,7 @@ fn an_applied_command_is_in_the_run_record() {
     s.take(&reading(1, &names, &[0.5, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0, 1.0)
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();

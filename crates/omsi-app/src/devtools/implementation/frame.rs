@@ -4,7 +4,7 @@
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
-use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
+use super::super::domain::tools::{DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{records_dir, scale_for, App, Area, WinInput, BUILD};
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
@@ -17,11 +17,10 @@ impl DevTools {
     /// The tools of a game started with (`dev`) or without the developer mode's parameter,
     /// in whichever graphics mode; the log says when the mode is on.
     pub(crate) fn start(dev: bool) -> Option<DevTools> {
-        let availability = Availability::of(dev);
-        if availability == Availability::On {
+        if dev {
             log::info!("developer mode: on for this run");
         }
-        DevTools::for_run(availability)
+        DevTools::for_run(dev)
     }
 }
 
@@ -308,7 +307,11 @@ impl App {
             tools.target_lost();
         } else if !self.paused {
             // the run record: this frame's reading (none while the game stands still)
-            let title = tools.title();
+            // (the title is only written when the record's lines turn to another object)
+            let title = match tools.recording.as_ref() {
+                Some(recording) if recording.names_next(tools.target) => tools.title(),
+                _ => String::new(),
+            };
             if let Some(recording) = tools.recording.as_mut() {
                 let written = recording.write(
                     tools.target,
@@ -316,7 +319,6 @@ impl App {
                     &tools.sample,
                     u64::from(self.total_frames),
                     self.clock.run_time,
-                    now,
                 );
                 let full = recording.full();
                 if written.is_err() || full {
@@ -331,7 +333,11 @@ impl App {
                         if full { "size limit" } else { "write error" },
                         recording.path.display()
                     );
-                    let _ = recording.end();
+                    if let Err(e) = recording.end() {
+                        log::warn!(
+                            "developer mode: the run record's last lines were not written: {e}"
+                        );
+                    }
                 }
             }
         }

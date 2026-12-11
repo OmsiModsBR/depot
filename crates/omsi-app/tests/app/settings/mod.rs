@@ -54,13 +54,20 @@ fn the_launcher_and_the_game_know_the_same_accents() {
     );
 }
 
-/// Square corners are the launcher's only: the game's menus are rounded again when its
-/// settings are applied (on Android the launcher ran in the same process just before).
+/// The game's menus take the corners the launcher's Interface > Corners chose: square with
+/// square, rounded again with rounded (on Android the launcher ran in the same process just
+/// before, with its own choice).
 #[test]
-fn the_game_menus_keep_rounded_corners_after_a_square_launcher() {
+fn the_game_menus_take_the_launchers_corners() {
+    let apply = |text: &str| {
+        openomsi_game::testing::settings::Settings::from_text(text).apply_accent();
+        omsi_ui::theme::square()
+    };
+    omsi_ui::theme::set_square(false);
+    assert!(apply("ui_corners=square\n"));
+    assert!(!apply("ui_corners=rounded\n"));
     omsi_ui::theme::set_square(true);
-    openomsi_game::testing::settings::Settings::from_text("ui_corners=square\n").apply_accent();
-    assert!(!omsi_ui::theme::square());
+    assert!(!apply(""));
 }
 
 /// The information bar is as the last session left it (#1164); off at first.
