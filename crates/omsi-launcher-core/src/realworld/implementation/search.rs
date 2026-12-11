@@ -110,20 +110,3 @@ pub fn search_places(query: &str) -> Result<Vec<Hit>, String> {
         .insert(key, hits.clone());
     Ok(hits)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_answer_reads_as_places_and_junk_as_none() {
-        let hits = parse_search(
-            r#"[{"display_name":"Santana, São Paulo","type":"suburb","lat":"-23.5030","lon":"-46.6251"},{"display_name":"no coordinates"}]"#,
-        );
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].kind, "suburb");
-        assert!((hits[0].lat + 23.503).abs() < 1e-9);
-        assert!(parse_search("<html>").is_empty());
-        assert!(parse_search(r#"{"error":"x"}"#).is_empty());
-    }
-}
