@@ -1,26 +1,36 @@
 //! The tools' drawing, with the interface's own widgets, over the game's picture: the badge
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
+use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::history::{Graph, GRAPHED_MOST};
 use super::super::domain::inspect::{value_text, variable_rows};
 use super::super::domain::physics::PhysicsLine;
+use super::super::domain::text::{
+    Badge, CommandNote, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
+};
 use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
 use glam::Vec2;
+use omsi_devtools_proto::{Command, CommandError};
 use omsi_ui::paint::Align;
 use omsi_ui::theme::{accent, DANGER, EDGE, FIELD, OK, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
 use omsi_ui::widgets::{id_of, ButtonKind, Ui};
-use omsi_ui::{Color, Rect, Weight};
+use omsi_ui::{tr, Color, Rect, Weight};
 
 /// How far the tools stand from the picture's edges.
 const MARGIN: f32 = 12.0;
 const BADGE_H: f32 = 18.0;
-/// (room for the badge's longest text: a changed run while a record is written, in the
-/// longer languages too)
-const BADGE_W: f32 = 230.0;
+/// The badge's text size, and its room at each side of the text.
+const BADGE_PX: f32 = 10.0;
+const BADGE_PAD: f32 = 10.0;
+/// The narrowest badge: as wide as its plain English text, so that it keeps its place
+/// before its text was first measured.
+pub const BADGE_W_MIN: f32 = 112.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
 /// (wide enough for the pages' buttons side by side)
 const PANEL_W: f32 = 440.0;
+/// The smallest panel worth drawing: below it the panel is not drawn and takes no click.
+const PANEL_MIN: Vec2 = Vec2::new(120.0, 160.0);
 const PAD: f32 = 12.0;
 /// A line of a list.
 const LINE: f32 = 22.0;
@@ -34,113 +44,261 @@ const LEGEND_LINE: f32 = 16.0;
 /// The graph's variables' colours, in the order they were pinned.
 const GRAPH_COLOURS: [Color; GRAPHED_MOST] = [Color::hex(0x6aa8ff), WARN, OK, Color::hex(0xb48cff)];
 
-/// Where the badge stands in a picture of `size` (the interface's units): bottom left.
-pub fn badge_rect(size: Vec2) -> Rect {
-    badge_rect_clear(size, None)
+/// Where the tools stand in a picture: its size (in the interface's units), what they stand
+/// clear of (the navigator), and the badge's width (its text's, as last drawn). The drawing
+/// and the game's hit tests both place the tools from it, so a click lands where they were
+/// drawn without the frame being made again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    pub size: Vec2,
+    pub clear: Option<Rect>,
+    pub badge_w: f32,
 }
 
-/// Where the inspector's panel stands in a picture of `size`: down the left side, above
-/// the badge.
-pub fn panel_rect(size: Vec2) -> Rect {
-    panel_rect_clear(size, None)
-}
-
-/// Whether `clear` (`[x0, y0, x1, y1]`) takes some of the tools' column at the left.
-fn in_column(size: Vec2, clear: [f32; 4]) -> bool {
-    let w = PANEL_W.max(BADGE_W) + MARGIN;
-    clear[0] < w && clear[2] > 0.0 && clear[1] < size.y && clear[3] > 0.0
-}
-
-/// [`badge_rect`] standing clear of `clear`: above it, when it is in the bottom left corner
-/// (where the navigator is by default).
-pub fn badge_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> Rect {
-    let mut y = size.y - MARGIN - BADGE_H;
-    if let Some(c) = clear.filter(|&c| in_column(size, c) && c[3] > y) {
-        y = (c[1] - 8.0 - BADGE_H).max(MARGIN);
-    }
-    Rect::new(MARGIN, y, BADGE_W, BADGE_H)
-}
-
-/// [`panel_rect`] standing clear of `clear`: from below it when it is in the top left
-/// corner, down to the badge, which already stands above it in the bottom left one.
-pub fn panel_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> Rect {
-    let w = PANEL_W.min((size.x - 2.0 * MARGIN).max(0.0));
-    let mut top = PANEL_TOP;
-    let mut bottom = badge_rect_clear(size, clear).y - 8.0;
-    if let Some(c) = clear.filter(|&c| in_column(size, c)) {
-        if c[3] <= bottom && c[1] < size.y * 0.5 {
-            top = top.max(c[3] + 8.0);
-        } else if c[1] > top && c[1] - 8.0 < bottom {
-            bottom = c[1] - 8.0;
+impl Layout {
+    /// The tools in a picture of `size` with nothing to stand clear of, the badge at its
+    /// narrowest.
+    pub fn new(size: Vec2) -> Layout {
+        Layout {
+            size,
+            clear: None,
+            badge_w: BADGE_W_MIN,
         }
     }
-    Rect::new(MARGIN, top, w, (bottom - top).max(0.0))
-}
 
-/// One of the tools' texts in the interface's language. They are kept in English (a record
-/// is named by its object's label, and the log says them), and are made of parts: "Developer
-/// mode · changed · REC", "AI vehicle: <name>", "Commands applied: 2 · not a 1:1 run · <note>",
-/// "Recording to <file>". Each known part is translated; a name or a file stays as it is.
-pub fn shown(s: &str) -> String {
-    let part = |p: &str| -> String {
-        let filled = |key: &str, slot: &str, rest: &str| omsi_ui::tr(key).replace(slot, rest);
-        if let Some(n) = p.strip_prefix("Commands applied: ") {
-            filled("Commands applied: %{n}", "%{n}", n)
-        } else if let Some(f) = p.strip_prefix("Recording to ") {
-            filled("Recording to %{file}", "%{file}", f)
-        } else if let Some(f) = p.strip_prefix("Saved ") {
-            filled("Saved %{file}", "%{file}", f)
-        } else if let Some((kind, name)) = p.split_once(": ").filter(|(k, _)| KINDS.contains(k)) {
-            format!("{}: {name}", omsi_ui::tr(kind))
-        } else {
-            omsi_ui::tr(p).into_owned()
+    /// [`Layout::new`] standing clear of `clear`.
+    pub fn clear_of(self, clear: Option<Rect>) -> Layout {
+        Layout { clear, ..self }
+    }
+
+    /// [`Layout::new`] with a badge `badge_w` wide (never narrower than [`BADGE_W_MIN`]).
+    pub fn badge_wide(self, badge_w: f32) -> Layout {
+        Layout {
+            badge_w: badge_w.max(BADGE_W_MIN),
+            ..self
         }
-    };
-    s.split(" \u{b7} ")
-        .map(part)
-        .collect::<Vec<_>>()
-        .join(" \u{b7} ")
+    }
+
+    /// Whether `clear` takes some of the tools' column at the left.
+    fn in_column(&self, c: Rect) -> bool {
+        let w = PANEL_W.max(self.badge_w) + MARGIN;
+        c.x < w && c.right() > 0.0 && c.y < self.size.y && c.bottom() > 0.0
+    }
+
+    /// The navigator, when it takes some of the tools' column.
+    fn clear_in_column(&self) -> Option<Rect> {
+        self.clear.filter(|&c| self.in_column(c))
+    }
+
+    /// Where the badge stands: bottom left, above the navigator when that is in the bottom
+    /// left corner (where it is by default).
+    pub fn badge(&self) -> Rect {
+        let mut y = self.size.y - MARGIN - BADGE_H;
+        if let Some(c) = self.clear_in_column().filter(|c| c.bottom() > y) {
+            y = (c.y - 8.0 - BADGE_H).max(MARGIN);
+        }
+        Rect::new(MARGIN, y, self.badge_w, BADGE_H)
+    }
+
+    /// Where the inspector's panel stands: down the left side, above the badge; from below
+    /// the navigator when that is in the top left corner, down to the badge, which already
+    /// stands above it in the bottom left one.
+    pub fn panel(&self) -> Rect {
+        let size = self.size;
+        let w = PANEL_W.min((size.x - 2.0 * MARGIN).max(0.0));
+        let mut top = PANEL_TOP;
+        let mut bottom = self.badge().y - 8.0;
+        if let Some(c) = self.clear_in_column() {
+            if c.bottom() <= bottom && c.y < size.y * 0.5 {
+                top = top.max(c.bottom() + 8.0);
+            } else if c.y > top && c.y - 8.0 < bottom {
+                bottom = c.y - 8.0;
+            }
+            // (a tall navigator in a small picture leaves too little above or below it: the
+            // panel then stands beside it, at the right, its whole height; where there is no
+            // room there either, it goes back to its own place, over the navigator)
+            if bottom - top < PANEL_MIN.y {
+                // (right of the navigator and of the badge above it, which may be wider)
+                let x = c.right().max(MARGIN + self.badge_w) + 8.0;
+                let side = PANEL_W.min((size.x - MARGIN - x).max(0.0));
+                let bottom = size.y - MARGIN - BADGE_H - 8.0;
+                if side >= PANEL_MIN.x && bottom - PANEL_TOP >= PANEL_MIN.y {
+                    return Rect::new(x, PANEL_TOP, side, bottom - PANEL_TOP);
+                }
+                return self.clear_of(None).panel();
+            }
+        }
+        Rect::new(MARGIN, top, w, (bottom - top).max(0.0))
+    }
+
+    /// Whether the point `p` is over the tools: the badge, or the panel while it is open
+    /// (`panel`) and large enough to be drawn. A click there is theirs and not the game's.
+    pub fn over(&self, panel: bool, p: Vec2) -> bool {
+        self.badge().contains(p)
+            || (panel && {
+                let r = self.panel();
+                usable(r) && r.contains(p)
+            })
+    }
+
+    /// Whether `p` is over the filter's field, which the panel open on `tab` shows on the
+    /// Variables page only.
+    pub fn over_filter(&self, tab: Option<Tab>, p: Vec2) -> bool {
+        tab == Some(Tab::Variables) && usable(self.panel()) && filter_rect(self.panel()).contains(p)
+    }
 }
 
-/// The kinds of object a label begins with (`TargetInfo::label`).
-const KINDS: [&str; 4] = ["Player's vehicle", "Placed vehicle", "AI vehicle", "Object"];
+/// Whether the panel `r` is large enough to be drawn (and so to take clicks).
+fn usable(r: Rect) -> bool {
+    r.w >= PANEL_MIN.x && r.h >= PANEL_MIN.y
+}
+
+/// `key` in the interface's language, its slot `slot` filled with `with`.
+fn filled(key: &str, slot: &str, with: &str) -> String {
+    tr(key).replace(slot, with)
+}
+
+/// The badge in the interface's language ("REC" is the same in every one).
+pub fn badge_text(badge: &Badge) -> String {
+    let mut text = tr(BADGE).into_owned();
+    if badge.changed {
+        text = format!("{text} \u{b7} {}", tr(CHANGED));
+    }
+    if badge.recording {
+        text = format!("{text} \u{b7} {REC}");
+    }
+    text
+}
+
+/// An object's title in the interface's language: its kind translated, its own name as it
+/// is.
+pub fn title_text(title: &Title) -> String {
+    let kind = tr(title.kind.english());
+    if title.name.is_empty() {
+        kind.into_owned()
+    } else {
+        format!("{kind}: {}", title.name)
+    }
+}
+
+/// What the panel says of the run record, in the interface's language (a file's name as it
+/// is).
+pub fn record_note_text(note: &RecordNote) -> String {
+    match note {
+        RecordNote::Recording { file } => filled("Recording to %{file}", "%{file}", file),
+        RecordNote::Saved { file } => filled("Saved %{file}", "%{file}", file),
+        RecordNote::Full { file } => filled("%{file} is full (50 MB)", "%{file}", file),
+        RecordNote::NoFolder => tr("No folder to record to").into_owned(),
+        RecordNote::NotStarted => tr("The record could not be started").into_owned(),
+        RecordNote::WriteFailed => tr("The record stopped: it could not be written").into_owned(),
+    }
+}
+
+/// A command as the status line writes it: a variable's name and value as they are, the
+/// reload in the interface's language.
+fn command_shown(command: &Command) -> String {
+    match command {
+        Command::ReloadScripts => tr("reload scripts").into_owned(),
+        _ => command_text(command),
+    }
+}
+
+/// Why the protocol's shape check refused a typed value, in the interface's language.
+fn command_error_text(e: &CommandError) -> String {
+    match e {
+        CommandError::BadName(_) | CommandError::PathLike => {
+            tr("The variable's name is not one the game takes").into_owned()
+        }
+        CommandError::ControlInText => tr("The text has a control character").into_owned(),
+        CommandError::TextTooLong(n) => filled(
+            "The text is longer than %{n} characters",
+            "%{n}",
+            &n.to_string(),
+        ),
+        CommandError::NotFinite => tr("The value is not a finite number").into_owned(),
+        CommandError::TooManyNames(_) | CommandError::UnknownFile(_) => {
+            tr("The game does not take this command").into_owned()
+        }
+    }
+}
+
+/// What the status line says of the last command, in the interface's language.
+pub fn command_note_text(note: &CommandNote) -> String {
+    let of = |key: &str, command: &Command| filled(key, "%{command}", &command_shown(command));
+    match note {
+        CommandNote::Waiting(c) => of("%{command}: at the next frame's start", c),
+        CommandNote::OnlyVehicleReload => tr("reload scripts: only a vehicle's").into_owned(),
+        CommandNote::NotANumber(text) => {
+            filled("%{text} is not a number", "%{text}", &format!("\"{text}\""))
+        }
+        CommandNote::NotValid(e) => command_error_text(e),
+        // (the script compiler's own text, about the content)
+        CommandNote::Refused { command, why } => format!("{}: {why}", command_shown(command)),
+        CommandNote::Done {
+            command,
+            outcome,
+            frame,
+        } => match outcome {
+            Outcome::Applied => {
+                of("%{command} at frame %{frame}", command).replace("%{frame}", &frame.to_string())
+            }
+            Outcome::UnknownName => of("%{command}: no such variable", command),
+            Outcome::Gone => of("%{command}: the object is gone", command),
+            Outcome::Unsupported => of("%{command}: not done from here", command),
+            Outcome::Invalid => of("%{command}: not a value a variable takes", command),
+            Outcome::Refused => of("%{command}: refused", command),
+        },
+    }
+}
+
+/// The panel's status line in the interface's language.
+pub fn status_text(status: &Status) -> String {
+    match (status.applied, &status.note) {
+        (0, None) => tr("Click a value to change it").into_owned(),
+        (0, Some(note)) => command_note_text(note),
+        (n, note) => {
+            let mut text = format!(
+                "{} \u{b7} {}",
+                filled("Commands applied: %{n}", "%{n}", &n.to_string()),
+                tr(NOT_ONE_TO_ONE)
+            );
+            if let Some(note) = note {
+                text = format!("{text} \u{b7} {}", command_note_text(note));
+            }
+            text
+        }
+    }
+}
 
 impl DevFrame {
-    fn badge_rect(&self, size: Vec2) -> Rect {
-        badge_rect_clear(size, self.clear)
+    /// The badge's width in `ui`: its text's, in the interface's language, with its room at
+    /// each side.
+    pub fn badge_width(&self, ui: &Ui) -> f32 {
+        let text = badge_text(&self.badge);
+        (ui.fonts.width_as_is(&text, BADGE_PX, Weight::Bold) + 2.0 * BADGE_PAD).max(BADGE_W_MIN)
     }
 
-    fn panel_rect(&self, size: Vec2) -> Rect {
-        panel_rect_clear(size, self.clear)
-    }
-
-    /// Whether the point `p` of a picture of `size` is over the tools: a click there is
-    /// theirs and not the game's.
-    pub fn over(&self, size: Vec2, p: Vec2) -> bool {
-        self.badge_rect(size).contains(p)
-            || (self.panel.is_some() && self.panel_rect(size).contains(p))
-    }
-
-    /// Whether `p` is over the filter's field.
-    pub fn over_filter(&self, size: Vec2, p: Vec2) -> bool {
-        let filter = filter_rect(self.panel_rect(size));
-        self.panel
-            .as_ref()
-            .is_some_and(|panel| panel.tab == Tab::Variables && filter.contains(p))
+    /// Where the tools of this frame stand in a picture of `size`, drawn in `ui`.
+    pub fn layout(&self, ui: &Ui, size: Vec2) -> Layout {
+        Layout::new(size)
+            .clear_of(self.clear)
+            .badge_wide(self.badge_width(ui))
     }
 
     /// Draw the tools in a picture of `size` (in the interface's units). Returns what the
     /// clicks of this frame asked for.
     pub fn draw(&self, ui: &mut Ui, size: Vec2) -> Vec<DevEvent> {
         let mut events = Vec::new();
-        let badge = self.badge_rect(size);
+        let layout = self.layout(ui, size);
+        let badge = layout.badge();
         // (a dark plate under it: the badge is read over any picture, a bright sky included)
         ui.p().rounded(badge, 4.0, PANEL.alpha(0.9));
         ui.p().rounded_border(badge, 4.0, 1.0, WARN.alpha(0.6));
-        ui.text_in(
-            &shown(&self.badge),
-            badge,
-            10.0,
+        let base = badge.center().y + ui.fonts.cap_height(BADGE_PX, Weight::Bold) * 0.5;
+        ui.text_as_is(
+            &badge_text(&self.badge),
+            Vec2::new(badge.center().x, base),
+            BADGE_PX,
             Weight::Bold,
             WARN,
             Align::Center,
@@ -149,7 +307,7 @@ impl DevFrame {
             events.push(DevEvent::TogglePanel);
         }
         if let Some(panel) = &self.panel {
-            let r = self.panel_rect(size);
+            let r = layout.panel();
             panel.draw(ui, r, filter_rect(r), &mut events);
         }
         events
@@ -171,7 +329,7 @@ fn filter_rect(panel: Rect) -> Rect {
 
 impl PanelFrame {
     fn draw(&self, ui: &mut Ui, r: Rect, filter: Rect, events: &mut Vec<DevEvent>) {
-        if r.w < 120.0 || r.h < 160.0 {
+        if !usable(r) {
             return;
         }
         ui.panel(r);
@@ -186,7 +344,7 @@ impl PanelFrame {
             events.push(DevEvent::ReloadScripts);
         }
         ui.text_in_as_is(
-            &shown(&self.title),
+            &title_text(&self.title),
             title.pad(0.0, 0.0),
             13.0,
             Weight::Medium,
@@ -204,7 +362,7 @@ impl PanelFrame {
         if let Some(note) = &self.record_note {
             // (over the heading's line, at its right: the record's file name)
             ui.text_as_is(
-                &shown(note),
+                &record_note_text(note),
                 Vec2::new(inner.right(), inner.y + 14.0),
                 11.0,
                 Weight::Regular,
@@ -220,7 +378,7 @@ impl PanelFrame {
         // the status line at the panel's foot: the commands applied and the last one's fate
         let status = Rect::new(inner.x, inner.bottom() - STATUS_H, inner.w, STATUS_H);
         ui.text_in_as_is(
-            &shown(&self.status),
+            &status_text(&self.status),
             status,
             11.0,
             Weight::Regular,
@@ -329,9 +487,10 @@ impl PanelFrame {
                 if is_pinned(i) {
                     // (a variable the graph draws has its line's colour)
                     let colour = self
-                        .graph
-                        .as_ref()
-                        .and_then(|g| g.lines.iter().position(|l| l.name == self.names[i]))
+                        .graphed
+                        .get(i)
+                        .copied()
+                        .flatten()
                         .map_or(accent(), |k| GRAPH_COLOURS[k % GRAPH_COLOURS.len()]);
                     ui.p().rounded(dot, 4.0, colour);
                 } else {
@@ -479,7 +638,7 @@ impl PanelFrame {
                     events.push(DevEvent::Select(t.target));
                 }
                 let (distance, label) = line.pad(8.0, 0.0).cut_right(60.0);
-                ui.text_in_as_is(&shown(&t.label), label, 12.5, Weight::Medium, TEXT);
+                ui.text_in_as_is(&title_text(&t.title), label, 12.5, Weight::Medium, TEXT);
                 let base = distance.center().y + 4.5;
                 ui.text_as_is(
                     &t.distance,
@@ -564,7 +723,7 @@ fn draw_graph(ui: &mut Ui, r: Rect, graph: &Graph) {
         Align::Left,
     );
     let area = Rect::new(plot.x + 6.0, plot.y + 16.0, plot.w - 12.0, plot.h - 22.0);
-    let at = |p: [f32; 2]| Vec2::new(area.x + p[0] * area.w, area.bottom() - p[1] * area.h);
+    let at = |p: Vec2| Vec2::new(area.x + p.x * area.w, area.bottom() - p.y * area.h);
     // (the middle, faint: where a value that stays the same is drawn)
     seg(
         ui,
@@ -585,11 +744,12 @@ fn draw_graph(ui: &mut Ui, r: Rect, graph: &Graph) {
     for (k, line) in graph.lines.iter().enumerate() {
         let colour = GRAPH_COLOURS[k % GRAPH_COLOURS.len()];
         let mut prev: Option<Vec2> = None;
-        for p in thin(&line.points, area.w) {
-            let Some(p) = p else {
+        // (the points come thinned to the graph's columns; a gap where up is no number)
+        for &p in &line.points {
+            if !p.y.is_finite() {
                 prev = None;
                 continue;
-            };
+            }
             let p = at(p);
             if let Some(a) = prev {
                 seg(ui, a, p, 1.5, colour);
@@ -632,66 +792,4 @@ fn seg(ui: &mut Ui, a: Vec2, b: Vec2, w: f32, c: Color) {
     // (half a width past each end: the pieces of a line join without a gap)
     let (a, b) = (a - d * w * 0.5, b + d * w * 0.5);
     ui.p().convex(&[a + n, b + n, b - n, a - n], c);
-}
-
-/// A column of [`thin`]: its place, its first, lowest and highest point, its last one.
-type Column = (i64, [f32; 2], [f32; 2], [f32; 2], [f32; 2]);
-
-/// The points of a graph's line `w` units across, thinned to the lowest and the highest of
-/// every two units, in their order; a gap (none) where a value was not a number.
-pub fn thin(points: &[[f32; 2]], w: f32) -> Vec<Option<[f32; 2]>> {
-    let columns = (w / 2.0).max(1.0);
-    let mut out: Vec<Option<[f32; 2]>> = Vec::new();
-    let mut column: Option<Column> = None;
-    let flush = |out: &mut Vec<Option<[f32; 2]>>, c: Column| {
-        let (_, first, low, high, last) = c;
-        let mut put = |p: [f32; 2]| {
-            if out.last() != Some(&Some(p)) {
-                out.push(Some(p));
-            }
-        };
-        put(first);
-        // (the lowest and the highest in the order they came)
-        if low[0] <= high[0] {
-            put(low);
-            put(high);
-        } else {
-            put(high);
-            put(low);
-        }
-        put(last);
-    };
-    for &p in points {
-        if !p[1].is_finite() {
-            if let Some(c) = column.take() {
-                flush(&mut out, c);
-            }
-            if out.last().is_some_and(|l| l.is_some()) {
-                out.push(None);
-            }
-            continue;
-        }
-        let k = (p[0] * columns).floor() as i64;
-        match column.as_mut() {
-            Some(c) if c.0 == k => {
-                if p[1] < c.2[1] {
-                    c.2 = p;
-                }
-                if p[1] > c.3[1] {
-                    c.3 = p;
-                }
-                c.4 = p;
-            }
-            _ => {
-                if let Some(c) = column.take() {
-                    flush(&mut out, c);
-                }
-                column = Some((k, p, p, p, p));
-            }
-        }
-    }
-    if let Some(c) = column.take() {
-        flush(&mut out, c);
-    }
-    out
 }

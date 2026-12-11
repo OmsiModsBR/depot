@@ -4,6 +4,7 @@
 //! took per frame over that time ([`PerfReading`]). It times nothing itself.
 
 use super::physics::PhysicsLine;
+use omsi_render::PassTotal;
 use std::collections::BTreeMap;
 
 /// How often the page's numbers are made anew, in seconds.
@@ -63,9 +64,6 @@ pub enum GpuTimes {
     },
 }
 
-/// The GPU's sums of a renderer: (pass, seconds in all, frames timed).
-pub type GpuTotals = Vec<(String, f64, u32)>;
-
 /// Reads the game's sums and makes a [`PerfReading`] of them every [`PERF_EVERY_S`].
 #[derive(Clone, Debug, Default)]
 pub struct PerfMeter {
@@ -74,8 +72,8 @@ pub struct PerfMeter {
     frames: u32,
     /// When that time started (the run's seconds).
     since_s: f64,
-    /// The GPU's sums at the start of that time.
-    gpu_from: Option<GpuTotals>,
+    /// The GPU's sums at the start of that time, by pass.
+    gpu_from: BTreeMap<String, PassTotal>,
     /// The latest numbers; none until the first half second is over.
     pub shown: Option<PerfReading>,
 }
@@ -141,17 +139,19 @@ impl PerfMeter {
     /// The GPU's sums as a time to measure starts (`frame` said so): `totals` is none where
     /// the passes cannot be timed, and `dx9` says the window is drawn by Vanilla's Direct3D 9
     /// renderer. The new numbers get the GPU's time per pass over the time that ended.
-    pub fn gpu(&mut self, totals: Option<GpuTotals>, dx9: bool) {
-        let from = std::mem::take(&mut self.gpu_from);
+    pub fn gpu(&mut self, totals: Option<Vec<PassTotal>>, dx9: bool) {
         let times = match (dx9, totals) {
             (true, _) => GpuTimes::NotInDx9,
             (false, None) => GpuTimes::NotOnThisCard,
             (false, Some(totals)) => {
-                let times = gpu_times(from.as_deref().unwrap_or(&[]), &totals);
-                self.gpu_from = Some(totals);
+                let times = gpu_times(&self.gpu_from, &totals);
+                self.gpu_from = totals.into_iter().map(|p| (p.name.clone(), p)).collect();
                 times
             }
         };
+        if !matches!(times, GpuTimes::Passes { .. }) {
+            self.gpu_from.clear();
+        }
         if let Some(shown) = self.shown.as_mut() {
             shown.gpu = Some(times);
         }
@@ -170,23 +170,20 @@ fn line(label: &str, value: String) -> PhysicsLine {
     }
 }
 
-/// The GPU's time per pass between the sums `from` and `to`: per pass the ms of a timed
-/// frame, the longest first, and the frames timed (those of the whole frame).
-pub fn gpu_times(from: &[(String, f64, u32)], to: &[(String, f64, u32)]) -> GpuTimes {
+/// The GPU's time per pass between the sums `from` (by pass) and `to`: per pass the ms of a
+/// timed frame, the longest first, and the frames timed (those of the whole frame).
+pub fn gpu_times(from: &BTreeMap<String, PassTotal>, to: &[PassTotal]) -> GpuTimes {
     let mut frames = 0;
     let mut passes: Vec<(String, f32)> = Vec::new();
-    for (name, secs, n) in to {
-        let (s0, n0) = from
-            .iter()
-            .find(|f| f.0 == *name)
-            .map_or((0.0, 0), |f| (f.1, f.2));
-        let timed = n.saturating_sub(n0);
+    for p in to {
+        let (s0, n0) = from.get(&p.name).map_or((0.0, 0), |f| (f.secs, f.frames));
+        let timed = p.frames.saturating_sub(n0);
         if timed == 0 {
             continue;
         }
         frames = frames.max(timed);
-        let ms = ((secs - s0).max(0.0) / f64::from(timed) * 1000.0) as f32;
-        passes.push((name.clone(), ms));
+        let ms = ((p.secs - s0).max(0.0) / f64::from(timed) * 1000.0) as f32;
+        passes.push((p.name.clone(), ms));
     }
     passes.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     passes.truncate(PERF_STAGES_MOST);
@@ -216,24 +213,22 @@ pub fn perf_lines(r: &PerfReading) -> Vec<PhysicsLine> {
     all.push(line("Measured over", format!("{} frames", r.frames)));
     match &r.gpu {
         None => {}
-        Some(GpuTimes::NotInDx9) => {
-            all.push(line("GPU", String::new()));
-            all.push(line("Pass times", "not in DirectX 9".to_string()));
-        }
-        Some(GpuTimes::NotOnThisCard) => {
-            all.push(line("GPU", String::new()));
-            all.push(line("Pass times", "not on this graphics card".to_string()));
-        }
-        Some(GpuTimes::Passes { passes, .. }) if passes.is_empty() => {
-            all.push(line("GPU", String::new()));
-            all.push(line("Pass times", "measuring".to_string()));
-        }
-        Some(GpuTimes::Passes { frames, passes }) => {
+        Some(GpuTimes::Passes { frames, passes }) if !passes.is_empty() => {
             all.push(line("GPU, per timed frame", String::new()));
             all.push(line("Timed frames", frames.to_string()));
             for (name, ms) in passes {
                 all.push(line(name, format!("{ms:.2} ms")));
             }
+        }
+        // (no times: the head, and why)
+        Some(gpu) => {
+            let why = match gpu {
+                GpuTimes::NotInDx9 => "not in DirectX 9",
+                GpuTimes::NotOnThisCard => "not on this graphics card",
+                GpuTimes::Passes { .. } => "measuring",
+            };
+            all.push(line("GPU", String::new()));
+            all.push(line("Pass times", why.to_string()));
         }
     }
     if let Some(m) = &r.memory {

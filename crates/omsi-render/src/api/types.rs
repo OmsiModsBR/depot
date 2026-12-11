@@ -6,7 +6,7 @@ pub use crate::assets::{
     Material, MaterialDesc, MaterialExtra, PbrMaps, PreparedMesh, PreparedTexture, TexAddressing,
 };
 pub use crate::gpu::{
-    allow_pass_timers, catch, catching, gl_backend, note_adapter, poll_gpu, wait_gpu, GpuWaitError,
+    catch, catching, gl_backend, note_adapter, poll_gpu, wait_gpu, GpuWaitError,
     ADAPTER_TEXTURE_MB, ADAPTER_VRAM_MB, DEPTH_FORMAT, MSAA,
 };
 pub use crate::interface::{FramePlan, PlanBatch, PlanKind, PlanSink};
@@ -21,7 +21,7 @@ pub use crate::lighting::{
     STORM_REACH, STORM_SHAFT_EDGE, STORM_SHAFT_LEAN, STORM_SHAFT_RADIUS, SUN_GLARE_BRIGHTNESS,
     SUN_GLARE_DISTANCE, SUN_GLARE_SIZE,
 };
-pub use crate::output::{winit_window, SurfaceState};
+pub use crate::output::{winit_window, PassTotal, SurfaceState};
 pub use crate::passes::{SHADOW_RANGE, SHADOW_RANGE_CLOSE, SHADOW_RANGE_FAR};
 pub use crate::renderer::lists::ShadowCaster;
 pub use crate::renderer::{

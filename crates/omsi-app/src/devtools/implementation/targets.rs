@@ -8,6 +8,7 @@ use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
 use super::super::domain::physics::{PhysicsReading, TyreReading, WheelReading};
+use super::super::domain::text::Kind;
 use super::super::domain::world::{ahead_m, DutyReading, LaneReading, WorldReading};
 use super::super::interface::output::App;
 use glam::DVec3;
@@ -492,7 +493,7 @@ impl App {
         if let Some(p) = self.player.as_ref() {
             all.push(TargetInfo {
                 target: Target::Player,
-                kind: "Player's vehicle",
+                kind: Kind::Player,
                 name: vehicle_name(&p.vehicle),
                 distance_m: far(p.vehicle.position),
             });
@@ -500,7 +501,7 @@ impl App {
         for p in &self.placed {
             all.push(TargetInfo {
                 target: Target::Placed(p.uid),
-                kind: "Placed vehicle",
+                kind: Kind::Placed,
                 name: vehicle_name(&p.vehicle),
                 distance_m: far(p.vehicle.position),
             });
@@ -509,7 +510,7 @@ impl App {
             for car in &t.cars {
                 all.push(TargetInfo {
                     target: Target::Traffic(car.id),
-                    kind: "AI vehicle",
+                    kind: Kind::Traffic,
                     name: vehicle_name(&car.vehicle),
                     distance_m: far(car.vehicle.position),
                 });
@@ -522,7 +523,7 @@ impl App {
                 }
                 all.push(TargetInfo {
                     target: Target::Scenery(scenery_key(o.pos)),
-                    kind: "Object",
+                    kind: Kind::Object,
                     name: file_name(&o.ty.sco.path),
                     distance_m: far(o.pos),
                 });
