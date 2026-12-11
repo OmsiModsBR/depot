@@ -238,3 +238,45 @@ fn a_physics_part_without_some_fields_is_read() {
     let speed = &view.parts[0].numbers[0].1;
     assert_eq!(speed.points, vec![(1.0, 7.2)]);
 }
+
+/// A physics number that is none is written as `null` and read back as none: the rest of
+/// its snapshot (the other numbers, the variables) is kept.
+#[test]
+fn a_physics_number_that_is_none_keeps_its_snapshot() {
+    let hello = Hello {
+        protocol: PROTOCOL_VERSION,
+        build: "test".into(),
+    };
+    let mut rec = RunRecord::start(Vec::new(), RECORD_CAP_BYTES, &hello, UNIX_EPOCH).unwrap();
+    rec.object(1, "bus").unwrap();
+    rec.message(&ToLauncher::Snapshot(Snapshot {
+        frame: 1,
+        sim_time_s: 1.0,
+        vars: vec![("engine_n".into(), VarValue::Float(700.0))],
+        events: Vec::new(),
+        physics: Some(PhysicsSnapshot {
+            position: [f64::NAN, 0.0, 0.0],
+            speed_ms: f32::NAN,
+            accel: [0.0, f32::INFINITY, 0.0],
+            controls: [0.5, 0.0, 0.0, 0.0],
+            joints_deg: vec![f32::NAN],
+            ..Default::default()
+        }),
+    }))
+    .unwrap();
+    let bytes = rec.finish().unwrap();
+    assert!(String::from_utf8_lossy(&bytes).contains(r#""speed_ms":null"#));
+    let view = read_record(&bytes[..]).unwrap();
+    assert_eq!(view.unread, 0);
+    let part = &view.parts[0];
+    let value = |name: &str| {
+        part.numbers
+            .iter()
+            .find(|(n, _)| n.text() == name)
+            .map(|(_, s)| s.points[0].1)
+    };
+    assert!(value("Speed (km/h)").unwrap().is_nan());
+    assert!(value("Acceleration forward (m/s²)").unwrap().is_nan());
+    assert_eq!(value("Throttle"), Some(0.5));
+    assert_eq!(value("engine_n"), Some(700.0));
+}

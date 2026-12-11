@@ -1,4 +1,4 @@
-use crate::round::round;
+use crate::round::{nullable, round};
 use serde::{Deserialize, Serialize};
 
 /// Bumped on every change of a message. Launcher and game of different versions refuse each
@@ -59,10 +59,14 @@ pub enum TyreState {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WheelSnapshot {
-    #[serde(serialize_with = "round::<1, _, _>")]
+    #[serde(serialize_with = "round::<1, _, _>", deserialize_with = "nullable")]
     pub rpm: f32,
     /// The spring's travel, m (positive: the wheel pushed up into the body).
-    #[serde(rename = "suspension_m", serialize_with = "round::<4, _, _>")]
+    #[serde(
+        rename = "suspension_m",
+        serialize_with = "round::<4, _, _>",
+        deserialize_with = "nullable"
+    )]
     pub suspension_travel_m: f32,
     /// The force the ground carries of the wheel, N.
     #[serde(serialize_with = "round::<0, _, _>")]
@@ -82,26 +86,26 @@ pub struct WheelSnapshot {
 #[serde(default)]
 pub struct PhysicsSnapshot {
     /// The model origin in the world, m.
-    #[serde(serialize_with = "round::<3, _, _>")]
+    #[serde(serialize_with = "round::<3, _, _>", deserialize_with = "nullable")]
     pub position: [f64; 3],
     /// Degrees, clockwise from north.
-    #[serde(serialize_with = "round::<2, _, _>")]
+    #[serde(serialize_with = "round::<2, _, _>", deserialize_with = "nullable")]
     pub heading_deg: f64,
-    #[serde(serialize_with = "round::<2, _, _>")]
+    #[serde(serialize_with = "round::<2, _, _>", deserialize_with = "nullable")]
     pub pitch_deg: f32,
-    #[serde(serialize_with = "round::<2, _, _>")]
+    #[serde(serialize_with = "round::<2, _, _>", deserialize_with = "nullable")]
     pub bank_deg: f32,
     /// Forward speed, m/s.
-    #[serde(serialize_with = "round::<3, _, _>")]
+    #[serde(serialize_with = "round::<3, _, _>", deserialize_with = "nullable")]
     pub speed_ms: f32,
     /// The body's acceleration without gravity (x right, y forward, z up), m/s².
-    #[serde(serialize_with = "round::<3, _, _>")]
+    #[serde(serialize_with = "round::<3, _, _>", deserialize_with = "nullable")]
     pub accel: [f32; 3],
     /// The front wheels' steering angle, degrees, positive to the right.
-    #[serde(serialize_with = "round::<2, _, _>")]
+    #[serde(serialize_with = "round::<2, _, _>", deserialize_with = "nullable")]
     pub steer_deg: f32,
     /// The driver's inputs: throttle, brake, clutch (0..1) and steering (-1..1).
-    #[serde(serialize_with = "round::<3, _, _>")]
+    #[serde(serialize_with = "round::<3, _, _>", deserialize_with = "nullable")]
     pub controls: [f32; 4],
     /// The grade of the road under the body, percent (a rigid body on two axles or more).
     #[serde(rename = "grade_pct", serialize_with = "round::<2, _, _>")]
@@ -112,7 +116,7 @@ pub struct PhysicsSnapshot {
     pub wheels: Vec<[WheelSnapshot; 2]>,
     /// Per coupled part, front to back: the angle of its joint with the part before it,
     /// degrees.
-    #[serde(serialize_with = "round::<2, _, _>")]
+    #[serde(serialize_with = "round::<2, _, _>", deserialize_with = "nullable")]
     pub joints_deg: Vec<f32>,
 }
 
