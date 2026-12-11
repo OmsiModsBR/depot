@@ -152,7 +152,7 @@ fn original_blinds_keep_small_upward_adjustments_after_release() {
         let mut vehicle =
             omsi_sim::VehicleInstance::new(ty, omsi_sim::VehicleHost::new(Default::default()));
         vehicle.host.clock.timegap = 1.0 / 60.0;
-        let program = vehicle.ty.program.clone();
+        let program = vehicle.ty.program.current();
         for &(blind, pos, ratchet) in blinds {
             for &(_, other_pos, other_ratchet) in blinds {
                 assert!(vehicle.set_var(other_pos, 0.3));

@@ -318,6 +318,45 @@ fn a_click_is_found_at_any_window_size() {
     }
 }
 
+/// "End the session" asks first: while the question shows, only its two buttons answer a
+/// click (the lines under it, "End the session" included, are only shown), and in a LAN
+/// session it asks about leaving the server.
+#[test]
+fn ending_the_session_asks_first_and_only_the_answers_take_a_click() {
+    let list = items();
+    let mut f = menu_frame(&list, Some(0), &|_| false, String::new(), true);
+    f.ask = Some(AskText::quit("End the session"));
+    let size = (1920u32, 1080u32);
+    let scale = f.scale(size);
+    let pts = Vec2::new(size.0 as f32, size.1 as f32) / scale;
+    let (dialog, ok, cancel) = pause_menu::ask_rects(pts);
+    assert!(dialog.contains(ok.center()) && dialog.contains(cancel.center()));
+    assert!(ok.x < cancel.x, "the answer that goes on comes first");
+    assert_eq!(
+        f.hit(ok.center() * scale, size).as_deref(),
+        Some(pause_menu::ASK_OK)
+    );
+    assert_eq!(
+        f.hit(cancel.center() * scale, size).as_deref(),
+        Some(pause_menu::ASK_CANCEL)
+    );
+    let quit = f.with_view(
+        |v| {
+            let mut plain = pause_menu::rows(v, pts);
+            plain.retain(|r| r.id == "quit");
+            plain[0].rect
+        },
+        None,
+    );
+    assert_eq!(f.hit(quit.center() * scale, size), None);
+    assert_eq!(f.hit(dialog.center() * scale, size), None);
+
+    let lan = AskText::quit("Leave the server");
+    assert_eq!(lan.title, "Leave the server?");
+    assert_eq!(lan.ok, "Leave the server");
+    assert_eq!(AskText::quit("End the session").title, "End the session?");
+}
+
 /// Under "DirectX9 (D3D9Ex)" the overlay's draws go to the mirror too: the whole atlas
 /// first, then the vertices and the draw, and nothing while no screen is shown.
 #[test]

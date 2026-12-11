@@ -470,6 +470,8 @@ pub(in crate::hud) fn toggle_now(app: &App, id: &str) -> Option<bool> {
         "get_up" => s.get_up,
         "time_sync" => s.time_sync,
         "metar_sync" => s.metar_sync,
+        "real_weather" => app.real_world.weather_on,
+        "real_time" => app.real_world.time_on,
         "snow_cover" => app.weather.as_ref().is_some_and(|w| w.snow),
         "snow_road" => app.weather.as_ref().is_some_and(|w| w.snow_on_road),
         "camcoll" => s.camera_collision,
@@ -658,6 +660,16 @@ pub(in crate::hud) fn toggle_set(
                 app.weather_blend = None;
             }
             Some(("metar_sync", bit))
+        }
+        // the real world's switches: for this session only (the launcher chooses them for the
+        // next); off, the weather or the clock can be changed by hand again
+        "real_weather" => {
+            app.set_real_weather(on);
+            None
+        }
+        "real_time" => {
+            app.set_real_time(on);
+            None
         }
         "snow_cover" => {
             app.edit_weather(|w| w.snow = on);
@@ -940,8 +952,8 @@ pub(in crate::hud) fn toggle_set(
 
 /// Change the setting `verb` (a switch or a slider) as `mv` says; false when it is neither.
 pub(crate) fn option_do(app: &mut App, verb: &str, arg: &str, mv: Move) -> bool {
-    // (the weather is the METAR report's while the sync is on)
-    if app.metar_locked()
+    // (the weather is the METAR report's, or the real world's, while a sync is on)
+    if app.weather_locked()
         && matches!(
             verb,
             "visibility"
@@ -957,10 +969,7 @@ pub(crate) fn option_do(app: &mut App, verb: &str, arg: &str, mv: Move) -> bool 
                 | "snow_road"
         )
     {
-        app.service_msg = Some((
-            "The weather cannot be changed while the METAR sync is on".into(),
-            3.0,
-        ));
+        app.service_msg = Some((app.weather_lock_message(), 3.0));
         return true;
     }
     if let Some(cur) = toggle_now(app, verb) {

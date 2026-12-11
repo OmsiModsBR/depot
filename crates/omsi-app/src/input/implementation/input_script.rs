@@ -302,12 +302,20 @@ impl App {
                         if self.game_menu.is_none() {
                             self.open_game_menu();
                         }
-                        // (a line of the vehicle or world pages is done directly)
-                        match self.game_menu_items().iter().position(|m| m.0 == arg) {
-                            Some(k) => self.menu_choose(event_loop, k),
-                            None => {
-                                if !self.page_action(arg) {
-                                    log::warn!("input script: no menu line {arg}");
+                        // (the answers to "End the session?", `ask:ok` and `ask:cancel`;
+                        // a line of the vehicle or world pages is done directly)
+                        if self.quit_ask
+                            && (arg == omsi_ui::pause_menu::ASK_OK
+                                || arg == omsi_ui::pause_menu::ASK_CANCEL)
+                        {
+                            self.answer_quit(event_loop, arg == omsi_ui::pause_menu::ASK_OK);
+                        } else {
+                            match self.game_menu_items().iter().position(|m| m.0 == arg) {
+                                Some(k) => self.menu_choose(event_loop, k),
+                                None => {
+                                    if !self.page_action(arg) {
+                                        log::warn!("input script: no menu line {arg}");
+                                    }
                                 }
                             }
                         }
