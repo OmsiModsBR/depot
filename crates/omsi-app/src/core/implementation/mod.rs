@@ -19,6 +19,4 @@ pub(crate) mod screenshot_name;
 pub(crate) mod services;
 pub(crate) mod situation;
 pub(crate) mod startup;
-#[cfg(steam)]
-pub(crate) mod steam;
 pub(crate) mod threads;

@@ -3,20 +3,23 @@
 
 use super::super::domain::drawings::{Drawing, Ink, Picture};
 use super::super::domain::inspect::{value_text, variable_rows};
-use super::super::domain::physics::PhysicsLine;
+use super::super::domain::lines::InfoLine;
 use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
 use glam::Vec2;
 use omsi_ui::paint::Align;
 use omsi_ui::paint::Color;
 use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
-use omsi_ui::widgets::{id_of, ButtonKind, Ui};
+use omsi_ui::widgets::{id_nth, id_of, ButtonKind, Ui};
 use omsi_ui::{Rect, Weight};
 
 /// How far the tools stand from the picture's edges.
 const MARGIN: f32 = 12.0;
 const BADGE_H: f32 = 18.0;
-/// (room for the badge's longest text: a changed run while a record is written)
-const BADGE_W: f32 = 180.0;
+const BADGE_W: f32 = 104.0;
+/// (room for the badge's longer texts: while a record is written, of a changed run, both)
+const BADGE_W_RECORDING: f32 = 136.0;
+const BADGE_W_CHANGED: f32 = 152.0;
+const BADGE_W_CHANGED_RECORDING: f32 = 180.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
 /// (wide enough for the pages' buttons side by side)
@@ -30,6 +33,7 @@ const PIN_W: f32 = 18.0;
 const STATUS_H: f32 = 16.0;
 
 /// Where the badge stands in a picture of `size` (the interface's units): bottom left.
+/// With a longer text it is wider ([`DevFrame::badge_rect`]).
 pub fn badge_rect(size: Vec2) -> Rect {
     Rect::new(MARGIN, size.y - MARGIN - BADGE_H, BADGE_W, BADGE_H)
 }
@@ -43,10 +47,23 @@ pub fn panel_rect(size: Vec2) -> Rect {
 }
 
 impl DevFrame {
+    /// Where this frame's badge stands: as wide as its text, which is longer while a
+    /// record is written and once a command changed the run.
+    pub fn badge_rect(&self, size: Vec2) -> Rect {
+        let mut rect = badge_rect(size);
+        rect.w = match (self.recording, self.changed) {
+            (true, true) => BADGE_W_CHANGED_RECORDING,
+            (true, false) => BADGE_W_RECORDING,
+            (false, true) => BADGE_W_CHANGED,
+            (false, false) => BADGE_W,
+        };
+        rect
+    }
+
     /// Whether the point `p` of a picture of `size` is over the tools: a click there is
     /// theirs and not the game's.
     pub fn over(&self, size: Vec2, p: Vec2) -> bool {
-        badge_rect(size).contains(p) || (self.panel.is_some() && panel_rect(size).contains(p))
+        self.badge_rect(size).contains(p) || (self.panel.is_some() && panel_rect(size).contains(p))
     }
 
     /// Whether `p` is over the filter's field.
@@ -64,11 +81,11 @@ impl DevFrame {
         if let Some(world) = &self.world {
             draw_picture(ui, world, size);
         }
-        let badge = badge_rect(size);
+        let badge = self.badge_rect(size);
         // (a dark plate under it: the badge is read over any picture, a bright sky included)
         ui.p().rounded(badge, 4.0, PANEL.alpha(0.9));
         ui.p().rounded_border(badge, 4.0, 1.0, WARN.alpha(0.6));
-        ui.text_in(&self.badge, badge, 10.0, Weight::Bold, WARN, Align::Center);
+        ui.text_in(self.badge, badge, 10.0, Weight::Bold, WARN, Align::Center);
         if ui.interact(id_of("dev-badge"), badge).2 {
             events.push(DevEvent::TogglePanel);
         }
@@ -158,7 +175,7 @@ impl PanelFrame {
                 ui,
                 body,
                 "dev-perf",
-                self.perf.as_deref(),
+                self.perf.as_ref().map(|lines| lines.as_slice()),
                 "Measuring the first half second",
             ),
             Tab::Events => self.draw_events(ui, body),
@@ -298,11 +315,11 @@ impl PanelFrame {
                 } else {
                     ui.p().rounded_border(dot, 4.0, 1.0, TEXT_FAINT);
                 }
-                if ui.interact(id_of(&format!("dev-pin-{i}")), pin).2 {
+                if ui.interact(id_nth(id_of("dev-pin"), i), pin).2 {
                     events.push(DevEvent::PinVar(i));
                 }
                 // (a click on the line: its value is typed, and sent with Enter)
-                if ui.row(&format!("dev-var-{i}"), line, false) {
+                if ui.row_id(id_nth(id_of("dev-var"), i), line, false) {
                     events.push(DevEvent::EditVar(i));
                 }
                 let (value, name) = line.pad(4.0, 0.0).cut_right(110.0);
@@ -344,7 +361,7 @@ impl PanelFrame {
                 if !ui.rect_visible(line) {
                     continue;
                 }
-                if ui.row(&format!("dev-text-{k}"), line, false) {
+                if ui.row_id(id_nth(id_of("dev-text"), k), line, false) {
                     events.push(DevEvent::EditText(k));
                 }
                 let (name_r, text_r) = line.pad(4.0, 0.0).cut_left(line.w * 0.45);
@@ -436,7 +453,7 @@ impl PanelFrame {
                 if !ui.rect_visible(line) {
                     continue;
                 }
-                if ui.row(&format!("dev-object-{k}"), line, t.chosen) {
+                if ui.row_id(id_nth(id_of("dev-object"), k), line, t.chosen) {
                     events.push(DevEvent::Select(t.target));
                 }
                 let (distance, label) = line.pad(8.0, 0.0).cut_right(60.0);
@@ -458,7 +475,7 @@ impl PanelFrame {
 
 /// A page of lines, a label and its value each, the groups' heads in bold; `none` in their
 /// place when there are no lines.
-fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[PhysicsLine]>, none: &str) {
+fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[InfoLine]>, none: &str) {
     let Some(lines) = lines else {
         ui.text_in(
             none,

@@ -13,6 +13,7 @@ pub(crate) mod modules;
 pub(crate) mod overview;
 pub(crate) mod pads;
 pub(crate) mod phone;
+pub(crate) mod place;
 pub(crate) mod profile;
 pub(crate) mod root;
 pub(crate) mod settings;
