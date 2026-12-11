@@ -456,6 +456,14 @@ impl App {
         if let Some(p) = self.player.as_mut() {
             p.vehicle.host.clock = self.clock.clone();
         }
+        // (a long pause: the clock jumped to the real time, so the timetable's buses are put
+        // out again for it, as for a clock set by hand)
+        if crate::core::domain::real_time::jump_restarts_timetable(gap) {
+            self.clock_jump += gap;
+            if self.clock_hold == 0.0 {
+                self.timetable_after_clock_jump();
+            }
+        }
     }
 
     /// Move the clock by `secs` (the traffic's clock with it), as OMSI's time dialog does.
@@ -507,7 +515,7 @@ impl App {
     /// for the new time (`Schedule::restart`).
     pub(crate) fn timetable_after_clock_jump(&mut self) {
         let jump = std::mem::take(&mut self.clock_jump);
-        if jump.abs() < 120.0 {
+        if !crate::core::domain::real_time::jump_restarts_timetable(jump) {
             return;
         }
         if let (Some(s), Some(w), Some(t), Some(r), Some(scene)) = (
