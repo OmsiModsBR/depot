@@ -7,6 +7,7 @@ use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::physics::{physics_lines, PhysicsLine, PhysicsReading};
 use super::record::Recording;
 use omsi_devtools_proto::Command;
+use omsi_sim::TriggerAsked;
 use std::borrow::Cow;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
@@ -74,6 +75,12 @@ pub struct DevTools {
     pub physics: Option<PhysicsReading>,
     /// The triggers asked of the chosen vehicle, while the Events page shows them.
     pub events: EventLog,
+    /// The page's lines of `events`, newest first: made again when events come, not for
+    /// every picture.
+    pub(in crate::devtools) event_rows: Arc<Vec<EventRow>>,
+    /// The triggers taken from the traced vehicle on their way to `events` (kept for its
+    /// room).
+    pub(in crate::devtools) asked: Vec<TriggerAsked>,
     /// The vehicle the game keeps a trace of the triggers of, for the Events page.
     pub(in crate::devtools) traced: Option<Target>,
     /// The player's vehicle (`Player::uid`) when the trace was put on it: the player's
@@ -111,6 +118,8 @@ impl Default for DevTools {
             sample: Sample::default(),
             physics: None,
             events: EventLog::default(),
+            event_rows: Arc::default(),
+            asked: Vec::new(),
             traced: None,
             traced_uid: None,
             recording: None,
@@ -221,10 +230,14 @@ impl DevTools {
             .then_some(self.target)
     }
 
-    /// The game took `asked` (name, whether its block ran) from the traced vehicle at the
-    /// start of frame `frame`, the simulation's time being `time_s`.
-    pub fn triggers_taken(&mut self, frame: u64, time_s: f64, asked: Vec<(String, bool)>) {
-        for (name, ran) in asked {
+    /// The game took `asked` from the traced vehicle at the start of frame `frame`, the
+    /// simulation's time being `time_s`: they are the page's newest events, and `asked`
+    /// is left empty with its room.
+    pub fn triggers_taken(&mut self, frame: u64, time_s: f64, asked: &mut Vec<TriggerAsked>) {
+        if asked.is_empty() {
+            return;
+        }
+        for TriggerAsked { name, ran } in asked.drain(..) {
             self.events.push(ScriptEvent {
                 frame,
                 time_s,
@@ -232,6 +245,13 @@ impl DevTools {
                 ran,
             });
         }
+        self.event_rows = Arc::new(self.events.newest_first().map(EventRow::of).collect());
+    }
+
+    /// Forget the page's events: they were another object's.
+    pub fn forget_events(&mut self) {
+        self.events.clear();
+        self.event_rows = Arc::default();
     }
 
     /// The reading started afresh (the player sits in another vehicle now): a value being
@@ -457,7 +477,7 @@ impl DevTools {
                     .collect(),
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
-                events: self.events.newest_first().map(EventRow::of).collect(),
+                events: self.event_rows.clone(),
                 events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
                 targets: self
                     .targets
@@ -541,7 +561,7 @@ pub struct PanelFrame {
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<PhysicsLine>>,
     /// The Events page's lines, newest first.
-    pub events: Vec<EventRow>,
+    pub events: Arc<Vec<EventRow>>,
     /// The chosen object is a vehicle: only a vehicle's triggers are shown.
     pub events_of_vehicle: bool,
     pub targets: Vec<TargetRow>,

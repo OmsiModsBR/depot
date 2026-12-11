@@ -33,13 +33,13 @@ impl VehicleInstance {
         self.trigger_trace.is_some()
     }
 
-    /// The triggers asked since the trace was last taken, in order; the trace starts empty
-    /// again. Empty when none is kept.
-    pub fn take_trigger_trace(&mut self) -> Vec<TriggerAsked> {
-        self.trigger_trace
-            .as_mut()
-            .map(std::mem::take)
-            .unwrap_or_default()
+    /// Move the triggers asked since the trace was last taken to the end of `into`, in
+    /// order; the trace starts empty again and keeps its room, so a trace taken every
+    /// frame asks for no memory. Nothing is added when no trace is kept.
+    pub fn take_trigger_trace(&mut self, into: &mut Vec<TriggerAsked>) {
+        if let Some(trace) = self.trigger_trace.as_mut() {
+            into.append(trace);
+        }
     }
 
     fn trace_trigger(&mut self, name: &str, ran: bool) {

@@ -93,6 +93,23 @@ fn a_run_in_developer_mode_shows_the_badge() {
 
 const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
 
+/// The triggers asked of `v` since its trace was last taken.
+fn taken(v: &mut omsi_sim::VehicleInstance) -> Vec<omsi_sim::TriggerAsked> {
+    let mut all = Vec::new();
+    v.take_trigger_trace(&mut all);
+    all
+}
+
+/// Triggers as a vehicle's trace gives them: name, and whether a block ran.
+fn asked(list: &[(&str, bool)]) -> Vec<omsi_sim::TriggerAsked> {
+    list.iter()
+        .map(|(name, ran)| omsi_sim::TriggerAsked {
+            name: name.to_string(),
+            ran: *ran,
+        })
+        .collect()
+}
+
 fn tools() -> DevTools {
     DevTools::for_run(true).unwrap()
 }
@@ -599,26 +616,26 @@ fn a_vehicle_traces_its_triggers_only_while_told_to() {
     let mut v = script_test_vehicle(osc, "speed\n", "label\n");
     assert!(!v.traces_triggers());
     assert!(v.trigger("knock"));
-    assert!(v.take_trigger_trace().is_empty());
+    assert!(taken(&mut v).is_empty());
     v.trace_triggers(true);
     assert!(v.trigger("knock"));
     assert!(!v.trigger("no_such_trigger"));
-    let trace = v.take_trigger_trace();
+    let trace = taken(&mut v);
     let got: Vec<(&str, bool)> = trace.iter().map(|t| (t.name.as_str(), t.ran)).collect();
     assert_eq!(got, [("knock", true), ("no_such_trigger", false)]);
     // (taken: the trace starts empty again, and goes on)
-    assert!(v.take_trigger_trace().is_empty());
+    assert!(taken(&mut v).is_empty());
     v.trigger("knock");
-    assert_eq!(v.take_trigger_trace().len(), 1);
+    assert_eq!(taken(&mut v).len(), 1);
     // a trace nobody takes stays small
     for _ in 0..omsi_sim::TRIGGER_TRACE_MOST + 50 {
         v.trigger("knock");
     }
-    assert_eq!(v.take_trigger_trace().len(), omsi_sim::TRIGGER_TRACE_MOST);
+    assert_eq!(taken(&mut v).len(), omsi_sim::TRIGGER_TRACE_MOST);
     v.trigger("knock");
     v.trace_triggers(false);
     assert!(!v.traces_triggers());
-    assert!(v.take_trigger_trace().is_empty());
+    assert!(taken(&mut v).is_empty());
 }
 
 /// A trial of triggers, which leaves the vehicle as it was, leaves its trace as it was too.
@@ -632,7 +649,7 @@ fn a_trial_of_triggers_is_not_in_the_trace() {
     v.trial_triggers(&["knock", "knock", "absent"]);
     assert_eq!(v.var("speed").unwrap(), speed);
     v.trigger("absent");
-    let trace = v.take_trigger_trace();
+    let trace = taken(&mut v);
     let got: Vec<(&str, bool)> = trace.iter().map(|t| (t.name.as_str(), t.ran)).collect();
     assert_eq!(got, [("knock", true), ("absent", false)]);
     // (without a trace a trial keeps none either)
@@ -675,7 +692,7 @@ fn a_traced_vehicle_runs_as_one_that_is_not() {
             v.trigger(name);
         }
         if i % 7 == 0 {
-            traced.take_trigger_trace();
+            taken(&mut traced);
         }
     }
     assert_eq!(plain.state.vars, traced.state.vars);
@@ -698,16 +715,12 @@ fn the_events_page_keeps_the_latest_triggers_newest_first() {
     assert!(!t.frame(0.0).panel.unwrap().events_of_vehicle);
     t.target = Target::Traffic(3);
     assert_eq!(t.wants_trace(), Some(Target::Traffic(3)));
-    t.triggers_taken(
-        10,
-        1.5,
-        vec![("door_open".into(), true), ("horn".into(), false)],
-    );
-    t.triggers_taken(11, 1.52, vec![]);
-    t.triggers_taken(12, 1.54, vec![("door_close".into(), true)]);
+    t.triggers_taken(10, 1.5, &mut asked(&[("door_open", true), ("horn", false)]));
+    t.triggers_taken(11, 1.52, &mut asked(&[]));
+    t.triggers_taken(12, 1.54, &mut asked(&[("door_close", true)]));
     let rows = t.frame(0.0).panel.unwrap().events;
     assert_eq!(
-        rows,
+        *rows,
         [
             EventRow {
                 when: "1.54 s · f12".into(),
@@ -727,7 +740,7 @@ fn the_events_page_keeps_the_latest_triggers_newest_first() {
         ]
     );
     for i in 0..EVENTS_KEPT as u64 + 20 {
-        t.triggers_taken(100 + i, 2.0, vec![(format!("t{i}"), true)]);
+        t.triggers_taken(100 + i, 2.0, &mut asked(&[(&format!("t{i}"), true)]));
     }
     assert_eq!(t.events.len(), EVENTS_KEPT);
     assert_eq!(t.events.seen, EVENTS_KEPT as u64 + 23);
@@ -1788,12 +1801,9 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.triggers_taken(
         5120,
         85.33,
-        vec![
-            ("bus_doorfront0".into(), true),
-            ("kw_m_enginestart".into(), true),
-        ],
+        &mut asked(&[("bus_doorfront0", true), ("kw_m_enginestart", true)]),
     );
-    t.triggers_taken(5200, 86.66, vec![("cp_wiper_toggle".into(), false)]);
+    t.triggers_taken(5200, 86.66, &mut asked(&[("cp_wiper_toggle", false)]));
     shoot("dev-11-events", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Objects.index()));
     t.targets = vec![

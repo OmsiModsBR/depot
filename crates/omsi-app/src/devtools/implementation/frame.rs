@@ -233,6 +233,34 @@ impl App {
         }
     }
 
+    /// The Events page's part of a frame's start: take what was asked of the traced vehicle
+    /// since the last frame's start, then keep the trace on the vehicle the page wants now
+    /// and on no other. A trace is a list beside the simulation: this changes nothing a
+    /// script or the physics reads.
+    fn dev_follow_trace(&mut self, tools: &mut DevTools, frame: u64) {
+        // (the player sits in another vehicle than the one traced: the one left ends its
+        // trace, and what the page shows of it goes)
+        let player_uid = self.player.as_ref().map(|p| p.uid);
+        if let Some(left) = left_behind(tools.traced, tools.traced_uid, player_uid) {
+            self.dev_trace(Some(left), None);
+            tools.forget_events();
+            tools.traced = None;
+        }
+        if let Some(traced) = tools.traced {
+            let mut asked = std::mem::take(&mut tools.asked);
+            self.dev_take_triggers(traced, &mut asked);
+            tools.triggers_taken(frame, self.clock.run_time, &mut asked);
+            tools.asked = asked;
+        }
+        let wanted = tools.wants_trace();
+        if tools.traced != wanted {
+            // (another object's events are dropped)
+            tools.forget_events();
+        }
+        tools.traced = self.dev_trace(tools.traced, wanted);
+        tools.traced_uid = player_uid.filter(|_| tools.traced == Some(Target::Player));
+    }
+
     /// At the start of a frame, before its input and its scripts: apply the commands the
     /// panel sent since the last one ([`DevTools::begin_frame`]). This is the only place the
     /// developer tools change the simulation, and a game that was not started in developer
@@ -247,26 +275,7 @@ impl App {
         }
         let mut tools = self.devtools.take().expect("checked above");
         let frame = u64::from(self.total_frames);
-        // the Events page: take what was asked of its vehicle since the last frame's start,
-        // then keep the trace on the vehicle it wants now (another's events are dropped)
-        // (the player sits in another vehicle than the one traced: the one left ends its
-        // trace, and what the page shows of it goes)
-        let player_uid = self.player.as_ref().map(|p| p.uid);
-        if let Some(left) = left_behind(tools.traced, tools.traced_uid, player_uid) {
-            self.dev_trace(Some(left), None);
-            tools.events.clear();
-            tools.traced = None;
-        }
-        if let Some(traced) = tools.traced {
-            let asked = self.dev_take_triggers(traced);
-            tools.triggers_taken(frame, self.clock.run_time, asked);
-        }
-        let wanted = tools.wants_trace();
-        if tools.traced != wanted {
-            tools.events.clear();
-        }
-        tools.traced = self.dev_trace(tools.traced, wanted);
-        tools.traced_uid = player_uid.filter(|_| tools.traced == Some(Target::Player));
+        self.dev_follow_trace(&mut tools, frame);
         if tools.pending.is_empty() {
             self.devtools = Some(tools);
             return;
