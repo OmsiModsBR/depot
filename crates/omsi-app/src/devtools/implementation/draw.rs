@@ -254,7 +254,7 @@ impl PanelFrame {
                 } else {
                     ui.p().rounded_border(dot, 4.0, 1.0, TEXT_FAINT);
                 }
-                if ui.interact(id_of(&format!("dev-pin-{i}")), pin).2 {
+                if ui.interact(id_nth(id_of("dev-pin"), i), pin).2 {
                     events.push(DevEvent::PinVar(i));
                 }
                 // (a click on the line: its value is typed, and sent with Enter)

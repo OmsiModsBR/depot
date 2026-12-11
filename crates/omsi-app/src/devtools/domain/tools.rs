@@ -82,7 +82,15 @@ pub struct DevTools {
     /// The names of the variables pinned to the top of the Variables page (lower case), in
     /// the order they were pinned. They stay for the run, whatever object is chosen: an
     /// object that has a variable of a pinned name shows it first, filter or not.
-    pub pinned: Vec<String>,
+    ///
+    /// The names are compared in lower case on purpose: OMSI's variable names do not tell
+    /// upper case from lower, so `Velocity` and `velocity` are one variable.
+    pinned: Vec<String>,
+    /// Per value of the reading: its variable is pinned. Made when a pin changes or the
+    /// reading turns to other names, not for every picture.
+    pin_mask: Arc<Vec<bool>>,
+    /// The names `pin_mask` was made for.
+    pin_mask_of: Arc<Vec<String>>,
     /// The filter's field has the keyboard.
     pub filter_focus: bool,
     /// Keys the field took: their release is its too.
@@ -139,6 +147,8 @@ impl Default for DevTools {
             chosen: None,
             filter: String::new(),
             pinned: Vec::new(),
+            pin_mask: Arc::default(),
+            pin_mask_of: Arc::default(),
             filter_focus: false,
             taken: Default::default(),
             pressed: false,
@@ -261,6 +271,7 @@ impl DevTools {
                         None if self.pinned.len() < PINS_MOST => self.pinned.push(name),
                         None => {}
                     }
+                    self.make_pin_mask();
                 }
             }
             DevEvent::ReloadScripts => self.ask_reload(),
@@ -492,6 +503,52 @@ impl DevTools {
         }
     }
 
+    /// The names of the pinned variables (lower case), in the order they were pinned.
+    pub fn pinned(&self) -> &[String] {
+        &self.pinned
+    }
+
+    /// Let every pinned variable go.
+    pub fn unpin_all(&mut self) {
+        self.pinned.clear();
+        self.make_pin_mask();
+    }
+
+    /// Which of the reading's names are pinned.
+    fn pin_mask_for(&self, names: &[String]) -> Vec<bool> {
+        if self.pinned.is_empty() {
+            return vec![false; names.len()];
+        }
+        names
+            .iter()
+            .map(|n| self.pinned.contains(&n.to_lowercase()))
+            .collect()
+    }
+
+    /// Make the pins' mask for the reading's names as they are now.
+    fn make_pin_mask(&mut self) {
+        self.pin_mask = Arc::new(self.pin_mask_for(&self.sample.names));
+        self.pin_mask_of = self.sample.names.clone();
+    }
+
+    /// The reading was taken: when it turned to other names (another object, or another
+    /// type of it), the pins' mask is made for them.
+    pub fn reading_taken(&mut self) {
+        if !Arc::ptr_eq(&self.pin_mask_of, &self.sample.names) {
+            self.make_pin_mask();
+        }
+    }
+
+    /// Per value of the reading: its variable is pinned. The kept mask where it is of
+    /// these names (in the game always: [`DevTools::reading_taken`] follows every reading).
+    fn pin_mask(&self) -> Arc<Vec<bool>> {
+        if Arc::ptr_eq(&self.pin_mask_of, &self.sample.names) {
+            self.pin_mask.clone()
+        } else {
+            Arc::new(self.pin_mask_for(&self.sample.names))
+        }
+    }
+
     /// What the overlay draws of the tools this frame, at the run's time `now`.
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
@@ -518,12 +575,7 @@ impl DevTools {
                 filter_focus: self.filter_focus,
                 names: self.sample.names.clone(),
                 values: self.sample.values.clone(),
-                pinned: self
-                    .sample
-                    .names
-                    .iter()
-                    .map(|n| self.pinned.contains(&n.to_lowercase()))
-                    .collect(),
+                pinned: self.pin_mask(),
                 recent: (0..self.sample.values.len())
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
@@ -615,7 +667,7 @@ pub struct PanelFrame {
     /// Per value: it changed a moment ago.
     pub recent: Vec<bool>,
     /// Per value: its variable is pinned to the top of the list.
-    pub pinned: Vec<bool>,
+    pub pinned: Arc<Vec<bool>>,
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<InfoLine>>,

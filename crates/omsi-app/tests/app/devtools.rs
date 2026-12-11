@@ -1019,13 +1019,13 @@ fn a_pinned_variable_stays_at_the_top_of_the_list() {
     take(&mut t, 1);
     // (the panel is closed: a click that comes late pins nothing)
     t.apply(DevEvent::PinVar(2));
-    assert!(t.pinned.is_empty());
+    assert!(t.pinned().is_empty());
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::PinVar(2));
     t.apply(DevEvent::PinVar(9));
-    assert_eq!(t.pinned, ["velocity"]);
+    assert_eq!(t.pinned(), ["velocity"]);
     let panel = t.frame(0.0).panel.unwrap();
-    assert_eq!(panel.pinned, [false, false, true, false]);
+    assert_eq!(*panel.pinned, [false, false, true, false]);
     assert_eq!(
         variable_rows(&panel.names, &panel.pinned, "", 4),
         [2, 0, 1, 3]
@@ -1039,18 +1039,18 @@ fn a_pinned_variable_stays_at_the_top_of_the_list() {
     t.sample.clear();
     take(&mut t, 2);
     assert_eq!(
-        t.frame(0.0).panel.unwrap().pinned,
+        *t.frame(0.0).panel.unwrap().pinned,
         [false, false, true, false]
     );
     t.apply(DevEvent::PinVar(0));
-    assert_eq!(t.pinned, ["velocity", "door_front"]);
+    assert_eq!(t.pinned(), ["velocity", "door_front"]);
     let panel = t.frame(0.0).panel.unwrap();
     assert_eq!(
         variable_rows(&panel.names, &panel.pinned, "", 4),
         [0, 2, 1, 3]
     );
     t.apply(DevEvent::PinVar(2));
-    assert_eq!(t.pinned, ["door_front"]);
+    assert_eq!(t.pinned(), ["door_front"]);
     // no more than the most are pinned
     let many: Vec<String> = (0..PINS_MOST + 5).map(|i| format!("v{i}")).collect();
     let values = vec![0.0; many.len()];
@@ -1062,7 +1062,7 @@ fn a_pinned_variable_stays_at_the_top_of_the_list() {
     for i in 0..many.len() {
         t.apply(DevEvent::PinVar(i));
     }
-    assert_eq!(t.pinned.len(), PINS_MOST);
+    assert_eq!(t.pinned().len(), PINS_MOST);
 }
 
 /// A click on the pin at a line's left pins, and one on the rest of the line edits.
@@ -2109,7 +2109,7 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.apply(DevEvent::PinVar(2));
     t.apply(DevEvent::PinVar(40));
     shoot("dev-14-pinned", Some(t.frame(5.2)));
-    t.pinned.clear();
+    t.unpin_all();
     assert_ne!(variables, badge);
     let dir = std::env::temp_dir().join(format!("depot_dev_shot_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -325,6 +325,7 @@ impl App {
         }
         let names = tools.sample.names.clone();
         let read = self.dev_read(tools.target, &mut tools.sample, now);
+        tools.reading_taken();
         // (the reading started afresh: the player sits in another vehicle, or in one now)
         let afresh = !std::sync::Arc::ptr_eq(&names, &tools.sample.names)
             && !(names.is_empty() && tools.sample.names.is_empty());
