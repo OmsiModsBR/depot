@@ -176,6 +176,20 @@ pub fn corner(radius: f32) -> f32 {
     }
 }
 
+/// Soft edges: round shapes drawn with a one-pixel fade at their edge, for a picture drawn
+/// without multisampling (the game's menus, over the game's own picture), whose curves would
+/// be stepped. The launcher's window is multisampled and leaves it off.
+static SOFT_EDGES: AtomicBool = AtomicBool::new(false);
+
+/// Draw round shapes with soft edges from now on (or hard ones again).
+pub fn set_soft_edges(on: bool) {
+    SOFT_EDGES.store(on, Ordering::Relaxed);
+}
+
+pub fn soft_edges() -> bool {
+    SOFT_EDGES.load(Ordering::Relaxed)
+}
+
 /// Motion (Windows' "Animation effects"): off, everything that would move or fade shows at
 /// once where it ends.
 static MOTION: AtomicBool = AtomicBool::new(true);
