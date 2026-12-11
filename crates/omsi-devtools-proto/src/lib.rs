@@ -8,6 +8,7 @@
 
 mod frame;
 mod message;
+mod round;
 mod validate;
 
 pub use frame::{decode, encode, FrameError, MAX_FRAME_LEN};

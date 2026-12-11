@@ -239,9 +239,9 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
     with the stop's name.
   - **By hand** (`manual`): the Mark button, numbered in the record.
 
-  While hard braking or skids are on, the vehicle's physics is read every frame of the
-  record to watch them (the file still gets it every 0.1 s); reading it changes nothing in
-  the simulation. A switch to another vehicle of the same type starts the watch afresh.
+  The watch reads three numbers of the vehicle's motion every frame of the record (its
+  speed, its forward acceleration and whether it skids), not the whole physics reading,
+  which the file gets every 0.1 s; reading them changes nothing in the simulation. A switch to another vehicle of the same type starts the watch afresh.
 
   A marker is written when something starts, not while it lasts, and the first reading of
   a vehicle only sets where things stand (doors open when the record starts are no marker).
@@ -302,9 +302,14 @@ hundredth of a degree, a thousandth of a m/s):
 | `accel` | the body's acceleration without gravity, `[right, forward, up]`, m/s² |
 | `steer_deg` | the front wheels' steering angle, degrees, positive to the right |
 | `controls` | the driver's inputs: `[throttle, brake, clutch, steering]` |
-| `grade_pct`, `skidding` | the road's grade under the body (%) and whether the tyres slide; a vehicle on its rigid body only |
-| `wheels` | per axle from the front, its left wheel then its right one: `rpm`, `suspension_m` (the spring's travel, positive pushed up), and on a rigid body `load_n`, `on_ground` and `tyre` (`grip`, `slip` or `locked`) |
-| `joints_deg` | per coupled part, front to back, the angle of its joint with the part before it; left out for a vehicle of one part |
+| `grade_pct`, `skidding` | the road's grade under the body (%) and whether the tyres slide; a vehicle on its rigid body only (`null` for another one) |
+| `wheels` | per axle from the front, a pair: its left wheel, then its right one. Each has `rpm`, `suspension_m` (the spring's travel, positive pushed up), and on a rigid body `load_n`, `on_ground` and `tyre` (`grip`, `slip` or `locked`; all three `null` for another vehicle) |
+| `joints_deg` | per coupled part, front to back, the angle of its joint with the part before it; empty for a vehicle of one part |
+
+The `phys` object is the protocol's `PhysicsSnapshot` as serde writes it: its field names and
+its rounding are on the struct, so the record and the protocol have one layout. A part only
+some vehicles have is `null` rather than left out, as the wire format (not self-describing)
+cannot leave a field out.
 
 A record with a `cmd` or a `changed` line is of a run the tool changed. Such a run is not a 1:1 comparison
 run. CSV for graphs is an export made from a record later; the record is the only source.

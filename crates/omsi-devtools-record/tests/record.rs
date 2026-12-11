@@ -34,25 +34,25 @@ fn snapshot(frame: u64) -> Snapshot {
             name: "M_door_open".into(),
         }],
         physics: Some(PhysicsSnapshot {
-            position: [1.0, 2.0, 3.0],
-            heading_deg: 90.0,
+            position: [1.234_56, 2.0, 3.0],
+            heading_deg: 90.004,
             speed_ms: 10.0,
             accel: [0.0, -1.5, 0.0],
             controls: [0.0, 0.5, 0.0, 0.0],
-            wheels: vec![
+            wheels: vec![[
                 WheelSnapshot {
-                    rpm: 120.0,
+                    rpm: 120.04,
                     suspension_travel_m: 0.05,
-                    load_n: Some(25000.0),
+                    load_n: Some(25000.4),
                     on_ground: Some(true),
                     tyre: Some(TyreState::Gripping),
                 },
                 WheelSnapshot {
                     rpm: 0.0,
-                    suspension_travel_m: 0.5,
+                    suspension_travel_m: 0.123_456,
                     ..Default::default()
                 },
-            ],
+            ]],
             ..Default::default()
         }),
     }
@@ -103,7 +103,7 @@ fn a_snapshot_is_its_line_and_a_line_for_each_event() {
             "sim_s": 85.5,
             "vars": { "throttle_in": 0.5, "ibis_line": "92" },
             "phys": {
-                "position": [1.0, 2.0, 3.0],
+                "position": [1.235, 2.0, 3.0],
                 "heading_deg": 90.0,
                 "pitch_deg": 0.0,
                 "bank_deg": 0.0,
@@ -111,11 +111,15 @@ fn a_snapshot_is_its_line_and_a_line_for_each_event() {
                 "accel": [0.0, -1.5, 0.0],
                 "steer_deg": 0.0,
                 "controls": [0.0, 0.5, 0.0, 0.0],
-                "wheels": [
+                "grade_pct": null,
+                "skidding": null,
+                "wheels": [[
                     { "rpm": 120.0, "suspension_m": 0.05, "load_n": 25000.0,
                       "on_ground": true, "tyre": "grip" },
-                    { "rpm": 0.0, "suspension_m": 0.5 },
-                ],
+                    { "rpm": 0.0, "suspension_m": 0.1235, "load_n": null,
+                      "on_ground": null, "tyre": null },
+                ]],
+                "joints_deg": [],
             },
         })
     );

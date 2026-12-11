@@ -12,14 +12,18 @@ fn snap() -> ToLauncher {
         }],
         physics: Some(PhysicsSnapshot {
             position: [1.0, 2.0, 3.0],
-            speed_ms: 10.0,
-            wheels: vec![WheelSnapshot {
-                rpm: 120.0,
-                suspension_travel_m: 0.05,
-                load_n: Some(25000.0),
-                on_ground: Some(true),
-                tyre: Some(TyreState::Slipping),
-            }],
+            // (more places than a record writes: the wire carries every one)
+            speed_ms: 10.123_457,
+            wheels: vec![[
+                WheelSnapshot {
+                    rpm: 120.0,
+                    suspension_travel_m: 0.051_234_5,
+                    load_n: Some(25000.0),
+                    on_ground: Some(true),
+                    tyre: Some(TyreState::Slipping),
+                },
+                WheelSnapshot::default(),
+            ]],
             ..Default::default()
         }),
     })
