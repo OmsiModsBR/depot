@@ -134,7 +134,7 @@ fn only_a_driver_behind_who_can_fall_back_gently_makes_room() {
         from: LEFT,
         to: KERB,
         s_to: 100.0,
-        dir: 2,
+        side: Side::Right,
         half_len: 6.0,
         speed: 10.0,
     };
@@ -170,20 +170,29 @@ fn moving_over_needs_room_before_and_behind_a_vehicle_the_ai_does_not_drive() {
 fn the_lane_the_player_indicates_towards_is_the_one_beside_going_the_same_way() {
     let w = road(2);
     let on_left = bus(x_of(LEFT), 100.0, 10.0);
-    let wish = lane_wish(&w.t.net, &on_left, 2).expect("a lane to the right");
-    assert_eq!((wish.from, wish.to, wish.dir), (LEFT, KERB, 2));
+    let wish = lane_wish(&w.t.net, &on_left, Side::Right).expect("a lane to the right");
+    assert_eq!((wish.from, wish.to, wish.side), (LEFT, KERB, Side::Right));
     assert!((wish.s_to - 100.0).abs() < 0.5, "{wish:?}");
     assert_eq!(
-        lane_wish(&w.t.net, &on_left, 1),
+        lane_wish(&w.t.net, &on_left, Side::Left),
         None,
         "no lane to the left"
     );
     let on_kerb = bus(x_of(KERB), 100.0, 10.0);
-    assert_eq!(lane_wish(&w.t.net, &on_kerb, 1).map(|w| w.to), Some(LEFT));
-    assert_eq!(lane_wish(&w.t.net, &on_kerb, 2), None);
+    assert_eq!(
+        lane_wish(&w.t.net, &on_kerb, Side::Left).map(|w| w.to),
+        Some(LEFT)
+    );
+    assert_eq!(lane_wish(&w.t.net, &on_kerb, Side::Right), None);
     // reversing, or off the road: none
-    assert_eq!(lane_wish(&w.t.net, &bus(x_of(LEFT), 100.0, -2.0), 2), None);
-    assert_eq!(lane_wish(&w.t.net, &bus(40.0, 100.0, 10.0), 2), None);
+    assert_eq!(
+        lane_wish(&w.t.net, &bus(x_of(LEFT), 100.0, -2.0), Side::Right),
+        None
+    );
+    assert_eq!(
+        lane_wish(&w.t.net, &bus(40.0, 100.0, 10.0), Side::Right),
+        None
+    );
 }
 
 /// The bus drives at 10 m/s on the left lane; a car comes up on the kerb lane, its front
@@ -459,6 +468,37 @@ fn a_car_flashed_at_from_behind_moves_over_to_the_lane_beside() {
     let (lane, _, _, w, id) = flashed_from_behind(2, true);
     assert_eq!(w.t.signals.flashes, 1);
     assert_eq!(lane, LEFT, "it kept its lane: {}", describe(&w, id));
+}
+
+/// A flash waves on the drivers who hold back for the player, and nobody else: the car that
+/// just drives ahead of the bus is asked to let it by, but is not told to go before it.
+#[test]
+fn a_flash_does_not_wave_on_a_car_that_does_not_wait_for_the_player() {
+    let mut w = road(1);
+    let id = w.car(0, 120.0, 12.0, 11, false);
+    let behind = |w: &World| {
+        let c = w.of(id);
+        bus(
+            x_of(0),
+            (c.state.s - c.state.rear - 25.0 - 6.0) as f64,
+            c.state.speed,
+        )
+    };
+    for _ in 0..(3.0 / DT) as usize {
+        let p = behind(&w);
+        w.t.tick(DT, Some(p));
+    }
+    let p = behind(&w);
+    flash(&mut w, p);
+    let p = behind(&w);
+    w.t.tick(DT, Some(p));
+    let seen =
+        w.t.signals
+            .cars
+            .get(&id)
+            .expect("the flash was meant for it");
+    assert!(seen.hurry_until > w.t.time, "{seen:?}");
+    assert!(!w.t.signals.waved(id, w.t.time), "{seen:?}");
 }
 
 #[test]

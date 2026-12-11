@@ -506,6 +506,21 @@ pub struct WayUser {
     pub player: bool,
 }
 
+/// A car at a meeting place of its junction lane with a vehicle the AI does not drive, as
+/// `way_user_verdict` and `player_signals::turn_courtesy` weigh it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Meeting {
+    /// The car's origin to the meeting point (m).
+    pub point: f32,
+    /// The car is in the junction already.
+    pub inside: bool,
+    /// It has decided to go: it has claimed its way and cannot stop gently any more, or
+    /// stands or moves off with its claim.
+    pub decided: bool,
+    /// It has priority by its script.
+    pub prio: bool,
+}
+
 /// What a vehicle the AI does not drive means for a car at a meeting place of its junction.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Verdict {

@@ -843,24 +843,25 @@ pub fn merging_lead_of(
 
 /// `Traffic::junction_stop` for one vehicle the AI does not drive (`u`, its lane's start
 /// `dm` m from its centre) at the meeting place `c` of the car's junction lane, `point` m
-/// from the car's origin: the rules the cars keep among themselves. `inside`: the car is
-/// in the junction already; `committed`: it has claimed it; `me_prio`: it has priority by
-/// its script; `must_yield`: its lane gives way to the vehicle's; `patience` shrinks the
-/// gap it wants after a long wait. Also when the vehicle arrives (s) and when the car
+/// from the car's origin (`at`, with where the car stands to it): the rules the cars keep
+/// among themselves. `must_yield`: its lane gives way to the vehicle's; `patience` shrinks
+/// the gap it wants after a long wait. Also when the vehicle arrives (s) and when the car
 /// would be through (s).
-#[allow(clippy::too_many_arguments)]
 pub fn way_user_verdict(
     st: &AiState,
     u: &WayUser,
     dm: f32,
     c: &omsi_sim::traffic::Crossing,
-    point: f32,
-    inside: bool,
-    committed: bool,
-    me_prio: bool,
+    at: &Meeting,
     must_yield: bool,
     patience: f32,
 ) -> (Verdict, f32, f32) {
+    let Meeting {
+        point,
+        inside,
+        decided: committed,
+        prio: me_prio,
+    } = *at;
     let (v, a_me) = (st.speed, st.accel);
     // (its centre to the meeting point, and its front to the meeting place)
     let dj = dm + c.other_at;
@@ -4993,6 +4994,7 @@ impl Traffic {
         // (waved on by the player's flash, see `tick`; `courteous`: it lets the player go)
         let waved = self.signals.waved(me_id, self.time);
         let mut courteous = false;
+        let mut holds = false;
         // Towards a vehicle the AI does not drive a claim stands only once the car cannot
         // stop gently any more: that vehicle claims nothing, so a car that had claimed its
         // way from far off (before the vehicle was near enough to weigh) never gave way to
@@ -5171,18 +5173,16 @@ impl Traffic {
                     let Some(&(_, dm)) = u.lanes.iter().find(|x| x.0 == m) else {
                         continue;
                     };
-                    let (mut verdict, t_j, t_clear) = way_user_verdict(
-                        st,
-                        u,
-                        dm,
-                        c,
+                    let at = Meeting {
                         point,
-                        jn.inside,
+                        inside: jn.inside,
                         decided,
-                        me_prio,
-                        self.net.must_yield(l, m),
-                        patience,
-                    );
+                        prio: me_prio,
+                    };
+                    let (mut verdict, t_j, t_clear) =
+                        way_user_verdict(st, u, dm, c, &at, self.net.must_yield(l, m), patience);
+                    // (it waits for the player's own vehicle: the one a flash can wave on)
+                    holds |= u.player && verdict != Verdict::Free;
                     if waved {
                         // the player lets this car go while it stands or creeps: its right
                         // of way is waived, its body in or coming into the meeting place
@@ -5192,7 +5192,7 @@ impl Traffic {
                         }
                     } else if verdict == Verdict::Free
                         && courtesy_open
-                        && turn_courtesy(st, u, dm, c, point, jn.inside, decided, me_prio)
+                        && turn_courtesy(st, u, dm, c, &at)
                     {
                         // the player waits there with its indicator on: after you (at a
                         // junction without lights; a light says who goes)
@@ -5244,6 +5244,9 @@ impl Traffic {
         }
         if courteous {
             self.signals.used = true;
+        }
+        if holds || courteous {
+            self.signals.holding.insert(me_id);
         }
         // keep the junction clear: the exit must take the whole car
         let ruled_before_exit = ruled;
@@ -6197,10 +6200,21 @@ impl Traffic {
             }
             // (or coming to the joint where this car's lane runs into its own)
             // (waved on, it does not wait for the player there)
-            let counts = |u: &WayUser| !waved || !u.player || u.speed >= WAVE_MAX_SPEED;
-            if let Some(l) =
-                merging_lead_of(&self.net, &self.cars[i].state, &self.way_users, counts)
-            {
+            // (the player's own vehicle apart: a car that keeps behind it there is one its
+            // flash can wave on)
+            for own in [false, true] {
+                let counts = |u: &WayUser| u.player == own;
+                let Some(l) =
+                    merging_lead_of(&self.net, &self.cars[i].state, &self.way_users, counts)
+                else {
+                    continue;
+                };
+                if own {
+                    self.signals.holding.insert(self.cars[i].id);
+                    if waved && self.player.is_some_and(|p| p.4 < WAVE_MAX_SPEED) {
+                        continue;
+                    }
+                }
                 if lead.map(|x| l.gap < x.0.gap).unwrap_or(true) {
                     lead = Some((l, Some(usize::MAX)));
                 }
@@ -6636,6 +6650,9 @@ impl Traffic {
                 .filter(|p| !(waved && p.4.abs() < WAVE_MAX_SPEED))
                 .and_then(|p| self.letting_out(i, &p))
                 .map(|g| self.cars[i].state.front + (g - 1.0).max(0.0));
+            if let_out.is_some() {
+                self.signals.holding.insert(self.cars[i].id);
+            }
             // making way for an emergency vehicle coming up behind: a gentle stop, where the road
             // ahead is free of junctions (it carries on through one, and stops after it)
             let make_way_stop = self
@@ -6898,7 +6915,10 @@ impl Traffic {
                 .map(|j| self.cars[j].id);
             // making room for the lane change the player indicates
             let courtesy = self.lane_courtesy(i);
-            self.signals.used |= courtesy.is_some();
+            if courtesy.is_some() {
+                self.signals.used = true;
+                self.signals.holding.insert(self.cars[i].id);
+            }
             let car = &mut self.cars[i];
             car.lead_car = lead_id;
             if car.state.speed.abs() < 0.1 && !car.at_stop() {

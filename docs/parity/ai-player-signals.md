@@ -58,9 +58,11 @@ Physics, whatever the comparison with OMSI 2 shows for them.
   12 seconds, it drives 20 % faster than it otherwise likes to, within its own top speed.
   A timetable vehicle keeps to its route and a vehicle in its turn lane keeps that lane:
   they only drive faster.
-- **At a waiting vehicle.** The AI vehicles ahead of the player within 50 m stop waiting
-  for the player for 8 seconds: at a junction, where their lane runs into the player's, and
-  where they were letting the player's bus out of its stop. This holds only while the player
+- **At a waiting vehicle.** The AI vehicles ahead of the player within 50 m that hold back
+  for the player when it flashes stop waiting for it for 8 seconds: at a junction, where
+  their lane runs into the player's, behind the room they left for its lane change, and
+  where they were letting the player's bus out of its stop. A vehicle that was not waiting
+  for the player is not waved on. This holds only while the player
   is slower than 3 m/s, and never against the player's vehicle in or entering the place
   where the ways meet. A vehicle waved on does not make room for a lane change either. The
   flash is the local player's: the vehicles of other players in a LAN session are given way

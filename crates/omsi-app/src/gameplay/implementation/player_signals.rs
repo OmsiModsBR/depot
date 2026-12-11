@@ -4,7 +4,7 @@
 
 use crate::gameplay::domain::player_signals::*;
 use crate::gameplay::implementation::traffic::*;
-use hashbrown::HashMap;
+use hashbrown::{HashMap, HashSet};
 use omsi_geometry::util::wrap_deg;
 use omsi_sim::traffic::{LaneKind, Lead, Network};
 
@@ -12,20 +12,19 @@ use omsi_sim::traffic::{LaneKind, Lead, Network};
 /// a passing car's place on the oncoming lane).
 type ByLane = HashMap<usize, Vec<(usize, f32, f32, bool)>>;
 
-/// The lane change a vehicle at `b` asks for with its indicator `dir` (1 left, 2 right): the
-/// street lane it drives along and the lane beside it on that side going the same way. None
-/// off the lanes, reversing, or with no lane on that side.
-pub fn lane_wish(net: &Network, b: &PlayerBox, dir: u8) -> Option<LaneWish> {
+/// The lane change a vehicle at `b` asks for with its indicator on `side`: the street lane
+/// it drives along and the lane beside it on that side going the same way. None off the
+/// lanes, reversing, or with no lane on that side.
+pub fn lane_wish(net: &Network, b: &PlayerBox, side: Side) -> Option<LaneWish> {
     let (pos, heading, half_len, _, speed) = *b;
     if speed < -0.3 {
         return None;
     }
     let (from, s, _) = net.lane_along(pos, heading, LaneKind::Street, 3.5, 45.0)?;
     let lane = &net.lanes[from];
-    let to = match dir {
-        1 => lane.left,
-        2 => lane.right,
-        _ => None,
+    let to = match side {
+        Side::Left => lane.left,
+        Side::Right => lane.right,
     }?;
     if net.lanes.get(to)?.kind != LaneKind::Street {
         return None;
@@ -34,7 +33,7 @@ pub fn lane_wish(net: &Network, b: &PlayerBox, dir: u8) -> Option<LaneWish> {
         from,
         to,
         s_to: net.beside_s(from, to, s),
-        dir,
+        side,
         half_len,
         speed: speed.max(0.0),
     })
@@ -51,10 +50,12 @@ impl Traffic {
         by_lane: &ByLane,
     ) {
         let used = std::mem::take(&mut self.signals.used);
-        let blinker = self.player_blinker;
-        for (k, side) in self.signals.sides.iter_mut().enumerate() {
-            side.step(player.is_some() && blinker == k as u8 + 1, used, dt);
+        let shown = Side::of_blinker(self.player_blinker).filter(|_| player.is_some());
+        for (signal, side) in self.signals.sides.iter_mut().zip(Side::BOTH) {
+            signal.step(shown == Some(side), used, dt);
         }
+        // (who held back for the player in the tick before; the cars plan anew after this)
+        let holding = std::mem::take(&mut self.signals.holding);
         self.signals.lane_wish = None;
         self.signals.asks_way = false;
         let lit = self.signals.high_beam && player.is_some();
@@ -65,19 +66,24 @@ impl Traffic {
         let Some(p) = player else {
             return;
         };
-        if let Some(dir) = (1..=2u8).find(|&d| self.signals.sides[d as usize - 1].asks()) {
-            self.signals.lane_wish = lane_wish(&self.net, p, dir);
+        let asking = Side::BOTH
+            .into_iter()
+            .zip(&self.signals.sides)
+            .find(|(_, signal)| signal.asks());
+        if let Some((side, _)) = asking {
+            self.signals.lane_wish = lane_wish(&self.net, p, side);
             self.signals.asks_way = (-0.3..TURN_COURTESY_SPEED).contains(&p.4);
         }
         if flash {
             self.signals.flashes += 1;
-            self.flash_seen(p, by_lane);
+            self.flash_seen(p, by_lane, &holding);
         }
     }
 
     /// The player flashed: the driver ahead on its lane (up to `FLASH_REACH` m) is asked to
-    /// let it by, and the drivers ahead within `WAVE_REACH` m are told not to wait for it.
-    fn flash_seen(&mut self, p: &PlayerBox, by_lane: &ByLane) {
+    /// let it by, and the drivers ahead within `WAVE_REACH` m who hold back for it
+    /// (`holding`) are told not to wait for it.
+    fn flash_seen(&mut self, p: &PlayerBox, by_lane: &ByLane, holding: &HashSet<u64>) {
         let now = self.time;
         let (centre, heading, half_len, _, _) = *p;
         if let Some(j) = self.car_ahead_of(p, by_lane) {
@@ -102,7 +108,7 @@ impl Traffic {
         }
         let h = heading.to_radians();
         let fwd = glam::DVec2::new(h.sin(), h.cos());
-        for car in &self.cars {
+        for car in self.cars.iter().filter(|c| holding.contains(&c.id)) {
             let rel = (car.vehicle.position - centre).truncate();
             if rel.length() <= WAVE_REACH + half_len as f64 && rel.dot(fwd) > 0.0 {
                 self.signals.cars.entry(car.id).or_default().waved_until = now + WAVE_SECS;

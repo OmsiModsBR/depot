@@ -15,10 +15,11 @@
 //!   lane beside when one is free, and drives faster for a while when not.
 //! - **Flash at a driver who waits for the player** (at a junction, at a merge, behind the
 //!   room it left for a lane change): the driver takes it as "go ahead" and goes, while the
-//!   player stands or creeps.
+//!   player stands or creeps. Only drivers who hold back for the player when it flashes are
+//!   meant ([`PlayerSignals::holding`]), ahead of it and within [`WAVE_REACH`] m.
 
-use super::traffic::WayUser;
-use hashbrown::HashMap;
+use super::traffic::{Meeting, WayUser};
+use hashbrown::{HashMap, HashSet};
 use omsi_sim::traffic::{AiState, Crossing};
 
 /// Seconds an indicator has to be on before the drivers act on it.
@@ -120,6 +121,27 @@ impl SideSignal {
     }
 }
 
+/// A side of a vehicle: the one its indicator shows, the one it moves over to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    pub const BOTH: [Side; 2] = [Side::Left, Side::Right];
+
+    /// The side an indicator state shows (`Traffic::player_blinker`: 1 left, 2 right;
+    /// anything else, off or the hazard lights, shows no side).
+    pub fn of_blinker(blinker: u8) -> Option<Side> {
+        match blinker {
+            1 => Some(Side::Left),
+            2 => Some(Side::Right),
+            _ => None,
+        }
+    }
+}
+
 /// The lane change the player indicates: from the lane it is on to the one beside.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LaneWish {
@@ -127,8 +149,7 @@ pub struct LaneWish {
     pub to: usize,
     /// Where the player's middle is along `to` (m).
     pub s_to: f32,
-    /// 1 left, 2 right.
-    pub dir: u8,
+    pub side: Side,
     /// Half the player's length (m) and its speed (m/s).
     pub half_len: f32,
     pub speed: f32,
@@ -160,7 +181,7 @@ pub struct PlayerSignals {
     pub flash: FlashWatch,
     /// Flashes seen so far (the tests check that a flash was read as one).
     pub flashes: u32,
-    /// The left and the right indicator.
+    /// The left and the right indicator (as `Side::BOTH`).
     pub sides: [SideSignal; 2],
     /// The lane change the player asks for, as of this tick.
     pub lane_wish: Option<LaneWish>,
@@ -168,6 +189,10 @@ pub struct PlayerSignals {
     pub asks_way: bool,
     /// A driver held back for the indicator in this tick: for a lane change, at a junction.
     pub used: bool,
+    /// The cars that hold back for the player's own vehicle, as of the tick before: at a
+    /// junction, at a merge, behind the room for its lane change, for its bus leaving a
+    /// stop. A flash waves these on, and nobody else.
+    pub holding: HashSet<u64>,
     /// The drivers a flash was meant for, by car id.
     pub cars: HashMap<u64, Flashed>,
 }
@@ -241,26 +266,16 @@ pub fn weigh_reach(st: &AiState) -> f32 {
 }
 
 /// Does car `st` let the player's vehicle `u` go first at the meeting place `c` of its
-/// junction lane, `point` m from the car's origin, out of courtesy (the arguments as for
-/// `way_user_verdict`)? Only a car that has not decided to go yet, near enough to weigh it
-/// (`weigh_reach`), for a vehicle that asks (`WayUser::courtesy`), is not through and has
-/// its front within `TURN_COURTESY_NEAR` m of the meeting place.
-#[allow(clippy::too_many_arguments)]
-pub fn turn_courtesy(
-    st: &AiState,
-    u: &WayUser,
-    dm: f32,
-    c: &Crossing,
-    point: f32,
-    inside: bool,
-    committed: bool,
-    me_prio: bool,
-) -> bool {
-    if !u.courtesy || inside || committed || me_prio {
+/// junction lane (`at`), out of courtesy (the arguments as for `way_user_verdict`)? Only a
+/// car that has not decided to go yet, near enough to weigh it (`weigh_reach`), for a
+/// vehicle that asks (`WayUser::courtesy`), is not through and has its front within
+/// `TURN_COURTESY_NEAR` m of the meeting place.
+pub fn turn_courtesy(st: &AiState, u: &WayUser, dm: f32, c: &Crossing, at: &Meeting) -> bool {
+    if !u.courtesy || at.inside || at.decided || at.prio {
         return false;
     }
     let dj = dm + c.other_at;
-    if dj + c.other_after < -u.half_len - 0.3 || point - c.before - st.front > weigh_reach(st) {
+    if dj + c.other_after < -u.half_len - 0.3 || at.point - c.before - st.front > weigh_reach(st) {
         return false;
     }
     dj - c.other_before - u.half_len < TURN_COURTESY_NEAR
