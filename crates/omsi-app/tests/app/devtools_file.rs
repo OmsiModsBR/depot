@@ -5,9 +5,9 @@ use omsi_devtools_proto::Command;
 use omsi_vehicle::edit::CameraList;
 use omsi_vehicle::Vehicle;
 use openomsi_game::testing::devtools::{
-    command_text, file_view, revert_file_values, revert_file_values_of_all, set_file_value,
-    set_file_value_of_all, write_file, CameraView, DevEvent, DevTools, FileBase, FileBases,
-    FileSet, FileView, Outcome, Pending, PhysicsView, RowGroup, Tab, Target,
+    command_text, file_view, revert_file_values, revert_file_values_of_all, save_target,
+    set_file_value, set_file_value_of_all, write_file, CameraView, DevEvent, DevTools, FileBase,
+    FileBases, FileSet, FileView, Outcome, Pending, PhysicsView, RowGroup, Tab, Target,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -721,4 +721,16 @@ fn look_through_it_asks_for_the_camera() {
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::GoToCamera(0));
     assert_eq!(t.go_to, None);
+}
+
+/// The panel names the file Save writes into before the click: from the game's `Vehicles`
+/// folder on (any case), or the whole path of a file in none.
+#[test]
+fn the_file_save_writes_into_is_named_from_the_vehicles_folder() {
+    let inside = Path::new("/games/OMSI 2/Vehicles/MAN_SD200/SD200.bus");
+    assert_eq!(save_target(inside), "Vehicles/MAN_SD200/SD200.bus");
+    let lower = Path::new("/games/OMSI 2/vehicles/Bus/a.bus");
+    assert_eq!(save_target(lower), "vehicles/Bus/a.bus");
+    let outside = Path::new("/tmp/bus/a.bus");
+    assert_eq!(save_target(outside), "/tmp/bus/a.bus");
 }

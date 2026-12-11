@@ -15,13 +15,14 @@ use std::path::Path;
 /// A value of an axle's block (`[newachse]`) the developer mode changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AxleValue {
-    Long,
-    MaxWidth,
-    MinWidth,
-    WheelDiameter,
-    Spring,
-    MaxForce,
-    Damper,
+    // (each its place in the block, as `ALL` lists them)
+    Long = 0,
+    MaxWidth = 1,
+    MinWidth = 2,
+    WheelDiameter = 3,
+    Spring = 4,
+    MaxForce = 5,
+    Damper = 6,
 }
 
 impl AxleValue {
@@ -51,7 +52,7 @@ impl AxleValue {
     /// Its place in an axle block of the old kind, which lists the values without their
     /// words (`Vehicle::parse`).
     fn place(self) -> usize {
-        AxleValue::ALL.iter().position(|v| *v == self).unwrap_or(0)
+        self as usize
     }
 
     fn get(self, a: &crate::Axle) -> f32 {
@@ -137,14 +138,15 @@ impl CameraList {
 /// the one more value of an `[add_camera_reflexion_2]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CameraValue {
-    X,
-    Y,
-    Z,
-    Distance,
-    Fov,
-    Yaw,
-    Pitch,
-    Extra,
+    // (each its line in the block after the keyword, as `ALL` lists them)
+    X = 0,
+    Y = 1,
+    Z = 2,
+    Distance = 3,
+    Fov = 4,
+    Yaw = 5,
+    Pitch = 6,
+    Extra = 7,
 }
 
 impl CameraValue {
@@ -175,10 +177,7 @@ impl CameraValue {
 
     /// Its line in the block, from the keyword's next line.
     fn place(self) -> usize {
-        CameraValue::ALL
-            .iter()
-            .position(|v| *v == self)
-            .unwrap_or(0)
+        self as usize
     }
 
     /// Its number in `c`; none for the one more value of a block that has none.
@@ -251,6 +250,23 @@ const BODY: [FileKey; 8] = [
 /// The most values a key has.
 pub const VALUES_MOST: usize = 8;
 
+/// The rest of a key of a numbered block, `<n> <value>` (`newachse 2 achse_feder`,
+/// `camera_reflexion 1 fov`): the block's place, counted from 0, and the value of `all`
+/// whose word (`word_of`) it names. None for a block 0, an unknown word or more words.
+fn numbered<'a, V: Copy>(
+    mut words: impl Iterator<Item = &'a str>,
+    all: &[V],
+    word_of: fn(V) -> &'static str,
+) -> Option<(usize, V)> {
+    let n: usize = words.next()?.parse().ok()?;
+    let word = words.next()?;
+    if words.next().is_some() || n == 0 {
+        return None;
+    }
+    let v = all.iter().copied().find(|v| word_of(*v) == word)?;
+    Some((n - 1, v))
+}
+
 impl FileKey {
     /// The block's keyword.
     pub fn keyword(self) -> &'static str {
@@ -288,22 +304,12 @@ impl FileKey {
         let mut words = lower.split_whitespace();
         let first = words.next()?;
         if first == "newachse" {
-            let n: usize = words.next()?.parse().ok()?;
-            let word = words.next()?;
-            if words.next().is_some() || n == 0 {
-                return None;
-            }
-            let v = AxleValue::ALL.into_iter().find(|v| v.word() == word)?;
-            return Some(FileKey::Axle(n - 1, v));
+            let (n, v) = numbered(words, &AxleValue::ALL, AxleValue::word)?;
+            return Some(FileKey::Axle(n, v));
         }
         if let Some(list) = CameraList::ALL.into_iter().find(|l| l.word() == first) {
-            let n: usize = words.next()?.parse().ok()?;
-            let word = words.next()?;
-            if words.next().is_some() || n == 0 {
-                return None;
-            }
-            let v = CameraValue::ALL.into_iter().find(|v| v.word() == word)?;
-            return Some(FileKey::Camera(list, n - 1, v));
+            let (n, v) = numbered(words, &CameraValue::ALL, CameraValue::word)?;
+            return Some(FileKey::Camera(list, n, v));
         }
         if words.next().is_some() {
             return None;
@@ -354,26 +360,46 @@ impl FileKey {
     /// the keyboard (a number far too small or far too large) is not put in the running
     /// vehicle nor written into its file. A size, a mass or a radius is above zero.
     pub fn bounds(self, part: usize) -> (f32, f32) {
+        // Each range is an envelope around every vehicle there is, not a rule of the game:
+        // its ends lie one to three orders of magnitude past the values vehicles have, so
+        // they only stop a number typed wrong (a digit too many, a comma for a point).
         match self {
-            // (tonnes)
+            // (t) a car is about 1 t, a bus 10 to 20, a long tram or a train some 100: 1000 t
+            // is a train no file describes; 10 kg, a part lighter than any vehicle
             FileKey::Mass => (0.01, 1000.0),
+            // (as the file gives it, the mass's unit times m²) a bus's three are in the tens
+            // to hundreds; a million is far past a train's
             FileKey::MomentOfInertia => (0.001, 1.0e6),
+            // (m) sizes: 1 cm to 200 m, longer than any train set; then the box's place
             FileKey::BoundingBox if part < 3 => (0.01, 200.0),
             FileKey::BoundingBox => (-200.0, 200.0),
+            // (m) points on or near the vehicle: half of 200 m either way
             FileKey::Cog | FileKey::CogHeight | FileKey::RotPntLong => (-100.0, 100.0),
+            // (N, a force its wheels share) a million newtons is more than holds a train
             FileKey::RollingResistance => (0.0, 1.0e6),
+            // (1/m) a full lock's curvature: a bus turns on about 10 m (0.1), a tight car on
+            // 5 m; 10 is a turn on 10 cm
             FileKey::InvMinTurnRadius => (0.0, 10.0),
             FileKey::Axle(_, v) => match v {
+                // (m) an axle's place along the vehicle, as the points above
                 AxleValue::Long => (-100.0, 100.0),
+                // (m) track widths: 2 to 3 m for road and rail; 20 m is none
                 AxleValue::MaxWidth => (0.1, 20.0),
                 AxleValue::MinWidth => (0.0, 20.0),
+                // (m) a wheel: a tram's small wheels are about 0.6 m, a bus's 1 m; 5 cm to 10 m
                 AxleValue::WheelDiameter => (0.05, 10.0),
+                // (N/m, N s/m, N) a bus's spring is some 10⁵ to 10⁶ N/m, its damper and strut
+                // load of the same order or below: 10⁹ is a thousand times past them
                 AxleValue::Spring | AxleValue::MaxForce | AxleValue::Damper => (0.0, 1.0e9),
             },
             // (a field of view a picture is drawn with: the game draws one of 1° or less
             // with its own 50° instead; angles in degrees, a few turns)
             FileKey::Camera(_, _, CameraValue::Fov) => (1.1, 179.9),
+            // (degrees) a heading or a pitch is read whatever its turns; three turns either way
+            // hold any file's way of writing one (-180..180, 0..360, a turn added) and stop
+            // a slip of the keyboard
             FileKey::Camera(_, _, CameraValue::Yaw | CameraValue::Pitch) => (-1080.0, 1080.0),
+            // (m) a camera's place and distance, on or near the vehicle as the points above
             FileKey::Camera(..) => (-100.0, 100.0),
         }
     }

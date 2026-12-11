@@ -212,13 +212,13 @@ diameter, spring, maximum force and damper.
   would give the body another number of wheels is refused.
 - **Each file keeps its own.** A vehicle left with changes (the player took another one)
   keeps them, and its Revert and Save, for when the player comes back to it.
-- **At most 512 changes of a vehicle type in a run** (the descriptions it had stay in
-  memory until the run ends, so that nothing still reading one is cut off). Past that the
-  change is refused; load the vehicle again to go on.
+- **Every change is kept until the run ends**: the descriptions a vehicle type had stay in
+  memory (one each), so that nothing still reading one is cut off.
 - **Revert** puts every changed value back to what the vehicle was loaded with (or last
   saved), at the start of the next frame (`{"revert":"file_values"}` in the record). The
   line of a changed value says what it was.
-- **Save to file** writes the changed numbers into the vehicle's file. Only the number on
+- **Save to file** writes the changed numbers into the vehicle's file, which the panel names
+  beside the button before it is clicked (from the game's `Vehicles` folder on). Only the number on
   each changed line is replaced; every other byte of the file stays as it was (comments,
   spacing, line ends, the text encoding). Before the file is written:
   - the file on the disk must still read as the vehicle was loaded from it; a file changed
