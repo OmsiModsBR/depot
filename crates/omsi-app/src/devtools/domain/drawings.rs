@@ -5,9 +5,12 @@
 //! simulation: the game hands over copies.
 
 use glam::{DVec2, DVec3, Mat4, Vec2, Vec3, Vec4};
+use omsi_sim::traffic::LaneKind;
 
-/// A drawing the 3D page switches on or off.
+/// A drawing the 3D page switches on or off. Its variants are in the order of
+/// [`Drawing::ALL`], so that its number is its place there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
 pub enum Drawing {
     /// The load on each tyre of the chosen vehicle, as an arrow up from where it stands.
     Forces,
@@ -33,7 +36,7 @@ impl Drawing {
 
     /// Its place in [`Drawing::ALL`].
     pub fn index(self) -> usize {
-        Drawing::ALL.iter().position(|d| *d == self).unwrap_or(0)
+        self as usize
     }
 
     /// The switch's text.
@@ -212,8 +215,14 @@ impl Sketch {
 
     /// The lines between the points `pts` in turn.
     pub fn polyline(&mut self, pts: &[DVec3], ink: Ink, width: f32) {
+        self.polyline_raised(pts, DVec3::ZERO, ink, width);
+    }
+
+    /// The lines between the points `pts` in turn, each point moved by `by` (no copy of
+    /// the points is made).
+    pub fn polyline_raised(&mut self, pts: &[DVec3], by: DVec3, ink: Ink, width: f32) {
         for w in pts.windows(2) {
-            self.line(w[0], w[1], ink, width);
+            self.line(w[0] + by, w[1] + by, ink, width);
         }
     }
 
@@ -271,8 +280,9 @@ impl Sketch {
     /// The sketch on the picture of a camera whose view and projection are `view_proj`,
     /// relative to the sketch's origin (`Camera::view_proj(aspect, origin)`): in normalized
     /// device coordinates (x right, y up, -1..1 across the picture). What lies behind the
-    /// camera is cut off; what lies wholly beside the picture is left out.
-    pub fn project(&self, view_proj: Mat4) -> Picture {
+    /// camera is cut off; what lies wholly beside the picture is left out. The sketch is
+    /// used up: its texts move into the picture (a sketch is made anew each frame).
+    pub fn project(self, view_proj: Mat4) -> Picture {
         let clip = |p: Vec3| view_proj * p.extend(1.0);
         let mut lines = Vec::with_capacity(self.lines.len());
         for l in &self.lines {
@@ -306,11 +316,11 @@ impl Sketch {
                 .collect(),
             labels: self
                 .labels
-                .iter()
+                .into_iter()
                 .filter_map(|l| {
                     point(l.at).map(|at| Label2 {
                         at,
-                        text: l.text.clone(),
+                        text: l.text,
                         ink: l.ink,
                     })
                 })
@@ -506,18 +516,9 @@ pub fn sketch_masses(sketch: &mut Sketch, bodies: &[BodyMass]) {
     }
 }
 
-/// A mass as the drawing writes it: tonnes, one decimal.
+/// A mass as the drawing writes it: in kilograms, as the Physics page does.
 pub fn mass_text(kg: f32) -> String {
-    format!("{:.1} t", kg / 1000.0)
-}
-
-/// What a lane is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way {
-    Street,
-    Pavement,
-    Rail,
-    Flight,
+    format!("{:.0} kg", kg)
 }
 
 /// A lane of the traffic's network as the Lanes drawing shows it, copied from the network.
@@ -525,7 +526,8 @@ pub enum Way {
 pub struct LaneShape {
     /// Its points, the way it runs, world.
     pub points: Vec<DVec3>,
-    pub way: Way,
+    /// What it is for (its colour).
+    pub kind: LaneKind,
     /// The chosen vehicle is on it.
     pub chosen: bool,
 }
@@ -546,11 +548,11 @@ pub fn sketch_lanes(sketch: &mut Sketch, lanes: &[LaneShape], middles: &[Vec<DVe
             (Ink::ChosenLane, 3.0)
         } else {
             (
-                match l.way {
-                    Way::Street => Ink::Street,
-                    Way::Pavement => Ink::Pavement,
-                    Way::Rail => Ink::Rail,
-                    Way::Flight => Ink::Flight,
+                match l.kind {
+                    LaneKind::Street => Ink::Street,
+                    LaneKind::Sidewalk => Ink::Pavement,
+                    LaneKind::Rail => Ink::Rail,
+                    LaneKind::Air => Ink::Flight,
                 },
                 1.5,
             )
@@ -659,11 +661,10 @@ pub fn sketch_paths(sketch: &mut Sketch, paths: &[AiPath]) {
         } else {
             (Ink::Path, 2.0)
         };
-        let way: Vec<DVec3> = p.way.iter().map(|q| *q + up).collect();
-        sketch.polyline(&way, ink, width);
-        if let Some((at, dir)) = p.wait_m.and_then(|m| along(&way, m)) {
+        sketch.polyline_raised(&p.way, up, ink, width);
+        if let Some((at, dir)) = p.wait_m.and_then(|m| along(&p.way, m)) {
             let side = DVec3::new(dir.y, -dir.x, 0.0).normalize_or_zero() * 1.4;
-            sketch.line(at - side, at + side, Ink::Wait, 4.0);
+            sketch.line(at + up - side, at + up + side, Ink::Wait, 4.0);
         }
         if let Some(lead) = p.lead {
             sketch.line(p.at + DVec3::Z, lead + DVec3::Z, Ink::Lead, 1.5);

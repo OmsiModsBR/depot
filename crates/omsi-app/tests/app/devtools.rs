@@ -2263,7 +2263,8 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.apply(DevEvent::Draw(
         openomsi_game::testing::devtools::Drawing::Lanes,
     ));
-    use openomsi_game::testing::devtools::{LaneShape, Way};
+    use omsi_sim::traffic::LaneKind;
+    use openomsi_game::testing::devtools::LaneShape;
     let road = |offset: f64| -> Vec<glam::DVec3> {
         (0..=40)
             .map(|k| {
@@ -2282,22 +2283,22 @@ fn the_tools_draw_over_the_game_s_picture() {
     let lanes = vec![
         LaneShape {
             points: road(1.75),
-            way: Way::Street,
+            kind: LaneKind::Street,
             chosen: true,
         },
         LaneShape {
             points: road(-1.75).into_iter().rev().collect(),
-            way: Way::Street,
+            kind: LaneKind::Street,
             chosen: false,
         },
         LaneShape {
             points: road(5.0),
-            way: Way::Pavement,
+            kind: LaneKind::Sidewalk,
             chosen: false,
         },
         LaneShape {
             points: road(-5.0).into_iter().rev().collect(),
-            way: Way::Pavement,
+            kind: LaneKind::Sidewalk,
             chosen: false,
         },
     ];
@@ -2419,7 +2420,8 @@ mod drawings {
 
     fn picture_of(sketch: &Sketch) -> openomsi_game::testing::devtools::Picture {
         let cam = camera();
-        sketch.project(cam.view_proj(SIZE.x / SIZE.y, sketch.origin))
+        let view_proj = cam.view_proj(SIZE.x / SIZE.y, sketch.origin);
+        sketch.clone().project(view_proj)
     }
 
     /// The 3D page's switches: a drawing goes on and off with a click while the panel is
@@ -2468,9 +2470,18 @@ mod drawings {
         let mut s = Sketch::new(camera().position);
         sketch_wheels(&mut s, &[wheel(40_000.0, true, false, false)]);
         let mut frame = t.frame(0.0);
-        frame.world = Some(s.project(camera().view_proj(SIZE.x / SIZE.y, s.origin)));
+        let view_proj = camera().view_proj(SIZE.x / SIZE.y, s.origin);
+        frame.world = Some(s.project(view_proj));
         assert!(!frame.world.as_ref().unwrap().lines.is_empty());
         assert!(draw(frame) > page);
+    }
+
+    /// A drawing's number is its place in the list of drawings.
+    #[test]
+    fn a_drawing_s_number_is_its_place() {
+        for (i, d) in Drawing::ALL.into_iter().enumerate() {
+            assert_eq!(d.index(), i, "{d:?}");
+        }
     }
 
     /// A segment wholly behind the camera is left out, one that crosses the camera's plane
@@ -2705,7 +2716,7 @@ mod drawings {
     /// empty body's centre only when the load moved it.
     #[test]
     fn the_centre_of_gravity_is_drawn_with_its_mass() {
-        assert_eq!(mass_text(12_345.0), "12.3 t");
+        assert_eq!(mass_text(12_345.4), "12345 kg");
         let body = BodyMass {
             cog: DVec3::new(0.0, 10.0, 1.2),
             empty: DVec3::new(0.0, 10.0, 1.2),
@@ -2716,7 +2727,7 @@ mod drawings {
         let mut s = Sketch::new(DVec3::ZERO);
         sketch_masses(&mut s, &[body]);
         assert_eq!((s.lines.len(), s.marks.len(), s.labels.len()), (4, 2, 1));
-        assert_eq!(s.labels[0].text, "12.0 t");
+        assert_eq!(s.labels[0].text, "12000 kg");
         assert!(s.lines.iter().all(|l| l.ink == Ink::Mass));
         let mut s = Sketch::new(DVec3::ZERO);
         sketch_masses(
@@ -2734,8 +2745,9 @@ mod drawings {
 
 mod lane_drawings {
     use glam::{DVec2, DVec3};
+    use omsi_sim::traffic::LaneKind;
     use openomsi_game::testing::devtools::{
-        near_stretch, sketch_lanes, spline_middle, Ink, LaneShape, Sketch, Way, ARROW_EVERY_M,
+        near_stretch, sketch_lanes, spline_middle, Ink, LaneShape, Sketch, ARROW_EVERY_M,
     };
 
     /// A lane's middle line of its spline: back across by its offset, to the left of the
@@ -2770,10 +2782,14 @@ mod lane_drawings {
         let pts: Vec<DVec3> = (0..100)
             .map(|i| DVec3::new(0.0, i as f64 * 10.0, 0.0))
             .collect();
-        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 500.0), 25.0), 47..54);
-        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 0.0), 15.0), 0..3);
-        assert_eq!(near_stretch(&pts, DVec2::new(500.0, 0.0), 15.0), 0..0);
-        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 990.0), 5.0), 98..100);
+        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 500.0), 25.0).0, 47..54);
+        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 0.0), 15.0).0, 0..3);
+        assert_eq!(near_stretch(&pts, DVec2::new(500.0, 0.0), 15.0).0, 0..0);
+        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 990.0), 5.0).0, 98..100);
+        // (with how near the nearest point comes)
+        assert_eq!(near_stretch(&pts, DVec2::new(3.0, 504.0), 25.0).1, 5.0);
+        assert_eq!(near_stretch(&pts, DVec2::new(500.0, 0.0), 15.0).1, 500.0);
+        assert_eq!(near_stretch(&[], DVec2::ZERO, 15.0), (0..0, f64::INFINITY));
     }
 
     /// A lane is a line with an arrow head every ten metres the way it runs, in its way's
@@ -2783,7 +2799,7 @@ mod lane_drawings {
     fn a_lane_is_drawn_with_arrows_the_way_it_runs() {
         let lane = LaneShape {
             points: vec![DVec3::ZERO, DVec3::new(0.0, 25.0, 0.0)],
-            way: Way::Pavement,
+            kind: LaneKind::Sidewalk,
             chosen: false,
         };
         let middle = vec![DVec3::new(-2.0, 0.0, 0.0), DVec3::new(-2.0, 25.0, 0.0)];

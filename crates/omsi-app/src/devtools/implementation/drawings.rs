@@ -4,7 +4,7 @@
 
 use super::super::domain::drawings::{
     sketch_lanes, sketch_masses, sketch_paths, sketch_shapes, sketch_wheels, spline_middle, AiPath,
-    BodyMass, Drawing, Drawings, LaneShape, Picture, Shape, ShapeKind, Sketch, Way, WheelForce,
+    BodyMass, Drawing, Drawings, LaneShape, Picture, Shape, ShapeKind, Sketch, WheelForce,
     PATH_AHEAD_M,
 };
 use super::super::domain::inspect::Target;
@@ -82,11 +82,8 @@ pub fn way_along(
     let mut left = ahead;
     // (the start: the point `s` along the first lane)
     let s = s.max(0.0);
-    let k = first
-        .dist
-        .iter()
-        .position(|d| *d > s)
-        .unwrap_or(first.dist.len());
+    // (`dist` grows along the lane: the first point past `s`, by halves)
+    let k = first.dist.partition_point(|d| *d <= s);
     match k {
         0 => out.extend(first.points.first().copied()),
         k if k >= first.points.len() => out.extend(first.points.last().copied()),
@@ -121,16 +118,23 @@ pub fn way_along(
 
 /// The stretch of `points` that comes within `reach` of `c` in plan, by their places: from
 /// the point before the first one within reach to the point after the last one (empty
-/// when no point is).
-pub fn near_stretch(points: &[DVec3], c: glam::DVec2, reach: f64) -> std::ops::Range<usize> {
-    let within = |p: &DVec3| (p.truncate() - c).length() <= reach;
-    match (
-        points.iter().position(within),
-        points.iter().rposition(within),
-    ) {
-        (Some(first), Some(last)) => first.saturating_sub(1)..(last + 2).min(points.len()),
-        _ => 0..0,
+/// when no point is); and how near its nearest point comes (infinite without points). One
+/// walk along the points gives both.
+pub fn near_stretch(points: &[DVec3], c: glam::DVec2, reach: f64) -> (std::ops::Range<usize>, f64) {
+    let mut nearest = f64::INFINITY;
+    let mut within: Option<(usize, usize)> = None;
+    for (i, p) in points.iter().enumerate() {
+        let d = (p.truncate() - c).length();
+        nearest = nearest.min(d);
+        if d <= reach {
+            within = Some((within.map_or(i, |(first, _)| first), i));
+        }
     }
+    let stretch = match within {
+        Some((first, last)) => first.saturating_sub(1)..(last + 2).min(points.len()),
+        None => 0..0,
+    };
+    (stretch, nearest)
 }
 
 /// A point of a body's frame (x right, y forward, z up, from its model origin) in the
@@ -296,31 +300,25 @@ impl App {
                 .map(|car| car.state.lane),
             Target::Scenery(_) => None,
             _ => self.dev_vehicle(target).and_then(|v| {
-                net.nearest_lane(v.position, omsi_sim::traffic::LaneKind::Street)
+                net.nearest_lane_near(v.position, omsi_sim::traffic::LaneKind::Street)
                     .filter(|(_, _, d)| *d <= ON_LANE_M)
                     .map(|(lane, _, _)| lane)
             }),
         };
-        let mut near: Vec<(f64, usize)> = net
+        let mut near: Vec<(f64, usize, std::ops::Range<usize>)> = net
             .lanes_near(c, LANES_REACH_M)
             .into_iter()
             .filter_map(|i| {
-                let l = net.lanes.get(i)?;
-                let d = l
-                    .points
-                    .iter()
-                    .map(|p| (p.truncate() - c).length())
-                    .fold(f64::INFINITY, f64::min);
-                (d <= LANES_REACH_M).then_some((d, i))
+                let (stretch, d) = near_stretch(&net.lanes.get(i)?.points, c, LANES_REACH_M);
+                (d <= LANES_REACH_M).then_some((d, i, stretch))
             })
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut lanes = Vec::with_capacity(near.len());
         let mut middles = Vec::new();
         let mut splines = std::collections::HashSet::new();
-        for (_, i) in near {
+        for (_, i, stretch) in near {
             let l = &net.lanes[i];
-            let stretch = near_stretch(&l.points, c, LANES_REACH_M);
             let points = &l.points[stretch.clone()];
             // (a spline's lanes all lie along it: its middle line once, from the first)
             if let Some(key) = l.key.filter(|_| l.source == 1) {
@@ -332,12 +330,7 @@ impl App {
             }
             lanes.push(LaneShape {
                 points: points.to_vec(),
-                way: match l.kind {
-                    omsi_sim::traffic::LaneKind::Street => Way::Street,
-                    omsi_sim::traffic::LaneKind::Sidewalk => Way::Pavement,
-                    omsi_sim::traffic::LaneKind::Rail => Way::Rail,
-                    omsi_sim::traffic::LaneKind::Air => Way::Flight,
-                },
+                kind: l.kind,
                 chosen: chosen == Some(i),
             });
         }
