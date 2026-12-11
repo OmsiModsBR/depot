@@ -6,6 +6,7 @@ use omsi_devtools_proto::{
     Command, Event, EventKind, Hello, Snapshot, ToLauncher, PROTOCOL_VERSION,
 };
 use std::path::Path;
+use std::sync::Arc;
 
 impl Recording {
     /// Start a record in the folder `dir` (the one `game.log` is in), of the game build
@@ -54,16 +55,16 @@ impl Recording {
         label: &str,
         frame: u64,
         sim_s: f64,
-        ran: &[(String, Vec<String>)],
+        ran: &[(String, Vec<Arc<str>>)],
     ) -> std::io::Result<()> {
         if ran.is_empty() {
             return Ok(());
         }
         self.name(target, label, frame)?;
-        let event = |kind, name: &String| Event {
+        let event = |kind, name: &str| Event {
             frame,
             kind,
-            name: name.clone(),
+            name: name.to_string(),
         };
         self.record.message(&ToLauncher::Snapshot(Snapshot {
             frame,

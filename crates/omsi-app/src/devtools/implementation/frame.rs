@@ -9,6 +9,7 @@ use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, Ke
 use super::super::interface::output::{records_dir, scale_for, App, Area, WinInput, BUILD};
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
+use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
 /// How often the list of objects is made again while the panel shows it, in seconds.
@@ -198,7 +199,7 @@ impl App {
         let frame_macros = self.dev_take_frame_macros(traced);
         let title = tools.title();
         if let Some(recording) = tools.recording.as_mut() {
-            let ran: Vec<(String, Vec<String>)> = asked
+            let ran: Vec<(String, Vec<Arc<str>>)> = asked
                 .iter()
                 .filter(|a| a.ran)
                 .map(|a| {
