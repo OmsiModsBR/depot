@@ -105,6 +105,9 @@ fn cards<'a>(opts: &[&'a Opt], sec: usize, mixed: bool, omsi2: bool) -> Vec<Card
             PRESETS => &["oop", "profiles", "files"],
             INTERFACE => &["preview"],
             MODULES if omsi2 => &["omsi-prefetch", "openhud"],
+            // (the real world is the Depot's own: OMSI 2 mode has none; its place window is
+            // drawn only on a computer's layout)
+            SIMULATION if !omsi2 && !crate::state::mobile() => &["real-world"],
             _ => &[],
         };
         // (the Depot's own radio stations, plug-ins and profiles are not OMSI 2's)
@@ -329,6 +332,14 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
     if start_changed {
         apply_start(&mut f.state.choice, &start);
         f.state.touched();
+    }
+    if std::mem::take(&mut out.choose_place) {
+        view.place.open_with(
+            "Choose the default place",
+            "",
+            vec![super::super::domain::place::PlaceSource::Search, super::super::domain::place::PlaceSource::Coordinates],
+            None,
+        );
     }
     if let Some(id) = out.modules.look {
         f.state.module_look(id);
@@ -894,6 +905,7 @@ fn own_card(
         "oop" => option_presets_card(ui, r, st, root),
         "preview" => preview_card(ui, r),
         "profiles" => profiles_card(ui, r, st),
+        "real-world" => super::real_world::real_world_card(ui, r, host, &mut out.choose_place),
         _ => files_card(ui, r, out, host),
     }
 }
@@ -1240,6 +1252,19 @@ fn files_card(ui: &mut Ui, r: Rect, out: &mut Outside, host: &dyn Host) -> f32 {
         host.open_url(host.releases_url());
     }
     y + 34.0 + 14.0 - r.y
+}
+
+/// The window that chooses the real world's default place, over the page; the place chosen
+/// is saved at once.
+pub fn settings_place_dialog(f: &mut Frame, view: &mut SettingsView) {
+    if f.ui.input.keys.contains(&omsi_ui::widgets::Key::Escape) {
+        view.place.open = false;
+        return;
+    }
+    super::place::place_dialog(f.ui, &mut view.place);
+    if let Some((p, _)) = view.place.answer.take() {
+        super::real_world::set_default_place(p);
+    }
 }
 
 /// The dialog that asks before every setting goes back to how it came.

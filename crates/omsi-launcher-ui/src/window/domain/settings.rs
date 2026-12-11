@@ -118,6 +118,8 @@ pub struct SettingsView {
     /// OMSI 2 mode's own settings (`~/.depot/omsi2/settings.json`), read when the page is
     /// first drawn in that mode.
     pub omsi2_saved: Option<serde_json::Map<String, Value>>,
+    /// The window that chooses the real world's default place (Simulation).
+    pub place: super::place::PlaceView,
 }
 
 /// How an option is changed.
@@ -2544,4 +2546,6 @@ pub struct Outside {
     pub game_runs: bool,
     /// A module's install or removal (Modules, OMSI 2 mode).
     pub modules: Asks,
+    /// The real world's card asks for the window that chooses the default place.
+    pub choose_place: bool,
 }
