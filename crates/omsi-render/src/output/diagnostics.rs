@@ -81,8 +81,10 @@ impl GpuTimers {
 }
 
 impl GpuTimers {
-    pub fn new(device: &wgpu::Device) -> Option<GpuTimers> {
-        if !(crate::gpu::debug().gpu_timers || crate::gpu::pass_timers_allowed())
+    /// Timers on `device` when its passes are to be timed: OMSI_GPU_TIMERS, or the game's
+    /// `RenderOptions::pass_timers` (`allowed`).
+    pub fn new(device: &wgpu::Device, allowed: bool) -> Option<GpuTimers> {
+        if !(crate::gpu::debug().gpu_timers || allowed)
             || !device.features().contains(wgpu::Features::TIMESTAMP_QUERY)
         {
             return None;
@@ -162,6 +164,19 @@ impl Diagnostics {
 }
 
 /// What the renderer measures and logs about itself.
+/// What the GPU took for one pass so far (`Renderer::gpu_pass_totals`): the sums only grow,
+/// so what a span of time took is the difference of two of them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PassTotal {
+    /// The pass; the mirrors' passes are named "mirrors: ...", the whole frame
+    /// "(all passes)".
+    pub name: String,
+    /// Seconds in all, over the frames timed.
+    pub secs: f64,
+    /// How many frames timed it.
+    pub frames: u32,
+}
+
 pub struct Diagnostics {
     /// OMSI_DEBUG_EXPOSURE: the adapted metering read back now and then, and logged.
     pub exposure_log: Option<ExposureLog>,
@@ -173,9 +188,13 @@ pub struct Diagnostics {
 }
 
 impl Diagnostics {
-    /// The GPU timers and the exposure log, when asked for.
-    pub fn new(device: &wgpu::Device) -> Self {
-        let gpu_timers = [GpuTimers::new(device), GpuTimers::new(device)];
+    /// The GPU timers and the exposure log, when asked for (`pass_timers`: the game may ask
+    /// for its passes to be timed, `RenderOptions::pass_timers`).
+    pub fn new(device: &wgpu::Device, pass_timers: bool) -> Self {
+        let gpu_timers = [
+            GpuTimers::new(device, pass_timers),
+            GpuTimers::new(device, pass_timers),
+        ];
         Self {
             exposure_log: ExposureLog::new(device),
             gpu_timers,

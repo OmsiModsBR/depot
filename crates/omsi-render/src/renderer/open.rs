@@ -211,7 +211,7 @@ impl Renderer {
         // (OMSI_GPU_TIMERS, or the game's developer mode; not on the noop device the
         // DirectX 9 renderer keeps its books on: it draws nothing to time)
         if crate::gpu::debug().gpu_timers
-            || (crate::gpu::pass_timers_allowed() && info.backend != wgpu::Backend::Noop)
+            || (options.pass_timers && info.backend != wgpu::Backend::Noop)
         {
             required_features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
         }

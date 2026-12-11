@@ -6,7 +6,7 @@ use crate::gpu::{
     wait_with, FaultHook, GpuWaitError,
 };
 use crate::lighting::Lighting;
-use crate::output::Output;
+use crate::output::{Output, PassTotal};
 use crate::renderer::{scene_scale_for, OverlayHook, RenderOptions, Renderer};
 use crate::scene::{Camera, Scene, TextureId, TripleScreen};
 use glam::Mat4;
@@ -429,8 +429,8 @@ impl Renderer {
     }
 
     /// Whether the GPU can time the passes of this renderer: the device has timestamp
-    /// queries and timing was asked for (OMSI_GPU_TIMERS, or `allow_pass_timers` before
-    /// the renderer opened).
+    /// queries and timing was asked for (OMSI_GPU_TIMERS, or `RenderOptions::pass_timers`
+    /// when the renderer opened).
     pub fn can_time_passes(&self) -> bool {
         self.diagnostics.gpu_timers.iter().any(Option::is_some)
     }
@@ -444,10 +444,10 @@ impl Renderer {
         }
     }
 
-    /// The GPU time of each pass so far: (pass, seconds in all, frames measured), the
-    /// mirrors' passes named "mirrors: ...". The sums only grow: what a span of time took is
-    /// the difference of two of them. None when the passes cannot be timed.
-    pub fn gpu_pass_totals(&self) -> Option<Vec<(String, f64, u32)>> {
+    /// The GPU time of each pass so far, the mirrors' passes named "mirrors: ...". The sums
+    /// only grow: what a span of time took is the difference of two of them. None when the
+    /// passes cannot be timed.
+    pub fn gpu_pass_totals(&self) -> Option<Vec<PassTotal>> {
         if !self.can_time_passes() {
             return None;
         }
@@ -460,7 +460,11 @@ impl Renderer {
                 } else {
                     label.to_string()
                 };
-                out.push((name, v.0, v.1));
+                out.push(PassTotal {
+                    name,
+                    secs: v.0,
+                    frames: v.1,
+                });
             }
         }
         Some(out)
@@ -472,7 +476,7 @@ impl Renderer {
         self.gpu_pass_totals()
             .unwrap_or_default()
             .into_iter()
-            .map(|(name, secs, frames)| (name, secs / frames.max(1) as f64 * 1000.0, frames))
+            .map(|p| (p.name, p.secs / p.frames.max(1) as f64 * 1000.0, p.frames))
             .collect()
     }
 }

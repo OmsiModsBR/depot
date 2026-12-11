@@ -191,13 +191,15 @@ impl App {
         // the backend is chosen here, once: under `Backend::D3d9` the renderer keeps the
         // books on wgpu's noop device and the output's device draws the window
         let backend = Backend::wanted();
+        // (developer mode's Perf page may ask for the passes' GPU times: the device is
+        // opened able to time them, and times none until the page is shown)
+        let options = omsi_render::RenderOptions {
+            pass_timers: self.devtools.is_some(),
+            ..self.settings.render_options()
+        };
         let opened = match backend {
-            Backend::D3d9 => {
-                crate::core::startup::books_renderer(&self.instance, self.settings.render_options())
-            }
-            Backend::Wgpu => {
-                window_renderer(&mut self.instance, &window, self.settings.render_options())
-            }
+            Backend::D3d9 => crate::core::startup::books_renderer(&self.instance, options),
+            Backend::Wgpu => window_renderer(&mut self.instance, &window, options),
         };
         let mut renderer = match opened {
             Ok(r) => r,

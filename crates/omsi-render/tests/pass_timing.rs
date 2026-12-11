@@ -1,5 +1,5 @@
 //! Timing the passes on the game's request (developer mode's Perf page): a renderer opened
-//! after `allow_pass_timers` times no pass until `set_pass_timing(true)`, times them while
+//! with `RenderOptions::pass_timers` times no pass until `set_pass_timing(true)`, times them while
 //! it is on, and stops when it is switched off again.
 //!
 //! Needs a graphics adapter that has timestamp queries (a software one may have them):
@@ -16,14 +16,13 @@ fn timed(r: &Renderer) -> u32 {
     r.gpu_pass_totals()
         .unwrap_or_default()
         .iter()
-        .map(|p| p.2)
+        .map(|p| p.frames)
         .sum()
 }
 
 #[test]
 #[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
 fn the_passes_are_timed_only_while_the_game_asks() {
-    omsi_render::allow_pass_timers();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let Ok(mut r) = pollster::block_on(Renderer::new_with(
         &instance,
@@ -35,6 +34,7 @@ fn the_passes_are_timed_only_while_the_game_asks() {
             shadow_size: 1024,
             fxaa: false,
             render_scale: 1.0,
+            pass_timers: true,
             ..Default::default()
         },
     )) else {

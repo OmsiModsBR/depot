@@ -3,6 +3,7 @@
 
 use clap::{CommandFactory, Parser};
 use glam::Vec2;
+use omsi_render::PassTotal;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
@@ -1133,15 +1134,24 @@ fn the_perf_meter_gives_each_stage_s_time_per_frame() {
 /// starts and says why there are none.
 #[test]
 fn the_perf_meter_gives_the_gpu_s_time_per_pass() {
+    let total = |name: &str, secs: f64, frames: u32| PassTotal {
+        name: name.to_string(),
+        secs,
+        frames,
+    };
     let sums = |all: f64, main: f64, n: u32| {
         vec![
-            ("(all passes)".to_string(), all, n),
-            ("main".to_string(), main, n),
-            ("shadow".to_string(), 0.5, 3),
+            total("(all passes)", all, n),
+            total("main", main, n),
+            total("shadow", 0.5, 3),
         ]
     };
+    let by_name = |v: Vec<PassTotal>| -> std::collections::BTreeMap<String, PassTotal> {
+        v.into_iter().map(|p| (p.name.clone(), p)).collect()
+    };
     // 10 frames timed: 80 ms in all, 50 of them the main pass; the shadow pass not again
-    let GpuTimes::Passes { frames, passes } = gpu_times(&sums(1.0, 0.6, 20), &sums(1.08, 0.65, 30))
+    let GpuTimes::Passes { frames, passes } =
+        gpu_times(&by_name(sums(1.0, 0.6, 20)), &sums(1.08, 0.65, 30))
     else {
         panic!("no passes");
     };

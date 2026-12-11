@@ -199,7 +199,7 @@ impl Renderer {
             &samplers.lin_sampler,
             hdr_format,
         );
-        let diagnostics = Diagnostics::new(&device);
+        let diagnostics = Diagnostics::new(&device, options.pass_timers);
         // GLES cannot reliably read the depth buffer (the same limitation as SSAO).
         let puddles = (!gl).then(|| {
             puddles::Pipelines::new(

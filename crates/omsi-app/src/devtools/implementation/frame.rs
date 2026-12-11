@@ -8,7 +8,7 @@ use super::super::domain::record::Recording;
 use super::super::domain::text::RecordNote;
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
-    allow_pass_timers, records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
+    records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
 };
 use super::draw::Layout;
 use glam::Vec2;
@@ -26,9 +26,6 @@ impl DevTools {
         let availability = Availability::of(dev);
         if availability == Availability::On {
             log::info!("developer mode: on for this run");
-            // (the Perf page's GPU times: the device is opened able to time its passes,
-            // and times none until the page is shown)
-            allow_pass_timers();
         }
         DevTools::for_run(availability)
     }
