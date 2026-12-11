@@ -51,6 +51,7 @@ fn a_trace_notes_the_macros_and_changes_nothing() {
     assert_eq!(t.len(), 3 * 3 + 1);
     // (the trigger's own macros are those since the mark; the trace keeps those before)
     let (from_trigger, lost) = t.take_since(mark);
+    let from_trigger: Vec<MacroRun> = from_trigger.collect();
     assert_eq!(
         from_trigger,
         vec![MacroRun {
@@ -60,6 +61,7 @@ fn a_trace_notes_the_macros_and_changes_nothing() {
     );
     assert_eq!(lost, 0);
     let (runs, lost, frames) = t.take();
+    let runs: Vec<MacroRun> = runs.collect();
     assert_eq!((lost, frames), (0, 3));
     assert_eq!(
         &runs[..3],
@@ -103,10 +105,12 @@ fn a_full_trace_counts_what_it_cannot_keep() {
     let mark = vm.traced().unwrap().mark();
     vm.run_trigger(&p, "t", &mut st, &mut NullHost);
     let (since, lost) = vm.traced_mut().unwrap().take_since(mark);
-    assert!(since.is_empty());
+    assert_eq!(since.len(), 0);
+    drop(since);
     assert_eq!(lost, 2);
     let (runs, lost, frames) = vm.traced_mut().unwrap().take();
     assert_eq!(runs.len(), MACRO_TRACE_MOST);
+    drop(runs);
     assert_eq!(lost, 5);
     assert_eq!(frames as usize, MACRO_TRACE_MOST + 5);
 }

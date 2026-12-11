@@ -3,6 +3,7 @@
 
 use clap::{CommandFactory, Parser};
 use glam::Vec2;
+use std::sync::Arc;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
@@ -141,6 +142,10 @@ fn reading<'a>(
 
 fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
+}
+
+fn shared(list: &[&str]) -> Vec<Arc<str>> {
+    list.iter().map(|s| Arc::from(*s)).collect()
 }
 
 #[test]
@@ -760,19 +765,19 @@ fn a_traced_vehicle_notes_the_macros_its_scripts_ran() {
     let macros: Vec<(&str, u8)> = trace[0]
         .macros
         .iter()
-        .map(|m| (m.name.as_str(), m.depth))
+        .map(|m| (&*m.name, m.depth))
         .collect();
     assert_eq!(macros, [("moving", 1), ("always", 2)]);
     assert_eq!(trace[0].macros_more, 0);
     // (the trigger's macros went with it: the frame's are its own)
     let frame = v.take_frame_macros().unwrap();
-    assert_eq!(frame.names, ["always"]);
+    assert_eq!(frame.names, shared(&["always"]));
     assert_eq!(frame.frames, 1);
     // (with speed above 0 now, the frame runs `moving` too, each macro named once)
     v.update_scripts_only(0.0);
     v.update_scripts_only(0.0);
     let frame = v.take_frame_macros().unwrap();
-    assert_eq!(frame.names, ["moving", "always"]);
+    assert_eq!(frame.names, shared(&["moving", "always"]));
     assert_eq!(frame.frames, 2);
     // (nothing ran: an empty list of no frame)
     let frame = v.take_frame_macros().unwrap();
@@ -807,7 +812,7 @@ fn a_full_trace_counts_a_trigger_s_lost_macros_as_its_own() {
     assert_eq!(trace[0].macros_more, 3);
     let frame = v.take_frame_macros().unwrap();
     assert_eq!(frame.lost, 2);
-    assert_eq!(frame.names, ["tick"]);
+    assert_eq!(frame.names, shared(&["tick"]));
 }
 
 /// A vehicle whose macros are traced computes as one whose are not, frame after frame.
@@ -846,11 +851,11 @@ fn the_events_page_shows_the_macros() {
     t.apply(DevEvent::Tab(Tab::Events.index()));
     // (the first take: every macro that runs is new)
     t.events
-        .frame_macros_taken(5, 0.1, strings(&["engine", "doors"]), 1);
+        .frame_macros_taken(5, 0.1, shared(&["engine", "doors"]), 1);
     // (no frame ran: nothing is said, the game stands still)
     t.events.frame_macros_taken(6, 0.1, Vec::new(), 0);
     t.events
-        .frame_macros_taken(7, 0.2, strings(&["engine", "starter"]), 2);
+        .frame_macros_taken(7, 0.2, shared(&["engine", "starter"]), 2);
     t.triggers_taken(
         8,
         0.3,
@@ -881,7 +886,7 @@ fn the_events_page_shows_the_macros() {
     );
     // (emptied for another vehicle: the next take lists every macro again)
     t.events.clear();
-    t.events.frame_macros_taken(9, 0.4, strings(&["engine"]), 1);
+    t.events.frame_macros_taken(9, 0.4, shared(&["engine"]), 1);
     assert_eq!(t.events.len(), 1);
     assert_eq!(
         t.events.newest_first().next().unwrap().kind,
@@ -1345,7 +1350,7 @@ fn a_record_holds_the_triggers_that_ran() {
         100,
         2.0,
         &[
-            ("bus_doorfront0".to_string(), vec!["door_front".to_string()]),
+            ("bus_doorfront0".to_string(), shared(&["door_front"])),
             ("kw_m_enginestart".to_string(), Vec::new()),
         ],
     )
@@ -2474,7 +2479,7 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.events.frame_macros_taken(
         5100,
         85.0,
-        strings(&["engine_frame", "doors_frame", "matrix_refresh"]),
+        shared(&["engine_frame", "doors_frame", "matrix_refresh"]),
         1,
     );
     t.triggers_taken(
@@ -2493,7 +2498,7 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.events.frame_macros_taken(
         5121,
         85.35,
-        strings(&["engine_frame", "doors_frame", "engine_starter"]),
+        shared(&["engine_frame", "doors_frame", "engine_starter"]),
         1,
     );
     t.triggers_taken(5200, 86.66, vec![("cp_wiper_toggle".to_string(), false)]);

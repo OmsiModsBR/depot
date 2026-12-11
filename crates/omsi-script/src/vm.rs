@@ -215,28 +215,24 @@ impl Trace {
         }
     }
 
-    /// The macro runs noted since `mark` (the trace keeps those before), and how many more
-    /// ran since then that could not be kept (the list was full); those are no longer
-    /// counted as lost by the trace itself.
-    pub fn take_since(&mut self, mark: TraceMark) -> (Vec<MacroRun>, u32) {
-        let runs = if mark.len >= self.macros.len() {
-            Vec::new()
-        } else {
-            self.macros.split_off(mark.len)
-        };
+    /// The macro runs noted since `mark` (the trace keeps those before), drained in order,
+    /// and how many more ran since then that could not be kept (the list was full); those
+    /// are no longer counted as lost by the trace itself. The runs leave the trace as the
+    /// iterator is used or dropped; the trace keeps its memory for the next ones.
+    pub fn take_since(&mut self, mark: TraceMark) -> (std::vec::Drain<'_, MacroRun>, u32) {
         let lost = self.macros_lost.saturating_sub(mark.lost);
         self.macros_lost -= lost;
-        (runs, lost)
+        let from = mark.len.min(self.macros.len());
+        (self.macros.drain(from..), lost)
     }
 
-    /// Every macro run kept, how many could not be kept, and how many times the frame's
-    /// blocks ran, since the last take; the trace starts empty again.
-    pub fn take(&mut self) -> (Vec<MacroRun>, u32, u32) {
-        (
-            std::mem::take(&mut self.macros),
-            std::mem::take(&mut self.macros_lost),
-            std::mem::take(&mut self.frames),
-        )
+    /// Every macro run kept (drained in order), how many could not be kept, and how many
+    /// times the frame's blocks ran, since the last take; the trace starts empty again and
+    /// keeps its memory for the next runs.
+    pub fn take(&mut self) -> (std::vec::Drain<'_, MacroRun>, u32, u32) {
+        let lost = std::mem::take(&mut self.macros_lost);
+        let frames = std::mem::take(&mut self.frames);
+        (self.macros.drain(..), lost, frames)
     }
 
     /// The instruction that last stored into the numeric variable `var` while the trace
@@ -459,6 +455,13 @@ impl Vm {
         }
     }
 
+    /// The machine's loop, compiled twice: `TRACE` false is the loop every machine of a
+    /// game without `--dev` runs, with nothing of the trace in it; `true` notes macros for
+    /// the one traced machine. Two copies double this function's machine code (about
+    /// 4.5 KB each in a release build in December 2026), and it stays out of line so that the size is that of the
+    /// two copies alone and shows as two symbols in a profile or a size report
+    /// (`cargo bloat`, `nm`): if the loop grows much, check the size again.
+    #[inline(never)]
     fn run_block_as<const TRACE: bool>(
         &mut self,
         p: &Program,

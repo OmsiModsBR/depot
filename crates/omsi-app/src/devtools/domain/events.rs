@@ -5,6 +5,7 @@
 
 use super::inspect::Target;
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 /// The most events the page keeps; older ones leave as newer ones come.
 pub const EVENTS_KEPT: usize = 200;
@@ -17,8 +18,8 @@ pub struct Asked {
     /// The vehicle's scripts have a block for it, and it ran.
     pub ran: bool,
     /// The macros its block ran, in order, each with how deep it was called (1: by the
-    /// trigger's block itself).
-    pub macros: Vec<(String, u8)>,
+    /// trigger's block itself). The names are the program's own, shared.
+    pub macros: Vec<(Arc<str>, u8)>,
     /// How many more macros it ran than the trace kept.
     pub more: u32,
 }
@@ -40,7 +41,7 @@ pub enum EventKind {
     /// ran, with the macros it ran (and how many more than are kept).
     Trigger {
         ran: bool,
-        macros: Vec<(String, u8)>,
+        macros: Vec<(Arc<str>, u8)>,
         more: u32,
     },
     /// The `{frame}` blocks ran the macro in this frame and had not in the frame before
@@ -69,7 +70,7 @@ pub struct EventLog {
     pub seen: u64,
     /// The macros the `{frame}` blocks ran when they were last taken (none: not taken yet
     /// since the log was emptied).
-    frame_macros: Option<Vec<String>>,
+    frame_macros: Option<Vec<Arc<str>>>,
 }
 
 impl EventLog {
@@ -93,17 +94,23 @@ impl EventLog {
     /// times: an event for each macro that runs now and did not (the first time, every
     /// macro that runs), and for each that ran and does not now. With no frame run (the
     /// game stands still) nothing is said: the list is of no frame.
-    pub fn frame_macros_taken(&mut self, frame: u64, time_s: f64, names: Vec<String>, frames: u32) {
+    pub fn frame_macros_taken(
+        &mut self,
+        frame: u64,
+        time_s: f64,
+        names: Vec<Arc<str>>,
+        frames: u32,
+    ) {
         if frames == 0 {
             return;
         }
         let before = self.frame_macros.take().unwrap_or_default();
-        let started: Vec<String> = names
+        let started: Vec<Arc<str>> = names
             .iter()
             .filter(|n| !before.contains(n))
             .cloned()
             .collect();
-        let stopped: Vec<String> = before
+        let stopped: Vec<Arc<str>> = before
             .iter()
             .filter(|n| !names.contains(n))
             .cloned()
@@ -116,7 +123,7 @@ impl EventLog {
             self.push(ScriptEvent {
                 frame,
                 time_s,
-                name,
+                name: name.to_string(),
                 kind: EventKind::FrameMacro { started },
             });
         }
@@ -179,7 +186,7 @@ impl EventRow {
                 }];
                 rows.extend(macros.iter().map(|(name, depth)| EventRow {
                     when: String::new(),
-                    name: name.clone(),
+                    name: name.to_string(),
                     ran: true,
                     line: EventLine::Macro { depth: *depth },
                 }));

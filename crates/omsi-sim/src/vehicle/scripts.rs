@@ -3,6 +3,7 @@
 use super::weather::relative_humidity;
 use super::VehicleInstance;
 use std::path::Path;
+use std::sync::Arc;
 
 /// A trigger asked of a vehicle, as a trace of them keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,8 +21,8 @@ pub struct TriggerAsked {
 /// A macro that a block ran, as a trace keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MacroCalled {
-    /// The macro's name as its block was written (`{macro:name}`).
-    pub name: String,
+    /// The macro's name as its block was written (`{macro:name}`), shared with the program.
+    pub name: Arc<str>,
     /// How deep it was called: 1 by the trigger's (or the frame's) block itself, 2 by a
     /// macro that one called, and so on.
     pub depth: u8,
@@ -30,8 +31,8 @@ pub struct MacroCalled {
 /// The macros the scripts' `{frame}` blocks ran since they were last taken.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FrameMacros {
-    /// Each macro that ran, once, in the order it first ran.
-    pub names: Vec<String>,
+    /// Each macro that ran, once, in the order it first ran (names shared with the program).
+    pub names: Vec<Arc<str>>,
     /// How many times the frame's blocks ran in that time (0: the vehicle stood, and the
     /// list says nothing of what would run).
     pub frames: u32,
@@ -45,12 +46,13 @@ pub const TRIGGER_TRACE_MOST: usize = 256;
 /// The most macros kept of one trigger.
 pub const MACROS_PER_TRIGGER: usize = 64;
 
-/// The name of the macro whose block is `block`, as the block was written.
-fn macro_name(p: &omsi_script::Program, block: omsi_script::BlockId) -> String {
+/// The name of the macro whose block is `block`, as the block was written: the program's
+/// own text, shared (no copy).
+fn macro_name(p: &omsi_script::Program, block: omsi_script::BlockId) -> Arc<str> {
     p.blocks
         .get(block as usize)
         .map(|b| b.name.clone())
-        .unwrap_or_default()
+        .unwrap_or_else(|| Arc::from(""))
 }
 
 impl VehicleInstance {
@@ -88,7 +90,6 @@ impl VehicleInstance {
         let (runs, lost, frames) = self.vm.traced_mut()?.take();
         let mut seen = hashbrown::HashSet::new();
         let names = runs
-            .into_iter()
             .filter(|r| seen.insert(r.block))
             .map(|r| macro_name(&p, r.block))
             .collect();
@@ -107,26 +108,23 @@ impl VehicleInstance {
     /// Note the trigger `name` that was asked (and `ran` or not), with the macros its block
     /// ran: those the machine noted since `from` (and those it could not keep, counted).
     fn trace_trigger(&mut self, name: &str, ran: bool, from: omsi_script::TraceMark) {
-        if self.trigger_trace.is_none() {
-            return;
-        }
-        let (runs, lost) = self
-            .vm
-            .traced_mut()
-            .map(|t| t.take_since(from))
-            .unwrap_or_default();
         let p = self.ty.program.clone();
         let Some(trace) = self.trigger_trace.as_mut() else {
             return;
         };
+        // (the runs leave the machine's trace, kept or not)
+        let taken = self.vm.traced_mut().map(|t| t.take_since(from));
+        let (count, lost) = taken
+            .as_ref()
+            .map_or((0, 0), |(runs, lost)| (runs.len(), *lost));
+        let runs = taken.into_iter().flat_map(|(runs, _)| runs);
         if trace.len() < TRIGGER_TRACE_MOST {
             let macros_more =
-                (runs.len().saturating_sub(MACROS_PER_TRIGGER) as u32).saturating_add(lost);
+                (count.saturating_sub(MACROS_PER_TRIGGER) as u32).saturating_add(lost);
             trace.push(TriggerAsked {
                 name: name.to_string(),
                 ran,
                 macros: runs
-                    .into_iter()
                     .take(MACROS_PER_TRIGGER)
                     .map(|r| MacroCalled {
                         name: macro_name(&p, r.block),

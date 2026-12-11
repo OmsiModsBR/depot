@@ -22,7 +22,8 @@ impl std::fmt::Display for ScriptError {
 /// A compiled block of instructions.
 #[derive(Debug, Clone, Default)]
 pub struct Block {
-    pub name: String,
+    /// Shared, so a trace can name a block every frame without copying the text.
+    pub name: std::sync::Arc<str>,
     pub ops: Vec<Op>,
     pub file: PathBuf,
     pub line: usize,
@@ -491,7 +492,7 @@ pub fn compile(input: &CompileInput) -> Program {
                     let caller = &p.blocks[block];
                     defined_above
                         .entry((caller.file.clone(), name.clone()))
-                        .or_insert((0, caller.name.clone()))
+                        .or_insert((0, caller.name.to_string()))
                         .0 += 1;
                 }
                 p.blocks[block].ops[op] = Op::Macro(id)
@@ -777,7 +778,7 @@ impl<'a> Compiler<'a> {
                                         cur = Some((
                                             vec![kind],
                                             Block {
-                                                name,
+                                                name: name.into(),
                                                 file: f.path.clone(),
                                                 line: line_no,
                                                 ..Default::default()
@@ -789,7 +790,7 @@ impl<'a> Compiler<'a> {
                                         cur = Some((
                                             vec![kind],
                                             Block {
-                                                name,
+                                                name: name.into(),
                                                 file: f.path.clone(),
                                                 line: line_no,
                                                 ..Default::default()

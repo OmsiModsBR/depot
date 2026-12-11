@@ -401,7 +401,7 @@ impl App {
     pub(in crate::devtools) fn dev_take_frame_macros(
         &mut self,
         target: Target,
-    ) -> Option<(Vec<String>, u32)> {
+    ) -> Option<(Vec<Arc<str>>, u32)> {
         // (when the trace was full some runs were not kept: the list may lack a macro that
         // ran, so it is taken as of no frame and says nothing of what started or stopped)
         self.dev_vehicle_mut(target)

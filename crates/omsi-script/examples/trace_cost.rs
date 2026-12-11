@@ -6,12 +6,25 @@
 //! whose trace is taken after every frame, as the developer tools take it.
 
 use omsi_script::{compile, CompileInput, NullHost, State, Vm};
+use std::path::PathBuf;
 use std::time::Instant;
 
-fn main() {
+/// The scratch folder the script is written to, removed when this is dropped (also when
+/// the example stops early).
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn main() -> std::io::Result<()> {
     let traced = std::env::args().nth(1).as_deref() == Some("trace");
-    let dir = std::env::temp_dir().join(format!("omsi_trace_cost_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let scratch =
+        Scratch(std::env::temp_dir().join(format!("omsi_trace_cost_{}", std::process::id())));
+    let dir = &scratch.0;
+    std::fs::create_dir_all(dir)?;
     let vars: String = (0..200).map(|i| format!("v{i}\n")).collect();
     let mut src = String::new();
     for m in 0..40 {
@@ -31,13 +44,14 @@ fn main() {
         }
     }
     src += "{end}\n";
-    std::fs::write(dir.join("s.osc"), src).unwrap();
-    std::fs::write(dir.join("v.txt"), vars).unwrap();
+    std::fs::write(dir.join("s.osc"), src)?;
+    std::fs::write(dir.join("v.txt"), vars)?;
     let p = compile(&CompileInput {
         scripts: vec![dir.join("s.osc")],
         varlists: vec![dir.join("v.txt")],
         ..Default::default()
     });
+    drop(scratch);
     assert!(p.errors.is_empty(), "{:?}", p.errors);
     let frames = 20_000;
     let mut best = f64::MAX;
@@ -60,5 +74,5 @@ fn main() {
         if traced { "traced" } else { "untraced" },
         best * 1e6 / frames as f64
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }
