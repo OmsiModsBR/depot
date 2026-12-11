@@ -235,6 +235,14 @@ pub(crate) fn items(app: &App, kind: &ListKind) -> Vec<(String, String)> {
                 out.push((tr("This bus has no depot files (.hof)"), "back".into()));
             }
         }
+        ListKind::Others => {
+            for (i, label) in other_vehicle_labels(app).into_iter().enumerate() {
+                out.push((label, format!("drive {i}")));
+            }
+            if out.is_empty() {
+                out.push((tr("There is no other vehicle to drive"), "back".into()));
+            }
+        }
         ListKind::Spots => {
             for (i, label) in entry_point_labels(app).into_iter().enumerate() {
                 out.push((label, format!("spot {i}")));
@@ -332,6 +340,47 @@ pub(crate) fn entry_point_labels(app: &App) -> Vec<String> {
             } else {
                 e.name.trim().to_string()
             }
+        })
+        .collect()
+}
+
+/// The vehicles standing in the world that can be driven instead of this one (a
+/// situation's, those placed), in the order `take_placed` takes them by: "Maker Type", the
+/// livery when it has one, and how far from the vehicle driven (the camera on foot).
+pub(crate) fn other_vehicle_labels(app: &App) -> Vec<String> {
+    let from = match (app.player.as_ref(), app.camera.as_ref()) {
+        (Some(p), _) => Some((p.vehicle.position.x, p.vehicle.position.y)),
+        (None, Some(c)) => Some((c.position.x, c.position.y)),
+        _ => None,
+    };
+    app.placed
+        .iter()
+        .map(|q| {
+            let name = format!(
+                "{} {}",
+                q.vehicle.ty.def.manufacturer, q.vehicle.ty.def.type_name
+            );
+            let mut label = name.trim().to_string();
+            let livery = q
+                .vehicle
+                .host
+                .paint_scheme
+                .flatten()
+                .and_then(|i| q.vehicle.ty.paint_schemes.get(i))
+                .map(|s| s.name.trim().to_string())
+                .filter(|n| !n.is_empty());
+            if let Some(l) = livery {
+                label = format!("{label}  \u{b7}  {l}");
+            }
+            if let Some((x, y)) = from {
+                let d = (q.vehicle.position.x - x).hypot(q.vehicle.position.y - y);
+                label = if d >= 1000.0 {
+                    format!("{label}  \u{b7}  {:.1} km", d / 1000.0)
+                } else {
+                    format!("{label}  \u{b7}  {:.0} m", d)
+                };
+            }
+            label
         })
         .collect()
 }
@@ -602,6 +651,7 @@ pub(crate) fn menu_extras(
         ),
         ListKind::Hofs => (MenuKind::List, head("Depot file (HOF)..."), None),
         ListKind::Spots => (MenuKind::List, head("Teleport to a start point..."), None),
+        ListKind::Others => (MenuKind::List, head("Switch vehicle..."), None),
         ListKind::PlaceMaker
         | ListKind::PlaceType(_)
         | ListKind::PlaceLivery(_)
@@ -824,6 +874,12 @@ pub(crate) fn run_move(app: &mut App, kind: &ListKind, action: &str, mv: Move) -
                     }
                     Err(e) => app.service_msg = Some((format!("Depot file: {e}"), 4.0)),
                 }
+            }
+            None
+        }
+        ListKind::Others => {
+            if let Some(i) = arg.trim().parse::<usize>().ok().filter(|i| *i < app.placed.len()) {
+                app.take_placed(i);
             }
             None
         }

@@ -1958,11 +1958,9 @@ impl ApplicationHandler for App {
                     let hint = self.on_foot_hint();
                     self.service_msg = Some((hint.into(), 8.0));
                 }
-                // Steam's callbacks (rich presence)
-                #[cfg(steam)]
-                if let Some(steam) = self.steam.as_ref() {
-                    steam.client.run_callbacks();
-                }
+                // the developer tools read the object they show, the frame's scripts done
+                // (nothing in a game that was not started in developer mode)
+                self.dev_sample(dt);
                 // OMSI_WATCH_VARS=a,b: every change of those variables of the player's bus
                 if let (Some(p), Some(list)) =
                     (self.player.as_ref(), omsi_cfg::flags::WATCH_VARS.text())
@@ -2351,6 +2349,8 @@ impl ApplicationHandler for App {
                 }
                 // (the METAR sync: the report's weather, in real time)
                 self.tick_metar(dt);
+                // (the real world, OpenWeather: its reports and its place's time, in real time)
+                self.tick_real_world(dt);
                 if !self.paused {
                     self.clock.advance(dt);
                     // (the real-time sync: the device's date and time)
@@ -3984,7 +3984,11 @@ impl App {
             return;
         }
         // over the new interface's "Add vehicle" window the wheel scrolls its list
-        if self.report_wheel(amount) || self.add_wheel(amount) || self.tool_wheel(amount) {
+        if self.report_wheel(amount)
+            || self.add_wheel(amount)
+            || self.tool_wheel(amount)
+            || self.dev_wheel(amount)
+        {
             return;
         }
         // over a mirror panel the wheel resizes it (Shift: wider or narrower)
@@ -4085,6 +4089,10 @@ impl App {
         }
         // and so do the Alt bar's other windows
         if self.tool_click(pressed) {
+            return;
+        }
+        // and the developer tools, in a game started in developer mode
+        if self.dev_click(pressed) {
             return;
         }
         // the Alt bar of the new interface takes the clicks on it (never the game's)

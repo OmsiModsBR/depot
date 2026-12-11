@@ -847,6 +847,7 @@ impl App {
             "dest" => self.open_list(crate::hud::lists::ListKind::Destinations),
             "hof" => self.open_list(crate::hud::lists::ListKind::Hofs),
             "tplist" => self.open_list(crate::hud::lists::ListKind::Spots),
+            "others" => self.open_list(crate::hud::lists::ListKind::Others),
             "editor" => {
                 self.close_game_menu();
                 self.toggle_editor();
@@ -1057,6 +1058,8 @@ impl App {
     /// One of the depot services of the game menu: "refuel", "wash" or "repair".
     pub(crate) fn run_service(&mut self, kind: &str) {
         let Some(w) = self.world.clone() else { return };
+        // (the clock follows the real time - Settings' or a place's: the repair takes none)
+        let locked = self.real_time_locked();
         let Some(p) = self.player.as_mut() else {
             return;
         };
@@ -1116,7 +1119,7 @@ impl App {
             clock.day_of_year = clock.day_of_year % omsi_sim::clock::days_in_year(clock.year) + 1;
         }
         let client = false;
-        if !self.settings.time_sync || client {
+        if !locked || client {
             self.clock = clock;
         }
         p.vehicle.host.clock = self.clock.clone();
