@@ -592,7 +592,9 @@ pub fn sketch_lanes(sketch: &mut Sketch, lanes: &[LaneShape], middles: &[Vec<DVe
 /// The middle line of the spline a lane was laid along: each of its points moved back
 /// across by the lane's `offset` (m, to the right of the spline's direction), which a lane
 /// that runs against the spline (`reversed`) has to its left. `headings`: the lane's own,
-/// degrees clockwise from north, a point each.
+/// degrees clockwise from north, a point each. Only the place in plan is undone: the
+/// lane's height above the spline (its path's height, the curve's cant) is not kept in the
+/// network, so the line stays at the lane's height.
 pub fn spline_middle(
     points: &[DVec3],
     headings: &[f32],

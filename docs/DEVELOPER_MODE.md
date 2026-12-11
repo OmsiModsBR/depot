@@ -139,8 +139,11 @@ bus's body, and are left out while the Esc menu is open.
   lane the chosen vehicle is on (an AI vehicle's own; for another vehicle the nearest street
   lane within 60 m, as on the World page) is thick and yellow. Under them, in white, the
   middle line of each spline the lanes were laid along, found from its lanes (a lane moved
-  back across by its offset). A spline without a `[path]`, and an object's paths, have no
-  middle line here; the drawing needs a map with its traffic network loaded.
+  back across by its offset). That puts it in the right place in plan, but at its lane's
+  height: on a banked curve, or from a path laid above the spline, the line can sit a few
+  decimetres high or low (the network keeps neither). A spline without a `[path]`, and an
+  object's paths, have no middle line here; the drawing needs a map with its traffic network
+  loaded.
 - **AI paths**: for the 60 AI vehicles nearest the camera within 150 m, the way each drives
   next, 90 m ahead of where it is on its lane: its lane on, then the lanes it chose for
   after it (or its route's, for a timetable bus); during a lane change, the lane it moves
