@@ -6,8 +6,10 @@
 
 use glam::{DVec2, DVec3, Mat4, Vec2, Vec3, Vec4};
 
-/// A drawing the 3D page switches on or off.
+/// A drawing the 3D page switches on or off. Its variants are in the order of
+/// [`Drawing::ALL`], so that its number is its place there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
 pub enum Drawing {
     /// The load on each tyre of the chosen vehicle, as an arrow up from where it stands.
     Forces,
@@ -20,7 +22,7 @@ impl Drawing {
 
     /// Its place in [`Drawing::ALL`].
     pub fn index(self) -> usize {
-        Drawing::ALL.iter().position(|d| *d == self).unwrap_or(0)
+        self as usize
     }
 
     /// The switch's text.
@@ -218,8 +220,9 @@ impl Sketch {
     /// The sketch on the picture of a camera whose view and projection are `view_proj`,
     /// relative to the sketch's origin (`Camera::view_proj(aspect, origin)`): in normalized
     /// device coordinates (x right, y up, -1..1 across the picture). What lies behind the
-    /// camera is cut off; what lies wholly beside the picture is left out.
-    pub fn project(&self, view_proj: Mat4) -> Picture {
+    /// camera is cut off; what lies wholly beside the picture is left out. The sketch is
+    /// used up: its texts move into the picture (a sketch is made anew each frame).
+    pub fn project(self, view_proj: Mat4) -> Picture {
         let clip = |p: Vec3| view_proj * p.extend(1.0);
         let mut lines = Vec::with_capacity(self.lines.len());
         for l in &self.lines {
@@ -253,11 +256,11 @@ impl Sketch {
                 .collect(),
             labels: self
                 .labels
-                .iter()
+                .into_iter()
                 .filter_map(|l| {
                     point(l.at).map(|at| Label2 {
                         at,
-                        text: l.text.clone(),
+                        text: l.text,
                         ink: l.ink,
                     })
                 })
