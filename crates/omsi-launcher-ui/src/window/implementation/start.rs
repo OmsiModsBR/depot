@@ -9,6 +9,7 @@
 
 use super::super::domain::frame::Frame;
 use super::super::domain::map::Map;
+use super::super::domain::place::{place_line, PlaceScope, PlaceSource};
 use super::super::domain::start::*;
 use super::super::interface::output::{core, State};
 use super::dialog::{dialog, dialog_foot};
@@ -29,7 +30,12 @@ const SESSIONS: [(&str, &str); 3] = [
 ];
 
 /// The weather chosen, in words.
-fn weather_label(f: &Frame) -> String {
+fn weather_label(f: &mut Frame) -> String {
+    if f.state.real_world_on().0 {
+        if let Some((p, _)) = f.state.real_place() {
+            return omsi_ui::tr("Real weather · %{place}").replace("%{place}", &p.name);
+        }
+    }
     let w = &f.state.choice.weather;
     if w.is_empty() {
         return "Natural weather".into();
@@ -150,7 +156,18 @@ pub fn card(f: &mut Frame, sv: &mut StartView, r: Rect) {
             .and_then(|v| v.as_bool())
             .unwrap_or(false)
     };
-    if follows(f.state, "use_real_date") {
+    // (the real time of a place: the date and the time are the place's, when the session
+    // starts - nothing to type)
+    let real_at = f
+        .state
+        .real_world_on()
+        .1
+        .then(|| f.state.real_place().map(|(p, _)| p.name))
+        .flatten();
+    if let Some(place) = &real_at {
+        let t = omsi_ui::tr("Real date at %{place}").replace("%{place}", place);
+        clock_field(f, Rect::new(x, y, w, 34.0), &t);
+    } else if follows(f.state, "use_real_date") {
         clock_field(f, Rect::new(x, y, w, 34.0), "Today's date (Settings)");
     } else {
         // (the calendar inside the field, at its right end, as Windows' date field has it)
@@ -192,7 +209,10 @@ pub fn card(f: &mut Frame, sv: &mut StartView, r: Rect) {
     if f.ui.focus != Some(time_id) && time_typed(&sv.time_text) != Some(f.state.choice.time) {
         sv.time_text = shown;
     }
-    if follows(f.state, "use_real_time") {
+    if let Some(place) = &real_at {
+        let t = omsi_ui::tr("Real time at %{place}").replace("%{place}", place);
+        clock_field(f, Rect::new(x, y, w, 34.0), &t);
+    } else if follows(f.state, "use_real_time") {
         clock_field(f, Rect::new(x, y, w, 34.0), "The real time (Settings)");
     } else {
         let mut text = std::mem::take(&mut sv.time_text);
@@ -396,6 +416,14 @@ pub fn card(f: &mut Frame, sv: &mut StartView, r: Rect) {
 
 pub fn open(f: &mut Frame, sv: &mut StartView, p: Popup) {
     sv.undo = Some((f.state.choice.entry, f.state.choice.weather.clone()));
+    let c = &f.state.choice;
+    sv.undo_real = Some((c.real_weather, c.real_time, c.real_place.clone()));
+    if p == Popup::Weather {
+        sv.real_key = core::realworld::key_present();
+        sv.real_interval_min =
+            (core::realworld::RealWorldFile::load().interval_s() / 60.0).round() as u32;
+    }
+    sv.place.open = false;
     sv.search.clear();
     sv.choose = !f.state.choice.weather.is_empty();
     sv.popup = Some(p);
@@ -409,7 +437,19 @@ fn close(f: &mut Frame, sv: &mut StartView, keep: bool) {
             f.state.touched();
         }
     }
+    if let (false, Some((weather, time, place))) = (keep, sv.undo_real.take()) {
+        let c = &mut f.state.choice;
+        if (weather, time, &place) != (c.real_weather, c.real_time, &c.real_place) {
+            c.real_weather = weather;
+            c.real_time = time;
+            c.real_place = place;
+            f.state.real_place_changed();
+            f.state.touched();
+        }
+    }
     sv.undo = None;
+    sv.undo_real = None;
+    sv.place.open = false;
     sv.popup = None;
 }
 
@@ -446,6 +486,10 @@ fn start(f: &mut Frame) {
 /// The window open over the page, if any (the page under it sees no mouse meanwhile).
 pub fn popup(f: &mut Frame, sv: &mut StartView, mv: &mut dyn Map) {
     let Some(p) = sv.popup else { return };
+    if sv.place.open {
+        place_over_weather(f, sv);
+        return;
+    }
     if f.ui.input.keys.contains(&Key::Escape) {
         close(f, sv, false);
         return;
@@ -601,30 +645,78 @@ fn weather(f: &mut Frame, sv: &mut StartView) {
         "Applies to this start",
     );
     let (buttons, body) = dialog_foot(f.ui, inside);
-    let mut k = usize::from(sv.choose);
-    if f.ui.segmented(
-        "start-weather-kind",
-        Rect::new(body.x, body.y, body.w, 34.0),
-        &mut k,
-        &["Natural", "Choose"],
-    ) {
-        sv.choose = k == 1;
-        if k == 0 {
-            f.state.choice.weather.clear();
-            f.state.touched();
-        }
-    }
-    let rest = Rect::new(body.x, body.y + 48.0, body.w, (body.h - 48.0).max(0.0));
-    if sv.choose {
-        weather_picker(f, rest);
-    } else {
-        f.ui.paragraph(
-            "The weather develops by itself through the day and the season: clouds come and go, rain falls and the roads dry again.",
-            Vec2::new(rest.x, rest.y + 14.0),
-            rest.w,
-            13.0,
+    // (the real world, at the foot of the window: Depot's engine only - OMSI 2 itself has none)
+    let real = !f.state.omsi2_engine();
+    let real_h = match (real, sv.real_key) {
+        (false, _) => 0.0,
+        (true, true) => REAL_H,
+        (true, false) => REAL_NO_KEY_H,
+    };
+    let top = Rect::new(
+        body.x,
+        body.y,
+        body.w,
+        (body.h - real_h - if real_h > 0.0 { 16.0 } else { 0.0 }).max(0.0),
+    );
+    if real && sv.real_key && f.state.choice.real_weather {
+        // (the real weather replaces the choice: it says so, and how to choose again)
+        let place = f
+            .state
+            .real_place()
+            .map(|(p, _)| p.name)
+            .unwrap_or_default();
+        let line =
+            omsi_ui::tr("Replaced by the real weather of %{place}.").replace("%{place}", &place);
+        let c = top.center().y;
+        f.ui.text_in(
+            &line,
+            Rect::new(top.x, c - 22.0, top.w, 22.0),
+            14.0,
+            Weight::Medium,
+            TEXT,
+            Align::Center,
+        );
+        f.ui.text_in(
+            "Turn the real weather off below to choose another weather.",
+            Rect::new(top.x, c + 2.0, top.w, 20.0),
+            12.5,
             Weight::Regular,
             TEXT_DIM,
+            Align::Center,
+        );
+    } else {
+        let mut k = usize::from(sv.choose);
+        if f.ui.segmented(
+            "start-weather-kind",
+            Rect::new(top.x, top.y, top.w, 34.0),
+            &mut k,
+            &["Natural", "Choose"],
+        ) {
+            sv.choose = k == 1;
+            if k == 0 {
+                f.state.choice.weather.clear();
+                f.state.touched();
+            }
+        }
+        let rest = Rect::new(top.x, top.y + 48.0, top.w, (top.h - 48.0).max(0.0));
+        if sv.choose {
+            weather_picker(f, rest);
+        } else {
+            f.ui.paragraph(
+                "The weather develops by itself through the day and the season: clouds come and go, rain falls and the roads dry again.",
+                Vec2::new(rest.x, rest.y + 14.0),
+                rest.w,
+                13.0,
+                Weight::Regular,
+                TEXT_DIM,
+            );
+        }
+    }
+    if real_h > 0.0 {
+        real_world(
+            f,
+            sv,
+            Rect::new(body.x, body.bottom() - real_h, body.w, real_h),
         );
     }
     if f.ui.button(
@@ -645,6 +737,315 @@ fn weather(f: &mut Frame, sv: &mut StartView) {
         ButtonKind::Primary,
     ) {
         close(f, sv, true);
+    }
+}
+
+/// The real world's section, with a key: a heading, the place, the two switches and "now
+/// there". Without a key: where to add one.
+const REAL_H: f32 = 40.0 + 46.0 + 2.0 * 50.0 + 36.0;
+const REAL_NO_KEY_H: f32 = 40.0 + 58.0;
+
+/// Where a place came from, in words.
+fn origin_text(o: core::realworld::Origin) -> &'static str {
+    use core::realworld::Origin;
+    match o {
+        Origin::Session => "chosen for this start",
+        Origin::SavedForMap => "saved for this map",
+        Origin::MapFiles => "from the map's files",
+        Origin::DefaultPlace => "your default place",
+    }
+}
+
+/// The real world (OpenWeather) of this start, in `r` at the foot of the weather window.
+fn real_world(f: &mut Frame, sv: &mut StartView, r: Rect) {
+    f.ui.p().rounded(r, RADIUS, omsi_ui::theme::surface(FIELD));
+    f.ui.p().rounded_border(r, RADIUS, 1.0, EDGE);
+    let x = r.x + 16.0;
+    let w = r.w - 32.0;
+    let line = |f: &mut Frame, y: f32| {
+        f.ui.p().rect(Rect::new(r.x + 1.0, y, r.w - 2.0, 1.0), EDGE);
+    };
+    let mut y = r.y;
+    f.ui.text_in(
+        "Real world · OpenWeather",
+        Rect::new(x, y, w, 40.0),
+        13.5,
+        Weight::Bold,
+        TEXT,
+        Align::Left,
+    );
+    y += 40.0;
+    line(f, y);
+    if !sv.real_key {
+        f.ui.paragraph(
+            "Add your free OpenWeather key in Settings › Simulation to follow the real weather and time of a place.",
+            Vec2::new(x, y + 12.0),
+            w,
+            12.5,
+            Weight::Regular,
+            TEXT_DIM,
+        );
+        return;
+    }
+    // the place, and where it came from
+    let found = f.state.real_place();
+    let change_w = 96.0;
+    let room = w - change_w - 12.0;
+    let (name, from) = match &found {
+        Some((p, o)) => (place_line(p), omsi_ui::tr(origin_text(*o)).into_owned()),
+        None => (
+            omsi_ui::tr("No place yet").into_owned(),
+            omsi_ui::tr("this map gives none").into_owned(),
+        ),
+    };
+    let label = omsi_ui::tr("Place");
+    let lw = f.ui.width(&label, 13.0, Weight::Regular) + 10.0;
+    f.ui.text_in(
+        &label,
+        Rect::new(x, y, lw, 46.0),
+        13.0,
+        Weight::Regular,
+        TEXT_DIM,
+        Align::Left,
+    );
+    let nw = (f.ui.width(&name, 13.0, Weight::Medium) + 8.0).min((room - lw) * 0.62);
+    f.ui.text_in_as_is(
+        &name,
+        Rect::new(x + lw, y, nw, 46.0),
+        13.0,
+        Weight::Medium,
+        TEXT,
+    );
+    let from = format!("({from})");
+    f.ui.text_in_as_is(
+        &from,
+        Rect::new(x + lw + nw, y, (room - lw - nw).max(0.0), 46.0),
+        12.0,
+        Weight::Regular,
+        TEXT_DIM,
+    );
+    let ask = f.ui.button(
+        "start-real-place",
+        Rect::new(x + w - change_w, y + 7.0, change_w, 32.0),
+        if found.is_some() { "Change" } else { "Choose" },
+        Some("o-pin"),
+        ButtonKind::Normal,
+    );
+    y += 46.0;
+    // the switches
+    let interval = omsi_ui::tr(
+        "The weather there now, asked every %{m} min, changing slowly. Locks the weather while on.",
+    )
+    .replace("%{m}", &sv.real_interval_min.max(5).to_string());
+    let rows = [
+        ("start-real-weather", "Real weather", interval),
+        (
+            "start-real-time",
+            "Real time",
+            omsi_ui::tr("The date and the time there, now. Locks the time while on.").into_owned(),
+        ),
+    ];
+    let mut wants_place = ask;
+    for (i, (id, title, hint)) in rows.iter().enumerate() {
+        line(f, y);
+        let row = Rect::new(x, y, w, 50.0);
+        let mut on = if i == 0 {
+            f.state.choice.real_weather
+        } else {
+            f.state.choice.real_time
+        };
+        if f.ui.toggle(id, row, &mut on, "") {
+            if i == 0 {
+                f.state.choice.real_weather = on;
+            } else {
+                f.state.choice.real_time = on;
+            }
+            f.state.touched();
+            // (turned on with no place yet: the place first)
+            wants_place |= on && found.is_none();
+        }
+        f.ui.text_in(
+            title,
+            Rect::new(x, y + 7.0, w - 60.0, 20.0),
+            13.0,
+            Weight::Regular,
+            TEXT,
+            Align::Left,
+        );
+        f.ui.text_in_as_is(
+            hint,
+            Rect::new(x, y + 26.0, w - 60.0, 18.0),
+            12.0,
+            Weight::Regular,
+            TEXT_DIM,
+        );
+        y += 50.0;
+    }
+    line(f, y);
+    // now there, and the attribution OpenWeather's data asks for
+    let credit = omsi_ui::tr("Weather data © OpenWeather");
+    let cw = f.ui.width(&credit, 12.0, Weight::Regular) + 4.0;
+    f.ui.text_in_as_is(
+        &credit,
+        Rect::new(x + w - cw, y, cw, 36.0),
+        12.0,
+        Weight::Regular,
+        TEXT_DIM,
+    );
+    let now = now_there(f, sv, found.as_ref().map(|x| &x.0));
+    f.ui.text_in_as_is(
+        &now,
+        Rect::new(x, y, w - cw - 12.0, 36.0),
+        12.5,
+        Weight::Regular,
+        TEXT_SOFT,
+    );
+    if wants_place {
+        open_place(f, sv);
+    }
+}
+
+/// "Now there: 21:04 · 24 °C · wind 3 m/s", asked when a switch is on (the offset it brings is
+/// kept, so the session starts at the place's time).
+fn now_there(f: &mut Frame, sv: &mut StartView, place: Option<&core::realworld::Place>) -> String {
+    let on = f.state.choice.real_weather || f.state.choice.real_time;
+    let Some(place) = place.filter(|_| on) else {
+        return omsi_ui::tr("Turn on the real weather or time to see it there now.").into_owned();
+    };
+    let key = place.key();
+    if let Some(rx) = sv.now.waiting.as_ref() {
+        if let Ok(a) = rx.try_recv() {
+            sv.now.waiting = None;
+            if let Some(off) = a.reading.as_ref().and_then(|r| r.utc_offset_s) {
+                let mut file = core::realworld::RealWorldFile::load();
+                if file.offsets.get(&sv.now.place) != Some(&off) {
+                    file.offsets.insert(sv.now.place.clone(), off);
+                    file.save();
+                }
+            }
+            sv.now.answer = Some(a);
+        }
+    }
+    if sv.now.due(&key) {
+        if let Some(api) = core::realworld::load_key() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let p = place.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(core::realworld::fetch_current(&api, &p));
+            });
+            sv.now.place = key.clone();
+            sv.now.asked = Some(std::time::Instant::now());
+            sv.now.waiting = Some(rx);
+            sv.now.answer = None;
+        }
+    }
+    if sv.now.place != key || sv.now.waiting.is_some() {
+        return format!(
+            "{} {}",
+            omsi_ui::tr("Now there:"),
+            omsi_ui::tr("asking OpenWeather…")
+        );
+    }
+    let Some(a) = sv.now.answer.as_ref() else {
+        return String::new();
+    };
+    match (a.outcome, a.reading.as_ref()) {
+        (core::realworld::Outcome::Ok, Some(r)) => {
+            let utc = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            let time = r
+                .utc_offset_s
+                .and_then(|o| core::realworld::local_now(utc, o))
+                .map(|l| format!("{} · ", clock_text(l.secs)))
+                .unwrap_or_default();
+            let wind = omsi_ui::tr("wind %{n} m/s").replace("%{n}", &format!("{:.0}", r.wind_ms));
+            format!(
+                "{} {time}{:.0} °C · {wind}",
+                omsi_ui::tr("Now there:"),
+                r.temp_c
+            )
+        }
+        (core::realworld::Outcome::Unauthorized, _) => format!(
+            "{} {}",
+            omsi_ui::tr("Now there:"),
+            omsi_ui::tr("OpenWeather refused the key. A new key can take up to two hours to work.")
+        ),
+        _ => format!(
+            "{} {}",
+            omsi_ui::tr("Now there:"),
+            omsi_ui::tr("OpenWeather did not answer. The session asks again.")
+        ),
+    }
+}
+
+/// The window that chooses the place, over the weather window: the map's own place, the
+/// default place, a search or coordinates; for this start only, or kept for this map.
+fn open_place(f: &mut Frame, sv: &mut StartView) {
+    let map = f.state.choice.map.clone();
+    let root = f.state.config.root.clone();
+    let file = core::realworld::RealWorldFile::load();
+    let name = f
+        .state
+        .map()
+        .map(|m| {
+            if m.friendly.trim().is_empty() {
+                m.name.clone()
+            } else {
+                m.friendly.clone()
+            }
+        })
+        .unwrap_or_default();
+    sv.place.open_with(
+        "Choose the real place",
+        &name,
+        vec![
+            PlaceSource::MapFiles(core::realworld::map_place(&root, &map)),
+            PlaceSource::DefaultPlace(file.default_place.clone()),
+            PlaceSource::Search,
+            PlaceSource::Coordinates,
+        ],
+        Some(PlaceScope::Session),
+    );
+}
+
+/// The place window open over the weather window (which sees nothing meanwhile).
+fn place_over_weather(f: &mut Frame, sv: &mut StartView) {
+    let input = f.ui.input.clone();
+    f.ui.input.mouse = Vec2::new(-1e4, -1e4);
+    f.ui.input.pressed = false;
+    f.ui.input.released = false;
+    f.ui.input.wheel = Vec2::ZERO;
+    f.ui.input.keys.clear();
+    f.ui.input.text.clear();
+    weather(f, sv);
+    f.ui.input = input;
+    if f.ui.input.keys.contains(&Key::Escape) {
+        sv.place.open = false;
+    } else {
+        super::place::place_dialog(f.ui, &mut sv.place);
+    }
+    if let Some((p, scope)) = sv.place.answer.take() {
+        match scope {
+            PlaceScope::Session => f.state.choice.real_place = Some(p),
+            PlaceScope::Map => {
+                // (kept on this PC, never in the map's files)
+                let mut file = core::realworld::RealWorldFile::load();
+                let key = core::realworld::RealWorldFile::map_key(&f.state.choice.map);
+                file.map_places.insert(key, p);
+                file.save();
+                f.state.choice.real_place = None;
+                super::real_world::reload();
+            }
+        }
+        f.state.real_place_changed();
+        f.state.touched();
+    } else if !sv.place.open && f.state.real_place().is_none() {
+        // (closed without a place: nothing to follow)
+        f.state.choice.real_weather = false;
+        f.state.choice.real_time = false;
+        f.state.touched();
     }
 }
 

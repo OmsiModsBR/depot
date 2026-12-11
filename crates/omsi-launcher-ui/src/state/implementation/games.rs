@@ -113,8 +113,11 @@ impl State {
         } else {
             self.default_hof()
         };
-        self.choice
-            .to_duty(hof, self.picked_trip(), &self.config.profile)
+        let mut d = self
+            .choice
+            .to_duty(hof, self.picked_trip(), &self.config.profile);
+        self.real_world_duty(&mut d);
+        d
     }
 
     /// The situations to continue on the chosen map: the last one and the save slots

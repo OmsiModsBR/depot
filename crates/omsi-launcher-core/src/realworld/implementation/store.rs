@@ -214,3 +214,34 @@ impl RealWorldFile {
         self.offsets.get(&p.key()).copied()
     }
 }
+
+/// The place a map's own files give (`timezone.txt`, `[location]`), if they give one: a map
+/// without it is put at OMSI's default place for the sun, which is not where it is.
+pub fn map_place(root: &str, map_file: &str) -> Option<Place> {
+    let dir = std::path::Path::new(&map_file.replace('\\', "/"))
+        .parent()
+        .map(|d| d.to_string_lossy().to_string())?;
+    let tz = omsi_cfg::resolve_path(std::path::Path::new(root), &format!("{dir}/timezone.txt"));
+    let (lat, lon) = omsi_map::TimeZone::load(&tz).ok()?.lat_lon()?;
+    let name = std::path::Path::new(&dir)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    Place::new(&name, lat, lon)
+}
+
+/// The place a start on `map_file` follows: chosen for the start, saved for the map on this
+/// PC, the map's own, the default place - the first there is - and where it came from.
+pub fn start_place(
+    root: &str,
+    map_file: &str,
+    session: Option<Place>,
+) -> Option<(Place, super::super::domain::place::Origin)> {
+    let file = RealWorldFile::load();
+    super::super::domain::place::resolve(&super::super::domain::place::Candidates {
+        session,
+        saved_for_map: file.place_for_map(map_file).cloned(),
+        map_files: map_place(root, map_file),
+        default_place: file.default_place.clone(),
+    })
+}

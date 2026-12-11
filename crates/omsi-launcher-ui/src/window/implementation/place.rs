@@ -242,17 +242,32 @@ pub fn place_dialog(ui: &mut Ui, v: &mut PlaceView) {
         v.open = false;
         return;
     }
-    let chosen = v.chosen();
-    if ui.button(
-        "place-use",
-        Rect::new(buttons.right() - 160.0, buttons.y, 160.0, 34.0),
-        "Use this place",
-        None,
-        ButtonKind::Primary,
-    ) {
-        if let Some(p) = chosen {
-            v.answer = Some((p, v.scope.unwrap_or_default()));
-            v.open = false;
+    let use_r = Rect::new(buttons.right() - 160.0, buttons.y, 160.0, 34.0);
+    match v.chosen() {
+        // (nothing to use yet - no result picked, no coordinates typed: the button is dimmed)
+        None => {
+            ui.p()
+                .rounded(use_r, CONTROL_RADIUS, omsi_ui::theme::surface(FIELD));
+            ui.text_in(
+                "Use this place",
+                use_r,
+                13.0,
+                Weight::Bold,
+                TEXT_FAINT,
+                Align::Center,
+            );
+        }
+        Some(p) => {
+            if ui.button(
+                "place-use",
+                use_r,
+                "Use this place",
+                None,
+                ButtonKind::Primary,
+            ) {
+                v.answer = Some((p, v.scope.unwrap_or_default()));
+                v.open = false;
+            }
         }
     }
 }

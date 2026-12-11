@@ -279,3 +279,38 @@ fn the_starred_buses_are_kept_by_file() {
     assert_eq!(f.len(), 2);
     assert_eq!(favourite_key("Vehicles\\X.bus"), "vehicles/x.bus");
 }
+
+/// The real world's arguments: the place rounded to 0.01°, its name and offset, and only what
+/// was turned on; nothing without a place or with both off. Never the key.
+#[test]
+fn the_real_world_is_passed_with_the_place_only() {
+    let place = omsi_launcher_lib::realworld::Place::new("São Paulo", -23.5489, -46.6388);
+    let mut d = Duty {
+        real_weather: true,
+        real_place: place.clone(),
+        real_place_offset: Some(-10800),
+        ..Default::default()
+    };
+    assert_eq!(
+        omsi_launcher_lib::real_world_args(&d),
+        [
+            "--real-weather",
+            "--real-place",
+            "-23.55,-46.64",
+            "--real-place-name",
+            "São Paulo",
+            "--real-place-offset",
+            "-10800"
+        ]
+    );
+    d.real_time = true;
+    d.real_weather = false;
+    let a = omsi_launcher_lib::real_world_args(&d);
+    assert_eq!(a[0], "--real-time");
+    assert!(!a.iter().any(|x| x == "--real-weather"));
+    d.real_place = None;
+    assert!(omsi_launcher_lib::real_world_args(&d).is_empty());
+    d.real_place = place;
+    d.real_time = false;
+    assert!(omsi_launcher_lib::real_world_args(&d).is_empty());
+}

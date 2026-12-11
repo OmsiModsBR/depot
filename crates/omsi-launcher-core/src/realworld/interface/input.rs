@@ -8,5 +8,5 @@ pub use super::super::domain::throttle::{Outcome, Throttle};
 pub use super::super::implementation::client::{fetch_current, Fetched};
 pub use super::super::implementation::search::{search_places, search_url, Hit, USER_AGENT};
 pub use super::super::implementation::store::{
-    forget_key, key_present, load_key, save_key, RealWorldFile,
+    forget_key, key_present, load_key, map_place, save_key, start_place, RealWorldFile,
 };

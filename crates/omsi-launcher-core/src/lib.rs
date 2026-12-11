@@ -4977,6 +4977,41 @@ pub struct Duty {
     /// the monitor that holds it (`--monitor-at`).
     #[serde(default)]
     pub monitor_at: Option<(i32, i32)>,
+    /// The real world (OpenWeather): the weather and/or the local date and time of
+    /// `real_place` (nothing without a place).
+    #[serde(default)]
+    pub real_weather: bool,
+    #[serde(default)]
+    pub real_time: bool,
+    #[serde(default)]
+    pub real_place: Option<realworld::Place>,
+    /// The place's offset from UTC in seconds, when it is known already.
+    #[serde(default)]
+    pub real_place_offset: Option<i32>,
+}
+
+/// The real world's arguments of a duty: the place (coordinates rounded to 0.01°, its name,
+/// its offset when known) and what follows it. Never the key: the game reads it from its file.
+pub fn real_world_args(d: &Duty) -> Vec<String> {
+    let mut a = Vec::new();
+    let Some(p) = d.real_place.as_ref().filter(|_| d.real_weather || d.real_time) else {
+        return a;
+    };
+    if d.real_weather {
+        a.push("--real-weather".into());
+    }
+    if d.real_time {
+        a.push("--real-time".into());
+    }
+    let (lat, lon) = p.rounded();
+    a.extend(["--real-place".into(), format!("{lat:.2},{lon:.2}")]);
+    if !p.name.trim().is_empty() {
+        a.extend(["--real-place-name".into(), p.name.trim().to_string()]);
+    }
+    if let Some(o) = d.real_place_offset {
+        a.extend(["--real-place-offset".into(), o.to_string()]);
+    }
+    a
 }
 
 /// The situation the game left on `map` last (`laststn.osn` in the map's folder: the
@@ -5270,6 +5305,12 @@ fn duty_args_without_monitor(d: &Duty, root: &Path) -> Result<Vec<String>> {
     if let Some(w) = d.weather.as_deref().filter(|x| !x.trim().is_empty()) {
         a.extend(["--weather".into(), w.trim().to_string()]);
     }
+    let real = real_world_args(d);
+    // (the real time: a duty picked for later starts now, as with the real time of Settings)
+    if real.iter().any(|x| x == "--real-time") && !a.iter().any(|x| x == "--keep-time") {
+        a.push("--keep-time".into());
+    }
+    a.extend(real);
     a.extend(["--traffic".into(), d.traffic.unwrap_or(30).to_string()]);
     if d.passengers.unwrap_or(true) {
         a.push("--passengers".into());
@@ -5874,6 +5915,31 @@ mod tests {
             assert!(!none.iter().any(|x| x == k), "{k} in {none:?}");
         }
         assert!(none.iter().any(|x| x == "--on-foot"));
+    }
+
+    /// The real time of a place starts the session now: `--keep-time` comes with it, once,
+    /// even when the duty asked for it already (a second one would stop the game's parser).
+    #[test]
+    fn the_real_time_keeps_the_time_once() {
+        let d = Duty {
+            map: "maps/M/global.cfg".into(),
+            time: "09:00".into(),
+            real_time: true,
+            real_place: realworld::Place::new("Here", 10.0, 20.0),
+            ..Default::default()
+        };
+        let a = duty_args_for_root(&d, Path::new("test-omsi")).unwrap();
+        assert_eq!(a.iter().filter(|x| *x == "--keep-time").count(), 1, "{a:?}");
+        assert!(a.iter().any(|x| x == "--real-time"));
+        let off = duty_args_for_root(
+            &Duty {
+                real_time: false,
+                ..d
+            },
+            Path::new("test-omsi"),
+        )
+        .unwrap();
+        assert!(!off.iter().any(|x| x.starts_with("--real")));
     }
 
     /// A duty file written before the number plate field (or one that leaves it out) loads

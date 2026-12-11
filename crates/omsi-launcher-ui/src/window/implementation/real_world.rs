@@ -40,6 +40,11 @@ thread_local! {
 /// The intervals offered, in minutes.
 const INTERVALS: [u32; 4] = [5, 10, 15, 30];
 
+/// Read the file again (a place was saved for a map elsewhere).
+pub fn reload() {
+    CARD.with(|c| c.borrow_mut().file = None);
+}
+
 /// The default place the place window chose.
 pub fn set_default_place(p: Place) {
     CARD.with(|c| {
