@@ -7756,6 +7756,7 @@ impl World {
                             slots: lamp_slots,
                             variants: object_variants,
                             pos,
+                            script_type: script.as_ref().map(|_| ot.clone()),
                             script,
                             coronas,
                             corona_mesh,
