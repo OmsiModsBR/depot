@@ -200,6 +200,13 @@ fn every_window_says_which_button_opened_it() {
             "reposition",
         ),
         (
+            ToolWindow::Swap {
+                rows: vec![],
+                selected: None,
+            },
+            "swap",
+        ),
+        (
             ToolWindow::Time(TimeForm::new(&SimClock::default(), false)),
             "time",
         ),
@@ -239,4 +246,19 @@ fn every_window_says_which_button_opened_it() {
         assert_eq!(w.button(), id);
         assert!(bar.contains(&id), "{id} is not on the bar");
     }
+}
+
+#[test]
+fn the_vehicle_chosen_to_drive_is_found_again_when_the_fleet_changed() {
+    // the window listed vehicles 10, 11 and 12 and the player chose 12 (row 2)
+    let rows = [10_u64, 11, 12];
+    let chosen = rows[2];
+    // as listed: it is where it was
+    assert_eq!(placed_index(&[10, 11, 12], chosen), Some(2));
+    // one before it was taken (and the vehicle driven until then went to the end): the
+    // same vehicle, at another place
+    assert_eq!(placed_index(&[11, 12, 7], chosen), Some(1));
+    // the one chosen was taken or removed meanwhile: none, never another vehicle
+    assert_eq!(placed_index(&[10, 11, 7], chosen), None);
+    assert_eq!(placed_index(&[], chosen), None);
 }

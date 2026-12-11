@@ -223,7 +223,7 @@ pub fn banner(f: &mut Frame, view: &mut AiView, r: Rect) {
         "ai-edit:done",
         done,
         "Stop editing",
-        Some("close"),
+        Some("o-close"),
         ButtonKind::Normal,
         true,
         "Back to looking at the lists. Changes not saved are asked about first.",
@@ -308,7 +308,7 @@ fn save_bar(f: &mut Frame, e: &mut Editor, r: Rect) {
         "ai-edit:save",
         save,
         "Save",
-        Some("save"),
+        Some("o-save"),
         ButtonKind::Primary,
         n > 0 && !in_game,
         if in_game {
@@ -364,7 +364,7 @@ pub fn car_groups(f: &mut Frame, view: &mut AiView, body: Rect) {
         "ai-edit:new-group",
         ng,
         "New group",
-        Some("add"),
+        Some("o-plus"),
         ButtonKind::Normal,
         true,
         "Adds an empty group of cars at the end of ailists.cfg.",
@@ -385,7 +385,7 @@ pub fn car_groups(f: &mut Frame, view: &mut AiView, body: Rect) {
         "ai-edit:remove-group",
         rg,
         "Remove",
-        Some("delete"),
+        Some("o-trash"),
         ButtonKind::Normal,
         can_remove,
         "Takes the chosen group out of ailists.cfg. Only an empty group can be taken out.",
@@ -469,7 +469,7 @@ pub fn car_groups(f: &mut Frame, view: &mut AiView, body: Rect) {
         "ai-edit:add",
         add_r,
         "Add vehicle",
-        Some("add"),
+        Some("o-plus"),
         ButtonKind::Normal,
         true,
         "Picks a car, truck or bus of the installation or of a mod and adds it to this group.",
@@ -616,7 +616,7 @@ pub fn car_groups(f: &mut Frame, view: &mut AiView, body: Rect) {
                 &format!("ai-edit-x-{i}"),
                 glam::Vec2::new(row.right() - 18.0, y + 22.0),
                 13.0,
-                "delete",
+                "o-trash",
                 "Takes this vehicle out of the group.",
             ) {
                 drop = Some(i);
@@ -788,7 +788,7 @@ pub fn parked(f: &mut Frame, view: &mut AiView, body: Rect) {
         "ai-edit:add-car",
         add_r,
         "Add car",
-        Some("add"),
+        Some("o-plus"),
         ButtonKind::Normal,
         true,
         "Picks a scenery object (.sco) of the installation to park on this list's spaces.",
@@ -899,7 +899,7 @@ pub fn parked(f: &mut Frame, view: &mut AiView, body: Rect) {
                 &format!("ai-edit-cx-{i}"),
                 glam::Vec2::new(row.right() - 18.0, y + 22.0),
                 13.0,
-                "delete",
+                "o-trash",
                 "Takes this car out of the list.",
             ) {
                 drop = Some(i);
@@ -1178,7 +1178,7 @@ fn add_vehicle(
         Rect::new(body.x, body.y, sw, 34.0),
         &mut search,
         "Search by name or folder…",
-        Some("search"),
+        Some("o-search"),
     );
     let seg = Rect::new(body.x + sw + 12.0, body.y, body.w - sw - 12.0, 34.0);
     if f.ui.segmented(
@@ -1292,7 +1292,7 @@ fn add_vehicle(
         "ai-edit:pick-add",
         add_r,
         "Add to the group",
-        Some("add"),
+        Some("o-plus"),
         ButtonKind::Primary,
         chosen.is_some(),
         "Adds the chosen vehicle at the end of the group.",
@@ -1458,7 +1458,7 @@ fn new_group(
         "ai-edit:group-ok",
         ok_r,
         "Add group",
-        Some("add"),
+        Some("o-plus"),
         ButtonKind::Primary,
         !name.trim().is_empty(),
         "Adds the group at the end of ailists.cfg.",
@@ -1606,7 +1606,7 @@ fn save_dialog(f: &mut Frame, view: &mut AiView, e: &mut Editor) -> Option<Lists
         "ai-edit:save-ok",
         ok_r,
         "Save",
-        Some("save"),
+        Some("o-save"),
         ButtonKind::Primary,
         !in_game && store.is_some() && !files.is_empty(),
         if in_game {
@@ -1715,7 +1715,7 @@ fn backups(
         "ai-edit:restore",
         ok_r,
         "Put it back",
-        Some("restart_alt"),
+        Some("o-reset"),
         ButtonKind::Primary,
         !list.is_empty() && !in_game && !dirty,
         if dirty {
