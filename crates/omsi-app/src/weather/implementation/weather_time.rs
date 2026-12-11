@@ -431,7 +431,10 @@ impl App {
     /// real world's place time). In a LAN session as a client the host's clock counts: the
     /// host or the server syncs, not us.
     pub(crate) fn real_time_locked(&self) -> bool {
-        (self.settings.time_sync || self.real_world.time_on) && !self.is_lan_client()
+        // (the real time of a place locks the clock once the place's offset is known: until
+        // then the session keeps the start's time, never this device's)
+        (self.settings.time_sync || (self.real_world.time_on && self.real_world.offset_s.is_some()))
+            && !self.is_lan_client()
     }
 
     /// With the real-time sync on: hold the clock to this device's date and time (a second
