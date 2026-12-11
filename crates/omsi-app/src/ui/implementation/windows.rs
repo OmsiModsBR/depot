@@ -17,7 +17,7 @@
 use super::super::domain::menu::scale_for;
 use super::super::domain::win_input::WinInput;
 use super::super::domain::windows::{
-    quick_times, DestForm, KeyAnswer, TimeForm, ToolFrame, ToolWindow, TourForm,
+    placed_index, quick_times, DestForm, KeyAnswer, TimeForm, ToolFrame, ToolWindow, TourForm,
 };
 use super::super::interface::output::{lists, App, ListKind, Move, PlayerDuty};
 use glam::Vec2;
@@ -93,6 +93,22 @@ impl App {
                     .collect(),
                 selected: None,
             },
+            "swap" => {
+                let rows: Vec<(u64, String)> = self
+                    .placed
+                    .iter()
+                    .map(|q| q.uid)
+                    .zip(lists::other_vehicle_labels(self))
+                    .collect();
+                if rows.is_empty() {
+                    self.service_msg = Some(("There is no other vehicle to drive".into(), 3.0));
+                    return;
+                }
+                ToolWindow::Swap {
+                    rows,
+                    selected: None,
+                }
+            }
             "time" => {
                 let mut f = TimeForm::new(&self.clock, self.settings.time_sync);
                 f.quick = quick_times(&self.clock);
@@ -202,6 +218,15 @@ impl App {
                 ok: "Reposition".into(),
                 hint: "The bus is put at the entry point".into(),
                 empty: "This map has no entry points".into(),
+            }),
+            ToolWindow::Swap { rows, selected } => View::Pick(aw::Pick {
+                title: "Switch vehicle".into(),
+                head: "Vehicle".into(),
+                rows: rows.iter().map(|r| r.1.clone()).collect(),
+                selected: *selected,
+                ok: "Drive".into(),
+                hint: "You take its wheel; the vehicle you leave stays where it is".into(),
+                empty: "There is no other vehicle to drive".into(),
             }),
             ToolWindow::Time(f) => View::Time(f.view()),
             ToolWindow::Weather {
@@ -648,6 +673,20 @@ impl App {
                         .map(|r| r.1.clone());
                     if let Some(spot) = spot {
                         lists::run(self, &ListKind::Spots, &format!("spot {spot}"));
+                    }
+                }
+                _ => {}
+            },
+            ToolWindow::Swap { rows, selected } => match e {
+                Event::Row(_, i) => *selected = Some(i),
+                Event::Ok => {
+                    let uid = selected.and_then(|i| rows.get(i)).map(|r| r.0);
+                    self.new_ui.close_tool();
+                    // (the vehicle chosen, wherever it stands in the fleet now; one that is
+                    // gone or is the one driven now is no longer to be taken)
+                    let uids: Vec<u64> = self.placed.iter().map(|q| q.uid).collect();
+                    if let Some(i) = uid.and_then(|u| placed_index(&uids, u)) {
+                        self.take_placed(i);
                     }
                 }
                 _ => {}

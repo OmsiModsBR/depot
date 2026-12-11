@@ -17,10 +17,6 @@ Pending: the fork lives under the old upstream organisation (`openOMSI-Project`)
 other forked git dependencies listed in the upstream report (`wgpu-openomsi`, `angle-openomsi`,
 `egui_retained`).
 
-## Steam redistributables
-
-See `assets/steam_redist/README.md` (hashes recorded and verified in CI; origin and SDK version still undocumented).
-
 ## AMD FidelityFX Super Resolution 1 (adapted shader code)
 
 Not a dependency: two pixel shaders of `omsi-render-vanilla` are adapted from AMD's MIT-licensed

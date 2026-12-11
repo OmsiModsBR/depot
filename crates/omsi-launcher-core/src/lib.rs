@@ -5371,9 +5371,25 @@ pub fn log_level() -> omsi_cfg::logfile::LogLevel {
         .unwrap_or_default()
 }
 
+/// Whether this launcher runs in developer mode (it was started with `--dev`). It is the
+/// run's own: kept in memory, in no file, and off in every launcher started without it.
+static DEV_RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Say whether this launcher was started in developer mode (once, at its start).
+pub fn set_dev_run(on: bool) {
+    DEV_RUN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether this launcher was started in developer mode: the games it starts are then
+/// started in it too (`instances::start`), as they are with the "Enable developer mode"
+/// setting on.
+pub fn dev_run() -> bool {
+    DEV_RUN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Whether the "developer mode" setting is on. Only the launcher reads it: the game never
-/// does, and without it nothing of the developer tools (window, socket, extra work in the
-/// game) exists. It is off unless the player switched it on in Settings.
+/// does, it is started with `--dev` instead (`instances::start`). It is off unless the
+/// player switched it on in Settings.
 pub fn developer_mode_on() -> bool {
     get_settings()
         .ok()

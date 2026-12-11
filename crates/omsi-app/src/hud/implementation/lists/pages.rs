@@ -368,11 +368,10 @@ pub(in crate::hud) fn vehicle_pages(app: &App) -> Vec<Page> {
         ));
     }
     if has || !app.placed.is_empty() {
-        fleet.push(button(
-            "Drive the next vehicle",
-            "Switch",
-            "Take the wheel of another vehicle standing in the world",
-            "switch",
+        fleet.push(opens(
+            "Switch vehicle",
+            "Choose another vehicle standing in the world and take its wheel",
+            "others",
         ));
     }
     // (the Alt bar's "Add vehicle" does this where the bar can be shown; a headset and a
