@@ -32,7 +32,8 @@ pub struct PerfReading {
 }
 
 /// What the scene keeps on the graphics card, as the game counts it (the sizes it put up;
-/// the driver's own and the render targets are not in it), in bytes.
+/// the driver's own and the render targets are not in it), in bytes, and the card's own
+/// memory as the system tells it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemoryReading {
     pub textures: u64,
@@ -43,8 +44,9 @@ pub struct MemoryReading {
     /// The textures' budget (the setting, or what the card is taken to hold; none: no
     /// budget): past it the far scenery textures lose their finest level.
     pub budget: Option<u64>,
-    /// The graphics card's own memory where the system tells it.
-    pub card: Option<u64>,
+    /// The discrete graphics card's own memory, in MiB as the system tells it (the "MB" of
+    /// a card's specification); none where it is not told.
+    pub card_mib: Option<u64>,
 }
 
 /// What the graphics card's passes took, as the page shows it.
@@ -190,7 +192,8 @@ pub fn gpu_times(from: &BTreeMap<String, PassTotal>, to: &[PassTotal]) -> GpuTim
     GpuTimes::Passes { frames, passes }
 }
 
-/// Bytes as the page writes them: in MB (10^6 bytes), one decimal below 10.
+/// Bytes as the page writes them: in MB of 10^6 bytes (the unit of the texture memory
+/// setting), one decimal below 10.
 pub fn mb(bytes: u64) -> String {
     let v = bytes as f64 / 1e6;
     if v < 10.0 {
@@ -242,9 +245,14 @@ pub fn perf_lines(r: &PerfReading) -> Vec<PhysicsLine> {
         ));
         all.push(line("Meshes", mb(m.meshes)));
         all.push(line("Draw data", mb(m.draw_data)));
-        if let Some(card) = m.card {
-            all.push(line("Card's own memory", mb(card)));
-        }
+        // (the card's memory in the system's own unit: no conversion, the unit said)
+        all.push(line(
+            "Card's own memory",
+            m.card_mib
+                .map_or("not known for this card".to_string(), |c| {
+                    format!("{c} MiB")
+                }),
+        ));
     }
     all.push(line("Stages, per frame", String::new()));
     for (name, ms) in &r.stages {

@@ -108,8 +108,10 @@ click closes it. The panel has seven pages:
   Then **Memory, as the game counts it**: what the scene keeps on the graphics card, made
   anew with the other numbers twice a second: the textures (against their budget, the
   setting or what the card is taken to hold, past which the far scenery textures lose their
-  finest level), the meshes' buffers and the per-draw data, and the card's own memory where
-  the system tells it. These are the sizes the game put up, not what the driver reports: the
+  finest level), the meshes' buffers and the per-draw data, in MB of 10^6 bytes (the unit of
+  the texture memory setting), and a discrete card's own memory in MiB as the system tells
+  it ("not known for this card" where it does not, and under DirectX 9). These are the sizes
+  the game put up, not what the driver reports: the
   render targets and the driver's own memory are not in them, and under DirectX 9 they are
   the game's own books of what it handed the device. Draw counts are not on the page yet.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's

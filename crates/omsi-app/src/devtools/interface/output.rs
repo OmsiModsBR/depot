@@ -7,8 +7,6 @@ pub(in crate::devtools) use crate::core::startup::BUILD;
 pub(in crate::devtools) use crate::output::Backend;
 pub(in crate::devtools) use crate::ui::domain::menu::{scale_for, Area};
 pub(in crate::devtools) use crate::ui::WinInput;
-/// The graphics card's own memory (MB) where the system tells it, for the Perf page.
-pub(in crate::devtools) use omsi_render::ADAPTER_VRAM_MB;
 
 /// The folder the run records go to: the one the game's log is in.
 pub(in crate::devtools) fn records_dir() -> Option<std::path::PathBuf> {

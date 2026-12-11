@@ -249,6 +249,7 @@ impl Renderer {
         rebuilt.dynamic_scale.set(self.dynamic_scale.get());
         rebuilt.blend_by_origin = self.blend_by_origin;
         rebuilt.shadow_blobs = self.shadow_blobs;
+        rebuilt.card_mb = self.card_mb;
         *self = rebuilt;
         scene.dirty = true;
         scene.model_buf = None;

@@ -394,6 +394,8 @@ impl Renderer {
                         );
                     }
                     renderer.assets.mesh_pages = mesh_pages;
+                    renderer.card_mb =
+                        vram.filter(|_| info.device_type == wgpu::DeviceType::DiscreteGpu);
                     made = Ok(renderer);
                     break;
                 }

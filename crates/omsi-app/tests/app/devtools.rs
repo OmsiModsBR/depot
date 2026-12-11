@@ -1074,7 +1074,7 @@ fn perf_reading() -> PerfReading {
             meshes: 143_000_000,
             draw_data: 6_300_000,
             budget: Some(1_600_000_000),
-            card: Some(8_192_000_000),
+            card_mib: Some(8192),
         }),
     }
 }
@@ -1251,13 +1251,14 @@ fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
     assert_eq!(value("Textures"), "812 MB of 1600 MB");
     assert_eq!(value("Meshes"), "143 MB");
     assert_eq!(value("Draw data"), "6.3 MB");
-    assert_eq!(value("Card's own memory"), "8192 MB");
+    // (the card's memory as the system tells it, in MiB; the rest in MB of 10^6 bytes)
+    assert_eq!(value("Card's own memory"), "8192 MiB");
     assert!(at("Memory, as the game counts it") < at("Stages, per frame"));
     let r = PerfReading {
         memory: Some(MemoryReading {
             textures: 50_000_000,
             budget: None,
-            card: None,
+            card_mib: None,
             ..Default::default()
         }),
         ..perf_reading()
@@ -1265,7 +1266,11 @@ fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
     let small = perf_lines(&r);
     let textures = small.iter().find(|l| l.label == "Textures").unwrap();
     assert_eq!(textures.value, "50 MB");
-    assert!(small.iter().all(|l| l.label != "Card's own memory"));
+    let card = small
+        .iter()
+        .find(|l| l.label == "Card's own memory")
+        .unwrap();
+    assert_eq!(card.value, "not known for this card");
     let r = PerfReading {
         memory: None,
         ..perf_reading()

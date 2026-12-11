@@ -9,7 +9,7 @@ use super::super::domain::record::Recording;
 use super::super::domain::text::RecordNote;
 use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
-    records_dir, scale_for, App, Area, Backend, WinInput, ADAPTER_VRAM_MB, BUILD,
+    records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
 };
 use super::draw::Layout;
 use glam::Vec2;
@@ -81,14 +81,12 @@ impl App {
             .as_ref()
             .map(|w| w.texture_budget_bytes())
             .filter(|b| *b > 0);
-        let card = ADAPTER_VRAM_MB.load(std::sync::atomic::Ordering::Relaxed);
         Some(MemoryReading {
             textures,
             meshes,
             draw_data,
             budget,
-            // (the system tells it in MiB)
-            card: (card > 0).then_some(card << 20),
+            card_mib: self.renderer.as_ref().and_then(|r| r.card_memory_mb()),
         })
     }
 
