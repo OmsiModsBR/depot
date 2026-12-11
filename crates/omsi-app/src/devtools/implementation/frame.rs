@@ -4,7 +4,7 @@
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
-use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
+use super::super::domain::tools::{DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{records_dir, scale_for, App, Area, WinInput, BUILD};
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
@@ -17,11 +17,10 @@ impl DevTools {
     /// The tools of a game started with (`dev`) or without the developer mode's parameter,
     /// in whichever graphics mode; the log says when the mode is on.
     pub(crate) fn start(dev: bool) -> Option<DevTools> {
-        let availability = Availability::of(dev);
-        if availability == Availability::On {
+        if dev {
             log::info!("developer mode: on for this run");
         }
-        DevTools::for_run(availability)
+        DevTools::for_run(dev)
     }
 }
 
