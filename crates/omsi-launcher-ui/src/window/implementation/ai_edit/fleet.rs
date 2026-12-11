@@ -284,7 +284,7 @@ fn show(f: &mut Frame, view: &mut AiView, e: &mut Editor, body: Rect, t: &AiTraf
         "ai-edit:bus-add",
         add_r,
         "Add bus",
-        Some("add"),
+        Some("o-plus"),
         ButtonKind::Primary,
         can_add,
         if can_add {
@@ -335,7 +335,7 @@ fn show(f: &mut Frame, view: &mut AiView, e: &mut Editor, body: Rect, t: &AiTraf
         "ai-edit:bus-remove",
         rm_r,
         "Remove",
-        Some("delete"),
+        Some("o-trash"),
         ButtonKind::Normal,
         chosen.is_some(),
         "Takes the chosen bus out of the depot's fleet.",
@@ -527,7 +527,7 @@ pub fn bus_dialog(f: &mut Frame, e: &mut Editor, mut form: BusForm) -> Option<Li
         } else {
             "Add bus"
         },
-        Some(if form.bus.is_some() { "ok" } else { "add" }),
+        Some(if form.bus.is_some() { "ok" } else { "o-plus" }),
         ButtonKind::Primary,
         ready,
         "Puts the bus in the depot's fleet; ailists.cfg is changed on Save.",

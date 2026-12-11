@@ -101,7 +101,7 @@ impl Shell {
     }
 }
 
-/// The page's small letter-spaced name and its title, left at `x`, from `top` down (the page's
+/// The page's small name and its title, left at `x`, from `top` down (the page's
 /// body starts `BODY_TOP` points under `top`).
 pub fn page_heading(ui: &mut Ui, page: Page, x: f32, top: f32) {
     if let Some(h) = page.heading() {
@@ -122,28 +122,19 @@ pub fn page_heading(ui: &mut Ui, page: Page, x: f32, top: f32) {
 /// Where a page's body starts under the top of its heading.
 pub const BODY_TOP: f32 = 120.0;
 
-/// A heading as Windows 11 pages have one: `NAME › PLACE` small and letter-spaced (the name in
+/// A heading as Windows 11 pages have one: `Name › Place` small (the name in
 /// the accent), the title large and one line under it, left at `x`, from `top` down. The title
 /// and the line are cut to `w` points.
 pub fn heading(ui: &mut Ui, name: &str, parts: (&str, &str, &str), x: f32, top: f32, w: f32) {
     heading_beside(ui, name, parts, x, top, w, w);
 }
 
-/// `NAME › PLACE` at `x`, its middle on `top + 38`.
+/// `Name › Place` at `x`, its middle on `top + 38`.
 fn crumb(ui: &mut Ui, name: &str, place: &str, x: f32, top: f32) {
-    let px = 12.0;
+    let px = 13.0;
     let cy = top + 38.0;
     let mut at = x;
-    at += kit::spaced_by(
-        ui,
-        &omsi_ui::tr(name).to_uppercase(),
-        at,
-        cy,
-        px,
-        Weight::Bold,
-        accent(),
-        0.08,
-    );
+    at += kit::line(ui, &omsi_ui::tr(name), at, cy, px, Weight::Medium, accent());
     if place.is_empty() {
         return;
     }
@@ -157,16 +148,7 @@ fn crumb(ui: &mut Ui, name: &str, place: &str, x: f32, top: f32) {
         Align::Left,
     );
     at += 12.0;
-    kit::spaced_by(
-        ui,
-        &omsi_ui::tr(place).to_uppercase(),
-        at,
-        cy,
-        px,
-        Weight::Medium,
-        MUTED,
-        0.08,
-    );
+    kit::line(ui, &omsi_ui::tr(place), at, cy, px, Weight::Regular, MUTED);
 }
 
 /// `heading` with its title cut to `title_w` points, the line to `w` (a page with tabs at the
@@ -198,14 +180,19 @@ pub fn heading_beside(
     );
     let px = 14.5;
     let line = omsi_ui::tr(line);
-    let line = if w.is_finite() {
-        kit::fit_text_as_is(ui, &line, px, Weight::Regular, w)
-    } else {
-        line.to_string()
-    };
+    let base = top + 103.0;
+    if w.is_finite() && ui.fonts.width_as_is(&line, px, Weight::Regular) > w + 0.5 {
+        // (a subtitle cut by a narrow window keeps its whole under the mouse, sliding or in a
+        // tooltip: a page can say something there only it says, as when its changes apply)
+        let cap = ui.fonts.cap_height(px, Weight::Regular);
+        let h = 22.0;
+        let r = Rect::new(x, base - cap * 0.5 - h * 0.5, w, h);
+        ui.text_in_as_is(&line, r, px, Weight::Regular, MUTED);
+        return;
+    }
     ui.text_as_is(
         &line,
-        Vec2::new(x, top + 103.0),
+        Vec2::new(x, base),
         px,
         Weight::Regular,
         MUTED,

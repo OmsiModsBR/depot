@@ -324,7 +324,7 @@ fn duty_panel(f: &mut Frame, dv: &mut DriveView, body: Rect) {
                     format!(
                         "{}{}{}",
                         if f.state.fresh.contains_key(&m.file) {
-                            "★ NEW · "
+                            "NEW · "
                         } else {
                             ""
                         },
@@ -387,7 +387,7 @@ fn duty_panel(f: &mut Frame, dv: &mut DriveView, body: Rect) {
         Rect::new(body.x, y, body.w, 34.0),
         &mut dv.line_filter,
         "Filter lines…",
-        Some("search"),
+        Some("o-search"),
     );
     y += 40.0;
     let q = dv.line_filter.to_lowercase();
@@ -515,7 +515,7 @@ fn duty_panel(f: &mut Frame, dv: &mut DriveView, body: Rect) {
         Rect::new(body.x, y, body.w, 34.0),
         &mut dv.tour_filter,
         "Filter tours: number, route, stop…",
-        Some("search"),
+        Some("o-search"),
     );
     y += 40.0;
     let now = f.state.choice.time as f64 * 60.0;
@@ -779,7 +779,7 @@ fn book_panel(f: &mut Frame, dv: &mut DriveView, r: Rect) {
     );
     let shut = Rect::new(r.right() - 44.0, r.y + 10.0, 30.0, 30.0);
     let shut_clicked =
-        f.ui.button("book-shut", shut, "", Some("close"), ButtonKind::Ghost);
+        f.ui.button("book-shut", shut, "", Some("o-close"), ButtonKind::Ghost);
     f.ui.tooltip(shut, "Close");
     if shut_clicked {
         dv.book_open = false;
@@ -848,7 +848,7 @@ fn foot(f: &mut Frame, dv: &mut DriveView, r: Rect, tab: usize) {
             "Start the duty"
         };
         if f.ui
-            .button("launch", go, label, Some("play_arrow"), ButtonKind::Primary)
+            .button("launch", go, label, Some("o-play"), ButtonKind::Primary)
         {
             start(f);
         }
@@ -1233,7 +1233,7 @@ fn step_bus(f: &mut Frame, dv: &mut DriveView, r: Rect) {
         search,
         &mut dv.bus_filter,
         "Search buses…",
-        Some("search"),
+        Some("o-search"),
     );
     if search_changed {
         f.ui.scroll.remove(&id_of("bus-model-list"));

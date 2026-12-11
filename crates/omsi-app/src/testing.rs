@@ -146,8 +146,7 @@ pub mod core {
 pub mod devtools {
     pub use crate::devtools::implementation::drawings::{body_masses, near_stretch, wheel_forces};
     pub use crate::devtools::implementation::targets::{
-        apply_to_scenery, apply_to_vehicle, read_physics, read_vehicle, reload_scripts,
-        types_of_files,
+        apply_to, read_physics, read_vehicle, reload_scripts, types_of_files,
     };
     pub use crate::devtools::*;
 }
@@ -720,8 +719,14 @@ pub mod ui {
         pub use crate::ui::domain::windows::*;
     }
 }
+pub mod real_time {
+    pub use crate::core::domain::real_time::{gap, jump_restarts_timetable, TIMETABLE_RESTART_SECS};
+}
 pub mod metar_sync {
     pub use crate::weather::metar_sync::*;
+}
+pub mod real_world {
+    pub use crate::weather::real_world_rules::*;
 }
 pub mod weather_cycle {
     pub use crate::weather::weather_cycle::*;

@@ -396,7 +396,7 @@ pub fn integrity_check(f: &mut Frame, view: &mut CheckView, area: Rect) {
         }
         f.ui.tooltip(b, "Stops the check now. What it found so far is dropped.");
     } else {
-        if action(&mut f.ui, "integrity:verify", b, "VERIFY", "", true) {
+        if action(&mut f.ui, "integrity:verify", b, "Verify", "", true) {
             let target = list[view.item].1.clone();
             let other = view
                 .compare
