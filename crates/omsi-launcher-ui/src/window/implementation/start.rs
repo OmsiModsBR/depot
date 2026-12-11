@@ -645,20 +645,17 @@ fn weather(f: &mut Frame, sv: &mut StartView) {
         "Applies to this start",
     );
     let (buttons, body) = dialog_foot(f.ui, inside);
-    // (the real world, at the foot of the window: Depot's engine only - OMSI 2 itself has none)
-    let real = !f.state.omsi2_engine();
-    let real_h = match (real, sv.real_key) {
-        (false, _) => 0.0,
-        (true, true) => REAL_H,
-        (true, false) => REAL_NO_KEY_H,
-    };
+    // (the real world, at the foot of the window: Depot's engine only - OMSI 2 itself has none
+    // - and only once a key is saved in Settings; without one the window is as it was)
+    let real = !f.state.omsi2_engine() && sv.real_key;
+    let real_h = if real { REAL_H } else { 0.0 };
     let top = Rect::new(
         body.x,
         body.y,
         body.w,
         (body.h - real_h - if real_h > 0.0 { 16.0 } else { 0.0 }).max(0.0),
     );
-    if real && sv.real_key && f.state.choice.real_weather {
+    if real && f.state.choice.real_weather {
         // (the real weather replaces the choice: it says so, and how to choose again)
         let place = f
             .state
@@ -740,10 +737,9 @@ fn weather(f: &mut Frame, sv: &mut StartView) {
     }
 }
 
-/// The real world's section, with a key: a heading, the place, the two switches and "now
-/// there". Without a key: where to add one.
+/// The real world's section (with a key): a heading, the place, the two switches and "now
+/// there".
 const REAL_H: f32 = 40.0 + 46.0 + 2.0 * 50.0 + 36.0;
-const REAL_NO_KEY_H: f32 = 40.0 + 58.0;
 
 /// Where a place came from, in words.
 fn origin_text(o: core::realworld::Origin) -> &'static str {
@@ -776,17 +772,6 @@ fn real_world(f: &mut Frame, sv: &mut StartView, r: Rect) {
     );
     y += 40.0;
     line(f, y);
-    if !sv.real_key {
-        f.ui.paragraph(
-            "Add your free OpenWeather key in Settings › Simulation to follow the real weather and time of a place.",
-            Vec2::new(x, y + 12.0),
-            w,
-            12.5,
-            Weight::Regular,
-            TEXT_DIM,
-        );
-        return;
-    }
     // the place, and where it came from
     let found = f.state.real_place();
     let change_w = 96.0;
@@ -927,7 +912,15 @@ fn now_there(f: &mut Frame, sv: &mut StartView, place: Option<&core::realworld::
         }
     }
     if sv.now.due(&key) {
-        if let Some(api) = core::realworld::load_key() {
+        let Some(api) = core::realworld::load_key() else {
+            // (a key file this PC's user cannot read: nothing is asked)
+            return format!(
+                "{} {}",
+                omsi_ui::tr("Now there:"),
+                omsi_ui::tr("No OpenWeather key on this PC")
+            );
+        };
+        {
             let (tx, rx) = std::sync::mpsc::channel();
             let p = place.clone();
             std::thread::spawn(move || {
