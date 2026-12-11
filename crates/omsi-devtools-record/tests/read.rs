@@ -280,3 +280,40 @@ fn a_physics_number_that_is_none_keeps_its_snapshot() {
     assert_eq!(value("Throttle"), Some(0.5));
     assert_eq!(value("engine_n"), Some(700.0));
 }
+
+/// The road's grade that becomes none (too few wheels on the ground) breaks its line: the
+/// grade before it does not hold.
+#[test]
+fn a_physics_value_that_goes_away_breaks_its_line() {
+    let hello = Hello {
+        protocol: PROTOCOL_VERSION,
+        build: "test".into(),
+    };
+    let mut rec = RunRecord::start(Vec::new(), RECORD_CAP_BYTES, &hello, UNIX_EPOCH).unwrap();
+    rec.object(1, "bus").unwrap();
+    for (frame, grade) in [(1, None), (2, Some(4.0)), (3, None), (4, Some(2.0))] {
+        rec.message(&ToLauncher::Snapshot(Snapshot {
+            frame,
+            sim_time_s: frame as f64,
+            vars: Vec::new(),
+            events: Vec::new(),
+            physics: Some(PhysicsSnapshot {
+                road_grade_pct: grade,
+                ..Default::default()
+            }),
+        }))
+        .unwrap();
+    }
+    let view = read_record(&rec.finish().unwrap()[..]).unwrap();
+    let grade = &view.parts[0]
+        .numbers
+        .iter()
+        .find(|(n, _)| n.text() == "Road grade (%)")
+        .unwrap()
+        .1;
+    // (none before the first value: nothing to break)
+    assert_eq!(grade.points.len(), 3);
+    assert_eq!(grade.at(2.0), Some(4.0));
+    assert!(grade.at(3.5).unwrap().is_nan());
+    assert_eq!(grade.at(4.0), Some(2.0));
+}

@@ -49,8 +49,9 @@ impl PhysicsSeries {
         }
     }
 
-    /// The series' value in the physics `p`; none when the vehicle has no such part (the
-    /// road's grade of a vehicle on its kinematic model).
+    /// The series' value in the physics `p`; none when the vehicle has no such value now
+    /// (the road's grade of a vehicle on its kinematic model, or with too few wheels on
+    /// the ground).
     pub fn of(self, p: &PhysicsSnapshot) -> Option<f32> {
         // (the driver's inputs: throttle, brake, clutch, steering)
         let [throttle, brake, clutch, steering] = p.controls;
@@ -338,8 +339,12 @@ pub fn read_record(input: impl BufRead) -> std::io::Result<RecordView> {
                 }
                 if let Some(phys) = phys {
                     for (series, kind) in p.physics.iter_mut().zip(PhysicsSeries::ALL) {
-                        if let Some(value) = kind.of(&phys) {
-                            series.push(t, value);
+                        // (a snapshot holds the whole physics: a value it no longer has,
+                        // the grade with the wheels off the ground, breaks the line)
+                        match kind.of(&phys) {
+                            Some(value) => series.push(t, value),
+                            None if !series.points.is_empty() => series.push(t, f32::NAN),
+                            None => {}
                         }
                     }
                 }
