@@ -75,7 +75,12 @@ fn cards<'a>(opts: &[&'a Opt], sec: usize, mixed: bool, omsi2: bool) -> Vec<Card
                 .map_or(o.group, |(_, g)| g)
                 .to_string()
         } else if mixed {
-            format!("{} · {}", SECTIONS[o.sec], o.group)
+            // (both halves in the interface's language: the pair itself is no text of the tables)
+            format!(
+                "{} · {}",
+                omsi_ui::tr(SECTIONS[o.sec]),
+                omsi_ui::tr(o.group)
+            )
         } else {
             o.group.to_string()
         };
@@ -100,6 +105,9 @@ fn cards<'a>(opts: &[&'a Opt], sec: usize, mixed: bool, omsi2: bool) -> Vec<Card
             PRESETS => &["oop", "profiles", "files"],
             INTERFACE => &["preview"],
             MODULES if omsi2 => &["omsi-prefetch", "openhud"],
+            // (the real world is the Depot's own: OMSI 2 mode has none; its place window is
+            // drawn only on a computer's layout)
+            SIMULATION if !omsi2 && !crate::state::mobile() => &["real-world"],
             _ => &[],
         };
         // (the Depot's own radio stations, plug-ins and profiles are not OMSI 2's)
@@ -175,13 +183,15 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
         }
     }
     for o in OPTS {
+        // (the advanced graphics are counted with Graphics, where they are)
+        let at = if o.sec == ADVANCED { GRAPHICS } else { o.sec };
         if shown(o, &st) == Shown::Row {
             let c = changed(o, &st);
-            per_sec[o.sec].0 += 1;
-            per_sec[o.sec].1 |= c;
+            per_sec[at].0 += 1;
+            per_sec[at].1 |= c;
             n_changed += c as usize;
         } else if matches!(shown(o, &st), Shown::Locked(_)) {
-            per_sec[o.sec].0 += 1;
+            per_sec[at].0 += 1;
         }
     }
     let sw = if narrow {
@@ -194,7 +204,7 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
         Rect::new(body.x, body.y, sw, bar_h),
         &mut view.query,
         "Search every option...",
-        Some("search"),
+        Some("o-search"),
     );
     let mut show = view.changed_only as usize;
     let (seg, mut y) = if narrow {
@@ -279,7 +289,17 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
     let sec = view.sec.min(SECTIONS.len() - 1);
     let opts = listed(sec, &q, view.changed_only, &st);
     section_body(
-        ui, content, sec, mixed, narrow, &opts, &mut st, &mut out, &root, f.host,
+        ui,
+        content,
+        sec,
+        mixed,
+        narrow,
+        &opts,
+        &mut view.advanced_open,
+        &mut st,
+        &mut out,
+        &root,
+        f.host,
     );
     // (the launcher speaks the chosen language at once)
     f.host
@@ -313,6 +333,14 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
         apply_start(&mut f.state.choice, &start);
         f.state.touched();
     }
+    if std::mem::take(&mut out.choose_place) {
+        view.place.open_with(
+            "Choose the default place",
+            "",
+            vec![super::super::domain::place::PlaceSource::Search, super::super::domain::place::PlaceSource::Coordinates],
+            None,
+        );
+    }
     if let Some(id) = out.modules.look {
         f.state.module_look(id);
     }
@@ -323,7 +351,8 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
 }
 
 /// The section `sec` (or, `mixed`, what a search or "changed only" lists: `opts`) in `content`,
-/// scrolled: its cards in two columns, one on a narrow window.
+/// scrolled: its cards in two columns, one on a narrow window. Graphics ends with an area
+/// that unfolds its advanced options (`advanced_open`).
 #[allow(clippy::too_many_arguments)]
 pub fn section_body(
     ui: &mut Ui,
@@ -332,15 +361,23 @@ pub fn section_body(
     mixed: bool,
     narrow: bool,
     opts: &[&Opt],
+    advanced_open: &mut bool,
     st: &mut Store,
     out: &mut Outside,
     root: &std::path::Path,
     host: &dyn Host,
 ) {
     let id = format!("set-page-{sec}-{mixed}");
+    // (Graphics' advanced options, in the area at its end; a search lists them among the rest)
+    let advanced: Vec<&Opt> = if sec == GRAPHICS && !mixed {
+        listed(ADVANCED, "", false, st)
+    } else {
+        Vec::new()
+    };
     ui.scroll_area(&id, content, &mut |ui, v| {
         let w = v.w - 8.0;
-        let list = cards(opts, sec, mixed, st.omsi2);
+        let st_omsi2 = st.omsi2;
+        let list = cards(opts, sec, mixed, st_omsi2);
         if list.is_empty() {
             let text = if mixed {
                 "Nothing matches. A search looks through every section."
@@ -361,34 +398,75 @@ pub fn section_body(
         let cols = if narrow { 1 } else { 2 };
         let cw = (w - GAP * (cols - 1) as f32) / cols as f32;
         let mut tops = vec![v.y; cols];
-        for c in &list {
-            let h = c.height();
-            let r = if c.wide() || cols == 1 {
-                let top = tops.iter().cloned().fold(v.y, f32::max);
-                tops.iter_mut().for_each(|t| *t = top + h + GAP);
-                Rect::new(v.x, top, w, h)
-            } else {
-                let k = if tops[1] < tops[0] { 1 } else { 0 };
-                let r = Rect::new(v.x + k as f32 * (cw + GAP), tops[k], cw, h);
-                tops[k] += h + GAP;
-                r
-            };
-            match c {
-                Card::Group(title, rows) => group_card(ui, r, title, rows, st),
-                Card::Mode(o) => mode_card(ui, r, o, st),
-                Card::Accent(o) => accent_card(ui, r, o, st),
-                Card::Own(name) => {
-                    let used = own_card(ui, r, name, st, out, root, host);
-                    OWN_H.with(|m| m.borrow_mut().insert(name, used));
+        let mut lay = |ui: &mut Ui, list: &[Card], tops: &mut Vec<f32>| {
+            for c in list {
+                let h = c.height();
+                let r = if c.wide() || cols == 1 {
+                    let top = tops.iter().cloned().fold(v.y, f32::max);
+                    tops.iter_mut().for_each(|t| *t = top + h + GAP);
+                    Rect::new(v.x, top, w, h)
+                } else {
+                    let k = if tops[1] < tops[0] { 1 } else { 0 };
+                    let r = Rect::new(v.x + k as f32 * (cw + GAP), tops[k], cw, h);
+                    tops[k] += h + GAP;
+                    r
+                };
+                match c {
+                    Card::Group(title, rows) => group_card(ui, r, title, rows, st),
+                    Card::Mode(o) => mode_card(ui, r, o, st),
+                    Card::Accent(o) => accent_card(ui, r, o, st),
+                    Card::Own(name) => {
+                        let used = own_card(ui, r, name, st, out, root, host);
+                        OWN_H.with(|m| m.borrow_mut().insert(name, used));
+                    }
                 }
+            }
+        };
+        lay(ui, &list, &mut tops);
+        // the area that unfolds the advanced options, across the page under the other cards
+        if !advanced.is_empty() {
+            let top = tops.iter().cloned().fold(v.y, f32::max);
+            let bar = Rect::new(v.x, top, w, 40.0);
+            if ui.row("set-advanced-toggle", bar, false) {
+                *advanced_open = !*advanced_open;
+            }
+            ui.icon(
+                if *advanced_open {
+                    "expand_less"
+                } else {
+                    "expand_more"
+                },
+                Vec2::new(bar.x + 18.0, bar.center().y),
+                20.0,
+                TEXT_DIM,
+            );
+            ui.text_in(
+                "Advanced graphics",
+                Rect::new(bar.x + 38.0, bar.y, bar.w - 120.0, bar.h),
+                13.5,
+                Weight::Medium,
+                TEXT,
+                Align::Left,
+            );
+            ui.text_in(
+                &advanced.len().to_string(),
+                Rect::new(bar.right() - 60.0, bar.y, 48.0, bar.h),
+                12.0,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Right,
+            );
+            tops.iter_mut().for_each(|t| *t = top + bar.h + GAP);
+            if *advanced_open {
+                let more = cards(&advanced, ADVANCED, false, st_omsi2);
+                lay(ui, &more, &mut tops);
             }
         }
         tops.iter().cloned().fold(v.y, f32::max) - v.y - GAP
     });
 }
 
-/// The sections on the left, with how many options each shows (a dot: one of them changed);
-/// a section's part (Graphics' "Advanced") comes indented under it.
+/// The sections on the left, with how many options each shows (a dot: one of them changed).
 /// Returns a section clicked.
 fn sections_card(
     ui: &mut Ui,
@@ -418,12 +496,10 @@ fn sections_card(
         } else if hover {
             ui.p().rounded(rr, 5.0, Color::WHITE.alpha(0.05));
         }
-        // (a part of another section: under it, indented, with its short name)
-        let (name, indent) = section_parent(i).map_or((*name, 0.0), |(_, part)| (part, 16.0));
-        let name = crate::kit::fit_text(ui, name, 13.5, rr.w - 60.0 - indent);
+        let name = crate::kit::fit_text(ui, name, 13.5, rr.w - 60.0);
         ui.text_in(
             &name,
-            Rect::new(rr.x + 10.0 + indent, rr.y, rr.w - 50.0 - indent, rr.h),
+            Rect::new(rr.x + 10.0, rr.y, rr.w - 50.0, rr.h),
             13.5,
             Weight::Medium,
             TEXT,
@@ -557,7 +633,12 @@ fn option_row(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
     };
     let mut wx = x;
     if !hint.is_empty() {
-        let h = crate::kit::fit_text(ui, &format!("{hint} · "), 11.5, (room - ww).max(20.0));
+        // (a hint too long for the row is cut, but never its separator: the two texts would
+        // read as one)
+        let sep = " · ";
+        let sw = ui.width(sep, 11.5, Weight::Regular);
+        let h = crate::kit::fit_text(ui, &hint, 11.5, (room - ww - sw).max(20.0));
+        let h = format!("{h}{sep}");
         ui.text_in(
             &h,
             Rect::new(x, r.y + 26.0, room, 16.0),
@@ -670,7 +751,7 @@ fn option_row(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
             &format!("opt-reset-{}", o.key),
             Vec2::new(r.right() - 16.0 - 9.0, r.center().y),
             12.0,
-            "restart_alt",
+            "o-reset",
             "Back to the default",
         )
     {
@@ -824,6 +905,7 @@ fn own_card(
         "oop" => option_presets_card(ui, r, st, root),
         "preview" => preview_card(ui, r),
         "profiles" => profiles_card(ui, r, st),
+        "real-world" => super::real_world::real_world_card(ui, r, host, &mut out.choose_place),
         _ => files_card(ui, r, out, host),
     }
 }
@@ -866,7 +948,7 @@ fn radio_stations(ui: &mut Ui, r: Rect, host: &dyn Host) -> f32 {
                 &format!("radio-del-{k}"),
                 Vec2::new(row.right() - 16.0, row.center().y),
                 14.0,
-                "delete",
+                "o-trash",
                 "Remove this station",
             ) {
                 remove = Some(k);
@@ -881,7 +963,7 @@ fn radio_stations(ui: &mut Ui, r: Rect, host: &dyn Host) -> f32 {
             "radio-add",
             Rect::new(x, y, w, ROW - 2.0),
             "Add a station",
-            Some("add"),
+            Some("o-plus"),
             ButtonKind::Normal,
         ) {
             list.push((String::new(), String::new()));
@@ -1084,7 +1166,7 @@ fn profiles_card(ui: &mut Ui, r: Rect, st: &mut Store) -> f32 {
             "s-gp-del",
             Rect::new(r.x + half + GAP, r.y, half, r.h),
             "Delete",
-            Some("delete"),
+            Some("o-trash"),
             ButtonKind::Danger,
         ) && !names.is_empty()
         {
@@ -1102,7 +1184,7 @@ fn profiles_card(ui: &mut Ui, r: Rect, st: &mut Store) -> f32 {
             "s-gp-save",
             r,
             "Save current graphics as profile",
-            Some("save"),
+            Some("o-save"),
             ButtonKind::Primary,
         ) {
             g.msg = match core::save_graphics_profile(&g.name, st.s) {
@@ -1133,7 +1215,7 @@ fn files_card(ui: &mut Ui, r: Rect, out: &mut Outside, host: &dyn Host) -> f32 {
         "s-reset",
         Rect::new(x, y, w, 34.0),
         "Reset every setting...",
-        Some("restart_alt"),
+        Some("o-reset"),
         ButtonKind::Danger,
     ) {
         out.reset = true;
@@ -1143,7 +1225,7 @@ fn files_card(ui: &mut Ui, r: Rect, out: &mut Outside, host: &dyn Host) -> f32 {
         "s-folder",
         Rect::new(x, y, w, 34.0),
         "Open the settings folder",
-        Some("folder_open"),
+        Some("o-folder"),
         ButtonKind::Normal,
     ) {
         core::open_folder(&core::data_dir());
@@ -1172,6 +1254,19 @@ fn files_card(ui: &mut Ui, r: Rect, out: &mut Outside, host: &dyn Host) -> f32 {
     y + 34.0 + 14.0 - r.y
 }
 
+/// The window that chooses the real world's default place, over the page; the place chosen
+/// is saved at once.
+pub fn settings_place_dialog(f: &mut Frame, view: &mut SettingsView) {
+    if f.ui.input.keys.contains(&omsi_ui::widgets::Key::Escape) {
+        view.place.open = false;
+        return;
+    }
+    super::place::place_dialog(f.ui, &mut view.place);
+    if let Some((p, _)) = view.place.answer.take() {
+        super::real_world::set_default_place(p);
+    }
+}
+
 /// The dialog that asks before every setting goes back to how it came.
 pub fn reset_dialog(f: &mut Frame, view: &mut SettingsView, open: &mut bool) {
     let size = f.ui.size;
@@ -1184,7 +1279,7 @@ pub fn reset_dialog(f: &mut Frame, view: &mut SettingsView, open: &mut bool) {
     f.ui.panel(r);
     let inner = Rect::new(r.x + 24.0, r.y + 20.0, r.w - 48.0, r.h - 40.0);
     f.ui.icon(
-        "restart_alt",
+        "o-reset",
         Vec2::new(inner.x + 14.0, inner.y + 14.0),
         26.0,
         DANGER,
@@ -1212,7 +1307,7 @@ pub fn reset_dialog(f: &mut Frame, view: &mut SettingsView, open: &mut bool) {
         "reset-yes",
         Rect::new(inner.right() - 130.0, by, 130.0, 38.0),
         "Reset",
-        Some("restart_alt"),
+        Some("o-reset"),
         ButtonKind::Danger,
     ) {
         // (with OMSI 2 chosen the options on the page are its own: the Depot's stay as they are)
@@ -1262,7 +1357,7 @@ fn accent_card(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
     let x = r.x + 16.0;
     let iw = r.w - 32.0;
     if changed(o, st) {
-        let tw = ui.width(&omsi_ui::tr(o.label).to_uppercase(), 12.0, Weight::Bold) * 1.12;
+        let tw = crate::kit::card_title_width(ui, o.label);
         ui.p()
             .circle(Vec2::new(x + tw + 10.0, r.y + 22.0), 3.0, accent());
     }
@@ -1327,7 +1422,7 @@ fn accent_card(ui: &mut Ui, r: Rect, o: &Opt, st: &mut Store) {
         "accent-default",
         Rect::new(x, y, 160.0, 34.0),
         "Back to default",
-        Some("restart_alt"),
+        Some("o-reset"),
         ButtonKind::Normal,
     ) && chosen != Accent::default()
     {

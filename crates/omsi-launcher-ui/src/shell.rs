@@ -101,7 +101,7 @@ impl Shell {
     }
 }
 
-/// The page's small letter-spaced name and its title, left at `x`, from `top` down (the page's
+/// The page's small name and its title, left at `x`, from `top` down (the page's
 /// body starts `BODY_TOP` points under `top`).
 pub fn page_heading(ui: &mut Ui, page: Page, x: f32, top: f32) {
     if let Some(h) = page.heading() {
@@ -122,28 +122,19 @@ pub fn page_heading(ui: &mut Ui, page: Page, x: f32, top: f32) {
 /// Where a page's body starts under the top of its heading.
 pub const BODY_TOP: f32 = 120.0;
 
-/// A heading as Windows 11 pages have one: `NAME › PLACE` small and letter-spaced (the name in
+/// A heading as Windows 11 pages have one: `Name › Place` small (the name in
 /// the accent), the title large and one line under it, left at `x`, from `top` down. The title
 /// and the line are cut to `w` points.
 pub fn heading(ui: &mut Ui, name: &str, parts: (&str, &str, &str), x: f32, top: f32, w: f32) {
     heading_beside(ui, name, parts, x, top, w, w);
 }
 
-/// `NAME › PLACE` at `x`, its middle on `top + 38`.
+/// `Name › Place` at `x`, its middle on `top + 38`.
 fn crumb(ui: &mut Ui, name: &str, place: &str, x: f32, top: f32) {
-    let px = 12.0;
+    let px = 13.0;
     let cy = top + 38.0;
     let mut at = x;
-    at += kit::spaced_by(
-        ui,
-        &omsi_ui::tr(name).to_uppercase(),
-        at,
-        cy,
-        px,
-        Weight::Bold,
-        accent(),
-        0.08,
-    );
+    at += kit::line(ui, &omsi_ui::tr(name), at, cy, px, Weight::Medium, accent());
     if place.is_empty() {
         return;
     }
@@ -157,16 +148,7 @@ fn crumb(ui: &mut Ui, name: &str, place: &str, x: f32, top: f32) {
         Align::Left,
     );
     at += 12.0;
-    kit::spaced_by(
-        ui,
-        &omsi_ui::tr(place).to_uppercase(),
-        at,
-        cy,
-        px,
-        Weight::Medium,
-        MUTED,
-        0.08,
-    );
+    kit::line(ui, &omsi_ui::tr(place), at, cy, px, Weight::Regular, MUTED);
 }
 
 /// `heading` with its title cut to `title_w` points, the line to `w` (a page with tabs at the
