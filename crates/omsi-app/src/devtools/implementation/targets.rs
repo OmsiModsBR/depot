@@ -7,7 +7,7 @@ use super::super::domain::edit::Outcome;
 use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
-use super::super::domain::physics::{PhysicsReading, TyreReading, WheelReading};
+use super::super::domain::physics::{BodyModel, PhysicsReading, TyreReading, WheelReading};
 use super::super::interface::output::{App, Traffic};
 use glam::DVec3;
 use omsi_devtools_proto::{Command, VarValue};
@@ -76,16 +76,15 @@ pub fn read_physics(v: &omsi_sim::VehicleInstance) -> PhysicsReading {
         .map(|(a, axle)| {
             [0, 1].map(|side| {
                 let w = &axle[side];
-                // (the body's wheels: an axle's left one, then its right one)
                 let tyre = rigid
-                    .and_then(|rb| rb.wheels().get(a * 2 + side))
+                    .and_then(|rb| rb.wheel(a, side))
                     .map(|rw| TyreReading {
                         load_n: rw.load(),
                         on_ground: rw.on_ground(),
                         slipping: rw.slipping(),
                         locked: rw.locked(),
                         mu: rw.mu(),
-                        surface: rw.surface_id() as u8,
+                        surface: rw.surface_kind(),
                     });
                 WheelReading {
                     driven: w.driven,
@@ -109,14 +108,11 @@ pub fn read_physics(v: &omsi_sim::VehicleInstance) -> PhysicsReading {
         .collect();
     PhysicsReading {
         model: if rigid.is_some() {
-            "Rigid body"
+            BodyModel::Rigid
         } else {
-            "Kinematic model"
+            BodyModel::Kinematic
         },
-        mode: match v.engine() {
-            omsi_sim::physics::Engine::Classic => "OMSI Classic",
-            omsi_sim::physics::Engine::Depot => "Project Depot Physics",
-        },
+        mode: v.engine(),
         mass_kg: v.mass_kg(),
         position: v.position.to_array(),
         heading_deg: v.heading,

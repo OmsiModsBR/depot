@@ -46,6 +46,8 @@ pub struct DevTools {
     pub targets: Vec<TargetInfo>,
     /// Seconds until the list is made again (it is made while the panel shows it).
     pub(in crate::devtools) targets_due: f32,
+    /// Seconds until the Physics page reads the vehicle again.
+    pub(in crate::devtools) physics_due: f32,
     /// The chosen object as last listed (its name stays when it leaves the list's reach).
     pub chosen: Option<TargetInfo>,
     /// What the variables' names are filtered by.
@@ -84,6 +86,7 @@ impl Default for DevTools {
             target: Target::Player,
             targets: Vec::new(),
             targets_due: 0.0,
+            physics_due: 0.0,
             chosen: None,
             filter: String::new(),
             filter_focus: false,

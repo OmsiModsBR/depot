@@ -11,9 +11,9 @@ use openomsi_game::testing::devtools::{
 };
 use openomsi_game::testing::devtools::{
     badge_rect, order_targets, panel_rect, passes, physics_lines, read_physics, read_vehicle,
-    scenery_key, snapshot, value_text, DevEvent, DevFrame, DevTools, KeyAnswer, PhysicsReading,
-    Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading, WheelReading, BADGE,
-    BADGE_RECORDING, FILTER_MAX, RECENT_S,
+    scenery_key, snapshot, value_text, BodyModel, DevEvent, DevFrame, DevTools, KeyAnswer,
+    PhysicsReading, Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading, WheelReading,
+    BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
@@ -441,8 +441,8 @@ fn physics_reading() -> PhysicsReading {
         }),
     };
     PhysicsReading {
-        model: "Rigid body",
-        mode: "OMSI Classic",
+        model: BodyModel::Rigid,
+        mode: omsi_sim::physics::Engine::Classic,
         mass_kg: 11200.0,
         position: [1204.25, -310.5, 41.02],
         heading_deg: 91.5,
@@ -476,6 +476,15 @@ fn the_physics_page_writes_a_reading_with_its_units() {
             .clone()
     };
     assert_eq!(value("Model"), "Rigid body");
+    assert_eq!(value("Heading"), "91.50°");
+    // (a heading past a whole turn, or below north, is written as a compass reads)
+    for (held, written) in [(451.5, "91.50°"), (-20.0, "340.00°")] {
+        let mut turned = physics_reading();
+        turned.heading_deg = held;
+        let lines = physics_lines(&turned);
+        let heading = lines.iter().find(|l| l.label == "Heading").unwrap();
+        assert_eq!(heading.value, written);
+    }
     assert_eq!(value("Physics mode"), "OMSI Classic");
     assert_eq!(value("Mass"), "11200 kg");
     assert_eq!(value("Position"), "1204.25  -310.50  41.02 m");
@@ -518,7 +527,7 @@ fn the_physics_page_writes_a_reading_with_its_units() {
     );
     // a vehicle on the kinematic model knows no tyre, road grade or skid
     let mut plain = physics_reading();
-    plain.model = "Kinematic model";
+    plain.model = BodyModel::Kinematic;
     plain.road_grade = None;
     plain.skidding = None;
     for axle in &mut plain.wheels {

@@ -12,6 +12,8 @@ use winit::keyboard::KeyCode;
 
 /// How often the list of objects is made again while the panel shows it, in seconds.
 const TARGETS_EVERY_S: f32 = 0.5;
+/// How often the Physics page reads the vehicle again, in seconds.
+const PHYSICS_EVERY_S: f32 = 0.1;
 
 impl DevTools {
     /// The tools of a game started with (`dev`) or without the developer mode's parameter,
@@ -298,10 +300,17 @@ impl App {
                 recording.stood_still();
             }
         }
-        // (the Physics page: read while it is shown only)
-        tools.physics = (tools.panel && tools.tab == Tab::Physics)
-            .then(|| self.dev_read_physics(tools.target))
-            .flatten();
+        // (the Physics page: read while it is shown only, and a few times a second, so
+        // that its numbers can be read)
+        if tools.panel && tools.tab == Tab::Physics {
+            tools.physics_due -= dt;
+            if tools.physics_due <= 0.0 || tools.physics.is_none() {
+                tools.physics_due = PHYSICS_EVERY_S;
+                tools.physics = self.dev_read_physics(tools.target);
+            }
+        } else {
+            tools.physics = None;
+        }
         if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)
             tools.target_lost();
