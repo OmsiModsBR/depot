@@ -1,11 +1,16 @@
 //! The real-time sync's jump and the timetable: a long pause makes the clock jump to the
 //! device's time, and the timetable's buses have to be put out again for it.
 
-use openomsi_game::testing::real_time::*;
 use omsi_sim::SimClock;
+use openomsi_game::testing::real_time::*;
 
 fn clock(day: i32, time: f64) -> SimClock {
-    SimClock { year: 2026, day_of_year: day, time, ..SimClock::default() }
+    SimClock {
+        year: 2026,
+        day_of_year: day,
+        time,
+        ..SimClock::default()
+    }
 }
 
 #[test]
