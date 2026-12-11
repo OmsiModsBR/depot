@@ -10,6 +10,7 @@ use crate::physics::domain::params::{
     UNSPRUNG_SCALE, UNSPRUNG_STEERED,
 };
 use crate::physics::domain::{RigidBody, RigidWheel, SuspensionLaw};
+use crate::physics::implementation::depot::beam_axle::{fit_beams, own_side};
 use crate::physics::implementation::depot::tyre::tyres_per_side;
 use glam::Vec3;
 use omsi_vehicle::{SuspensionType, Vehicle};
@@ -97,6 +98,7 @@ pub(in crate::physics) fn fit_axles(body: &mut RigidBody, def: &Vehicle) {
     body.axle_mass = sum.min(most);
     body.axle_inertia = axle_inertia(body);
     fit_laws(body, def);
+    fit_beams(body, def);
     let file = body.inertia;
     if body.axle_inertia.x > file.x * (1.0 - INERTIA_FLOOR_SHARE)
         || body.axle_inertia.y > file.y * (1.0 - INERTIA_FLOOR_SHARE)
@@ -192,19 +194,36 @@ pub(in crate::physics) fn side_step(
     let a_p = (v_up - w.point_v_up) / h;
     w.point_v_up = v_up;
     let (s, rate) = (w.compression, w.compression_rate);
-    let law = strut_law(w, s, m);
+    // (`D-11`: on a beam axle the law reads the spring's travel and the other side's damping and
+    // the bar join in; a side of no beam is its own)
+    let beam = w.beam.unwrap_or_else(|| own_side(w));
+    let law = strut_law(w, beam.travel, m);
     // the tyre: pressed by how far the ground lies over the hub's place less its free radius
     // (its static deflection keeps the file's radius the radius at rest)
     let deflection0 = w.rest_load.max(0.0) / w.tyre_k.max(1.0);
     let deflection = t.map(|t| t - s + deflection0).filter(|d| *d > 0.0);
     let (tyre_el, c_t) = deflection.map_or((0.0, 0.0), |d| (w.tyre_k * d, w.tyre_c));
     let ground_rate = -v_up;
-    // both dampers taken in the side's new speed
-    let rate_free = (rate + h * ((tyre_el + c_t * ground_rate - law) / m - g_up - a_p))
-        / (1.0 + h * (w.damper + c_t) / m);
+    // both dampers (and the bar) taken in the side's new speed
+    let bar_now = beam.bar * beam.bar_travel;
+    let rate_free = (rate
+        + h * ((tyre_el + c_t * ground_rate - law - beam.damping_other - bar_now + beam.jacking)
+            / m
+            - g_up
+            - a_p))
+        / (1.0 + h * (beam.damping + c_t) / m + h * h * beam.bar / m);
     let tyre = (tyre_el + c_t * (ground_rate - rate_free)).clamp(0.0, w.max_force.max(0.0));
-    let strut = (law + w.damper * rate_free).clamp(0.0, w.max_force.max(0.0));
-    let mut rate_new = rate + h * ((tyre - strut) / m - g_up - a_p);
+    let max = w.max_force.max(0.0);
+    let damped = beam.damping * rate_free + beam.damping_other;
+    let strut = if beam.pulls {
+        // (the damping part may pull the side up against the body, the spring's keeps its
+        // limits, `D-11`)
+        (law.clamp(0.0, max) + damped).min(max)
+    } else {
+        (law + damped).clamp(0.0, max)
+    };
+    let strut = strut + beam.bar * (beam.bar_travel + h * rate_free);
+    let mut rate_new = rate + h * ((tyre - strut + beam.jacking) / m - g_up - a_p);
     let mut s_new = s + h * rate_new;
     // at either end of its travel the axle stops against the body, which takes its momentum
     let mut stop = 0.0;

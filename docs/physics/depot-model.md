@@ -6,8 +6,8 @@ OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are e
 (the plan's decision D2), `D-2`, `D-3`, `D-4`, `D-5` to `D-7` for steerable axles, `D-8` for the
 tyres' forces from their slip (along and across the road), `D-9` for the damper of a
 pusher's joint, `D-10` for the axles' own mass on tyre springs and the suspension types, and
-`D-11` for the roll of a beam axle (planned). The AI road vehicle is today's Depot AI, `DA-1` to
-`DA-6`.
+`D-11` for the roll of a beam axle (axles with its entries; defaults planned). The AI road vehicle
+is today's Depot AI, `DA-1` to `DA-6`.
 
 How to read an entry (inputs, outputs, module, basis, status) is explained in the [README](README.md).
 Module paths are under `crates/omsi-sim/src/`. Every rule that differs between the engines is chosen
@@ -29,7 +29,7 @@ themselves are in `physics/implementation/depot/`.
 | [D-8](#d-8-tyre-forces-from-slip-dugoff) | tyre forces from slip (Dugoff), along and across the road | physics, tuned |
 | [D-9](#d-9-the-joint-damper-of-a-pusher) | the joint damper of a pusher, hardening against jackknifing | physics, tuned |
 | [D-10](#d-10-unsprung-axles-tyre-springs-and-suspension-types) | the axles' own mass on tyre springs, and the suspension types (air, leaf, coil, mixed) | physics, estimated |
-| [D-11](#d-11-beam-axle-roll) | the roll of a beam axle: spring track, anti-roll bar, roll centre, rebound damping (planned) | physics, estimated |
+| [D-11](#d-11-beam-axle-roll) | the roll of a beam axle: spring track, anti-roll bar, roll centre, rebound damping (axles with its entries; defaults planned) | physics, estimated |
 | [DA-1](#da-1-path-follower) | path follower | tuned |
 | [DA-2](#da-2-pure-pursuit) | pure pursuit steering | tuned |
 | [DA-3](#da-3-heading) | heading | physics |
@@ -783,13 +783,18 @@ a leaf-sprung bus sinks with its load and feels stiff over small bumps and gives
 - **Outputs:** the strut force at each spring, on the body at `±t_s/2` and on the two sides by the
   beam's lever; the bar's moment on body and axle; the tyres' side forces on the body at the roll
   centre, and their moment on the axle's tyres.
-- **Module:** `physics/implementation/depot/beam_axle.rs`, chosen in
-  `physics/implementation/engine.rs`; the file entries in `omsi-vehicle` (`vehicle.rs`).
+- **Module:** `physics/implementation/depot/beam_axle.rs` (the beam, `BeamAxle` in
+  `physics/domain/beam_axle.rs`), built with the axles of `D-10` (`depot/suspension.rs`), the sides
+  stepped in `physics/implementation/suspension.rs` and the roll centre taken in
+  `physics/implementation/tyre.rs`; the file entries in `omsi-vehicle` (`vehicle.rs`).
 - **Basis:** *physics* (beam statics, the roll centre of a solid axle: Gillespie, *Fundamentals of
   Vehicle Dynamics*, SAE 1992), *estimated* (the defaults by type: generic steel values of the Main
   Roads WA SRT Calculator user guide; Dixon, *The Shock Absorber Handbook*, 2007; Kong et al. 2014).
-- **Status:** planned (spec 010). Until it lands, `D-10` acts alone: each strut and damper at half
-  `achse_maxwidth`, the side forces at the ground, no bar, the damper the same both ways.
+- **Status:** implemented for an axle whose file gives any of the four entries (spec 010 phase 3);
+  an entry it lacks is neutral (springs at the tyres, roll centre on the road, no bar, damper the
+  same both ways and never pulling). The defaults by type below come with the required
+  `achse_suspension` (phase 4, planned); until then an axle without entries is `D-10` alone: each
+  strut and damper at half `achse_maxwidth`, the side forces at the ground.
 
 **Why.** A real bus's beam axle carries its springs inboard of its tyres, passes the tyres' side
 forces to the body at its roll centre (the spring eyes, a Panhard rod or links, well above the
@@ -820,7 +825,20 @@ unchanged.
 may take the strut's force below zero (it pulls the body down in a fast extension); the spring part
 keeps `D-10`'s limits.
 
-**Defaults** (each entry an axle lacks; all *estimated*):
+**How it is stepped.** The two sides keep their own step of `D-10`. With `a = (1 + ρ)/2`,
+`b = (1 − ρ)/2` and `ρ = t_s/t_t`, the springs read at a side act on the travel
+`(a² + b²) · s_near + 2ab · s_far`: exact for the linear part of each law, and with `ρ = 1` the
+side's own travel, so the body takes the side's force where the tyre stands. Each damper works by its
+own spring's rate (`a · ṡ_near + b · ṡ_far`): the side's own rate is taken in its new speed, the far
+side's at the start of the substep. The bar is a spring `K_bar / t_t²` on the two sides' travel
+difference (their relative roll), taken in the side's new speed. The roll centre's moment is the
+tyres' side force of the substep before, as a force `±h_rc · F_y / t_t` on the two sides.
+While the tyres hold and the body follows them (the bend's pull at `[cog]` rolls it, `C-7`), the
+pull stands for the tyres' side force: it is shared over the beam axles by their load at rest and
+taken up to their roll centres, and the hold's own forces (which scrub against each other on a
+steered tag axle) are left out.
+
+**Defaults** (each entry an axle lacks; all *estimated*; phase 4):
 
 | Value | Steered axle | Other axles |
 |---|---|---|

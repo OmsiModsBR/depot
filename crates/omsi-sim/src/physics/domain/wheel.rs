@@ -1,6 +1,6 @@
 //! A wheel of the body ([`RigidWheel`]), with what reading it gives.
 
-use super::{SuspensionLaw, WallFace};
+use super::{BeamSide, SuspensionLaw, WallFace};
 use glam::Vec3;
 
 #[derive(Debug, Clone)]
@@ -83,6 +83,8 @@ pub struct RigidWheel {
     /// `D-10`: the side's strut law, and its leaves' friction force (N) now.
     pub(crate) law: SuspensionLaw,
     pub(crate) leaf_friction: f32,
+    /// `D-11`: what its beam axle gives the side's next step (None: a side of no beam).
+    pub(crate) beam: Option<BeamSide>,
 }
 
 impl RigidWheel {
