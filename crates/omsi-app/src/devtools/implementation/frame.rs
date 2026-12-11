@@ -5,7 +5,7 @@ use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
-use super::super::domain::tools::{Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
+use super::super::domain::tools::{DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{records_dir, scale_for, App, Area, WinInput, BUILD};
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
@@ -13,16 +13,17 @@ use winit::keyboard::KeyCode;
 
 /// How often the list of objects is made again while the panel shows it, in seconds.
 const TARGETS_EVERY_S: f32 = 0.5;
+/// How often the Physics page reads the vehicle again, in seconds.
+const PHYSICS_EVERY_S: f32 = 0.1;
 
 impl DevTools {
     /// The tools of a game started with (`dev`) or without the developer mode's parameter,
     /// in whichever graphics mode; the log says when the mode is on.
     pub(crate) fn start(dev: bool) -> Option<DevTools> {
-        let availability = Availability::of(dev);
-        if availability == Availability::On {
+        if dev {
             log::info!("developer mode: on for this run");
         }
-        DevTools::for_run(availability)
+        DevTools::for_run(dev)
     }
 }
 
@@ -232,6 +233,34 @@ impl App {
         }
     }
 
+    /// The Events page's part of a frame's start: take what was asked of the traced vehicle
+    /// since the last frame's start, then keep the trace on the vehicle the page wants now
+    /// and on no other. A trace is a list beside the simulation: this changes nothing a
+    /// script or the physics reads.
+    fn dev_follow_trace(&mut self, tools: &mut DevTools, frame: u64) {
+        // (the player sits in another vehicle than the one traced: the one left ends its
+        // trace, and what the page shows of it goes)
+        let player_uid = self.player.as_ref().map(|p| p.uid);
+        if let Some(left) = left_behind(tools.traced, tools.traced_uid, player_uid) {
+            self.dev_trace(Some(left), None);
+            tools.forget_events();
+            tools.traced = None;
+        }
+        if let Some(traced) = tools.traced {
+            let mut asked = std::mem::take(&mut tools.asked);
+            self.dev_take_triggers(traced, &mut asked);
+            tools.triggers_taken(frame, self.clock.run_time, &mut asked);
+            tools.asked = asked;
+        }
+        let wanted = tools.wants_trace();
+        if tools.traced != wanted {
+            // (another object's events are dropped)
+            tools.forget_events();
+        }
+        tools.traced = self.dev_trace(tools.traced, wanted);
+        tools.traced_uid = player_uid.filter(|_| tools.traced == Some(Target::Player));
+    }
+
     /// At the start of a frame, before its input and its scripts: apply the commands the
     /// panel sent since the last one ([`DevTools::begin_frame`]). This is the only place the
     /// developer tools change the simulation, and a game that was not started in developer
@@ -246,26 +275,7 @@ impl App {
         }
         let mut tools = self.devtools.take().expect("checked above");
         let frame = u64::from(self.total_frames);
-        // the Events page: take what was asked of its vehicle since the last frame's start,
-        // then keep the trace on the vehicle it wants now (another's events are dropped)
-        // (the player sits in another vehicle than the one traced: the one left ends its
-        // trace, and what the page shows of it goes)
-        let player_uid = self.player.as_ref().map(|p| p.uid);
-        if let Some(left) = left_behind(tools.traced, tools.traced_uid, player_uid) {
-            self.dev_trace(Some(left), None);
-            tools.events.clear();
-            tools.traced = None;
-        }
-        if let Some(traced) = tools.traced {
-            let asked = self.dev_take_triggers(traced);
-            tools.triggers_taken(frame, self.clock.run_time, asked);
-        }
-        let wanted = tools.wants_trace();
-        if tools.traced != wanted {
-            tools.events.clear();
-        }
-        tools.traced = self.dev_trace(tools.traced, wanted);
-        tools.traced_uid = player_uid.filter(|_| tools.traced == Some(Target::Player));
+        self.dev_follow_trace(&mut tools, frame);
         if tools.pending.is_empty() {
             self.devtools = Some(tools);
             return;
@@ -328,10 +338,17 @@ impl App {
                 recording.stood_still();
             }
         }
-        // (the Physics page: read while it is shown only)
-        tools.physics = (tools.panel && tools.tab == Tab::Physics)
-            .then(|| self.dev_read_physics(tools.target))
-            .flatten();
+        // (the Physics page: read while it is shown only, and a few times a second, so
+        // that its numbers can be read)
+        if tools.panel && tools.tab == Tab::Physics {
+            tools.physics_due -= dt;
+            if tools.physics_due <= 0.0 || tools.physics.is_none() {
+                tools.physics_due = PHYSICS_EVERY_S;
+                tools.physics = self.dev_read_physics(tools.target);
+            }
+        } else {
+            tools.physics = None;
+        }
         // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
         if tools.panel && tools.tab == Tab::Perf {
             tools.perf.frame(&self.profile, now, self.fps, self.fps_low);
@@ -347,7 +364,11 @@ impl App {
             tools.target_lost();
         } else if !self.paused {
             // the run record: this frame's reading (none while the game stands still)
-            let title = tools.title();
+            // (the title is only written when the record's lines turn to another object)
+            let title = match tools.recording.as_ref() {
+                Some(recording) if recording.names_next(tools.target) => tools.title(),
+                _ => String::new(),
+            };
             if let Some(recording) = tools.recording.as_mut() {
                 let written = recording.write(
                     tools.target,
@@ -355,7 +376,6 @@ impl App {
                     &tools.sample,
                     u64::from(self.total_frames),
                     self.clock.run_time,
-                    now,
                 );
                 let full = recording.full();
                 if written.is_err() || full {
@@ -370,7 +390,11 @@ impl App {
                         if full { "size limit" } else { "write error" },
                         recording.path.display()
                     );
-                    let _ = recording.end();
+                    if let Err(e) = recording.end() {
+                        log::warn!(
+                            "developer mode: the run record's last lines were not written: {e}"
+                        );
+                    }
                 }
             }
         }
