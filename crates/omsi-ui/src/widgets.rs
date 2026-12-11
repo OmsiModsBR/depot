@@ -54,6 +54,11 @@ pub fn id_of(s: &str) -> Id {
     h
 }
 
+/// The id of item `n` of the list `list` (an [`id_of`]): one id per item, without a name.
+pub fn id_nth(list: Id, n: usize) -> Id {
+    list ^ (n as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+}
+
 /// Keys the widgets care about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
@@ -2128,7 +2133,12 @@ impl Ui {
 
     /// A row of a list: hover highlight, the chosen one marked. Returns clicked.
     pub fn row(&mut self, name: &str, r: Rect, selected: bool) -> bool {
-        let id = id_of(name);
+        self.row_id(id_of(name), r, selected)
+    }
+
+    /// [`Ui::row`] by an id the caller made: a long list numbers its rows with
+    /// [`id_nth`] and builds no name for each.
+    pub fn row_id(&mut self, id: Id, r: Rect, selected: bool) -> bool {
         let (h, _, clicked) = self.interact_key(id, r);
         let t = self.anim(id, if h { 1.0 } else { 0.0 }, 0.08);
         let s = self.anim(id ^ 4, if selected { 1.0 } else { 0.0 }, 0.1);

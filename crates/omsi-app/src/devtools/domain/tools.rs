@@ -4,6 +4,7 @@
 use super::edit::{command_text, Edit, Outcome, Pending};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::record::Recording;
+use std::borrow::Cow;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
@@ -279,11 +280,9 @@ impl DevTools {
         if !(self.panel && self.filter_focus) {
             return false;
         }
-        for c in text.chars().filter(|c| !c.is_control()) {
-            if self.filter.chars().count() < FILTER_MAX {
-                self.filter.push(c);
-            }
-        }
+        let room = FILTER_MAX.saturating_sub(self.filter.chars().count());
+        self.filter
+            .extend(text.chars().filter(|c| !c.is_control()).take(room));
         true
     }
 
@@ -354,13 +353,13 @@ impl DevTools {
     }
 
     /// The panel's status line: the commands applied in this run and the last one's fate.
-    pub fn status(&self) -> String {
+    pub fn status(&self) -> Cow<'static, str> {
         let note = self.command_note.as_deref().unwrap_or("");
         match (self.applied, note.is_empty()) {
-            (0, true) => "Click a value to change it".to_string(),
-            (0, false) => note.to_string(),
-            (n, true) => format!("Commands applied: {n} · not a 1:1 run"),
-            (n, false) => format!("Commands applied: {n} · not a 1:1 run · {note}"),
+            (0, true) => Cow::Borrowed("Click a value to change it"),
+            (0, false) => Cow::Owned(note.to_string()),
+            (n, true) => Cow::Owned(format!("Commands applied: {n} · not a 1:1 run")),
+            (n, false) => Cow::Owned(format!("Commands applied: {n} · not a 1:1 run · {note}")),
         }
     }
 
@@ -368,11 +367,13 @@ impl DevTools {
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
             badge: match (self.recording.is_some(), self.applied > 0) {
-                (true, true) => BADGE_CHANGED_RECORDING.to_string(),
-                (true, false) => BADGE_RECORDING.to_string(),
-                (false, true) => BADGE_CHANGED.to_string(),
-                (false, false) => BADGE.to_string(),
+                (true, true) => BADGE_CHANGED_RECORDING,
+                (true, false) => BADGE_RECORDING,
+                (false, true) => BADGE_CHANGED,
+                (false, false) => BADGE,
             },
+            recording: self.recording.is_some(),
+            changed: self.applied > 0,
             panel: self.panel.then(|| PanelFrame {
                 tab: self.tab,
                 title: self.title(),
@@ -459,7 +460,7 @@ pub struct PanelFrame {
     /// The value being typed into a line.
     pub edit: Option<Edit>,
     /// The status line at the panel's foot.
-    pub status: String,
+    pub status: Cow<'static, str>,
     /// A command changed the simulation in this run.
     pub changed: bool,
     pub filter: String,
@@ -477,7 +478,11 @@ pub struct PanelFrame {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DevFrame {
     /// The badge that says the run is in developer mode.
-    pub badge: String,
+    pub badge: &'static str,
+    /// A record is being written: the badge says so and is wider.
+    pub recording: bool,
+    /// A command changed the simulation in this run: the badge says so and is wider.
+    pub changed: bool,
     /// The inspector's panel, while it is open.
     pub panel: Option<PanelFrame>,
 }

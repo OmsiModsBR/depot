@@ -44,11 +44,9 @@ impl Edit {
     /// characters, a string up to the protocol's limit).
     pub fn type_text(&mut self, text: &str) {
         let most = if self.text_var { MAX_TEXT } else { NUMBER_MAX };
-        for c in text.chars().filter(|c| !c.is_control()) {
-            if self.text.chars().count() < most {
-                self.text.push(c);
-            }
-        }
+        let room = most.saturating_sub(self.text.chars().count());
+        self.text
+            .extend(text.chars().filter(|c| !c.is_control()).take(room));
     }
 
     /// The command that sets the variable to what was typed, or why there is none.

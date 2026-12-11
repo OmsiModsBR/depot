@@ -104,7 +104,7 @@ pub mod core {
 pub mod devtools {
     pub use crate::devtools::*;
     pub use crate::devtools::implementation::targets::{
-        apply_to_scenery, apply_to_vehicle, read_vehicle,
+        apply_to, read_vehicle,
     };
 }
 pub mod describe {
