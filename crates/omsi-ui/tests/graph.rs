@@ -1,6 +1,7 @@
 //! A value over time thinned to the columns of a graph.
 
-use omsi_ui::graph::{columns, Column};
+use glam::Vec2;
+use omsi_ui::graph::{columns, strokes, Column, Stroke};
 
 #[test]
 fn a_graph_shows_the_last_value_and_breaks_where_values_are_none() {
@@ -50,5 +51,48 @@ fn values_before_the_start_are_left_out() {
             highest: 1.0,
             last: Some(1.0)
         }]
+    );
+}
+
+/// A value with no line into it and no spread in its column shows as a dot: alone, after
+/// a break, and at the graph's start; a value with a line into it does not.
+#[test]
+fn a_single_value_with_no_line_into_it_is_a_dot() {
+    let one = |v: f32| Column::Values {
+        first: v,
+        lowest: v,
+        highest: v,
+        last: Some(v),
+    };
+    let y = |v: f32| -v;
+    assert_eq!(
+        strokes(&[Column::Holds, one(2.0)], 10.0, y),
+        [Stroke::Dot(Vec2::new(11.0, -2.0))]
+    );
+    assert_eq!(
+        strokes(&[one(1.0), Column::Breaks, one(3.0)], 0.0, y),
+        [
+            Stroke::Dot(Vec2::new(0.0, -1.0)),
+            Stroke::Dot(Vec2::new(2.0, -3.0))
+        ]
+    );
+    assert_eq!(
+        strokes(&[one(1.0), Column::Holds, one(3.0)], 0.0, y),
+        [
+            Stroke::Dot(Vec2::new(0.0, -1.0)),
+            Stroke::Line(Vec2::new(0.0, -1.0), Vec2::new(1.0, -1.0)),
+            Stroke::Line(Vec2::new(1.0, -1.0), Vec2::new(2.0, -3.0)),
+        ]
+    );
+    // a column with a spread draws its upright instead
+    let spread = Column::Values {
+        first: 1.0,
+        lowest: 0.0,
+        highest: 4.0,
+        last: Some(4.0),
+    };
+    assert_eq!(
+        strokes(&[spread], 0.0, y),
+        [Stroke::Line(Vec2::new(0.0, 0.0), Vec2::new(0.0, -4.0))]
     );
 }

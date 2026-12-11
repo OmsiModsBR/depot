@@ -10,7 +10,7 @@ use super::super::interface::output::run_record::ValueName;
 use crate::kit::{card, fit_text_as_is, spaced_by};
 use crate::look::*;
 use glam::Vec2;
-use omsi_ui::graph::Column;
+use omsi_ui::graph::{strokes, Column, Stroke};
 use omsi_ui::paint::{Align, Color};
 use omsi_ui::widgets::{id_of, ButtonKind};
 use omsi_ui::{Rect, Weight};
@@ -447,38 +447,10 @@ fn plot_columns(
     };
     let y_of =
         |v: f32| plot.bottom() - 4.0 - ((f64::from(v) - lo) / (hi - lo)) as f32 * (plot.h - 8.0);
-    let mut last: Option<Vec2> = None;
-    for (c, column) in columns.iter().copied().enumerate() {
-        let x = plot.x + c as f32 + 0.5;
-        match column {
-            Column::Holds => {
-                if let Some(p) = last {
-                    let next = Vec2::new(x, p.y);
-                    f.ui.p().line(p, next, 1.5, color);
-                    last = Some(next);
-                }
-            }
-            Column::Breaks => last = None,
-            Column::Values {
-                first,
-                lowest,
-                highest,
-                last: end,
-            } => {
-                let at = Vec2::new(x, y_of(first));
-                if let Some(p) = last {
-                    f.ui.p().line(p, at, 1.5, color);
-                }
-                if highest > lowest {
-                    f.ui.p().line(
-                        Vec2::new(x, y_of(lowest)),
-                        Vec2::new(x, y_of(highest)),
-                        1.5,
-                        color,
-                    );
-                }
-                last = end.map(|v| Vec2::new(x, y_of(v)));
-            }
+    for stroke in strokes(columns, plot.x + 0.5, y_of) {
+        match stroke {
+            Stroke::Line(a, b) => f.ui.p().line(a, b, 1.5, color),
+            Stroke::Dot(at) => f.ui.p().circle(at, 1.5, color),
         }
     }
 }
