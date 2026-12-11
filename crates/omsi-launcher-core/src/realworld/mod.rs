@@ -13,3 +13,7 @@ mod implementation;
 mod interface;
 
 pub use interface::input::*;
+
+/// What `testing` reaches of the module's insides.
+#[cfg(feature = "test-support")]
+pub(crate) use implementation::search::parse_search;
