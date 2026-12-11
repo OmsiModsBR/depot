@@ -15,6 +15,7 @@ pub mod index;
 pub mod install;
 pub mod instances;
 pub mod original_engine;
+pub mod realworld;
 pub mod screenshots;
 pub mod settings;
 pub mod start;
