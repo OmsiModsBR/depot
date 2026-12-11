@@ -67,7 +67,9 @@ pub fn shape_of(b: &omsi_sim::collision::Obb, kind: ShapeKind) -> Shape {
 }
 
 /// The way along `lanes` from `s` metres along lane `lane`, then along each of `then` in
-/// turn, `ahead` metres long at most: their points, the first where the way starts.
+/// turn, `ahead` metres long at most: their points, the first where the way starts. Metres
+/// are counted as the traffic counts them, along each lane only: going over from a lane's
+/// end to the next one's start costs none, however far apart they lie.
 pub fn way_along(
     lanes: &[omsi_sim::traffic::Lane],
     lane: usize,
@@ -75,9 +77,40 @@ pub fn way_along(
     then: &[usize],
     ahead: f64,
 ) -> Vec<DVec3> {
+    walk(lanes, lane, s, then, ahead).0
+}
+
+/// The point `m` metres on along the way of [`way_along`], and the way's direction there:
+/// where a vehicle waits that many metres ahead. None when its lanes end before.
+pub fn wait_point(
+    lanes: &[omsi_sim::traffic::Lane],
+    lane: usize,
+    s: f32,
+    then: &[usize],
+    m: f64,
+) -> Option<(DVec3, DVec3)> {
+    let (way, reached) = walk(lanes, lane, s, then, m);
+    let at = *way.last()?;
+    let dir = way
+        .windows(2)
+        .rev()
+        .map(|w| w[1] - w[0])
+        .find(|d| d.length() > 1e-9)?;
+    reached.then(|| (at, dir.normalize()))
+}
+
+/// The walk of [`way_along`], and whether it went all of `ahead` (false when the lanes
+/// ended first).
+fn walk(
+    lanes: &[omsi_sim::traffic::Lane],
+    lane: usize,
+    s: f32,
+    then: &[usize],
+    ahead: f64,
+) -> (Vec<DVec3>, bool) {
     let mut out = Vec::new();
     let Some(first) = lanes.get(lane) else {
-        return out;
+        return (out, false);
     };
     let mut left = ahead;
     // (the start: the point `s` along the first lane)
@@ -94,26 +127,32 @@ pub fn way_along(
         }
     }
     if out.is_empty() {
-        return out;
+        return (out, false);
     }
     let rest = first.points.get(k..).unwrap_or(&[]);
     let lanes_then = then
         .iter()
         .filter_map(|i| lanes.get(*i))
         .map(|l| &l.points[..]);
-    for points in std::iter::once(rest).chain(lanes_then) {
-        for p in points {
+    // (the first lane goes on from where the vehicle is; each lane after it starts at
+    // its own first point, reached without a metre)
+    for (n, points) in std::iter::once(rest).chain(lanes_then).enumerate() {
+        for (i, p) in points.iter().enumerate() {
+            if n > 0 && i == 0 {
+                out.push(*p);
+                continue;
+            }
             let last = *out.last().expect("the start is in");
             let step = (*p - last).length();
             if step >= left {
                 out.push(last.lerp(*p, left / step.max(1e-9)));
-                return out;
+                return (out, true);
             }
             left -= step;
             out.push(*p);
         }
     }
-    out
+    (out, false)
 }
 
 /// The stretch of `points` that comes within `reach` of `c` in plan, by their places: from
@@ -215,6 +254,16 @@ pub fn body_masses(v: &omsi_sim::VehicleInstance) -> Option<Vec<BodyMass>> {
         }
     }
     Some(out)
+}
+
+/// The lanes an AI vehicle chose for after its own, or its route's.
+fn then_lanes(st: &omsi_sim::traffic::AiState) -> Vec<usize> {
+    let mut then: Vec<usize> = st.planned_next.into_iter().collect();
+    then.extend(st.ahead.iter().copied());
+    if then.is_empty() {
+        then.extend(st.route.iter().skip(st.route_index + 1).copied());
+    }
+    then
 }
 
 impl App {
@@ -372,28 +421,25 @@ impl App {
                     Some(change) => {
                         way_along(lanes, change.to, change.s_to, &st.change_plan, PATH_AHEAD_M)
                     }
-                    None => {
-                        let mut then: Vec<usize> = st.planned_next.into_iter().collect();
-                        then.extend(st.ahead.iter().copied());
-                        if then.is_empty() {
-                            then.extend(st.route.iter().skip(st.route_index + 1).copied());
-                        }
-                        way_along(lanes, st.lane, st.s, &then, PATH_AHEAD_M)
-                    }
+                    None => way_along(lanes, st.lane, st.s, &then_lanes(st), PATH_AHEAD_M),
                 };
-                // where it waits: the line it gives way at, or the light it stopped for
-                let wait_m = c
+                // where it waits: the line it gives way at, or the light it stopped for, so
+                // many metres on along its lanes as the traffic counts them
+                let wait = c
                     .wait_at
                     .filter(|_| c.yielding || c.held)
                     .or(c.light_at.filter(|_| c.light_hold))
-                    .map(f64::from);
+                    .and_then(|m| {
+                        let then = then_lanes(st);
+                        wait_point(lanes, st.lane, st.s, &then, f64::from(m))
+                    });
                 let lead = c
                     .lead_car
                     .and_then(|id| t.cars.iter().find(|o| o.id == id))
                     .map(|o| o.vehicle.position);
                 AiPath {
                     way,
-                    wait_m,
+                    wait,
                     lead,
                     at: c.vehicle.position,
                     chosen: target == Target::Traffic(c.id),

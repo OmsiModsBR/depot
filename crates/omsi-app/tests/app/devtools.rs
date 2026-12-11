@@ -2316,42 +2316,42 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.apply(DevEvent::Draw(
         openomsi_game::testing::devtools::Drawing::Paths,
     ));
-    use openomsi_game::testing::devtools::{along, AiPath};
-    let right = road(1.75);
-    let left: Vec<glam::DVec3> = road(-1.75).into_iter().rev().collect();
-    let from = |way: &[glam::DVec3], m: f64| {
-        let mut w = vec![along(way, m).unwrap().0];
-        let mut walked = 0.0;
-        for p in way.windows(2) {
-            walked += (p[1] - p[0]).length();
-            if walked > m && walked < m + 90.0 {
-                w.push(p[1]);
-            }
-        }
-        w
-    };
-    let first = from(&right, 3.0);
-    let second = from(&right, 16.0);
+    use openomsi_game::testing::devtools::{wait_point, way_along, AiPath};
+    let lanes = [
+        omsi_sim::traffic::LaneBuilder::polyline(
+            road(1.75),
+            omsi_sim::traffic::LaneKind::Street,
+            3.5,
+        ),
+        omsi_sim::traffic::LaneBuilder::polyline(
+            road(-1.75).into_iter().rev().collect(),
+            omsi_sim::traffic::LaneKind::Street,
+            3.5,
+        ),
+    ];
+    let from = |lane: usize, m: f32| way_along(&lanes, lane, m, &[], 90.0);
+    let first = from(0, 3.0);
+    let second = from(0, 16.0);
     let paths = vec![
         AiPath {
             way: first.clone(),
-            wait_m: None,
+            wait: None,
             lead: Some(second[0]),
             at: first[0],
             chosen: false,
         },
         AiPath {
             way: second.clone(),
-            wait_m: Some(12.0),
+            wait: wait_point(&lanes, 0, 16.0, &[], 12.0),
             lead: None,
             at: second[0],
             chosen: false,
         },
         AiPath {
-            way: from(&left, 50.0),
-            wait_m: None,
+            way: from(1, 50.0),
+            wait: None,
             lead: None,
-            at: from(&left, 50.0)[0],
+            at: from(1, 50.0)[0],
             chosen: true,
         },
     ];
@@ -2833,7 +2833,9 @@ mod lane_drawings {
 mod path_drawings {
     use glam::DVec3;
     use omsi_sim::traffic::{LaneBuilder, LaneKind};
-    use openomsi_game::testing::devtools::{along, sketch_paths, way_along, AiPath, Ink, Sketch};
+    use openomsi_game::testing::devtools::{
+        sketch_paths, wait_point, way_along, AiPath, Ink, Sketch,
+    };
 
     /// A straight lane north along x = `x` from y = `y0`, `n` points 10 m apart.
     fn north(x: f64, y0: f64, n: usize) -> omsi_sim::traffic::Lane {
@@ -2865,31 +2867,32 @@ mod path_drawings {
         );
     }
 
-    /// A point along a way, with the way's direction there.
+    /// Metres are counted as the traffic counts them: along each lane, slopes included,
+    /// and nothing for going over from a lane's end to the next one's start.
     #[test]
-    fn a_point_along_a_way() {
-        let way = [
-            DVec3::ZERO,
-            DVec3::new(0.0, 10.0, 0.0),
-            DVec3::new(10.0, 10.0, 0.0),
-        ];
-        let (p, d) = along(&way, 15.0).unwrap();
-        assert!((p - DVec3::new(5.0, 10.0, 0.0)).length() < 1e-9);
-        assert!((d - DVec3::X).length() < 1e-9);
-        assert!(along(&way, 25.0).is_none());
-        // on a slope, metres are counted as the traffic counts them on its lanes (along
-        // the slope, not in plan): 75 m up a 60 m long, 45 m high climb is its top
-        let up = [
+    fn the_way_is_measured_as_the_traffic_measures_it() {
+        // two lanes north with a 2 m gap between them (as `Network::link` joins them)
+        let lanes = vec![north(0.0, 0.0, 4), north(0.0, 32.0, 6)];
+        let way = way_along(&lanes, 0, 0.0, &[1], 50.0);
+        assert!((*way.last().unwrap() - DVec3::new(0.0, 52.0, 0.0)).length() < 1e-9);
+        // a wait 45 m ahead: 30 m on the first lane, 15 m on the second
+        let (at, dir) = wait_point(&lanes, 0, 0.0, &[1], 45.0).unwrap();
+        assert!((at - DVec3::new(0.0, 47.0, 0.0)).length() < 1e-9, "{at:?}");
+        assert!((dir - DVec3::Y).length() < 1e-9);
+        // beyond the lanes' end: no wait point
+        assert!(wait_point(&lanes, 0, 0.0, &[1], 200.0).is_none());
+        // on a slope: 75 m up a 60 m long, 45 m high climb is its top
+        let up = vec![
             DVec3::ZERO,
             DVec3::new(0.0, 60.0, 45.0),
             DVec3::new(0.0, 100.0, 45.0),
         ];
-        let (p, _) = along(&up, 75.0).unwrap();
-        assert!((p - up[1]).length() < 1e-9);
-        let lanes = vec![LaneBuilder::polyline(up.to_vec(), LaneKind::Street, 3.5)];
+        let lanes = vec![LaneBuilder::polyline(up.clone(), LaneKind::Street, 3.5)];
         assert!((lanes[0].dist[1] - 75.0).abs() < 1e-3);
         let way = way_along(&lanes, 0, 0.0, &[], 75.0);
         assert!((*way.last().unwrap() - up[1]).length() < 1e-6);
+        let (at, _) = wait_point(&lanes, 0, 0.0, &[], 75.0).unwrap();
+        assert!((at - up[1]).length() < 1e-6);
     }
 
     /// A way is a line, the chosen one wider; where it waits a red bar across it; a line to
@@ -2898,7 +2901,7 @@ mod path_drawings {
     fn a_path_shows_where_it_waits_and_whom_it_follows() {
         let path = AiPath {
             way: vec![DVec3::ZERO, DVec3::new(0.0, 30.0, 0.0)],
-            wait_m: Some(20.0),
+            wait: Some((DVec3::new(0.0, 20.0, 0.0), DVec3::Y)),
             lead: Some(DVec3::new(0.0, 12.0, 0.0)),
             at: DVec3::ZERO,
             chosen: false,
@@ -2915,7 +2918,7 @@ mod path_drawings {
         sketch_paths(
             &mut s,
             &[AiPath {
-                wait_m: None,
+                wait: None,
                 lead: None,
                 chosen: true,
                 ..path
