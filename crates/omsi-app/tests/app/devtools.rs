@@ -6,7 +6,8 @@ use glam::Vec2;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
-    ahead_m, world_lines, DutyReading, EventRow, LaneReading, WorldReading, EVENTS_KEPT,
+    ahead_m, world_lines, DutyReading, EventRow, LaneReading, LightReading, LightShowing,
+    WorldReading, EVENTS_KEPT,
 };
 use openomsi_game::testing::devtools::{
     apply_to, command_text, parse_number, reload_scripts, types_of_files, Edit, Outcome, Pending,
@@ -767,7 +768,14 @@ fn world_reading() -> WorldReading {
             limit_kmh: 50.0,
             limit_from_map: true,
             next: 2,
-            light: Some((3, 1, Some((2, 7.5)))),
+            light: Some(LightReading {
+                controller: 3,
+                light: 1,
+                showing: Some(LightShowing {
+                    state: 2,
+                    left_s: 7.5,
+                }),
+            }),
         }),
         ai_vehicles: 14,
         ahead: Some(("VW_Golf_2/Golf.ovh".into(), 23.4)),
@@ -789,7 +797,7 @@ fn world_reading() -> WorldReading {
 #[test]
 fn the_world_page_writes_a_reading_with_its_units() {
     let lines = world_lines(&world_reading());
-    let value = |lines: &[openomsi_game::testing::devtools::PhysicsLine], label: &str| {
+    let value = |lines: &[openomsi_game::testing::devtools::InfoLine], label: &str| {
         lines
             .iter()
             .find(|l| l.label == label)

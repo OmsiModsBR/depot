@@ -2,7 +2,7 @@
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
 use super::super::domain::inspect::{passes, value_text};
-use super::super::domain::physics::PhysicsLine;
+use super::super::domain::lines::InfoLine;
 use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
 use glam::Vec2;
 use omsi_ui::paint::Align;
@@ -393,7 +393,7 @@ impl PanelFrame {
 
 /// A page of lines, a label and its value each, the groups' heads in bold; `none` in their
 /// place when there are no lines.
-fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[PhysicsLine]>, none: &str) {
+fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[InfoLine]>, none: &str) {
     let Some(lines) = lines else {
         ui.text_in(
             none,

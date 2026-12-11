@@ -8,8 +8,10 @@ use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
 use super::super::domain::physics::{BodyModel, PhysicsReading, TyreReading, WheelReading};
-use super::super::domain::world::{ahead_m, DutyReading, LaneReading, WorldReading};
-use super::super::interface::output::{App, Traffic};
+use super::super::domain::world::{
+    ahead_m, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,
+};
+use super::super::interface::output::{App, ScriptedObject, Traffic};
 use glam::DVec3;
 use omsi_devtools_proto::{Command, VarValue};
 use std::sync::Arc;
@@ -19,8 +21,9 @@ const MOST_OF_A_KIND: usize = 60;
 /// How far from the camera a scenery object is still listed, in metres.
 const SCENERY_REACH_M: f64 = 400.0;
 
-/// How far from an object a street lane still counts as its nearest, in metres.
-const LANE_REACH_M: f64 = 60.0;
+/// How far from an object a street lane still counts as its nearest, in metres: what the
+/// network's grid finds around a place without a search of the whole map.
+const LANE_REACH_M: f64 = omsi_sim::traffic::GRID_CELL;
 /// How far ahead, and how far to either side of its line of travel, a vehicle looks for
 /// the one in front of it on the World page, in metres.
 const AHEAD_REACH_M: f64 = 150.0;
@@ -254,14 +257,9 @@ impl App {
     /// start of a frame, before the input and the scripts of that frame.
     pub(in crate::devtools) fn dev_apply(&mut self, target: Target, command: &Command) -> Outcome {
         if let Target::Scenery(key) = target {
-            let Some(w) = self.world.as_ref() else {
-                return Outcome::Gone;
-            };
-            let mut scripted = w.scripted.lock();
-            return match scripted.iter_mut().find(|o| scenery_key(o.pos) == key) {
-                Some(o) => apply_to(&mut o.inst, command),
-                None => Outcome::Gone,
-            };
+            return self
+                .dev_scenery(key, |o| apply_to(&mut o.inst, command))
+                .unwrap_or(Outcome::Gone);
         }
         match self.dev_vehicle_mut(target) {
             Some(v) => apply_to(v, command),
@@ -348,13 +346,20 @@ impl App {
         }
     }
 
+    /// What `f` makes of the scripted scenery object `key`, when it is still there: the one
+    /// search for an object the inspector chose (its list is held while `f` runs).
+    fn dev_scenery<R>(&self, key: u64, f: impl FnOnce(&mut ScriptedObject) -> R) -> Option<R> {
+        let mut scripted = self.world.as_ref()?.scripted.lock();
+        scripted
+            .iter_mut()
+            .find(|o| scenery_key(o.pos) == key)
+            .map(f)
+    }
+
     /// Where `target` stands: its place and, for a vehicle, its heading.
     fn dev_place(&self, target: Target) -> Option<(DVec3, Option<f64>)> {
         if let Target::Scenery(key) = target {
-            let w = self.world.as_ref()?;
-            let scripted = w.scripted.lock();
-            let o = scripted.iter().find(|o| scenery_key(o.pos) == key)?;
-            return Some((o.pos, None));
+            return self.dev_scenery(key, |o| (o.pos, None));
         }
         let v = self.dev_vehicle(target)?;
         Some((v.position, Some(v.heading)))
@@ -368,7 +373,7 @@ impl App {
         let lane = traffic.and_then(|t| {
             let (lane, along_m, away_m) = t
                 .net
-                .nearest_lane(pos, omsi_sim::traffic::LaneKind::Street)
+                .nearest_lane_near(pos, omsi_sim::traffic::LaneKind::Street)
                 .filter(|(_, _, d)| *d <= LANE_REACH_M)?;
             let l = t.net.lanes.get(lane)?;
             Some(LaneReading {
@@ -380,33 +385,37 @@ impl App {
                 limit_kmh: l.speed_limit_kmh,
                 limit_from_map: l.limit_from_map,
                 next: l.next.len(),
-                light: l.traffic_light.map(|(c, li)| (c, li, t.light_state(c, li))),
+                light: l.traffic_light.map(|(controller, light)| LightReading {
+                    controller,
+                    light,
+                    showing: t
+                        .light_state(controller, light)
+                        .map(|(state, left_s)| LightShowing { state, left_s }),
+                }),
             })
         });
-        // the nearest other vehicle in the object's line of travel
+        // the nearest other vehicle in the object's line of travel (only that one is named)
         let ahead = heading.and_then(|heading| {
             let from = [pos.x, pos.y];
-            let mut others: Vec<(Target, &omsi_sim::VehicleInstance)> = Vec::new();
-            if let Some(p) = self.player.as_ref() {
-                others.push((Target::Player, &p.vehicle));
-            }
-            others.extend(
-                self.placed
-                    .iter()
-                    .map(|p| (Target::Placed(p.uid), &p.vehicle)),
-            );
-            if let Some(t) = traffic {
-                others.extend(t.cars.iter().map(|c| (Target::Traffic(c.id), &c.vehicle)));
-            }
-            others
+            let player = self.player.iter().map(|p| (Target::Player, &p.vehicle));
+            let placed = self
+                .placed
+                .iter()
+                .map(|p| (Target::Placed(p.uid), &p.vehicle));
+            let cars = traffic
                 .into_iter()
+                .flat_map(|t| t.cars.iter().map(|c| (Target::Traffic(c.id), &c.vehicle)));
+            player
+                .chain(placed)
+                .chain(cars)
                 .filter(|(other, _)| *other != target)
                 .filter_map(|(_, v)| {
                     let to = [v.position.x, v.position.y];
                     ahead_m(from, heading, to, AHEAD_REACH_M, AHEAD_HALF_WIDTH_M)
-                        .map(|far| (vehicle_name(v), far))
+                        .map(|far| (v, far))
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(v, far)| (vehicle_name(v), far))
         });
         let player = target == Target::Player;
         let duty = self.session.duty.as_ref().filter(|_| player).map(|d| {
@@ -563,22 +572,20 @@ impl App {
                 }
             }
             Target::Scenery(key) => {
-                let Some(w) = self.world.as_ref() else {
+                let read = self.dev_scenery(key, |o| {
+                    let program = &o.inst.program;
+                    let reading = Reading {
+                        program: std::sync::Arc::as_ptr(program) as usize,
+                        names: &program.var_names,
+                        values: &o.inst.state.vars,
+                        str_names: &program.str_var_names,
+                        str_values: &o.inst.state.str_vars,
+                    };
+                    sample.take(&reading, now, |i| format!("#{i}"));
+                });
+                if read.is_none() {
                     return false;
-                };
-                let scripted = w.scripted.lock();
-                let Some(o) = scripted.iter().find(|o| scenery_key(o.pos) == key) else {
-                    return false;
-                };
-                let program = &o.inst.program;
-                let reading = Reading {
-                    program: std::sync::Arc::as_ptr(program) as usize,
-                    names: &program.var_names,
-                    values: &o.inst.state.vars,
-                    str_names: &program.str_var_names,
-                    str_values: &o.inst.state.str_vars,
-                };
-                sample.take(&reading, now, |i| format!("#{i}"));
+                }
             }
         }
         true

@@ -60,7 +60,7 @@ click closes it. The panel has six pages:
   values are the vehicle's script variables and are on the Variables page. The values are
   copied once a frame while the page is shown; a scenery object has no physics to show.
 - **World**: where the chosen object stands and what is around it, read only: its position
-  and tile; the nearest street lane of the traffic's network within 60 m (its number, how far
+  and tile; the nearest street lane of the traffic's network within 50 m (its number, how far
   along it and away from its line the object is, its width, its speed limit and whether the
   map or the street's default gave it, how many lanes go on from its end, and the traffic
   light at its entry with the state it shows and the seconds it keeps it); how many AI

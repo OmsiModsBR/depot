@@ -4,7 +4,8 @@
 use super::edit::{command_text, Edit, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
-use super::physics::{physics_lines, PhysicsLine, PhysicsReading};
+use super::lines::InfoLine;
+use super::physics::{physics_lines, PhysicsReading};
 use super::record::Recording;
 use super::world::{world_lines, WorldReading};
 use omsi_devtools_proto::Command;
@@ -569,9 +570,9 @@ pub struct PanelFrame {
     pub recent: Vec<bool>,
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
-    pub physics: Option<Vec<PhysicsLine>>,
+    pub physics: Option<Vec<InfoLine>>,
     /// The World page's lines; none when the chosen object is not there.
-    pub world: Option<Vec<PhysicsLine>>,
+    pub world: Option<Vec<InfoLine>>,
     /// The Events page's lines, newest first.
     pub events: Arc<Vec<EventRow>>,
     /// The chosen object is a vehicle: only a vehicle's triggers are shown.
