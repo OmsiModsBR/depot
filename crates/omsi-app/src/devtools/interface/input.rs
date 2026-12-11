@@ -22,9 +22,9 @@ pub use super::super::domain::physics::{
 };
 pub use super::super::domain::record::{snapshot, Recording};
 pub use super::super::domain::tools::{
-    Availability, CameraView, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, PhysicsView,
-    Tab, TargetRow, BADGE, BADGE_CHANGED, BADGE_CHANGED_RECORDING, BADGE_RECORDING, FILTER_MAX,
-    PINS_MOST,
+    camera_view_index, Availability, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame,
+    PhysicsView, Tab, TargetRow, BADGE, BADGE_CHANGED, BADGE_CHANGED_RECORDING, BADGE_RECORDING,
+    CAMERA_VIEWS, FILTER_MAX, PINS_MOST,
 };
 pub use super::super::domain::world::{
     ahead_m, world_lines, DutyReading, LaneReading, WorldReading,

@@ -5,8 +5,8 @@ use omsi_devtools_proto::Command;
 use omsi_vehicle::edit::CameraList;
 use omsi_vehicle::Vehicle;
 use openomsi_game::testing::devtools::{
-    command_text, file_view, revert_file_values, revert_file_values_of_all, save_target,
-    set_file_value, set_file_value_of_all, write_file, CameraView, DevEvent, DevTools, FileBase,
+    camera_view_index, command_text, file_view, revert_file_values, revert_file_values_of_all,
+    save_target, set_file_value, set_file_value_of_all, write_file, DevEvent, DevTools, FileBase,
     FileBases, FileSet, FileView, Outcome, Pending, PhysicsView, RowGroup, Tab, Target,
 };
 use std::path::{Path, PathBuf};
@@ -632,12 +632,12 @@ fn a_mirror_s_change_is_live_saved_and_reverted() {
 }
 
 /// The tools with the panel open on the Cameras page, the view `view` of `def`.
-fn tools_on_cameras(def: &Vehicle, view: CameraView) -> DevTools {
+fn tools_on_cameras(def: &Vehicle, view: CameraList) -> DevTools {
     let mut t = DevTools::for_run(openomsi_game::testing::devtools::Availability::On).unwrap();
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::Tab(Tab::Cameras.index()));
-    t.apply(DevEvent::CameraView(view.index()));
-    t.file = Some(file_view(def, None, None, FileSet::Cameras(view.list())));
+    t.apply(DevEvent::CameraView(camera_view_index(view)));
+    t.file = Some(file_view(def, None, None, FileSet::Cameras(view)));
     t
 }
 
@@ -647,8 +647,8 @@ fn tools_on_cameras(def: &Vehicle, view: CameraView) -> DevTools {
 #[test]
 fn the_driver_s_and_the_passengers_cameras_are_listed_apart() {
     let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
-    let t = tools_on_cameras(&def, CameraView::Driver);
-    assert_eq!(t.camera_view, CameraView::Driver);
+    let t = tools_on_cameras(&def, CameraList::Driver);
+    assert_eq!(t.camera_view, CameraList::Driver);
     let Some(FileView::Rows { rows, .. }) = &t.file else {
         panic!("{:?}", t.file);
     };
@@ -656,7 +656,7 @@ fn the_driver_s_and_the_passengers_cameras_are_listed_apart() {
     assert_eq!(rows[0].group(), RowGroup::Camera(CameraList::Driver, 1));
     assert_eq!(rows[7].group(), RowGroup::Camera(CameraList::Driver, 2));
     assert_eq!(rows[12].value(), 180.0);
-    let t = tools_on_cameras(&def, CameraView::Pax);
+    let t = tools_on_cameras(&def, CameraList::Pax);
     let Some(FileView::Rows { rows, .. }) = &t.file else {
         panic!("{:?}", t.file);
     };
@@ -671,7 +671,7 @@ fn the_driver_s_and_the_passengers_cameras_are_listed_apart() {
 #[test]
 fn a_driver_s_camera_is_changed_and_saved() {
     let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
-    let mut t = tools_on_cameras(&def, CameraView::Driver);
+    let mut t = tools_on_cameras(&def, CameraList::Driver);
     t.apply(DevEvent::EditFile(13));
     t.edit.as_mut().unwrap().text = "-15".into();
     t.key(KeyCode::Enter, true);
@@ -706,18 +706,18 @@ fn a_driver_s_camera_is_changed_and_saved() {
 #[test]
 fn look_through_it_asks_for_the_camera() {
     let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
-    let mut t = tools_on_cameras(&def, CameraView::Driver);
+    let mut t = tools_on_cameras(&def, CameraList::Driver);
     t.apply(DevEvent::GoToCamera(1));
     assert_eq!(t.go_to, Some((CameraList::Driver, 1)));
     t.go_to = None;
-    t.apply(DevEvent::CameraView(CameraView::Pax.index()));
+    t.apply(DevEvent::CameraView(camera_view_index(CameraList::Pax)));
     t.apply(DevEvent::GoToCamera(0));
     assert_eq!(t.go_to, Some((CameraList::Pax, 0)));
     t.go_to = None;
-    t.apply(DevEvent::CameraView(CameraView::Mirrors.index()));
+    t.apply(DevEvent::CameraView(camera_view_index(CameraList::Mirror)));
     t.apply(DevEvent::GoToCamera(0));
     assert_eq!(t.go_to, None);
-    t.apply(DevEvent::CameraView(CameraView::Driver.index()));
+    t.apply(DevEvent::CameraView(camera_view_index(CameraList::Driver)));
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::GoToCamera(0));
     assert_eq!(t.go_to, None);
@@ -733,4 +733,28 @@ fn the_file_save_writes_into_is_named_from_the_vehicles_folder() {
     assert_eq!(save_target(lower), "vehicles/Bus/a.bus");
     let outside = Path::new("/tmp/bus/a.bus");
     assert_eq!(save_target(outside), "/tmp/bus/a.bus");
+}
+
+/// "Look through it" and the schedule's and ticket desk's keys choose a driver's camera by
+/// the camera keys' choice, which counts from the file's standard camera: the choice made
+/// for a camera shows that camera, whatever the standard one and the number of cameras.
+#[test]
+fn the_choice_made_for_a_driver_s_camera_shows_it() {
+    use openomsi_game::testing::player::{driver_camera_choice, driver_camera_shown};
+    // (three cameras, the standard one the second: the choice 0 shows it)
+    assert_eq!(driver_camera_shown(1, 0, 3), 1);
+    assert_eq!(driver_camera_choice(1, 0, 3), 2);
+    for n in 1..=6 {
+        for std in 0..8 {
+            for camera in 0..n {
+                let choice = driver_camera_choice(std, camera, n);
+                assert!(choice < n);
+                assert_eq!(
+                    driver_camera_shown(std, choice, n),
+                    camera,
+                    "{n} {std} {camera}"
+                );
+            }
+        }
+    }
 }

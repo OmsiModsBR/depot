@@ -7,7 +7,7 @@ use super::super::domain::file_values::{
 };
 use super::super::domain::inspect::Target;
 use super::super::interface::output::{
-    backup_stamp, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
+    backup_stamp, driver_camera_choice, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
 };
 use omsi_vehicle::edit::{file_keys, keys_in_file, physics_keys, rewrite, CameraList, FileKey};
 use omsi_vehicle::Vehicle;
@@ -330,7 +330,7 @@ impl App {
                 let n = def.cameras_driver.len();
                 // (the way back of the schedule's or the ticket desk's view is kept, as the
                 // camera keys keep it)
-                p.cam_choice.0 = (i + n - def.camera_std % n) % n;
+                p.cam_choice.0 = driver_camera_choice(def.camera_std, i, n);
                 self.view = "driver".into();
             }
             CameraList::Pax if i < def.cameras_pax.len() => {

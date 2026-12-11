@@ -4,7 +4,9 @@
 use super::super::domain::file_values::{FileView, RowGroup};
 use super::super::domain::inspect::{value_text, variable_rows};
 use super::super::domain::physics::PhysicsLine;
-use super::super::domain::tools::{CameraView, DevEvent, DevFrame, PanelFrame, PhysicsView, Tab};
+use super::super::domain::tools::{
+    camera_view_index, DevEvent, DevFrame, PanelFrame, PhysicsView, Tab, CAMERA_VIEW_LABELS,
+};
 use glam::Vec2;
 use omsi_ui::paint::Align;
 use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
@@ -463,9 +465,9 @@ impl PanelFrame {
     /// The Cameras page: the player's vehicle's mirrors, driver's or passengers' cameras as
     /// its file gives them, to change and save as the Physics page's file values.
     fn draw_cameras(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
-        let mut view = self.camera_view.index();
+        let mut view = camera_view_index(self.camera_view);
         let views = Rect::new(body.x, body.y, body.w.min(330.0), 26.0);
-        if ui.segmented("dev-camera-view", views, &mut view, &CameraView::LABELS) {
+        if ui.segmented("dev-camera-view", views, &mut view, &CAMERA_VIEW_LABELS) {
             events.push(DevEvent::CameraView(view));
         }
         let rest = Rect::new(
@@ -475,9 +477,9 @@ impl PanelFrame {
             (body.h - views.h - 8.0).max(0.0),
         );
         let none = match self.camera_view {
-            CameraView::Mirrors => "The vehicle's file has no mirrors",
-            CameraView::Driver => "The vehicle's file has no driver's cameras",
-            CameraView::Pax => "The vehicle's file has no passenger cameras",
+            CameraList::Mirror => "The vehicle's file has no mirrors",
+            CameraList::Driver => "The vehicle's file has no driver's cameras",
+            CameraList::Pax => "The vehicle's file has no passenger cameras",
         };
         self.draw_file(ui, rest, events, none);
     }
@@ -598,12 +600,12 @@ impl PanelFrame {
         // (a group's head before its first row: the body's values, then each axle's; or
         // each mirror's)
         // (a head: its text, and the camera that can be looked through from it)
-        let mut lines: Vec<Result<usize, (String, Option<usize>)>> = Vec::new();
+        let mut lines: Vec<FileLine> = Vec::new();
         for (i, row) in rows.iter().enumerate() {
             if i == 0 || rows[i - 1].group() != row.group() {
                 let numbered =
                     |key: &str, n: usize| omsi_ui::tr(key).replace("%{n}", &n.to_string());
-                lines.push(Err(match row.group() {
+                let (text, camera) = match row.group() {
                     RowGroup::Body => (omsi_ui::tr("Body").into_owned(), None),
                     RowGroup::Axle(n) => (numbered("Axle %{n}", n), None),
                     RowGroup::Camera(CameraList::Mirror, n) => (numbered("Mirror %{n}", n), None),
@@ -613,18 +615,19 @@ impl PanelFrame {
                     RowGroup::Camera(CameraList::Pax, n) => {
                         (numbered("Passenger camera %{n}", n), Some(n - 1))
                     }
-                }));
+                };
+                lines.push(FileLine::Head { text, camera });
             }
-            lines.push(Ok(i));
+            lines.push(FileLine::Row(i));
         }
         ui.scroll_area("dev-file", list, &mut |ui, at| {
             for (k, line) in lines.iter().enumerate() {
                 let r = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
                 let i = match line {
-                    Ok(i) => *i,
-                    Err((head, camera)) => {
+                    FileLine::Row(i) => *i,
+                    FileLine::Head { text, camera } => {
                         if ui.rect_visible(r) {
-                            ui.text_in_as_is(head, r.pad(4.0, 0.0), 12.5, Weight::Bold, TEXT);
+                            ui.text_in_as_is(text, r.pad(4.0, 0.0), 12.5, Weight::Bold, TEXT);
                             if let Some(c) = camera {
                                 let go = Rect::new(r.right() - 130.0, r.y + 1.0, 130.0, LINE - 2.0);
                                 if ui.button(
@@ -774,6 +777,14 @@ fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[PhysicsLine]>, 
         }
         lines.len() as f32 * LINE
     });
+}
+
+/// A line of the file values' list: a value's row (its place in the rows), or the head of
+/// a group of rows (the body, an axle, a camera), with the place of its camera in its list
+/// where "Look through it" goes to one.
+enum FileLine {
+    Row(usize),
+    Head { text: String, camera: Option<usize> },
 }
 
 /// A file's number as the file gets it.

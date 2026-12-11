@@ -420,7 +420,7 @@ impl App {
             Some(FileSet::Physics)
         } else {
             (tools.panel && tools.tab == Tab::Cameras)
-                .then_some(FileSet::Cameras(tools.camera_view.list()))
+                .then_some(FileSet::Cameras(tools.camera_view))
         };
         tools.file = file_set.map(|set| {
             let mut given = tools.file_given.take();
