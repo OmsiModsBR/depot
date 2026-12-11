@@ -280,6 +280,31 @@ impl Painter {
         for k in 0..o.len() {
             self.tri(m, o[k], o[(k + 1) % o.len()], c, c, c);
         }
+        self.fringe(&o, c, true);
+    }
+
+    /// With soft edges on (see `theme::set_soft_edges`), a band one pixel wide fading from
+    /// `c` to nothing along the convex outline `o`, outside it (or inside, for the inner edge
+    /// of a frame). A plain box (four points) keeps its hard, straight edges.
+    fn fringe(&mut self, o: &[Vec2], c: Color, outward: bool) {
+        if !crate::theme::soft_edges() || o.len() <= 4 || c.0[3] <= 0.0 {
+            return;
+        }
+        let w = 1.0 / self.scale.max(0.25);
+        let m = o.iter().copied().sum::<Vec2>() / o.len() as f32;
+        let n = o.len();
+        let moved: Vec<Vec2> = (0..n)
+            .map(|k| {
+                let (prev, next) = (o[(k + n - 1) % n], o[(k + 1) % n]);
+                let t = (next - prev).normalize_or_zero();
+                let mut normal = Vec2::new(-t.y, t.x);
+                if normal.dot(o[k] - m) < 0.0 {
+                    normal = -normal;
+                }
+                o[k] + normal * if outward { w } else { -w }
+            })
+            .collect();
+        self.band(o, &moved, c, c.alpha(0.0));
     }
 
     /// A rounded box shaded from `top` to `bottom`.
@@ -307,14 +332,16 @@ impl Painter {
     pub fn rounded_border(&mut self, r: Rect, radius: f32, t: f32, c: Color) {
         let outer = rounded_outline(r, radius);
         let inner = rounded_outline(r.inset(t), (radius - t).max(0.0));
-        if outer.len() == inner.len() {
-            self.band(&inner, &outer, c, c);
+        let inner = if outer.len() == inner.len() {
+            inner
         } else {
             // the inner corners are too small to be round: the outer one's points, pulled in
             let m = r.center();
-            let inner: Vec<Vec2> = outer.iter().map(|p| *p + (m - *p).signum() * t).collect();
-            self.band(&inner, &outer, c, c);
-        }
+            outer.iter().map(|p| *p + (m - *p).signum() * t).collect()
+        };
+        self.band(&inner, &outer, c, c);
+        self.fringe(&outer, c, true);
+        self.fringe(&inner, c, false);
     }
 
     /// A soft shadow under a rounded box: `c` inside, fading out over `blur` pixels.
@@ -337,18 +364,16 @@ impl Painter {
 
     pub fn circle(&mut self, center: Vec2, radius: f32, c: Color) {
         let n = ((radius * 0.9) as usize).clamp(12, 72);
+        let o: Vec<Vec2> = (0..n)
+            .map(|k| {
+                let a = std::f32::consts::TAU * k as f32 / n as f32;
+                center + Vec2::new(a.cos(), a.sin()) * radius
+            })
+            .collect();
         for k in 0..n {
-            let a0 = std::f32::consts::TAU * k as f32 / n as f32;
-            let a1 = std::f32::consts::TAU * (k + 1) as f32 / n as f32;
-            self.tri(
-                center,
-                center + Vec2::new(a0.cos(), a0.sin()) * radius,
-                center + Vec2::new(a1.cos(), a1.sin()) * radius,
-                c,
-                c,
-                c,
-            );
+            self.tri(center, o[k], o[(k + 1) % n], c, c, c);
         }
+        self.fringe(&o, c, true);
     }
 
     /// A ring between `r0` and `r1`, from angle `a0` to `a1` (radians, 0 = right,

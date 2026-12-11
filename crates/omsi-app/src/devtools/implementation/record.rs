@@ -23,9 +23,10 @@ impl Recording {
         })
     }
 
-    /// Write the reading `sample` of the object `target` (shown as `label`), taken at `now`
+    /// Write the reading `sample` of the object `target` (shown as `label`), taken
     /// in the frame `frame`, `sim_s` seconds into the simulation: the object's line when it
-    /// is another one than before, with every value of it; otherwise what changed.
+    /// is another one than before ([`Recording::names_next`]; `label` is not read
+    /// otherwise), with every value of it; otherwise what changed.
     pub fn write(
         &mut self,
         target: Target,
@@ -33,18 +34,22 @@ impl Recording {
         sample: &Sample,
         frame: u64,
         sim_s: f64,
-        now: f64,
     ) -> std::io::Result<()> {
         self.name(target, label, frame)?;
         let first = !std::mem::replace(&mut self.whole, true);
-        self.record.message(&ToLauncher::Snapshot(snapshot(
-            sample, frame, sim_s, now, first,
-        )))
+        self.record
+            .message(&ToLauncher::Snapshot(snapshot(sample, frame, sim_s, first)))
+    }
+
+    /// Whether the next reading written of `target` begins with the object's line: only
+    /// then is the `label` given to [`Recording::write`] used.
+    pub fn names_next(&self, target: Target) -> bool {
+        self.target != Some(target)
     }
 
     /// The object's line, when the lines that follow are of another object than before.
     fn name(&mut self, target: Target, label: &str, frame: u64) -> std::io::Result<()> {
-        if self.target != Some(target) {
+        if self.names_next(target) {
             self.record.object(frame, label)?;
             self.target = Some(target);
             self.whole = false;

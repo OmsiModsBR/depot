@@ -7,7 +7,7 @@ use omsi_ui::theme::{TEXT, TEXT_DIM};
 use omsi_ui::{Rect, Weight};
 
 /// A page's heading in the new look, as Vehicles and Maps draw theirs (see `shell::heading`):
-/// "PAGE › PLACE" small and letter-spaced, the title large and a line on what the page is for
+/// "Page › Place" small, the title large and a line on what the page is for
 /// (`Page::heading`). Returns the page's body under it.
 pub fn page_title(ui: &mut Ui, r: Rect, page: Page) -> Rect {
     let h = page.heading().unwrap_or((page.title(), page.title(), ""));
@@ -77,7 +77,7 @@ pub fn title_tabs(body: Rect, w: f32) -> Rect {
     Rect::new(body.right() - w, y, w, 34.0)
 }
 
-/// A card's title (`kit::heading`, letter-spaced) at the top of `r`, the panel less its
+/// A card's title (`kit::heading`) at the top of `r`, the panel less its
 /// padding; returns the rest of `r` under it. A phone keeps the compact one.
 pub fn card_title(ui: &mut Ui, r: Rect, title: &str) -> Rect {
     if mobile() {
@@ -87,7 +87,7 @@ pub fn card_title(ui: &mut Ui, r: Rect, title: &str) -> Rect {
     }
 }
 
-/// The title of a part further down a card, letter-spaced and quiet (a phone: as a card's).
+/// The title of a part further down a card, small and quiet (a phone: as a card's).
 pub fn part_title(ui: &mut Ui, r: Rect, title: &str) {
     if mobile() {
         ui.heading(r, title, None);

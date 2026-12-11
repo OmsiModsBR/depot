@@ -133,6 +133,9 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
   this version.
 - **The run is marked** as by a changed variable: the badge, the status line, `game.log`
   and a `cmd` line `{"reload":"scripts"}` in a run record being written.
+- **Memory.** A program that was replaced stays in memory until its vehicle type is
+  unloaded, so a session with very many reloads grows by one compiled program of the
+  vehicle per reload. Load the map again to give it back.
 - A game that was not started in developer mode has no reload: its vehicles run the
   program they were loaded with to the end.
 

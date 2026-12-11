@@ -1,13 +1,13 @@
 //! The objects of the running game the inspector can look at, and the reading of one:
 //! the player's vehicle, the vehicles placed, the AI traffic's and the scenery objects with
-//! scripts. The readings change nothing; the one write is a command's (`apply_to_vehicle`,
-//! `apply_to_scenery`), which the game makes at the start of a frame.
+//! scripts. The readings change nothing; the one write is a command's (`apply_to`), which
+//! the game makes at the start of a frame.
 
 use super::super::domain::edit::Outcome;
 use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
-use super::super::interface::output::App;
+use super::super::interface::output::{App, Traffic};
 use glam::DVec3;
 use omsi_devtools_proto::{Command, VarValue};
 use std::sync::Arc;
@@ -40,7 +40,10 @@ fn file_name(path: &std::path::Path) -> String {
 pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64) {
     let program = &v.ty.program;
     let reading = Reading {
-        // (the type's slot: the same after a reload, whose variables are the same ones)
+        // (the type's slot, not the program: the inspector keeps its names and marks over
+        // a reload. That holds only because a reload is refused unless the new program
+        // names the same variables in the same order, `VehicleType::fitting`; if that
+        // check is ever loosened, this identity has to change with the program.)
         program: program as *const omsi_sim::ProgramSlot as usize,
         names: &program.var_names,
         values: &v.state.vars,
@@ -55,48 +58,55 @@ pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64
     });
 }
 
-/// Set a vehicle's variable as `command` says. The only write the developer tools make to
-/// a vehicle: the variable's slot gets the value, as `--setvar` and `--setstr` set one.
-pub fn apply_to_vehicle(v: &mut omsi_sim::VehicleInstance, command: &Command) -> Outcome {
-    let Command::SetVariable { name, value } = command else {
-        return Outcome::Unsupported;
-    };
-    let done = match value {
-        VarValue::Float(number) => v.set_var(name, *number),
-        VarValue::Text(text) => match v.ty.program.str_var(name) {
-            Some(i) => {
-                v.state.str_vars[i as usize] = text.clone();
-                true
-            }
-            None => false,
-        },
-    };
-    if done {
-        Outcome::Applied
-    } else {
-        Outcome::UnknownName
+/// An object whose script variables a command can set: a vehicle or a scenery object.
+pub trait Scripted {
+    /// Set the numeric variable `name`. False when the scripts have none of that name.
+    fn set_number(&mut self, name: &str, value: f32) -> bool;
+    /// The string variable `name`'s slot. `Err(UnknownName)` when the scripts have none of
+    /// that name, `Err(Gone)` when the object's state has no such slot (a program and a
+    /// state that do not belong together: nothing is written, and nothing fails).
+    fn text_slot(&mut self, name: &str) -> Result<&mut String, Outcome>;
+}
+
+impl Scripted for omsi_sim::VehicleInstance {
+    fn set_number(&mut self, name: &str, value: f32) -> bool {
+        self.set_var(name, value)
+    }
+
+    fn text_slot(&mut self, name: &str) -> Result<&mut String, Outcome> {
+        let i = self.ty.program.str_var(name).ok_or(Outcome::UnknownName)?;
+        self.state.str_vars.get_mut(i as usize).ok_or(Outcome::Gone)
     }
 }
 
-/// Set a scenery object's variable as `command` says.
-pub fn apply_to_scenery(o: &mut omsi_sim::scenery::SceneryInstance, command: &Command) -> Outcome {
+impl Scripted for omsi_sim::scenery::SceneryInstance {
+    fn set_number(&mut self, name: &str, value: f32) -> bool {
+        self.set_var(name, value)
+    }
+
+    fn text_slot(&mut self, name: &str) -> Result<&mut String, Outcome> {
+        let i = self.program.str_var(name).ok_or(Outcome::UnknownName)?;
+        self.state.str_vars.get_mut(i as usize).ok_or(Outcome::Gone)
+    }
+}
+
+/// Set a variable of the vehicle or scenery object `object` as `command` says. The only
+/// write the developer tools make to an object: the variable's slot gets the value, as
+/// `--setvar` and `--setstr` set one.
+pub fn apply_to(object: &mut impl Scripted, command: &Command) -> Outcome {
     let Command::SetVariable { name, value } = command else {
         return Outcome::Unsupported;
     };
-    let done = match value {
-        VarValue::Float(number) => o.set_var(name, *number),
-        VarValue::Text(text) => match o.program.str_var(name) {
-            Some(i) => {
-                o.state.str_vars[i as usize] = text.clone();
-                true
+    match value {
+        VarValue::Float(number) if object.set_number(name, *number) => Outcome::Applied,
+        VarValue::Float(_) => Outcome::UnknownName,
+        VarValue::Text(text) => match object.text_slot(name) {
+            Ok(slot) => {
+                slot.clone_from(text);
+                Outcome::Applied
             }
-            None => false,
+            Err(why) => why,
         },
-    };
-    if done {
-        Outcome::Applied
-    } else {
-        Outcome::UnknownName
     }
 }
 
@@ -133,17 +143,28 @@ pub fn reload_scripts(
     Ok(types.len())
 }
 
+/// The AI car `id` of `traffic`: by the traffic's own index of the last tick where it
+/// still holds, and by a search where a car came or went since.
+fn car_index(traffic: &Traffic, id: u64) -> Option<usize> {
+    traffic
+        .index_of
+        .get(&id)
+        .copied()
+        .filter(|&i| traffic.cars.get(i).is_some_and(|c| c.id == id))
+        .or_else(|| traffic.cars.iter().position(|c| c.id == id))
+}
+
 impl App {
     /// Apply `command` to the object `target`. The game calls it at one point only, the
     /// start of a frame, before the input and the scripts of that frame.
     pub(in crate::devtools) fn dev_apply(&mut self, target: Target, command: &Command) -> Outcome {
         match target {
             Target::Player => match self.player.as_mut() {
-                Some(p) => apply_to_vehicle(&mut p.vehicle, command),
+                Some(p) => apply_to(&mut p.vehicle, command),
                 None => Outcome::Gone,
             },
             Target::Placed(uid) => match self.placed.iter_mut().find(|p| p.uid == uid) {
-                Some(p) => apply_to_vehicle(&mut p.vehicle, command),
+                Some(p) => apply_to(&mut p.vehicle, command),
                 None => Outcome::Gone,
             },
             Target::Traffic(id) => {
@@ -151,9 +172,9 @@ impl App {
                     .session
                     .traffic
                     .as_mut()
-                    .and_then(|t| t.cars.iter_mut().find(|c| c.id == id));
+                    .and_then(|t| car_index(t, id).map(|i| &mut t.cars[i]));
                 match car {
-                    Some(car) => apply_to_vehicle(&mut car.vehicle, command),
+                    Some(car) => apply_to(&mut car.vehicle, command),
                     None => Outcome::Gone,
                 }
             }
@@ -163,7 +184,7 @@ impl App {
                 };
                 let mut scripted = w.scripted.lock();
                 match scripted.iter_mut().find(|o| scenery_key(o.pos) == key) {
-                    Some(o) => apply_to_scenery(&mut o.inst, command),
+                    Some(o) => apply_to(&mut o.inst, command),
                     None => Outcome::Gone,
                 }
             }
@@ -315,7 +336,7 @@ impl App {
                     .session
                     .traffic
                     .as_ref()
-                    .and_then(|t| t.cars.iter().find(|c| c.id == id));
+                    .and_then(|t| car_index(t, id).map(|i| &t.cars[i]));
                 match car {
                     Some(car) => read_vehicle(&car.vehicle, sample, now),
                     None => return false,

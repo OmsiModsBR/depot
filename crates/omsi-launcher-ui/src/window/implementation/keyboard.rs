@@ -393,8 +393,8 @@ fn import_bar(f: &mut Frame, view: &mut KeyboardView, r: Rect, found: bool, chan
             "kb-reload",
             b2,
             "Reload from OMSI 2",
-            Some("restart_alt"),
-            ButtonKind::Primary,
+            Some("o-reset"),
+            ButtonKind::Normal,
         ) {
             view.dialog = Some(Dialog::Reload {
                 backup: true,
@@ -530,7 +530,7 @@ fn list_card(f: &mut Frame, view: &mut KeyboardView, r: Rect, all: &[KeyRow]) {
         ),
         &mut query,
         "Search every action...",
-        Some("search"),
+        Some("o-search"),
     );
     view.query = query;
     if !read_only
@@ -538,7 +538,7 @@ fn list_card(f: &mut Frame, view: &mut KeyboardView, r: Rect, all: &[KeyRow]) {
             "kb-add",
             Rect::new(inner.right() - aw, inner.y, aw, 34.0),
             "Add a control",
-            Some("add"),
+            Some("o-plus"),
             ButtonKind::Primary,
         )
     {
@@ -677,7 +677,7 @@ fn list_card(f: &mut Frame, view: &mut KeyboardView, r: Rect, all: &[KeyRow]) {
                     let (hx, _, cx) =
                         ui.interact(id_of(&format!("kb-reset-{}-{}", row.sec, row.action)), xr);
                     ui.icon(
-                        "restart_alt",
+                        "o-reset",
                         xr.center(),
                         15.0,
                         if hx { accent() } else { TEXT_DIM },
@@ -902,7 +902,7 @@ fn detail_card(
             );
             if !f.state.omsi2_engine() {
                 f.ui.icon(
-                    if key.is_some() { "edit" } else { "add" },
+                    if key.is_some() { "edit" } else { "o-plus" },
                     Vec2::new(field.right() - 18.0, field.center().y),
                     15.0,
                     TEXT_DIM,
@@ -1027,7 +1027,7 @@ fn detail_card(
             "kb-back",
             back,
             "Back to original",
-            Some("restart_alt"),
+            Some("o-reset"),
             ButtonKind::Normal,
         ) {
             back_to_original(f, view, &row);
@@ -1351,7 +1351,7 @@ fn add_dialog(
         Rect::new(left.x, left.y, left.w, 34.0),
         &mut query,
         "Search actions without a key...",
-        Some("search"),
+        Some("o-search"),
     );
     let q = query.trim().to_lowercase();
     // the actions the game knows (the language files' and the mods' event tables) that have no
