@@ -94,6 +94,28 @@ fn texts_are_redacted_decoded_and_encoded_again() {
 #[test]
 fn a_record_that_is_not_there_is_an_error() {
     let d = dir("missing");
-    assert!(export_redacted(&d.join("run-none.jsonl"), &d.join("out"), redact, nothing_left).is_err());
+    assert!(export_redacted(
+        &d.join("run-none.jsonl"),
+        &d.join("out"),
+        redact,
+        nothing_left
+    )
+    .is_err());
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A damaged line, cut anywhere (inside a text, after a backslash), gives none: it is
+/// never a panic.
+#[test]
+fn a_damaged_line_gives_none_wherever_it_is_cut() {
+    let whole = r#"{"t":"obj","name":"C:\\Users\\zq7fake\\a \"b\".bus","n":[1,"\u00e9"]}"#;
+    assert!(omsi_devtools_record::redact_line(whole, &redact).is_some());
+    for cut in (0..whole.len()).filter(|&n| whole.is_char_boundary(n)) {
+        assert_eq!(
+            omsi_devtools_record::redact_line(&whole[..cut], &redact),
+            None,
+            "{}",
+            &whole[..cut]
+        );
+    }
 }

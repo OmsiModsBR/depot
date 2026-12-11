@@ -282,11 +282,7 @@ impl DevTools {
                 }
             }
             DevEvent::ReloadScripts => self.ask_reload(),
-            DevEvent::ToggleMarker(i) => {
-                if let Some(kind) = MarkerKind::WATCHED.get(i) {
-                    self.markers.toggle(*kind);
-                }
-            }
+            DevEvent::ToggleMarker(kind) => self.markers.toggle(kind),
             DevEvent::HardBrake(up) => self.markers.step_hard_brake(up),
             // (the marker is the game's to write: it has the frame and the record)
             DevEvent::Mark => self.mark_asked = self.recording.is_some(),
@@ -608,9 +604,8 @@ pub enum DevEvent {
     EditText(usize),
     /// The Reload button: the chosen vehicle's scripts are compiled again from their files.
     ReloadScripts,
-    /// A switch of the Record page: the markers of a kind (its place in
-    /// [`MarkerKind::WATCHED`]) are written or not.
-    ToggleMarker(usize),
+    /// A switch of the Record page: the markers of a kind are written or not.
+    ToggleMarker(MarkerKind),
     /// The Record page's buttons by the hard braking's deceleration: a step up (true) or
     /// down.
     HardBrake(bool),

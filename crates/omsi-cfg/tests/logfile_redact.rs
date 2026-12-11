@@ -282,3 +282,23 @@ fn another_folder_has_its_own_placeholder() {
         r"GAME_FOLDER\Maps and USER_FOLDER\x"
     );
 }
+
+/// A short OMSI 2 folder of its own (`D:\O2`) is replaced too: only a drive's root is not.
+#[test]
+fn a_short_game_folder_is_replaced() {
+    let r = windows().with_folder(r"D:\O2", omsi_cfg::logfile::GAME_FOLDER);
+    assert_eq!(
+        r.redact(r"loaded D:\O2\Vehicles\x.bus"),
+        r"loaded GAME_FOLDER\Vehicles\x.bus"
+    );
+}
+
+/// Whether a text still holds the account's or the computer's name, in any letter case.
+#[test]
+fn a_name_is_found_in_any_letter_case() {
+    let r = windows();
+    assert!(r.holds_a_name(&format!("by {}", ACCOUNT.to_uppercase())));
+    assert!(r.holds_a_name(&format!("on {COMPUTER}")));
+    assert!(!r.holds_a_name("nothing private"));
+    assert!(!Redactor::new(&[], None, None).holds_a_name(ACCOUNT));
+}

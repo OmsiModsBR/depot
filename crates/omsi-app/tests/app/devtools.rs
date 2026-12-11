@@ -15,8 +15,8 @@ use openomsi_game::testing::devtools::{
 use openomsi_game::testing::devtools::{
     badge_rect, order_targets, panel_rect, passes, physics_lines, physics_snapshot, read_physics,
     read_vehicle, scenery_key, snapshot, value_text, Availability, DevEvent, DevFrame, DevTools,
-    KeyAnswer, PhysicsReading, Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading,
-    WheelReading, BADGE, BADGE_RECORDING, FILTER_MAX, PHYSICS_EVERY_S, RECENT_S,
+    KeyAnswer, PhysicsReading, Reading, RecordAt, Recording, Sample, Tab, Target, TargetInfo,
+    TyreReading, WheelReading, BADGE, BADGE_RECORDING, FILTER_MAX, PHYSICS_EVERY_MS, RECENT_S,
 };
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
@@ -1069,13 +1069,9 @@ fn a_record_holds_the_triggers_that_ran() {
     let mut rec = t.recording.take().unwrap();
     assert_eq!(t.wants_trace(), None);
     // (no trigger ran: nothing is written, not even the object's line)
-    rec.triggers(Target::Player, "Player's vehicle", 99, 1.9, &[])
-        .unwrap();
+    rec.triggers(at(99, 1.9), &[]).unwrap();
     rec.triggers(
-        Target::Player,
-        "Player's vehicle",
-        100,
-        2.0,
+        at(100, 2.0),
         &strings(&["bus_doorfront0", "kw_m_enginestart"]),
     )
     .unwrap();
@@ -1088,16 +1084,8 @@ fn a_record_holds_the_triggers_that_ran() {
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 2.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, None, 100, 2.0, 2.0)
-        .unwrap();
-    rec.triggers(
-        Target::Player,
-        "Player's vehicle",
-        101,
-        2.1,
-        &strings(&["horn"]),
-    )
-    .unwrap();
+    rec.write(at(100, 2.0), &s, None, 2.0).unwrap();
+    rec.triggers(at(101, 2.1), &strings(&["horn"])).unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
@@ -1190,21 +1178,18 @@ fn a_record_loses_nothing_over_a_pause_or_a_change_of_vehicle() {
     let mut s = Sample::default();
     let none = |_: usize| String::new();
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, none);
-    rec.write(Target::Player, "Player's vehicle", &s, None, 100, 2.0, 1.0)
-        .unwrap();
+    rec.write(at(100, 2.0), &s, None, 1.0).unwrap();
     // paused: `a` changes in a reading that is not written
     s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 2.0, none);
     rec.stood_still();
     // running again, nothing changes in this reading
     s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 3.0, none);
-    rec.write(Target::Player, "Player's vehicle", &s, None, 101, 2.1, 3.0)
-        .unwrap();
+    rec.write(at(101, 2.1), &s, None, 3.0).unwrap();
     // the player sits in another bus: the reading starts afresh
     let other = strings(&["x"]);
     s.take(&reading(2, &other, &[4.0], &[], &[]), 4.0, none);
     rec.another_object();
-    rec.write(Target::Player, "Player's vehicle", &s, None, 102, 2.2, 4.0)
-        .unwrap();
+    rec.write(at(102, 2.2), &s, None, 4.0).unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
@@ -1233,31 +1218,30 @@ fn a_record_is_written_as_json_lines() {
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, None, 100, 2.0, 1.0)
-        .unwrap();
+    rec.write(at(100, 2.0), &s, None, 1.0).unwrap();
     s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 2.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, None, 101, 2.1, 2.0)
-        .unwrap();
+    rec.write(at(101, 2.1), &s, None, 2.0).unwrap();
     // (a frame in which nothing changed writes no line)
     s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 3.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, None, 102, 2.2, 3.0)
-        .unwrap();
+    rec.write(at(102, 2.2), &s, None, 3.0).unwrap();
     let other = strings(&["x"]);
     s.clear();
     s.take(&reading(2, &other, &[9.0], &[], &[]), 4.0, |_| {
         String::new()
     });
     rec.write(
-        Target::Traffic(7),
-        "AI vehicle: Golf/golf.ovh",
+        RecordAt {
+            target: Target::Traffic(7),
+            label: "AI vehicle: Golf/golf.ovh",
+            frame: 103,
+            sim_s: 2.3,
+        },
         &s,
         None,
-        103,
-        2.3,
         4.0,
     )
     .unwrap();
@@ -1298,6 +1282,17 @@ fn a_record_is_written_as_json_lines() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Where a record's lines of the player's vehicle stand in the frame `frame`, `sim_s`
+/// seconds into the simulation.
+fn at(frame: u64, sim_s: f64) -> RecordAt<'static> {
+    RecordAt {
+        target: Target::Player,
+        label: "Player's vehicle",
+        frame,
+        sim_s,
+    }
+}
+
 /// A record holds the chosen vehicle's physics in its first snapshot and then ten times a
 /// second of the simulation, as the Physics page reads it, its numbers rounded.
 #[test]
@@ -1313,38 +1308,20 @@ fn a_record_holds_the_vehicle_s_physics_ten_times_a_second() {
     s.take(&reading(1, &names, &[1.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(
-        Target::Player,
-        "Player's vehicle",
-        &s,
-        Some(&physics),
-        100,
-        2.0,
-        1.0,
-    )
-    .unwrap();
+    rec.write(at(100, 2.0), &s, Some(&physics), 1.0).unwrap();
     // then not before a tenth of a second has passed in the simulation
     assert!(!rec.physics_due(Target::Player, 2.05));
     s.take(&reading(1, &names, &[2.0], &[], &[]), 2.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, None, 101, 2.05, 2.0)
-        .unwrap();
-    assert!(rec.physics_due(Target::Player, 2.0 + PHYSICS_EVERY_S));
+    rec.write(at(101, 2.05), &s, None, 2.0).unwrap();
+    assert!(!rec.physics_due(Target::Player, 2.099));
+    assert!(rec.physics_due(Target::Player, 2.0 + PHYSICS_EVERY_MS as f64 / 1000.0));
     // (a snapshot with the physics alone, nothing else changed, is a line too)
     s.take(&reading(1, &names, &[2.0], &[], &[]), 3.0, |_| {
         String::new()
     });
-    rec.write(
-        Target::Player,
-        "Player's vehicle",
-        &s,
-        Some(&physics),
-        102,
-        2.1,
-        3.0,
-    )
-    .unwrap();
+    rec.write(at(102, 2.1), &s, Some(&physics), 3.0).unwrap();
     // another object, or the simulation's time going back, wants them again at once
     assert!(rec.physics_due(Target::Traffic(7), 2.12));
     assert!(rec.physics_due(Target::Player, 1.0));
@@ -1371,10 +1348,11 @@ fn a_record_holds_the_vehicle_s_physics_ten_times_a_second() {
     // (the pitch is a float32: rounded, it reads as written)
     assert_eq!(phys["pitch_deg"], -0.4);
     assert_eq!(phys["accel"], serde_json::json!([0.1, 0.85, 0.0]));
-    let wheels = phys["wheels"].as_array().unwrap();
-    assert_eq!(wheels.len(), 4, "two axles, left and right");
+    let axles = phys["wheels"].as_array().unwrap();
+    assert_eq!(axles.len(), 2, "two axles");
+    assert_eq!(axles[1].as_array().unwrap().len(), 2, "left and right");
     assert_eq!(
-        wheels[2],
+        axles[1][0],
         serde_json::json!({"rpm": 212.4, "suspension_m": 0.0314, "load_n": 34000.0,
             "on_ground": true, "tyre": "slip"})
     );
@@ -1392,8 +1370,8 @@ fn the_record_s_physics_is_the_page_s_reading() {
     let p = physics_snapshot(&r);
     assert_eq!(p.position, r.position);
     assert_eq!(p.speed_ms, r.speed_ms);
-    assert_eq!(p.wheels.len(), 4);
-    assert_eq!(p.wheels[1].load_n, Some(20500.0));
+    assert_eq!(p.wheels.len(), 2, "per axle");
+    assert_eq!(p.wheels[0][1].load_n, Some(20500.0));
     let mut kinematic = r.clone();
     for axle in kinematic.wheels.iter_mut() {
         for w in axle.iter_mut() {
@@ -1404,6 +1382,7 @@ fn the_record_s_physics_is_the_page_s_reading() {
     assert!(p
         .wheels
         .iter()
+        .flatten()
         .all(|w| w.load_n.is_none() && w.tyre.is_none()));
 }
 
@@ -1771,16 +1750,14 @@ fn the_snapshot_after_a_command_holds_every_value() {
         });
     };
     read(&mut s, 0.0, 1.0);
-    rec.write(Target::Player, "Player's vehicle", &s, None, 100, 2.0, 1.0)
-        .unwrap();
+    rec.write(at(100, 2.0), &s, None, 1.0).unwrap();
     // (paused: the command is applied and read back, and no snapshot is written)
     rec.command(Target::Player, "Player's vehicle", 101, &set("a", 0.5))
         .unwrap();
     read(&mut s, 0.5, 1.5);
     // (running again: nothing changed in this reading)
     read(&mut s, 0.5, 3.0);
-    rec.write(Target::Player, "Player's vehicle", &s, None, 102, 2.1, 3.0)
-        .unwrap();
+    rec.write(at(102, 2.1), &s, None, 3.0).unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
@@ -1806,8 +1783,7 @@ fn an_applied_command_is_in_the_run_record() {
     s.take(&reading(1, &names, &[0.5, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, None, 100, 2.0, 1.0)
-        .unwrap();
+    rec.write(at(100, 2.0), &s, None, 1.0).unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
@@ -2333,7 +2309,7 @@ fn the_tools_draw_over_the_game_s_picture() {
     let dir = std::env::temp_dir().join(format!("depot_dev_shot3_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     t.recording = Some(Recording::start(&dir, "test").unwrap());
-    t.apply(DevEvent::ToggleMarker(1));
+    t.apply(DevEvent::ToggleMarker(MarkerKind::Skid));
     let found = [
         Marker {
             kind: MarkerKind::Doors,
@@ -2366,7 +2342,7 @@ fn the_tools_draw_over_the_game_s_picture() {
 
 /// What the markers' watch reads of a vehicle moving at `kmh` with the forward
 /// acceleration `accel`.
-fn motion(kmh: f32, accel: f32) -> MarkerInput {
+fn motion(kmh: f32, accel: f32) -> MarkerInput<'static> {
     MarkerInput {
         speed_ms: kmh / 3.6,
         forward_accel: accel,
@@ -2436,7 +2412,7 @@ fn skids_doors_and_stops_are_marked_when_they_change() {
         speed_ms: if stop { 0.0 } else { 10.0 },
         skidding: Some(skid),
         doors_open: Some(doors),
-        at_stop: Some((stop, Some("Marktplatz".into()))),
+        at_stop: Some((stop, Some("Marktplatz"))),
         ..Default::default()
     };
     // (doors open at the start: where things stand, no marker)
@@ -2454,7 +2430,7 @@ fn skids_doors_and_stops_are_marked_when_they_change() {
     w.step(&at(false, false, true), &settings);
     // (left: named as when it was reached, though the duty names the next one now)
     let leaving = MarkerInput {
-        at_stop: Some((false, Some("Rathaus".into()))),
+        at_stop: Some((false, Some("Rathaus"))),
         ..at(false, false, false)
     };
     let found = w.step(&leaving, &settings);
@@ -2480,24 +2456,10 @@ fn markers_are_lines_of_the_record_and_lines_of_the_page() {
     t.recording = Some(Recording::start(&dir, "test").unwrap());
     let mut rec = t.recording.take().unwrap();
     let settings = t.markers;
-    rec.watch(
-        Target::Player,
-        "Player's vehicle",
-        &motion(50.0, 0.0),
-        &settings,
-        10,
-        1.0,
-    )
-    .unwrap();
+    rec.watch(at(10, 1.0), &motion(50.0, 0.0), &settings)
+        .unwrap();
     let found = rec
-        .watch(
-            Target::Player,
-            "Player's vehicle",
-            &motion(50.0, -4.0),
-            &settings,
-            11,
-            1.1,
-        )
+        .watch(at(11, 1.1), &motion(50.0, -4.0), &settings)
         .unwrap();
     assert_eq!(found.len(), 1);
     t.marked(&found, 11, 1.1);
@@ -2505,18 +2467,19 @@ fn markers_are_lines_of_the_record_and_lines_of_the_page() {
         kind: MarkerKind::Manual,
         note: "#1".into(),
     };
-    rec.mark(Target::Player, "Player's vehicle", 12, 1.2, &by_hand)
-        .unwrap();
+    rec.mark(at(12, 1.2), &by_hand).unwrap();
     t.marked(&[by_hand], 12, 1.2);
     // (another object: its first reading only sets where things stand)
     assert!(rec
         .watch(
-            Target::Traffic(3),
-            "AI vehicle: Golf/golf.ovh",
+            RecordAt {
+                target: Target::Traffic(3),
+                label: "AI vehicle: Golf/golf.ovh",
+                frame: 13,
+                sim_s: 1.3
+            },
             &motion(50.0, -4.0),
-            &settings,
-            13,
-            1.3
+            &settings
         )
         .unwrap()
         .is_empty());
@@ -2540,7 +2503,7 @@ fn markers_are_lines_of_the_record_and_lines_of_the_page() {
     assert_eq!(p.marks[0].kind, MarkerKind::Manual);
     assert_eq!(p.marks[0].when, "1.20 s · f12");
     // the page's switches
-    t.apply(DevEvent::ToggleMarker(2));
+    t.apply(DevEvent::ToggleMarker(MarkerKind::Doors));
     assert!(!t.markers.watches(MarkerKind::Doors));
     assert!(t.markers.watches(MarkerKind::Manual));
     t.apply(DevEvent::HardBrake(false));
@@ -2561,25 +2524,23 @@ fn another_player_vehicle_starts_the_watch_afresh_and_markers_by_hand_count_on()
     let label = "Player's vehicle";
     rec.player_vehicle_is(Some(1));
     assert!(rec
-        .watch(Target::Player, label, &doors(false), &settings, 1, 0.1)
+        .watch(at(1, 0.1), &doors(false), &settings)
         .unwrap()
         .is_empty());
     // the player takes another vehicle of the same type, whose doors are open: no marker
     rec.player_vehicle_is(Some(2));
     assert!(rec
-        .watch(Target::Player, label, &doors(true), &settings, 2, 0.2)
+        .watch(at(2, 0.2), &doors(true), &settings)
         .unwrap()
         .is_empty());
     // the same vehicle on: its doors closing is one
     rec.player_vehicle_is(Some(2));
-    let found = rec
-        .watch(Target::Player, label, &doors(false), &settings, 3, 0.3)
-        .unwrap();
+    let found = rec.watch(at(3, 0.3), &doors(false), &settings).unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].kind, MarkerKind::Doors);
     // markers by hand are numbered by the record, past any list of the page
     for n in 1..=3 {
-        let m = rec.mark_by_hand(Target::Player, label, 4, 0.4).unwrap();
+        let m = rec.mark_by_hand(at(4, 0.4)).unwrap();
         assert_eq!(m.note, format!("#{n}"));
     }
     rec.end().unwrap();

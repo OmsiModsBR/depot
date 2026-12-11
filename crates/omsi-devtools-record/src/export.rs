@@ -94,35 +94,41 @@ pub fn export_redacted(
 }
 
 /// The JSON line `line` with each of its texts (keys too) decoded, passed through `redact`
-/// and encoded again, everything between them as it was; none when it is no JSON.
+/// and encoded again, everything between them as it was; none when it is no JSON. The scan
+/// checks every index itself, so a damaged line gives none rather than a panic, whatever
+/// was checked before it.
 pub fn redact_line(line: &str, redact: &impl Fn(&str) -> Cow<'_, str>) -> Option<String> {
     serde_json::from_str::<serde_json::Value>(line).ok()?;
     let bytes = line.as_bytes();
     let mut out = String::with_capacity(line.len());
     let mut copied = 0;
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'"' {
+    while let Some(&b) = bytes.get(i) {
+        if b != b'"' {
             i += 1;
             continue;
         }
-        // (the line is JSON: a quote outside a text starts one, which ends at the next
-        // quote that no backslash escapes)
+        // (a quote outside a text starts one, which ends at the next quote that no
+        // backslash escapes; a line that ends first is no JSON)
         let start = i;
         i += 1;
-        while bytes[i] != b'"' {
-            i += if bytes[i] == b'\\' { 2 } else { 1 };
+        loop {
+            match *bytes.get(i)? {
+                b'"' => break,
+                b'\\' => i += 2,
+                _ => i += 1,
+            }
         }
         i += 1;
-        let literal = &line[start..i];
+        let literal = line.get(start..i)?;
         let text: String = serde_json::from_str(literal).ok()?;
         let clean = redact(&text);
         if clean != text {
-            out.push_str(&line[copied..start]);
+            out.push_str(line.get(copied..start)?);
             out.push_str(&serde_json::to_string(clean.as_ref()).ok()?);
             copied = i;
         }
     }
-    out.push_str(&line[copied..]);
+    out.push_str(line.get(copied..)?);
     Some(out)
 }

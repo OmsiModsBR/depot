@@ -411,16 +411,14 @@ impl App {
         })
     }
 
-    /// What the markers' watch reads of `target` after the frame, with its physics reading
-    /// `physics` (none: the watch has no use for it now): its motion, whether a passenger
-    /// door is open (as the passengers see the doors), and for the player's vehicle whether
-    /// it stands at the stop of its duty. None for an object that is no vehicle. Reads only.
-    pub(in crate::devtools) fn dev_marker_input(
-        &self,
-        target: Target,
-        physics: Option<&PhysicsReading>,
-    ) -> Option<MarkerInput> {
+    /// What the markers' watch reads of `target` after the frame: its speed, its forward
+    /// acceleration and whether it skids (not the whole physics reading), whether a
+    /// passenger door is open (as the passengers see the doors), and for the player's
+    /// vehicle whether it stands at the stop of its duty. None for an object that is no
+    /// vehicle. Reads only.
+    pub(in crate::devtools) fn dev_marker_input(&self, target: Target) -> Option<MarkerInput<'_>> {
         let v = self.dev_vehicle(target)?;
+        let motion = v.motion();
         let at_stop = self
             .session
             .duty
@@ -431,13 +429,14 @@ impl App {
                     .trips
                     .get(d.trip_index)
                     .and_then(|trip| trip.stops.get(d.next_stop))
-                    .map(|s| s.name.clone());
+                    .map(|s| s.name.as_str());
                 (d.at_stop, stop)
             });
         Some(MarkerInput {
-            speed_ms: physics.map_or(0.0, |p| p.speed_ms),
-            forward_accel: physics.map_or(0.0, |p| p.accel[1]),
-            skidding: physics.and_then(|p| p.skidding),
+            speed_ms: motion.speed,
+            // (the body's acceleration: x right, y forward, z up)
+            forward_accel: motion.a_trans.y,
+            skidding: v.rigid().map(|rb| rb.skidding()),
             doors_open: Some(PlayerDuty::doors_open(v)),
             at_stop,
         })

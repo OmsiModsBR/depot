@@ -43,8 +43,16 @@ pub struct Redactor {
     short: Vec<(Vec<Piece>, Vec<char>)>,
     /// The names replaced where they are a piece of a path, with what stands for each.
     names: Vec<(Vec<char>, &'static str)>,
+    /// The same names in lower case, for [`Redactor::holds_a_name`].
+    lower_names: Vec<String>,
     /// The first character of every folder and name, lower-cased where it is ASCII.
     firsts: Vec<char>,
+}
+
+/// Whether a folder of the pieces `pieces` can be someone's own: one of a single piece,
+/// `/` or `C:\`, is nobody's.
+fn own_folder(pieces: &[Piece]) -> bool {
+    pieces.iter().filter(|x| **x == Piece::Separators).count() >= 1 && pieces.len() > 3
 }
 
 impl Redactor {
@@ -54,8 +62,7 @@ impl Redactor {
         let mut pieces: Vec<Vec<Piece>> = folders
             .iter()
             .map(|f| folder_pieces(f))
-            // (a folder of one piece, `/` or `C:\`, is nobody's own)
-            .filter(|p| p.iter().filter(|x| **x == Piece::Separators).count() >= 1 && p.len() > 3)
+            .filter(|p| own_folder(p))
             .collect();
         pieces.sort_by_key(|p| std::cmp::Reverse(p.len()));
         pieces.dedup();
@@ -79,11 +86,16 @@ impl Redactor {
             .collect();
         firsts.sort_unstable();
         firsts.dedup();
+        let lower_names = names
+            .iter()
+            .map(|(n, _)| n.iter().collect::<String>().to_lowercase())
+            .collect();
         Self {
             folders: pieces,
             others: Vec::new(),
             short,
             names,
+            lower_names,
             firsts,
         }
     }
@@ -91,10 +103,14 @@ impl Redactor {
     /// This redactor, which also replaces the folder `folder` (any slash style, any letter
     /// case on Windows) by `stands`, the rest of a path kept: the OMSI 2 folder in a run
     /// record handed to someone else, say. A folder of one piece (`/`, `C:\`) is nobody's
-    /// own and is not taken.
+    /// own and is not taken: the log says so, as it then stays as it is in the text.
     pub fn with_folder(mut self, folder: &str, stands: &'static str) -> Self {
         let pieces = folder_pieces(folder);
-        if pieces.iter().filter(|x| **x == Piece::Separators).count() >= 1 && pieces.len() > 3 {
+        if !own_folder(&pieces) {
+            log::warn!(
+                "redaction: a folder of one piece is nobody's own; it is not replaced by {stands}"
+            );
+        } else {
             match pieces.first() {
                 Some(Piece::Char(c)) => self.firsts.push(c.to_ascii_lowercase()),
                 _ => self.firsts.extend(['/', '\\']),
@@ -135,14 +151,13 @@ impl Redactor {
     /// letter case: a text the redaction leaves as it is because the name is no piece of a
     /// path there ("by <name>"), which someone should look at before it is handed out.
     pub fn holds_a_name(&self, text: &str) -> bool {
-        if self.names.is_empty() {
+        if self.lower_names.is_empty() {
             return false;
         }
         let lower = text.to_lowercase();
-        self.names.iter().any(|(name, _)| {
-            let name: String = name.iter().collect::<String>().to_lowercase();
-            lower.contains(&name)
-        })
+        self.lower_names
+            .iter()
+            .any(|name| lower.contains(name.as_str()))
     }
 
     /// `text` with the user's folder replaced by `USER_FOLDER` (the rest of a path stays),

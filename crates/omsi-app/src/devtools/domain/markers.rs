@@ -42,7 +42,7 @@ impl MarkerKind {
         }
     }
 
-    /// The kind as the Record page names it.
+    /// The kind as the Record page's switch for it names it.
     pub fn label(self) -> &'static str {
         match self {
             MarkerKind::Manual => "Marked by hand",
@@ -53,8 +53,15 @@ impl MarkerKind {
         }
     }
 
-    fn watched_index(self) -> Option<usize> {
-        MarkerKind::WATCHED.iter().position(|k| *k == self)
+    /// A marker of the kind as a line of the Record page's list names it.
+    pub fn short_label(self) -> &'static str {
+        match self {
+            MarkerKind::Manual => "By hand",
+            MarkerKind::HardBrake => "Hard braking",
+            MarkerKind::Skid => "Skid",
+            MarkerKind::Doors => "Doors",
+            MarkerKind::Stop => "Bus stop",
+        }
     }
 }
 
@@ -72,8 +79,10 @@ pub const MOVING_MS: f32 = 1.0;
 /// Which markers are written, for the run: every kind by default.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MarkerSettings {
-    /// Per kind of [`MarkerKind::WATCHED`]: it is watched.
-    pub on: [bool; 4],
+    pub hard_brake: bool,
+    pub skid: bool,
+    pub doors: bool,
+    pub stop: bool,
     /// From which deceleration a braking is hard, m/s².
     pub hard_brake_ms2: f32,
 }
@@ -81,7 +90,10 @@ pub struct MarkerSettings {
 impl Default for MarkerSettings {
     fn default() -> Self {
         MarkerSettings {
-            on: [true; 4],
+            hard_brake: true,
+            skid: true,
+            doors: true,
+            stop: true,
             hard_brake_ms2: HARD_BRAKE_DEFAULT,
         }
     }
@@ -90,19 +102,25 @@ impl Default for MarkerSettings {
 impl MarkerSettings {
     /// Whether markers of `kind` are written (a marker by hand always is).
     pub fn watches(&self, kind: MarkerKind) -> bool {
-        kind.watched_index().is_none_or(|i| self.on[i])
-    }
-
-    /// Whether a watched kind reads the vehicle's motion (its physics) every frame.
-    pub fn watches_motion(&self) -> bool {
-        self.watches(MarkerKind::HardBrake) || self.watches(MarkerKind::Skid)
-    }
-
-    /// Switch the watch of `kind` on or off.
-    pub fn toggle(&mut self, kind: MarkerKind) {
-        if let Some(i) = kind.watched_index() {
-            self.on[i] = !self.on[i];
+        match kind {
+            MarkerKind::Manual => true,
+            MarkerKind::HardBrake => self.hard_brake,
+            MarkerKind::Skid => self.skid,
+            MarkerKind::Doors => self.doors,
+            MarkerKind::Stop => self.stop,
         }
+    }
+
+    /// Switch the watch of `kind` on or off (a marker by hand cannot be switched off).
+    pub fn toggle(&mut self, kind: MarkerKind) {
+        let on = match kind {
+            MarkerKind::Manual => return,
+            MarkerKind::HardBrake => &mut self.hard_brake,
+            MarkerKind::Skid => &mut self.skid,
+            MarkerKind::Doors => &mut self.doors,
+            MarkerKind::Stop => &mut self.stop,
+        };
+        *on = !*on;
     }
 
     /// Move the hard braking's deceleration a step up (`up`) or down, within its bounds.
@@ -116,10 +134,11 @@ impl MarkerSettings {
     }
 }
 
-/// What the watch reads of the chosen vehicle after a frame. A part the vehicle does not
-/// have is none.
+/// What the watch reads of the chosen vehicle after a frame: three numbers of its motion,
+/// its doors and its duty's stop, not the whole physics reading. A part the vehicle does
+/// not have is none.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct MarkerInput {
+pub struct MarkerInput<'a> {
     /// Forward speed, m/s (negative backwards).
     pub speed_ms: f32,
     /// The body's acceleration along its length, without gravity, m/s² (forward positive).
@@ -128,8 +147,9 @@ pub struct MarkerInput {
     pub skidding: Option<bool>,
     /// A passenger door is open (a vehicle whose scripts say so).
     pub doors_open: Option<bool>,
-    /// The player's vehicle stands at the stop of its duty, and that stop's name.
-    pub at_stop: Option<(bool, Option<String>)>,
+    /// The player's vehicle stands at the stop of its duty, and that stop's name (copied
+    /// by the watch only when the stop is reached).
+    pub at_stop: Option<(bool, Option<&'a str>)>,
 }
 
 /// A marker the watch found, or one marked by hand.
@@ -158,7 +178,7 @@ impl MarkerWatch {
     /// The markers of the reading `input`, after those before it. The first reading of a
     /// vehicle only sets where things stand: a door open when the record starts is no
     /// marker.
-    pub fn step(&mut self, input: &MarkerInput, settings: &MarkerSettings) -> Vec<Marker> {
+    pub fn step(&mut self, input: &MarkerInput<'_>, settings: &MarkerSettings) -> Vec<Marker> {
         let mut found = Vec::new();
         let moving = input.speed_ms.abs() >= MOVING_MS;
         let kmh = input.speed_ms.abs() * 3.6;
@@ -200,16 +220,16 @@ impl MarkerWatch {
         }
         self.doors_open = input.doors_open;
         // the stop of the player's duty: reached, and left (named as when it was reached)
-        if let Some((at, name)) = &input.at_stop {
+        if let Some((at, name)) = input.at_stop {
             let was = self.at_stop;
-            if *at && was != Some(true) {
-                self.stop = name.clone();
+            if at && was != Some(true) {
+                self.stop = name.map(str::to_string);
             }
-            if was.is_some_and(|was| was != *at)
+            if was.is_some_and(|was| was != at)
                 && self.started
                 && settings.watches(MarkerKind::Stop)
             {
-                let what = if *at { "reached" } else { "left" };
+                let what = if at { "reached" } else { "left" };
                 found.push(Marker {
                     kind: MarkerKind::Stop,
                     note: match self.stop.as_deref().filter(|s| !s.is_empty()) {
@@ -218,7 +238,7 @@ impl MarkerWatch {
                     },
                 });
             }
-            self.at_stop = Some(*at);
+            self.at_stop = Some(at);
         } else {
             self.at_stop = None;
         }
