@@ -2,6 +2,7 @@
 //! choose from ([`TargetInfo`]) and the chosen one's script variables as they stood after
 //! the scripts of the last frame ([`Sample`]).
 
+use super::text::{Kind, Title};
 use std::sync::Arc;
 
 /// An object of the running game whose scripts the inspector can show.
@@ -31,8 +32,8 @@ pub fn scenery_key(pos: glam::DVec3) -> u64 {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TargetInfo {
     pub target: Target,
-    /// What it is: "Player's vehicle", "AI vehicle", "Object".
-    pub kind: &'static str,
+    /// What it is.
+    pub kind: Kind,
     /// Its own name: the vehicle's or the object's folder and file.
     pub name: String,
     /// How far it is from the camera, in metres.
@@ -40,12 +41,11 @@ pub struct TargetInfo {
 }
 
 impl TargetInfo {
-    /// The line that names it in the panel.
-    pub fn label(&self) -> String {
-        if self.name.is_empty() {
-            self.kind.to_string()
-        } else {
-            format!("{}: {}", self.kind, self.name)
+    /// How the panel, the log and the record name it.
+    pub fn title(&self) -> Title {
+        Title {
+            kind: self.kind,
+            name: self.name.clone(),
         }
     }
 }

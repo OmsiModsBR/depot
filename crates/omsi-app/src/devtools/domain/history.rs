@@ -4,6 +4,7 @@
 //! nothing of the game itself, and writes nothing.
 
 use super::inspect::Sample;
+use glam::Vec2;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -14,15 +15,25 @@ pub const GRAPHED_MOST: usize = 4;
 /// The shortest time between two points of a variable, in seconds: at most 60 points a
 /// second are kept, whatever the frame rate.
 pub const HISTORY_STEP_S: f64 = 1.0 / 60.0;
+/// The graph's columns across: a line keeps at most four points in each (its first, lowest,
+/// highest and last), about one column every two units of the panel's graph.
+pub const GRAPH_COLUMNS: f32 = 200.0;
 
-/// One variable's points: the simulation's time and the value.
+/// A variable's value at a moment of the simulation's time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Point {
+    at: f64,
+    value: f32,
+}
+
+/// One variable's points.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Series {
     /// The name as the object's script declares it.
     name: String,
     /// Its place in the sample's values.
     index: usize,
-    points: VecDeque<(f64, f32)>,
+    points: VecDeque<Point>,
 }
 
 /// The pinned variables' values over the last seconds (see the module).
@@ -41,6 +52,9 @@ pub struct History {
     who: Option<u64>,
     /// The time of the last reading.
     now: Option<f64>,
+    /// What the graph draws, made again after each reading in the same buffers (none while
+    /// no variable is graphed).
+    graph: Option<Graph>,
 }
 
 impl History {
@@ -72,17 +86,18 @@ impl History {
             };
             // (one point in each sixtieth of a second, the first one in it)
             let slot = |at: f64| (at / HISTORY_STEP_S).floor();
-            if s.points.back().is_some_and(|&(at, _)| slot(at) >= slot(t)) {
+            if s.points.back().is_some_and(|p| slot(p.at) >= slot(t)) {
                 continue;
             }
-            s.points.push_back((t, v));
-            while s.points.front().is_some_and(|&(at, _)| t - at > HISTORY_S) {
+            s.points.push_back(Point { at: t, value: v });
+            while s.points.front().is_some_and(|p| t - p.at > HISTORY_S) {
                 s.points.pop_front();
             }
         }
         while self.marks.front().is_some_and(|&at| t - at > HISTORY_S) {
             self.marks.pop_front();
         }
+        self.make_graph();
     }
 
     /// The series for `pinned` among `names`: those kept keep their points.
@@ -120,6 +135,12 @@ impl History {
     /// A command changed the simulation at the simulation's time `t`: the graph marks it.
     pub fn mark(&mut self, t: f64) {
         self.marks.push_back(t);
+        self.make_graph();
+    }
+
+    /// How many points each graphed variable keeps (before the graph thins them).
+    pub fn kept(&self) -> Vec<usize> {
+        self.series.iter().map(|s| s.points.len()).collect()
     }
 
     /// Forget everything: the next reading starts afresh.
@@ -128,49 +149,125 @@ impl History {
     }
 
     /// What the graph draws now; none while no variable is graphed.
-    pub fn graph(&self) -> Option<Graph> {
-        let now = self.now?;
-        if self.series.is_empty() {
-            return None;
-        }
+    pub fn graph(&self) -> Option<&Graph> {
+        self.graph.as_ref()
+    }
+
+    /// Make the graph again from the points, in the buffers of the last one: each line
+    /// thinned to [`GRAPH_COLUMNS`] as it is mapped, in one pass over its points.
+    fn make_graph(&mut self) {
+        let (Some(now), false) = (self.now, self.series.is_empty()) else {
+            self.graph = None;
+            return;
+        };
+        let graph = self.graph.get_or_insert_with(Graph::default);
         let x = |at: f64| (1.0 - (now - at) / HISTORY_S).clamp(0.0, 1.0) as f32;
-        let lines = self
-            .series
-            .iter()
-            .map(|s| {
-                let finite = s.points.iter().map(|p| p.1).filter(|v| v.is_finite());
-                let (min, max) = finite.fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), v| {
-                    (a.min(v), b.max(v))
-                });
-                let span = max - min;
-                let y = |v: f32| {
-                    if !v.is_finite() {
-                        f32::NAN
-                    } else if span > 0.0 && span.is_finite() {
-                        (v - min) / span
-                    } else {
-                        // (a value that stays the same: a line across the middle)
-                        0.5
+        graph.marks.clear();
+        graph.marks.extend(self.marks.iter().map(|&at| x(at)));
+        graph
+            .lines
+            .resize_with(self.series.len(), GraphLine::default);
+        for (s, line) in self.series.iter().zip(&mut graph.lines) {
+            line.name.clone_from(&s.name);
+            line.value = s.index;
+            line.points.clear();
+            let (mut min, mut max) = (f32::INFINITY, f32::NEG_INFINITY);
+            let mut column: Option<Column> = None;
+            for p in &s.points {
+                // (across, and the value as it is: the scale is known after the pass)
+                let at = Vec2::new(x(p.at), p.value);
+                if !p.value.is_finite() {
+                    if let Some(c) = column.take() {
+                        c.put(&mut line.points);
                     }
-                };
-                GraphLine {
-                    name: s.name.clone(),
-                    min: min.is_finite().then_some(min),
-                    max: max.is_finite().then_some(max),
-                    points: s.points.iter().map(|&(at, v)| [x(at), y(v)]).collect(),
+                    // (a gap: up is not a number)
+                    if line.points.last().is_some_and(|l| l.y.is_finite()) {
+                        line.points.push(Vec2::new(at.x, f32::NAN));
+                    }
+                    continue;
                 }
-            })
-            .collect();
-        Some(Graph {
-            lines,
-            marks: self.marks.iter().map(|&at| x(at)).collect(),
-        })
+                min = min.min(p.value);
+                max = max.max(p.value);
+                let slot = (at.x * GRAPH_COLUMNS).floor() as i32;
+                match column.as_mut() {
+                    Some(c) if c.slot == slot => c.add(at),
+                    _ => {
+                        if let Some(c) = column.replace(Column::new(slot, at)) {
+                            c.put(&mut line.points);
+                        }
+                    }
+                }
+            }
+            if let Some(c) = column {
+                c.put(&mut line.points);
+            }
+            // (up its own range, now that it is known)
+            let span = max - min;
+            for p in line.points.iter_mut().filter(|p| p.y.is_finite()) {
+                p.y = if span > 0.0 && span.is_finite() {
+                    (p.y - min) / span
+                } else {
+                    // (a value that stays the same: a line across the middle)
+                    0.5
+                };
+            }
+            line.min = min.is_finite().then_some(min);
+            line.max = max.is_finite().then_some(max);
+        }
+    }
+}
+
+/// The points of a line in one column of the graph: its first, lowest, highest and last
+/// one, across and as they were read.
+#[derive(Clone, Copy, Debug)]
+struct Column {
+    slot: i32,
+    first: Vec2,
+    low: Vec2,
+    high: Vec2,
+    last: Vec2,
+}
+
+impl Column {
+    fn new(slot: i32, p: Vec2) -> Column {
+        Column {
+            slot,
+            first: p,
+            low: p,
+            high: p,
+            last: p,
+        }
+    }
+
+    fn add(&mut self, p: Vec2) {
+        if p.y < self.low.y {
+            self.low = p;
+        }
+        if p.y > self.high.y {
+            self.high = p;
+        }
+        self.last = p;
+    }
+
+    /// The column's points onto `out`, in their order, each once.
+    fn put(self, out: &mut Vec<Vec2>) {
+        // (the lowest and the highest in the order they came)
+        let (a, b) = if self.low.x <= self.high.x {
+            (self.low, self.high)
+        } else {
+            (self.high, self.low)
+        };
+        for p in [self.first, a, b, self.last] {
+            if out.last() != Some(&p) {
+                out.push(p);
+            }
+        }
     }
 }
 
 /// The graph as the panel draws it: the time across, from [`HISTORY_S`] ago (0) to now
 /// (1); each variable up its own range, from its lowest value (0) to its highest (1).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Graph {
     pub lines: Vec<GraphLine>,
     /// Where a command changed the simulation, across.
@@ -178,12 +275,15 @@ pub struct Graph {
 }
 
 /// A variable of the graph.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GraphLine {
     pub name: String,
+    /// Its place in the sample's values (the panel's line it is drawn for).
+    pub value: usize,
     /// Its lowest and highest value over the graph's time (none before a finite one).
     pub min: Option<f32>,
     pub max: Option<f32>,
-    /// `[across, up]`, both 0..1; up is NaN where the value was not a number.
-    pub points: Vec<[f32; 2]>,
+    /// Across and up, both 0..1, thinned to at most four points a column
+    /// ([`GRAPH_COLUMNS`]); up is NaN where the value was not a number (a gap).
+    pub points: Vec<Vec2>,
 }
