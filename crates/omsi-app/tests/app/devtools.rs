@@ -2263,7 +2263,8 @@ mod drawings {
 
     fn picture_of(sketch: &Sketch) -> openomsi_game::testing::devtools::Picture {
         let cam = camera();
-        sketch.project(cam.view_proj(SIZE.x / SIZE.y, sketch.origin))
+        let view_proj = cam.view_proj(SIZE.x / SIZE.y, sketch.origin);
+        sketch.clone().project(view_proj)
     }
 
     /// The 3D page's switches: a drawing goes on and off with a click while the panel is
@@ -2312,9 +2313,18 @@ mod drawings {
         let mut s = Sketch::new(camera().position);
         sketch_wheels(&mut s, &[wheel(40_000.0, true, false, false)]);
         let mut frame = t.frame(0.0);
-        frame.world = Some(s.project(camera().view_proj(SIZE.x / SIZE.y, s.origin)));
+        let view_proj = camera().view_proj(SIZE.x / SIZE.y, s.origin);
+        frame.world = Some(s.project(view_proj));
         assert!(!frame.world.as_ref().unwrap().lines.is_empty());
         assert!(draw(frame) > page);
+    }
+
+    /// A drawing's number is its place in the list of drawings.
+    #[test]
+    fn a_drawing_s_number_is_its_place() {
+        for (i, d) in Drawing::ALL.into_iter().enumerate() {
+            assert_eq!(d.index(), i, "{d:?}");
+        }
     }
 
     /// A segment wholly behind the camera is left out, one that crosses the camera's plane

@@ -141,6 +141,10 @@ What holds for every drawing:
   its switch. A line is drawn only as far as it shows (cut at the camera and a little past
   the picture's sides), and a value that is not a number (a vehicle whose physics blew up)
   is not drawn at all.
+- **Some cost while on.** The drawings are laid onto the picture on the CPU: each line
+  becomes two flat bands of the interface's drawing (its dark edge and its colour), so a
+  picture near the 12 000-line cap adds work to the frame (the Perf page shows it under the
+  interface). With every switch off there is none.
 
 ## Changing a variable
 
