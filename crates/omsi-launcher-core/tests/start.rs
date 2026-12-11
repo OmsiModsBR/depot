@@ -314,3 +314,29 @@ fn the_real_world_is_passed_with_the_place_only() {
     d.real_time = false;
     assert!(omsi_launcher_lib::real_world_args(&d).is_empty());
 }
+
+/// The real time of a place starts the session now: `--keep-time` comes with it, once (a
+/// second one would stop the game's parser); with it off, no real world argument at all.
+#[test]
+fn the_real_time_keeps_the_time_once() {
+    use omsi_launcher_lib::testing::duty::args_for_root;
+    let d = Duty {
+        map: "maps/M/global.cfg".into(),
+        time: "09:00".into(),
+        real_time: true,
+        real_place: omsi_launcher_lib::realworld::Place::new("Here", 10.0, 20.0),
+        ..Default::default()
+    };
+    let a = args_for_root(&d, std::path::Path::new("test-omsi")).unwrap();
+    assert_eq!(a.iter().filter(|x| *x == "--keep-time").count(), 1, "{a:?}");
+    assert!(a.iter().any(|x| x == "--real-time"));
+    let off = args_for_root(
+        &Duty {
+            real_time: false,
+            ..d
+        },
+        std::path::Path::new("test-omsi"),
+    )
+    .unwrap();
+    assert!(!off.iter().any(|x| x.starts_with("--real")));
+}

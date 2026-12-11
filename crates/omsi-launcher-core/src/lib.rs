@@ -5917,31 +5917,6 @@ mod tests {
         assert!(none.iter().any(|x| x == "--on-foot"));
     }
 
-    /// The real time of a place starts the session now: `--keep-time` comes with it, once,
-    /// even when the duty asked for it already (a second one would stop the game's parser).
-    #[test]
-    fn the_real_time_keeps_the_time_once() {
-        let d = Duty {
-            map: "maps/M/global.cfg".into(),
-            time: "09:00".into(),
-            real_time: true,
-            real_place: realworld::Place::new("Here", 10.0, 20.0),
-            ..Default::default()
-        };
-        let a = duty_args_for_root(&d, Path::new("test-omsi")).unwrap();
-        assert_eq!(a.iter().filter(|x| *x == "--keep-time").count(), 1, "{a:?}");
-        assert!(a.iter().any(|x| x == "--real-time"));
-        let off = duty_args_for_root(
-            &Duty {
-                real_time: false,
-                ..d
-            },
-            Path::new("test-omsi"),
-        )
-        .unwrap();
-        assert!(!off.iter().any(|x| x.starts_with("--real")));
-    }
-
     /// A duty file written before the number plate field (or one that leaves it out) loads
     /// with no plate, and a plate the player typed is kept as it stands.
     #[test]
