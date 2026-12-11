@@ -267,10 +267,19 @@ pub fn give_new_program(o: &mut omsi_sim::scenery::SceneryInstance, swaps: &[Pro
 
 /// Whether two `.sco` paths name one file (the content's names come in either case).
 pub(super) fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
-    a == b
-        || a.to_string_lossy()
-            .replace('\\', "/")
-            .eq_ignore_ascii_case(&b.to_string_lossy().replace('\\', "/"))
+    // (byte by byte, without a copy: `\` and `/` are one separator, letters in either case)
+    let fold = |c: u8| {
+        if c == b'\\' {
+            b'/'
+        } else {
+            c.to_ascii_lowercase()
+        }
+    };
+    let (a, b) = (
+        a.as_os_str().as_encoded_bytes(),
+        b.as_os_str().as_encoded_bytes(),
+    );
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| fold(*x) == fold(*y))
 }
 
 impl App {
@@ -580,6 +589,12 @@ impl App {
             .filter_map(|ty| ty.program.as_ref().map(|slot| (slot, &ty.sco.scripts)))
             .collect();
         let swaps = recompile_scenery(&slots, &self.args.root)?;
+        // the types first: an object a tile makes from now on (on a loading thread) takes
+        // the new program; one made before, still on its way in, runs an older one, which
+        // `give_new_program` knows as long as it is placed, and the next reload when not
+        for ((slot, _), (_, new)) in slots.iter().zip(&swaps) {
+            slot.replace(new.clone());
+        }
         let mut objects = 0usize;
         for o in w.scripted.lock().iter_mut() {
             objects += usize::from(give_new_program(&mut o.inst, &swaps));
@@ -591,17 +606,13 @@ impl App {
             .iter()
             .filter_map(|l| l.script.clone())
             .collect();
-        let mut seen: Vec<*const parking_lot::Mutex<omsi_sim::scenery::SceneryInstance>> =
-            Vec::new();
+        let mut seen: std::collections::HashSet<
+            *const parking_lot::Mutex<omsi_sim::scenery::SceneryInstance>,
+        > = std::collections::HashSet::new();
         for lamp in lamps {
-            if seen.contains(&Arc::as_ptr(&lamp)) {
-                continue;
+            if seen.insert(Arc::as_ptr(&lamp)) {
+                objects += usize::from(give_new_program(&mut lamp.lock(), &swaps));
             }
-            seen.push(Arc::as_ptr(&lamp));
-            objects += usize::from(give_new_program(&mut lamp.lock(), &swaps));
-        }
-        for ((slot, _), (_, new)) in slots.iter().zip(swaps) {
-            slot.replace(new);
         }
         Ok(format!(
             "{} scenery object type(s) of {}, {objects} object(s)",
