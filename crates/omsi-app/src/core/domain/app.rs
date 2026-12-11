@@ -163,6 +163,8 @@ pub(crate) struct App {
     pub(crate) game_menu: Option<usize>,
     /// The new interface's side of the overlay (`ui::NewUi`): the Esc menu and the Alt bar.
     pub(crate) new_ui: crate::ui::NewUi,
+    /// The developer tools: only in a game started in developer mode (`--dev`).
+    pub(crate) devtools: Option<crate::devtools::DevTools>,
     /// The first line of the game menu (or chooser) shown, when a finger has scrolled it
     /// (in lines, fractional while dragged); `None`: the chosen line is kept in view.
     pub(crate) menu_top: Option<f32>,
@@ -201,9 +203,6 @@ pub(crate) struct App {
     pub(crate) arrow_glance: bool,
     /// The next click on the city map puts the bus there (Esc → Move the bus on the map).
     pub(crate) teleport_pick: bool,
-    // Steamworks API layer and it's last updated time
-    #[cfg(steam)]
-    pub(crate) steam: Option<crate::core::steam::Steam>,
     /// Head tracking (Settings → head tracking), started with the first frame that wants it.
     pub(crate) headtrack: Option<crate::input::headtrack::HeadTracker>,
     /// When head tracking last failed to start (tried again a few seconds later).
@@ -366,6 +365,8 @@ pub(crate) struct App {
     /// The current METAR receiver is a single manual fetch rather than the continuous sync.
     pub(crate) metar_once: bool,
     pub(crate) metar_next: f64,
+    /// The real world (OpenWeather): the weather and/or the time of a real place.
+    pub(crate) real_world: crate::weather::RealWorld,
     /// The mouse cursor currently shows the hand (it is over a switch).
     pub(crate) cursor_kind: u8,
     pub(crate) settings: settings::Settings,
@@ -384,6 +385,9 @@ pub(crate) struct App {
     /// Frames the window was hidden for (they are not drawn) and whether the exit is under way.
     pub(crate) hidden_frames: u32,
     pub(crate) exiting: bool,
+    /// The Esc menu asks whether to end the session (its "End the session" or "Leave the
+    /// server" was chosen): the game goes on only with the answer.
+    pub(crate) quit_ask: bool,
     /// Stand-in for the window's frame while the window is hidden (OMSI_RENDER_OCCLUDED).
     pub(crate) stand_in: Option<wgpu::Texture>,
     /// OMSI_PROFILE: process CPU seconds, time and frame count once the start-up is over,

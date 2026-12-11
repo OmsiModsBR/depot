@@ -101,6 +101,10 @@ pub mod core {
         pub use crate::core::implementation::startup::*;
     }
 }
+pub mod devtools {
+    pub use crate::devtools::*;
+    pub use crate::devtools::implementation::targets::read_vehicle;
+}
 pub mod describe {
     pub use crate::hud::domain::describe::*;
     pub use crate::hud::implementation::describe::*;
@@ -670,8 +674,14 @@ pub mod ui {
         pub use crate::ui::domain::windows::*;
     }
 }
+pub mod real_time {
+    pub use crate::core::domain::real_time::{gap, jump_restarts_timetable, TIMETABLE_RESTART_SECS};
+}
 pub mod metar_sync {
     pub use crate::weather::metar_sync::*;
+}
+pub mod real_world {
+    pub use crate::weather::real_world_rules::*;
 }
 pub mod weather_cycle {
     pub use crate::weather::weather_cycle::*;

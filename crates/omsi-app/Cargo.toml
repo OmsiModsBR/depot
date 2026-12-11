@@ -77,11 +77,6 @@ zip.workspace = true
 arboard = { version = "3", default-features = false }
 rfd.workspace = true
 
-# Steam's rich presence: only where `assets/steam_redist` has the library (the build script
-# sets `cfg(steam)` for the same targets and puts the library beside the binary)
-[target.'cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))'.dependencies]
-steamworks = "0.13.1"
-
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 

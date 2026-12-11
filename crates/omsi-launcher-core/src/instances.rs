@@ -394,6 +394,16 @@ fn free_slot(running: &[Instance]) -> (u32, PathBuf) {
     unreachable!()
 }
 
+/// What a game started by a launcher in developer mode (`dev`) is given over its own
+/// arguments: the mode's parameter, and nothing otherwise.
+pub fn dev_args(dev: bool) -> &'static [&'static str] {
+    if dev {
+        &["--dev"]
+    } else {
+        &[]
+    }
+}
+
 pub struct Started {
     pub pid: u32,
     pub log: PathBuf,
@@ -419,6 +429,10 @@ pub fn start(game: &Path, args: &[String], d: &crate::Duty, profile: &str) -> Re
     // the "Log level" setting, as the game's own parameter (a `RUST_LOG` the player set for
     // this launch still wins, and the game's log says so)
     cmd.args(["--log-level", crate::log_level().name()]);
+    // developer mode, when this launcher was started in it or its "Enable developer mode"
+    // setting is on: the game's own parameter (the game reads no setting for it), and not
+    // among the arguments kept with the instance
+    cmd.args(dev_args(crate::dev_run() || crate::developer_mode_on()));
     let child = cmd
         .stdout(file)
         .stderr(err)
