@@ -74,7 +74,17 @@ pub(crate) struct Tee<W: std::io::Write>(pub W);
 /// Whether this run is the launcher: started bare, or with `--launcher` (`args` as the
 /// process got them, the program's name first).
 pub fn launcher_process(args: &[String]) -> bool {
-    args.len() == 1 || args.iter().any(|a| a == "--launcher")
+    bare(args) || args.iter().any(|a| a == "--launcher")
+}
+
+/// The developer mode's parameter (docs/DEVELOPER_MODE.md).
+pub const DEV_FLAG: &str = "--dev";
+
+/// Whether the program was started with nothing asked of it (`args` as the process got
+/// them, the program's name first): no parameter at all, or only the developer mode's,
+/// which says how to run and not what. That start is the launcher's.
+pub fn bare(args: &[String]) -> bool {
+    args.iter().skip(1).all(|a| a == DEV_FLAG)
 }
 
 /// The name a line of this process carries in `launcher.log`, which the launcher and the

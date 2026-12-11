@@ -318,6 +318,45 @@ fn a_click_is_found_at_any_window_size() {
     }
 }
 
+/// "End the session" asks first: while the question shows, only its two buttons answer a
+/// click (the lines under it, "End the session" included, are only shown), and in a LAN
+/// session it asks about leaving the server.
+#[test]
+fn ending_the_session_asks_first_and_only_the_answers_take_a_click() {
+    let list = items();
+    let mut f = menu_frame(&list, Some(0), &|_| false, String::new(), true);
+    f.ask = Some(AskText::quit("End the session"));
+    let size = (1920u32, 1080u32);
+    let scale = f.scale(size);
+    let pts = Vec2::new(size.0 as f32, size.1 as f32) / scale;
+    let (dialog, ok, cancel) = pause_menu::ask_rects(pts);
+    assert!(dialog.contains(ok.center()) && dialog.contains(cancel.center()));
+    assert!(ok.x < cancel.x, "the answer that goes on comes first");
+    assert_eq!(
+        f.hit(ok.center() * scale, size).as_deref(),
+        Some(pause_menu::ASK_OK)
+    );
+    assert_eq!(
+        f.hit(cancel.center() * scale, size).as_deref(),
+        Some(pause_menu::ASK_CANCEL)
+    );
+    let quit = f.with_view(
+        |v| {
+            let mut plain = pause_menu::rows(v, pts);
+            plain.retain(|r| r.id == "quit");
+            plain[0].rect
+        },
+        None,
+    );
+    assert_eq!(f.hit(quit.center() * scale, size), None);
+    assert_eq!(f.hit(dialog.center() * scale, size), None);
+
+    let lan = AskText::quit("Leave the server");
+    assert_eq!(lan.title, "Leave the server?");
+    assert_eq!(lan.ok, "Leave the server");
+    assert_eq!(AskText::quit("End the session").title, "End the session?");
+}
+
 /// Under "DirectX9 (D3D9Ex)" the overlay's draws go to the mirror too: the whole atlas
 /// first, then the vertices and the draw, and nothing while no screen is shown.
 #[test]
@@ -688,7 +727,7 @@ fn the_menus_draw_on_the_centre_screen_and_into_the_headset_s_picture() {
         }
         img
     };
-    ui.set(None, None, None, None, None, away, Some(area));
+    ui.set(None, None, None, None, None, away, Some(area), None);
     let world = shoot(&mut scene);
     ui.set(
         Some(test_column(true)),
@@ -698,20 +737,21 @@ fn the_menus_draw_on_the_centre_screen_and_into_the_headset_s_picture() {
         None,
         away,
         Some(area),
+        None,
     );
     let menu = shoot(&mut scene);
     save("triple-5760x1080-menu", &menu, size);
     ui.page = Some(page.clone());
-    ui.set(None, None, None, None, None, away, Some(area));
+    ui.set(None, None, None, None, None, away, Some(area), None);
     let shown = shoot(&mut scene);
     save("triple-5760x1080-page", &shown, size);
     ui.page = None;
     // the end-of-trip report, on the centre screen too
     let report = testing::ui::report::ReportFrame::for_test();
-    ui.set(None, None, None, None, Some(report), away, Some(area));
+    ui.set(None, None, None, None, Some(report), away, Some(area), None);
     let reported = shoot(&mut scene);
     save("triple-5760x1080-report", &reported, size);
-    ui.set(None, None, None, None, None, away, Some(area));
+    ui.set(None, None, None, None, None, away, Some(area), None);
     // on the centre screen only: the side screens are the world's as they were
     for (name, img) in [("menu", &menu), ("page", &shown), ("report", &reported)] {
         assert_eq!(
@@ -756,7 +796,7 @@ fn the_menus_draw_on_the_centre_screen_and_into_the_headset_s_picture() {
         let mut range = 0..0;
         for _ in 0..3 {
             scene.overlays.truncate(range.start);
-            ui.set(menu.clone(), None, None, None, None, away, Some(area));
+            ui.set(menu.clone(), None, None, None, None, away, Some(area), None);
             range = ui
                 .headset_surface(r, scene, size)
                 .expect("the headset's picture");
@@ -767,7 +807,7 @@ fn the_menus_draw_on_the_centre_screen_and_into_the_headset_s_picture() {
         assert_eq!(scene.overlays[range.start + 1].1, plane);
         // (the window itself shows nothing of it: only the texture)
         let page = ui.page.take();
-        ui.set(None, None, None, None, None, away, Some(area));
+        ui.set(None, None, None, None, None, away, Some(area), None);
         let img = r
             .render_to_image(scene, size.0, size.1, &camera, &lighting)
             .unwrap();
@@ -782,7 +822,7 @@ fn the_menus_draw_on_the_centre_screen_and_into_the_headset_s_picture() {
     save("headset-1920x1080-page", &vr_page, size);
     // nothing open: no picture for the plane
     ui.page = None;
-    ui.set(None, None, None, None, None, away, Some(area));
+    ui.set(None, None, None, None, None, away, Some(area), None);
     assert!(ui.headset_surface(&mut r, &mut scene, size).is_none());
     let s = test_column(true).scale(size);
     let col = (pause_menu::COLUMN_W * s) as u32;

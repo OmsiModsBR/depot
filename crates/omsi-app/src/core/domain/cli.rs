@@ -140,6 +140,22 @@ pub struct Args {
     /// the physical weather model, `cycle` the weather cycle.
     #[arg(long)]
     pub weather: Option<String>,
+    /// The real world (OpenWeather, the player's own key in `~/.depot`): the weather of
+    /// `--real-place` follows the real one, every few minutes.
+    #[arg(long)]
+    pub real_weather: bool,
+    /// The real world: the clock follows the local date and time of `--real-place`.
+    #[arg(long)]
+    pub real_time: bool,
+    /// The real world's place, `lat,lon`.
+    #[arg(long, allow_hyphen_values = true)]
+    pub real_place: Option<String>,
+    /// What the player calls the real world's place.
+    #[arg(long)]
+    pub real_place_name: Option<String>,
+    /// The place's offset from UTC in seconds, when the launcher already knows it.
+    #[arg(long, allow_hyphen_values = true)]
+    pub real_place_offset: Option<i32>,
     /// Passengers at bus stops (window and offscreen).
     #[arg(long)]
     pub passengers: bool,
@@ -283,6 +299,12 @@ pub struct Args {
     /// Skip the launcher and show the in-game start menu instead.
     #[arg(long)]
     pub menu: bool,
+    /// Developer mode, for this run only (docs/DEVELOPER_MODE.md): the game's developer
+    /// tools exist, and the launcher started with it hands it to the games it starts.
+    /// Nothing else switches them on - no setting, no `env.txt`, no variable - and nothing
+    /// of them exists without it, so the option is not listed in `--help` either.
+    #[arg(long, hide = true)]
+    pub dev: bool,
     /// A mod or map archive (.zip) read in place as a content root, without unpacking it;
     /// may be given several times. `OMSI_CONTENT_ZIP` (separated like PATH) does the same.
     #[arg(long = "content-zip")]
