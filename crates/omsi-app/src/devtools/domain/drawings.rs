@@ -604,8 +604,8 @@ pub fn spline_middle(
 pub struct AiPath {
     /// The points it drives along next, from where it is, world.
     pub way: Vec<DVec3>,
-    /// How far along its way it waits (m), when it does.
-    pub wait_m: Option<f64>,
+    /// Where it waits, and the way's direction there, world, when it does.
+    pub wait: Option<(DVec3, DVec3)>,
     /// Where the vehicle it follows stands, world.
     pub lead: Option<DVec3>,
     /// Where it stands, world.
@@ -619,25 +619,6 @@ pub const PATH_AHEAD_M: f64 = 90.0;
 /// How high over the road the paths are drawn, m: over the lanes of the Lanes drawing.
 const PATH_LIFT_M: f64 = 0.3;
 
-/// The point `m` metres along `way`, measured as the traffic measures its lanes (slopes
-/// included), with the way's direction there (none when the
-/// way is shorter, or has no length).
-pub fn along(way: &[DVec3], m: f64) -> Option<(DVec3, DVec3)> {
-    let mut walked = 0.0;
-    for w in way.windows(2) {
-        let d = w[1] - w[0];
-        let length = d.length();
-        if length < 1e-9 {
-            continue;
-        }
-        if walked + length >= m {
-            return Some((w[0] + d * ((m - walked) / length).max(0.0), d / d.length()));
-        }
-        walked += length;
-    }
-    None
-}
-
 /// The AI paths drawing of `paths`: each its way a line, the chosen one wider and
 /// brighter; a red bar across it where it waits; a line from it to the vehicle it follows.
 pub fn sketch_paths(sketch: &mut Sketch, paths: &[AiPath]) {
@@ -649,7 +630,7 @@ pub fn sketch_paths(sketch: &mut Sketch, paths: &[AiPath]) {
             (Ink::Path, 2.0)
         };
         sketch.polyline_raised(&p.way, up, ink, width);
-        if let Some((at, dir)) = p.wait_m.and_then(|m| along(&p.way, m)) {
+        if let Some((at, dir)) = p.wait {
             let side = DVec3::new(dir.y, -dir.x, 0.0).normalize_or_zero() * 1.4;
             sketch.line(at + up - side, at + up + side, Ink::Wait, 4.0);
         }

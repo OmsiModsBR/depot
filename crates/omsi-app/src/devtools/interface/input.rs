@@ -4,7 +4,7 @@
 //! objects and readings.
 
 pub use super::super::domain::drawings::{
-    along, clip_segment, load_arrow_m, mass_text, sketch_lanes, sketch_masses, sketch_paths,
+    clip_segment, load_arrow_m, mass_text, sketch_lanes, sketch_masses, sketch_paths,
     sketch_wheels, spline_middle, wheel_ink, AiPath, BodyMass, Drawing, Drawings, Ink, Label2,
     Label3, LaneShape, Line2, Line3, Mark2, Mark3, Picture, Sketch, WheelForce, ARROW_EVERY_M,
     LABELS_MOST, LINES_MOST, LOAD_N_PER_M, PATH_AHEAD_M,

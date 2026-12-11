@@ -149,8 +149,9 @@ bus's body, and are left out while the Esc menu is open.
   after it (or its route's, for a timetable bus); during a lane change, the lane it moves
   over to. A red bar across the way where it waits (the line it gives way at, the light it
   stopped for), and an orange line to the vehicle it follows. The chosen AI vehicle's way is
-  wider and brighter. The way is its plan as it stands after the frame: the vehicle may
-  change it.
+  wider and brighter. Metres are counted as the traffic counts them, along each lane (a
+  gap between one lane's end and the next one's start costs none). The way is its plan as it
+  stands after the frame: the vehicle may change it.
 
 What holds for every drawing:
 
