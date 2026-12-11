@@ -102,6 +102,12 @@ pub struct Sample {
     pub strings: Vec<(String, String)>,
     /// When each string last changed, as `changed_at`.
     pub str_changed_at: Vec<f64>,
+    /// How many readings were taken of this object.
+    reading_no: u64,
+    /// The reading each value last changed in (0: not since it is watched).
+    changed_in: Vec<u64>,
+    /// The reading each string last changed in, as `changed_in`.
+    str_changed_in: Vec<u64>,
 }
 
 impl Sample {
@@ -111,6 +117,7 @@ impl Sample {
     pub fn take(&mut self, reading: &Reading, now: f64, extra_name: impl Fn(usize) -> String) {
         let n = reading.values.len();
         let same = self.program == reading.program && self.values.len() == n;
+        self.reading_no = if same { self.reading_no + 1 } else { 1 };
         if !same {
             let mut names = reading.names.to_vec();
             names.truncate(n);
@@ -120,6 +127,7 @@ impl Sample {
             self.names = Arc::new(names);
             self.program = reading.program;
             self.changed_at = vec![-1.0; n];
+            self.changed_in = vec![0; n];
             self.values = reading.values.to_vec();
         } else {
             for (i, (old, new)) in self.values.iter_mut().zip(reading.values).enumerate() {
@@ -127,6 +135,7 @@ impl Sample {
                 if old.to_bits() != new.to_bits() {
                     *old = *new;
                     self.changed_at[i] = now;
+                    self.changed_in[i] = self.reading_no;
                 }
             }
         }
@@ -137,11 +146,13 @@ impl Sample {
                 .map(|i| (reading.str_names[i].clone(), reading.str_values[i].clone()))
                 .collect();
             self.str_changed_at = vec![-1.0; m];
+            self.str_changed_in = vec![0; m];
         } else {
             for (i, (_, text)) in self.strings.iter_mut().enumerate() {
                 if *text != reading.str_values[i] {
                     text.clone_from(&reading.str_values[i]);
                     self.str_changed_at[i] = now;
+                    self.str_changed_in[i] = self.reading_no;
                 }
             }
         }
@@ -150,6 +161,16 @@ impl Sample {
     /// Forget the object: the next reading starts afresh.
     pub fn clear(&mut self) {
         *self = Sample::default();
+    }
+
+    /// Whether value `i` changed in the reading taken last.
+    pub fn changed_now(&self, i: usize) -> bool {
+        self.changed_in.get(i) == Some(&self.reading_no)
+    }
+
+    /// Whether string `i` changed in the reading taken last.
+    pub fn str_changed_now(&self, i: usize) -> bool {
+        self.str_changed_in.get(i) == Some(&self.reading_no)
     }
 
     /// Whether value `i` changed within the last [`RECENT_S`] before `now`.

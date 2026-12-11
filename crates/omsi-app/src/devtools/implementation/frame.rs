@@ -222,7 +222,11 @@ impl App {
             tools.target_lost();
         } else if !self.paused {
             // the run record: this frame's reading (none while the game stands still)
-            let title = tools.title();
+            // (the title is only written when the record's lines turn to another object)
+            let title = match tools.recording.as_ref() {
+                Some(recording) if recording.names_next(tools.target) => tools.title(),
+                _ => String::new(),
+            };
             if let Some(recording) = tools.recording.as_mut() {
                 let written = recording.write(
                     tools.target,
@@ -230,7 +234,6 @@ impl App {
                     &tools.sample,
                     u64::from(self.total_frames),
                     self.clock.run_time,
-                    now,
                 );
                 let full = recording.full();
                 if written.is_err() || full {
@@ -245,7 +248,11 @@ impl App {
                         if full { "size limit" } else { "write error" },
                         recording.path.display()
                     );
-                    let _ = recording.end();
+                    if let Err(e) = recording.end() {
+                        log::warn!(
+                            "developer mode: the run record's last lines were not written: {e}"
+                        );
+                    }
                 }
             }
         }

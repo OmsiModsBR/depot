@@ -226,6 +226,7 @@ impl DevTools {
             } else {
                 BADGE.to_string()
             },
+            recording: self.recording.is_some(),
             panel: self.panel.then(|| PanelFrame {
                 tab: self.tab,
                 title: self.title(),
@@ -314,6 +315,8 @@ pub struct PanelFrame {
 pub struct DevFrame {
     /// The badge that says the run is in developer mode.
     pub badge: String,
+    /// A record is being written: the badge says so and is wider.
+    pub recording: bool,
     /// The inspector's panel, while it is open.
     pub panel: Option<PanelFrame>,
 }
