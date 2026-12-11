@@ -5,6 +5,7 @@
 //! simulation: the game hands over copies.
 
 use glam::{DVec2, DVec3, Mat4, Vec2, Vec3, Vec4};
+use omsi_sim::traffic::LaneKind;
 
 /// A drawing the 3D page switches on or off. Its variants are in the order of
 /// [`Drawing::ALL`], so that its number is its place there.
@@ -480,21 +481,13 @@ pub fn mass_text(kg: f32) -> String {
     format!("{:.0} kg", kg)
 }
 
-/// What a lane is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way {
-    Street,
-    Pavement,
-    Rail,
-    Flight,
-}
-
 /// A lane of the traffic's network as the Lanes drawing shows it, copied from the network.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LaneShape {
     /// Its points, the way it runs, world.
     pub points: Vec<DVec3>,
-    pub way: Way,
+    /// What it is for (its colour).
+    pub kind: LaneKind,
     /// The chosen vehicle is on it.
     pub chosen: bool,
 }
@@ -515,11 +508,11 @@ pub fn sketch_lanes(sketch: &mut Sketch, lanes: &[LaneShape], middles: &[Vec<DVe
             (Ink::ChosenLane, 3.0)
         } else {
             (
-                match l.way {
-                    Way::Street => Ink::Street,
-                    Way::Pavement => Ink::Pavement,
-                    Way::Rail => Ink::Rail,
-                    Way::Flight => Ink::Flight,
+                match l.kind {
+                    LaneKind::Street => Ink::Street,
+                    LaneKind::Sidewalk => Ink::Pavement,
+                    LaneKind::Rail => Ink::Rail,
+                    LaneKind::Air => Ink::Flight,
                 },
                 1.5,
             )
