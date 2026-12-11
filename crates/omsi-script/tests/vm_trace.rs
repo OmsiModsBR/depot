@@ -159,7 +159,7 @@ fn a_trace_says_where_a_variable_was_written() {
     vm.trace(true);
     vm.run_frame(&p, &mut st, &mut NullHost);
     let place = |s: Spot| {
-        let (file, line, block) = p.place(s.block, s.op).unwrap();
+        let (file, line, block) = p.place(s).unwrap();
         let file = file.file_name().unwrap().to_string_lossy().to_string();
         (file, line, block.to_string())
     };
@@ -184,7 +184,7 @@ fn a_trace_says_where_a_variable_was_written() {
         assert_eq!(place(b), ("t.osc".into(), 16, "menu".into()));
     }
     // (a place the program does not have)
-    assert_eq!(p.place(99, 0), None);
+    assert_eq!(p.place(Spot { block: 99, op: 0 }), None);
     vm.traced_mut().unwrap().forget_writers();
     assert_eq!(vm.traced().unwrap().writer(p.var("a").unwrap()), None);
     // (the trace switched off and on again starts with no writer)
@@ -212,4 +212,31 @@ fn a_block_knows_the_line_of_each_instruction() {
         ..Default::default()
     };
     assert_eq!(hand.line_of(0), 9);
+}
+
+/// A trace told not to note macros notes where the variables were written all the same,
+/// and no macro; switched back, it notes them again.
+#[test]
+fn a_trace_can_leave_the_macros_out() {
+    let p = build(
+        "writers",
+        "{frame}\n(M.L.m)\n{end}\n{macro:m}\n1 (S.L.a)\n{end}\n",
+    );
+    let mut vm = Vm::new();
+    vm.trace(true);
+    let mut st = State::new(&p);
+    vm.run_frame(&p, &mut st, &mut NullHost);
+    let t = vm.traced_mut().unwrap();
+    assert!(t.notes_macros());
+    assert_eq!(t.len(), 1);
+    // (switched off, the macros noted go)
+    t.note_macros(false);
+    assert!(t.is_empty());
+    vm.run_frame(&p, &mut st, &mut NullHost);
+    let t = vm.traced_mut().unwrap();
+    assert!(t.is_empty());
+    assert!(t.writer(p.var("a").unwrap()).is_some());
+    t.note_macros(true);
+    vm.run_frame(&p, &mut st, &mut NullHost);
+    assert_eq!(vm.traced().unwrap().len(), 1);
 }

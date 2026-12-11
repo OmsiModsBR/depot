@@ -2,6 +2,7 @@
 //! choose from ([`TargetInfo`]) and the chosen one's script variables as they stood after
 //! the scripts of the last frame ([`Sample`]).
 
+use omsi_script::Spot;
 use std::sync::Arc;
 
 /// An object of the running game whose scripts the inspector can show.
@@ -109,18 +110,18 @@ pub struct Sample {
     pub str_written_at: Vec<Option<Arc<str>>>,
     /// The places the texts above were made from (to make a text again only when its
     /// place changed).
-    writer_spots: Vec<Option<(u32, u32)>>,
-    str_writer_spots: Vec<Option<(u32, u32)>>,
+    writer_spots: Vec<Option<Spot>>,
+    str_writer_spots: Vec<Option<Spot>>,
 }
 
 /// Keep `texts` (one per place of `spots`, `n` long) up to date with the places `spot(i)`
 /// says, making a text with `text` only for a place that changed.
 fn follow_writers(
-    spots: &mut Vec<Option<(u32, u32)>>,
+    spots: &mut Vec<Option<Spot>>,
     texts: &mut Vec<Option<Arc<str>>>,
     n: usize,
-    spot: impl Fn(usize) -> Option<(u32, u32)>,
-    text: &impl Fn((u32, u32)) -> String,
+    spot: impl Fn(usize) -> Option<Spot>,
+    text: &impl Fn(Spot) -> String,
 ) {
     if spots.len() != n || texts.len() != n {
         *spots = vec![None; n];
@@ -193,9 +194,9 @@ impl Sample {
     /// object's program, none when not known), and `text` how the panel writes a place.
     pub fn take_writers(
         &mut self,
-        spot: impl Fn(usize) -> Option<(u32, u32)>,
-        str_spot: impl Fn(usize) -> Option<(u32, u32)>,
-        text: impl Fn((u32, u32)) -> String,
+        spot: impl Fn(usize) -> Option<Spot>,
+        str_spot: impl Fn(usize) -> Option<Spot>,
+        text: impl Fn(Spot) -> String,
     ) {
         let (n, m) = (self.values.len(), self.strings.len());
         follow_writers(&mut self.writer_spots, &mut self.written_at, n, spot, &text);

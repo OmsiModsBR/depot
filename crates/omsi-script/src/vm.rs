@@ -162,6 +162,9 @@ pub struct Spot {
 }
 
 impl Spot {
+    /// No instruction: what a trace's writer tables hold for a variable no store wrote.
+    /// A sentinel and not `Option<Spot>`, so that each slot of those tables (one per
+    /// variable) stays 8 bytes instead of 12.
     const NONE: Spot = Spot {
         block: BlockId::MAX,
         op: u32::MAX,
@@ -194,6 +197,8 @@ pub struct Trace {
     writers: Vec<Spot>,
     /// The same for each string variable.
     str_writers: Vec<Spot>,
+    /// The macros run are not noted (only who wrote the variables is wanted).
+    no_macros: bool,
 }
 
 impl Trace {
@@ -273,7 +278,25 @@ impl Trace {
         list[i] = Spot { block, op: at };
     }
 
+    /// Note the macros the machine runs from now on (`on`, as a new trace does), or only
+    /// who writes the variables; switched off, the macros noted go.
+    pub fn note_macros(&mut self, on: bool) {
+        self.no_macros = !on;
+        if !on {
+            self.macros = Vec::new();
+            self.macros_lost = 0;
+        }
+    }
+
+    /// Whether the macros the machine runs are noted.
+    pub fn notes_macros(&self) -> bool {
+        !self.no_macros
+    }
+
     fn macro_ran(&mut self, block: BlockId, depth: u32) {
+        if self.no_macros {
+            return;
+        }
         if self.macros.len() < MACRO_TRACE_MOST {
             self.macros.push(MacroRun {
                 block,
@@ -456,8 +479,8 @@ impl Vm {
     }
 
     /// The machine's loop, compiled twice: `TRACE` false is the loop every machine of a
-    /// game without `--dev` runs, with nothing of the trace in it; `true` notes macros for
-    /// the one traced machine. Two copies double this function's machine code (about
+    /// game without `--dev` runs, with nothing of the trace in it; `true` notes macros and
+    /// stores for the one traced machine. Two copies double this function's machine code (about
     /// 4.5 KB each in a release build in December 2026), and it stays out of line so that the size is that of the
     /// two copies alone and shows as two symbols in a profile or a size report
     /// (`cargo bloat`, `nm`): if the loop grows much, check the size again.

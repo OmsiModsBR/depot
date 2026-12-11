@@ -181,11 +181,11 @@ impl Program {
         id
     }
 
-    /// Where instruction `op` of block `block` was written: the block's file, the line, and
-    /// the block's name. None for a place the program does not have.
-    pub fn place(&self, block: BlockId, op: u32) -> Option<(&Path, usize, &str)> {
-        let b = self.blocks.get(block as usize)?;
-        ((op as usize) < b.ops.len()).then(|| (b.file.as_path(), b.line_of(op), b.name.as_str()))
+    /// Where the instruction `at` was written: the block's file, the line, and the block's
+    /// name. None for a place the program does not have.
+    pub fn place(&self, at: crate::vm::Spot) -> Option<(&Path, usize, &str)> {
+        let b = self.blocks.get(at.block as usize)?;
+        ((at.op as usize) < b.ops.len()).then(|| (b.file.as_path(), b.line_of(at.op), &*b.name))
     }
 
     /// Whether any block of the program stores into `var`.
@@ -952,7 +952,9 @@ impl<'a> Compiler<'a> {
         self.pending.push((block_idx, op_idx, name));
     }
 
-    fn finish_block(&mut self, kinds: Vec<BlockKind>, block: Block) {
+    fn finish_block(&mut self, kinds: Vec<BlockKind>, mut block: Block) {
+        // (the line table is kept in every game, developer mode or not: no spare room)
+        block.lines.shrink_to_fit();
         let id = self.p.blocks.len() as BlockId;
         self.p.blocks.push(block);
         for kind in kinds {

@@ -144,6 +144,10 @@ fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
+fn spot(block: u32, op: u32) -> omsi_script::Spot {
+    omsi_script::Spot { block, op }
+}
+
 fn shared(list: &[&str]) -> Vec<Arc<str>> {
     list.iter().map(|s| Arc::from(*s)).collect()
 }
@@ -964,9 +968,9 @@ fn the_inspector_says_where_a_value_was_written() {
     t.apply(DevEvent::TogglePanel);
     t.sample = s;
     t.sample.take_writers(
-        |i| (i == speed).then_some((0, 1)),
+        |i| (i == speed).then_some(spot(0, 1)),
         |_| None,
-        |(b, op)| format!("x.osc:{b}{op}"),
+        |at| format!("x.osc:{}{}", at.block, at.op),
     );
     let panel = t.frame(0.0).panel.unwrap();
     assert_eq!(panel.written_at[speed].as_deref(), Some("x.osc:01"));
@@ -982,12 +986,12 @@ fn another_program_drops_the_places_of_the_one_before() {
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    s.take_writers(|_| Some((0, 3)), |_| None, |_| "old.osc:4".to_string());
+    s.take_writers(|_| Some(spot(0, 3)), |_| None, |_| "old.osc:4".to_string());
     assert_eq!(s.written_at[0].as_deref(), Some("old.osc:4"));
     s.take(&reading(2, &names, &[1.0, 2.0], &[], &[]), 2.0, |_| {
         String::new()
     });
-    s.take_writers(|_| Some((0, 3)), |_| None, |_| "new.osc:9".to_string());
+    s.take_writers(|_| Some(spot(0, 3)), |_| None, |_| "new.osc:9".to_string());
     assert_eq!(s.written_at[0].as_deref(), Some("new.osc:9"));
 }
 
@@ -1010,6 +1014,31 @@ fn a_vehicle_traced_for_its_writers_runs_as_one_that_is_not() {
     assert_eq!(plain.state.vars, traced.state.vars);
     assert_eq!(plain.state.str_vars, traced.state.str_vars);
     assert!(s.written_at.iter().flatten().count() >= 2);
+}
+
+/// A vehicle traced only for its writers (the Variables page) notes no trigger and no
+/// macro; the Events page wanted again, it notes them.
+#[test]
+fn a_vehicle_traced_for_its_writers_notes_no_trigger_or_macro() {
+    let osc = "{frame}\n(M.L.step)\n{end}\n{macro:step}\n(L.L.speed) 0.5 + (S.L.speed)\n{end}\n\
+               {trigger:knock}\n(M.L.step)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\n", "");
+    v.trace_scripts(true, false);
+    v.update_scripts_only(0.016);
+    v.trigger("knock");
+    assert!(v.take_trigger_trace().is_empty());
+    let frame = v.take_frame_macros().unwrap();
+    assert!(frame.names.is_empty());
+    assert_eq!(frame.lost, 0);
+    let mut s = Sample::default();
+    read_vehicle(&v, &mut s, 1.0);
+    assert!(s.written_at.iter().flatten().count() >= 1);
+    // (the Events page wanted: triggers and macros are noted again)
+    v.trace_scripts(true, true);
+    v.update_scripts_only(0.016);
+    v.trigger("knock");
+    assert_eq!(v.take_trigger_trace().len(), 1);
+    assert_eq!(v.take_frame_macros().unwrap().names, shared(&["step"]));
 }
 
 /// A reading of the world around the player's bus on a duty, on a lane with a light.
@@ -2428,11 +2457,11 @@ fn the_tools_draw_over_the_game_s_picture() {
     );
     // (where the scripts last wrote the values: most, not all)
     t.sample.take_writers(
-        |i| (i % 5 != 4).then_some((i as u32 % 3, 40 + 17 * i as u32)),
-        |i| Some((0, 12 + i as u32)),
-        |(b, line)| {
-            let file = ["engine.osc", "cockpit.osc", "matrix_ibis.osc"][b as usize];
-            format!("{file}:{line}")
+        |i| (i % 5 != 4).then_some(spot(i as u32 % 3, 40 + 17 * i as u32)),
+        |i| Some(spot(0, 12 + i as u32)),
+        |at| {
+            let file = ["engine.osc", "cockpit.osc", "matrix_ibis.osc"][at.block as usize];
+            format!("{file}:{}", at.op)
         },
     );
     let variables = shoot("dev-2-variables", Some(t.frame(5.2)));

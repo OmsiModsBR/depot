@@ -195,9 +195,8 @@ impl App {
         let Some(traced) = tools.traced else {
             return;
         };
-        if let Target::Scenery(key) = traced {
-            // (a scenery object is traced for who wrote its variables: its macros go)
-            self.dev_drop_scenery_macros(key);
+        if let Target::Scenery(_) = traced {
+            // (a scenery object is traced for who wrote its variables only)
             return;
         }
         let asked = self.dev_take_triggers(traced);
@@ -305,7 +304,7 @@ impl App {
         // trace, and what the page shows of it goes)
         let player_uid = self.player.as_ref().map(|p| p.uid);
         if let Some(left) = left_behind(tools.traced, tools.traced_uid, player_uid) {
-            self.dev_trace(Some(left), None);
+            self.dev_trace(Some(left), None, false);
             tools.events.clear();
             tools.traced = None;
         }
@@ -314,7 +313,7 @@ impl App {
         if tools.traced != wanted {
             tools.events.clear();
         }
-        tools.traced = self.dev_trace(tools.traced, wanted);
+        tools.traced = self.dev_trace(tools.traced, wanted, tools.wants_events());
         tools.traced_uid = player_uid.filter(|_| tools.traced == Some(Target::Player));
         if tools.pending.is_empty() {
             self.devtools = Some(tools);

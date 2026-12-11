@@ -70,13 +70,12 @@ pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64
 /// `vm` running `program` (none kept: nothing is known). Reads only.
 fn read_writers(vm: &omsi_script::Vm, program: &omsi_script::Program, sample: &mut Sample) {
     let trace = vm.traced();
-    let spot = |s: omsi_script::Spot| (s.block, s.op);
     sample.take_writers(
-        |i| trace.and_then(|t| t.writer(i as u32)).map(spot),
-        |i| trace.and_then(|t| t.str_writer(i as u32)).map(spot),
-        |(block, op)| {
+        |i| trace.and_then(|t| t.writer(i as u32)),
+        |i| trace.and_then(|t| t.str_writer(i as u32)),
+        |at| {
             program
-                .place(block, op)
+                .place(at)
                 .map(|(file, line, _)| written_at(file, line))
                 .unwrap_or_default()
         },
@@ -327,6 +326,7 @@ impl App {
         &mut self,
         traced: Option<Target>,
         wanted: Option<Target>,
+        events: bool,
     ) -> Option<Target> {
         if traced != wanted {
             if let Some(Target::Scenery(key)) = traced {
@@ -341,11 +341,22 @@ impl App {
             }
         }
         if let Some(Target::Scenery(key)) = wanted {
-            return self.dev_scenery_vm(key, |vm| vm.trace(true)).and(wanted);
+            // (a scenery object is traced only for who wrote its variables: its macros are
+            // not noted)
+            let on = |vm: &mut omsi_script::Vm| {
+                vm.trace(true);
+                if let Some(t) = vm.traced_mut() {
+                    if t.notes_macros() {
+                        t.note_macros(false);
+                    }
+                }
+            };
+            return self.dev_scenery_vm(key, on).and(wanted);
         }
         let v = self.dev_vehicle_mut(wanted?)?;
-        // (also when it was on: the player's vehicle may be another one by now)
-        v.trace_triggers(true);
+        // (also when it was on: the player's vehicle may be another one by now, and the
+        // triggers and macros are noted only while they are wanted)
+        v.trace_scripts(true, events);
         wanted
     }
 
@@ -367,16 +378,6 @@ impl App {
                 }
             }
         }
-    }
-
-    /// Empty what a scenery object's trace noted of its macros (they are not shown; who
-    /// wrote its variables stays).
-    pub(in crate::devtools) fn dev_drop_scenery_macros(&mut self, key: u64) {
-        self.dev_scenery_vm(key, |vm| {
-            if let Some(t) = vm.traced_mut() {
-                t.take();
-            }
-        });
     }
 
     /// The triggers asked of the vehicle `target` since they were last taken, each with
