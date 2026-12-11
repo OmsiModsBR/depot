@@ -66,7 +66,6 @@ pub(crate) fn parse_search(body: &str) -> Vec<Hit> {
 
 /// The places named `query` (blocking: call it off the frame). Asks at most once a second,
 /// for the whole program; the same text asked again is answered from memory.
-#[cfg(not(target_os = "android"))]
 pub fn search_places(query: &str) -> Result<Vec<Hit>, String> {
     use std::collections::HashMap;
     use std::sync::Mutex;
