@@ -487,9 +487,10 @@ impl PanelFrame {
                 if is_pinned(i) {
                     // (a variable the graph draws has its line's colour)
                     let colour = self
-                        .graph
-                        .as_ref()
-                        .and_then(|g| g.lines.iter().position(|l| l.name == self.names[i]))
+                        .graphed
+                        .get(i)
+                        .copied()
+                        .flatten()
                         .map_or(accent(), |k| GRAPH_COLOURS[k % GRAPH_COLOURS.len()]);
                     ui.p().rounded(dot, 4.0, colour);
                 } else {
@@ -722,7 +723,7 @@ fn draw_graph(ui: &mut Ui, r: Rect, graph: &Graph) {
         Align::Left,
     );
     let area = Rect::new(plot.x + 6.0, plot.y + 16.0, plot.w - 12.0, plot.h - 22.0);
-    let at = |p: [f32; 2]| Vec2::new(area.x + p[0] * area.w, area.bottom() - p[1] * area.h);
+    let at = |p: Vec2| Vec2::new(area.x + p.x * area.w, area.bottom() - p.y * area.h);
     // (the middle, faint: where a value that stays the same is drawn)
     seg(
         ui,
@@ -743,11 +744,12 @@ fn draw_graph(ui: &mut Ui, r: Rect, graph: &Graph) {
     for (k, line) in graph.lines.iter().enumerate() {
         let colour = GRAPH_COLOURS[k % GRAPH_COLOURS.len()];
         let mut prev: Option<Vec2> = None;
-        for p in thin(&line.points, area.w) {
-            let Some(p) = p else {
+        // (the points come thinned to the graph's columns; a gap where up is no number)
+        for &p in &line.points {
+            if !p.y.is_finite() {
                 prev = None;
                 continue;
-            };
+            }
             let p = at(p);
             if let Some(a) = prev {
                 seg(ui, a, p, 1.5, colour);
@@ -790,66 +792,4 @@ fn seg(ui: &mut Ui, a: Vec2, b: Vec2, w: f32, c: Color) {
     // (half a width past each end: the pieces of a line join without a gap)
     let (a, b) = (a - d * w * 0.5, b + d * w * 0.5);
     ui.p().convex(&[a + n, b + n, b - n, a - n], c);
-}
-
-/// A column of [`thin`]: its place, its first, lowest and highest point, its last one.
-type Column = (i64, [f32; 2], [f32; 2], [f32; 2], [f32; 2]);
-
-/// The points of a graph's line `w` units across, thinned to the lowest and the highest of
-/// every two units, in their order; a gap (none) where a value was not a number.
-pub fn thin(points: &[[f32; 2]], w: f32) -> Vec<Option<[f32; 2]>> {
-    let columns = (w / 2.0).max(1.0);
-    let mut out: Vec<Option<[f32; 2]>> = Vec::new();
-    let mut column: Option<Column> = None;
-    let flush = |out: &mut Vec<Option<[f32; 2]>>, c: Column| {
-        let (_, first, low, high, last) = c;
-        let mut put = |p: [f32; 2]| {
-            if out.last() != Some(&Some(p)) {
-                out.push(Some(p));
-            }
-        };
-        put(first);
-        // (the lowest and the highest in the order they came)
-        if low[0] <= high[0] {
-            put(low);
-            put(high);
-        } else {
-            put(high);
-            put(low);
-        }
-        put(last);
-    };
-    for &p in points {
-        if !p[1].is_finite() {
-            if let Some(c) = column.take() {
-                flush(&mut out, c);
-            }
-            if out.last().is_some_and(|l| l.is_some()) {
-                out.push(None);
-            }
-            continue;
-        }
-        let k = (p[0] * columns).floor() as i64;
-        match column.as_mut() {
-            Some(c) if c.0 == k => {
-                if p[1] < c.2[1] {
-                    c.2 = p;
-                }
-                if p[1] > c.3[1] {
-                    c.3 = p;
-                }
-                c.4 = p;
-            }
-            _ => {
-                if let Some(c) = column.take() {
-                    flush(&mut out, c);
-                }
-                column = Some((k, p, p, p, p));
-            }
-        }
-    }
-    if let Some(c) = column.take() {
-        flush(&mut out, c);
-    }
-    out
 }

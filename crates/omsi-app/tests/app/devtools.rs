@@ -20,8 +20,8 @@ use openomsi_game::testing::devtools::{
     BADGE_W_MIN, FILTER_MAX, RECENT_S,
 };
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
-use openomsi_game::testing::devtools::{thin, History, GRAPHED_MOST, HISTORY_S};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
+use openomsi_game::testing::devtools::{History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
 
@@ -1249,10 +1249,12 @@ fn the_graph_keeps_the_pinned_variables_values() {
     assert_eq!((v.min, v.max), (Some(0.0), Some(10.0)));
     assert_eq!(v.points.len(), 11);
     // (the newest at the right, up its range; a value that stays the same across the middle)
-    assert_eq!(v.points.last().unwrap(), &[1.0, 1.0]);
-    assert_eq!(v.points[0][1], 0.0);
-    assert!((v.points[0][0] - (1.0 - 1.0 / HISTORY_S as f32)).abs() < 1e-4);
-    assert!(g.lines[1].points.iter().all(|p| p[1] == 0.5));
+    assert_eq!(v.points.last().unwrap(), &Vec2::new(1.0, 1.0));
+    assert_eq!(v.points[0].y, 0.0);
+    assert!((v.points[0].x - (1.0 - 1.0 / HISTORY_S as f32)).abs() < 1e-4);
+    assert!(g.lines[1].points.iter().all(|p| p.y == 0.5));
+    // (each line says which value it is, for the pin's colour)
+    assert_eq!((v.value, g.lines[1].value), (2, 0));
     assert!(g.marks.is_empty());
     // no more than the most are drawn
     let all: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
@@ -1285,21 +1287,21 @@ fn the_graph_keeps_its_time_and_marks_the_commands() {
     for i in 0..240 {
         take(&mut sample, &mut h, 1, f64::from(i) / 240.0, i as f32);
     }
-    let n = h.graph().unwrap().lines[0].points.len();
+    let n = h.kept()[0];
     assert!((59..=61).contains(&n), "{n}");
     h.mark(0.5);
     // further than the graph's time: the old points and the mark are gone
     take(&mut sample, &mut h, 1, 0.5 + HISTORY_S + 0.1, 1.0);
     let g = h.graph().unwrap();
     assert!(g.marks.is_empty());
-    assert!(g.lines[0].points.iter().all(|p| p[0] >= 0.0));
-    assert!(g.lines[0].points.len() < n);
+    assert!(g.lines[0].points.iter().all(|p| p.x >= 0.0));
+    assert!(h.kept()[0] < n);
     h.mark(HISTORY_S + 0.6);
     assert_eq!(h.graph().unwrap().marks.len(), 1);
     // a value that is no number leaves a gap, and counts for no range
     take(&mut sample, &mut h, 1, HISTORY_S + 1.0, f32::NAN);
     let g = h.graph().unwrap();
-    assert!(g.lines[0].points.last().unwrap()[1].is_nan());
+    assert!(g.lines[0].points.last().unwrap().y.is_nan());
     assert!(g.lines[0].min.unwrap().is_finite());
     // another object: afresh
     sample.clear();
@@ -1340,25 +1342,65 @@ fn the_variables_page_shows_the_graph_of_the_pinned_variables() {
     assert_eq!(t.frame(0.0).panel.unwrap().graph, None);
 }
 
-/// A graph's line is thinned to the lowest and the highest of every two units across, in
-/// their order, and breaks where a value was no number.
+/// A graph's line is thinned to its first, lowest, highest and last point of each of its
+/// columns, in their order, as it is made, and breaks where a value was no number.
 #[test]
 fn a_graph_line_is_thinned_and_keeps_its_peaks() {
-    // 1000 points across 100 units: 50 columns
-    let points: Vec<[f32; 2]> = (0..1000)
-        .map(|i| {
-            let x = i as f32 / 1000.0;
-            // (a single high point in the middle)
-            [x, if i == 500 { 1.0 } else { 0.25 }]
-        })
+    let names = strings(&["Velocity"]);
+    let pins = vec!["velocity".to_string()];
+    let mut sample = Sample::default();
+    let mut h = History::default();
+    // 20 s at 60 points a second, a single high point in the middle
+    for i in 0..1200 {
+        let t = f64::from(i) / 60.0 + 0.001;
+        let v = if i == 600 { 1.0 } else { 0.25 };
+        sample.take(&reading(1, &names, &[v], &[], &[]), t, |_| String::new());
+        h.take(None, &pins, &sample, t);
+    }
+    assert_eq!(h.kept(), [1200]);
+    let line = &h.graph().unwrap().lines[0];
+    assert!(
+        line.points.len() <= 4 * GRAPH_COLUMNS as usize,
+        "{}",
+        line.points.len()
+    );
+    assert!(line.points.iter().any(|p| p.y == 1.0));
+    assert_eq!(line.points.last().unwrap().x, 1.0);
+    // (across goes on, never back)
+    assert!(line.points.windows(2).all(|w| w[0].x <= w[1].x));
+    // a value that is no number: a gap between two pieces
+    let mut h = History::default();
+    for (i, v) in [0.1, f32::NAN, 0.2].into_iter().enumerate() {
+        let t = i as f64;
+        sample.take(&reading(2, &names, &[v], &[], &[]), t, |_| String::new());
+        h.take(None, &pins, &sample, t);
+    }
+    let ys: Vec<bool> = h.graph().unwrap().lines[0]
+        .points
+        .iter()
+        .map(|p| p.y.is_finite())
         .collect();
-    let thinned = thin(&points, 100.0);
-    assert!(thinned.len() <= 50 * 4, "{}", thinned.len());
-    assert!(thinned.iter().flatten().any(|p| p[1] == 1.0));
-    assert_eq!(thinned.first().unwrap().unwrap(), points[0]);
-    assert_eq!(thinned.last().unwrap().unwrap(), points[999]);
-    let gap = thin(&[[0.0, 0.1], [0.5, f32::NAN], [1.0, 0.2]], 100.0);
-    assert_eq!(gap, [Some([0.0, 0.1]), None, Some([1.0, 0.2])]);
+    assert_eq!(ys, [true, false, true]);
+}
+
+/// The pin of a graphed variable takes its line's colour: the frame says which line.
+#[test]
+fn the_frame_says_which_line_a_pinned_variable_is() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["Door_Front", "Velocity", "Wiper"]);
+    t.sample.take(
+        &reading(1, &names, &[1.0, 12.0, 0.0], &[], &[]),
+        0.0,
+        |_| String::new(),
+    );
+    t.apply(DevEvent::PinVar(2));
+    t.apply(DevEvent::PinVar(1));
+    t.history.take(None, &t.pinned.clone(), &t.sample, 0.1);
+    let panel = t.frame(0.0).panel.unwrap();
+    assert_eq!(panel.graphed, [None, Some(1), Some(0)]);
+    t.apply(DevEvent::Tab(Tab::Text.index()));
+    assert_eq!(t.frame(0.0).panel.unwrap().graphed, [None; 3]);
 }
 
 /// A click on the pin at a line's left pins, and one on the rest of the line edits.

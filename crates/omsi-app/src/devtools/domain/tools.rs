@@ -491,6 +491,18 @@ impl DevTools {
         }
     }
 
+    /// Per value of the sample: the graph's line it is drawn as, on the Variables page.
+    fn graphed(&self) -> Vec<Option<usize>> {
+        let mut graphed = vec![None; self.sample.values.len()];
+        let lines = self.history.graph().filter(|_| self.tab == Tab::Variables);
+        for (k, line) in lines.into_iter().flat_map(|g| g.lines.iter()).enumerate() {
+            if let Some(g) = graphed.get_mut(line.value) {
+                *g = Some(k);
+            }
+        }
+        graphed
+    }
+
     /// What the overlay draws of the tools this frame, at the run's time `now`.
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
@@ -522,8 +534,9 @@ impl DevTools {
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
                 graph: (self.tab == Tab::Variables)
-                    .then(|| self.history.graph())
+                    .then(|| self.history.graph().cloned())
                     .flatten(),
+                graphed: self.graphed(),
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
                 world: self.world.as_ref().map(world_lines),
@@ -608,6 +621,8 @@ pub struct PanelFrame {
     /// The graph of the pinned variables over the last seconds, on the Variables page;
     /// none while no variable of the object is pinned.
     pub graph: Option<Graph>,
+    /// Per value: the graph's line it is drawn as (its colour), if any.
+    pub graphed: Vec<Option<usize>>,
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<PhysicsLine>>,
