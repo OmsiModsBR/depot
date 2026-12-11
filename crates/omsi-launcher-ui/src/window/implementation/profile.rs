@@ -101,7 +101,7 @@ fn driver_card(f: &mut Frame, view: &mut ProfileView, top: Rect) {
             } else {
                 "Delete this driver"
             },
-            Some("delete"),
+            Some("o-trash"),
             ButtonKind::Danger,
         )
     {
@@ -136,13 +136,13 @@ fn driver_card(f: &mut Frame, view: &mut ProfileView, top: Rect) {
         Rect::new(inner.x, y, half, ROW),
         &mut view.new_driver,
         "New driver's name",
-        Some("person"),
+        Some("o-user"),
     );
     if f.ui.button(
         "profile-create",
         Rect::new(inner.x + half + GAP, y, half, ROW),
         "Create",
-        Some("add"),
+        Some("o-plus"),
         ButtonKind::Normal,
     ) {
         let name = view.new_driver.trim().to_string();
@@ -175,6 +175,15 @@ fn record_tiles(p: &core::Profile) -> [(&'static str, String, &'static str); 12]
             )
     };
     let on_time = (p.stops - p.early - p.late).max(0);
+    // (a rating is of the trips driven: a driver with none has no rating yet, and a "100 %"
+    // there would be a number nobody earned)
+    let rating = |r: f64| {
+        if p.drives > 0 {
+            format!("{r:.0} %")
+        } else {
+            "-".to_string()
+        }
+    };
     [
         ("schedule", hours(p.hours), "hours driven"),
         ("route", format!("{:.1} km", p.km), "distance"),
@@ -192,17 +201,9 @@ fn record_tiles(p: &core::Profile) -> [(&'static str, String, &'static str); 12]
         ("payments", format!("{:.2}", p.cash), "takings"),
         ("warning", p.crashes.to_string(), "crashes"),
         ("person", p.hurt.to_string(), "pedestrians hurt"),
-        ("speed", format!("{:.0} %", p.rating_driving), "driving"),
-        (
-            "airport_shuttle",
-            format!("{:.0} %", p.rating_comfort),
-            "comfort",
-        ),
-        (
-            "receipt_long",
-            format!("{:.0} %", p.rating_tickets),
-            "ticket sales",
-        ),
+        ("speed", rating(p.rating_driving), "driving"),
+        ("airport_shuttle", rating(p.rating_comfort), "comfort"),
+        ("receipt_long", rating(p.rating_tickets), "ticket sales"),
         ("history", p.drives.to_string(), "trips"),
     ]
 }
@@ -314,7 +315,8 @@ fn record_card(f: &mut Frame, card: Rect) {
         let top = r.y + (ch - 48.0) * 0.4;
         f.ui.p().rounded(r, 6.0, Color::WHITE.alpha(0.04));
         f.ui.p().rounded_border(r, 6.0, 1.0, EDGE);
-        f.ui.icon(icon, Vec2::new(r.x + 22.0, top + 18.0), 15.0, accent());
+        // (twelve tiles alike: their icons stay quiet, the accent is for what is chosen)
+        f.ui.icon(icon, Vec2::new(r.x + 22.0, top + 18.0), 15.0, TEXT_DIM);
         f.ui.text_in(
             v,
             Rect::new(r.x + 36.0, top + 5.0, r.w - 44.0, 26.0),

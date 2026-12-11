@@ -49,13 +49,65 @@ pub(crate) fn coupling_test_type(boogies: Option<f32>) -> Arc<VehicleType> {
     })
 }
 
+/// A measurement, not a check: what reading a type's program costs through its slot, with
+/// and without replacements, and a scripted vehicle's frame around it. Run it with
+/// `cargo test --release -p omsi-sim --test sim the_cost_of_reading -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement: it prints times and checks nothing"]
+fn the_cost_of_reading_a_type_s_program() {
+    use std::hint::black_box;
+    use std::time::Instant;
+    fn frames(v: &mut VehicleInstance) -> f64 {
+        const N: u32 = 200_000;
+        let t = Instant::now();
+        for _ in 0..N {
+            v.update(0.02);
+        }
+        t.elapsed().as_secs_f64() * 1e6 / f64::from(N)
+    }
+    fn reads(ty: &VehicleType) -> f64 {
+        const N: u32 = 50_000_000;
+        let t = Instant::now();
+        let mut sum = 0usize;
+        for _ in 0..N {
+            sum = sum.wrapping_add(black_box(&ty.program).var_names.len());
+        }
+        black_box(sum);
+        t.elapsed().as_secs_f64() * 1e9 / f64::from(N)
+    }
+    let mut v = restored_display_vehicle();
+    for _ in 0..2000 {
+        v.update(0.02);
+    }
+    for round in 0..3 {
+        println!(
+            "round {round}, replaced {}: {:.3} us/frame, {:.2} ns/read",
+            v.ty.program.replaced(),
+            frames(&mut v),
+            reads(&v.ty)
+        );
+    }
+    for _ in 0..3 {
+        let same = v.ty.program.current();
+        v.ty.program.replace(same);
+    }
+    for round in 0..3 {
+        println!(
+            "round {round}, replaced {}: {:.3} us/frame, {:.2} ns/read",
+            v.ty.program.replaced(),
+            frames(&mut v),
+            reads(&v.ty)
+        );
+    }
+}
+
 /// A type's program reads as the one in use; a replacement is read from then on by every
 /// holder of the type, and what was shared before stays whole.
 #[test]
 fn a_type_s_program_can_be_replaced_while_it_is_shared() {
     let ty = coupling_test_type(None);
     assert_eq!(ty.program.replaced(), 0);
-    let before = ty.program.clone();
+    let before = ty.program.current();
     assert!(ty.program.var_names.is_empty());
     let other = ty.clone();
     for n in 1..=3 {
@@ -63,7 +115,7 @@ fn a_type_s_program_can_be_replaced_while_it_is_shared() {
         next.var_names = vec!["a".to_string(); n];
         ty.program.replace(Arc::new(next));
         assert_eq!(other.program.var_names.len(), n);
-        assert_eq!(other.program.clone().var_names.len(), n);
+        assert_eq!(other.program.current().var_names.len(), n);
         assert_eq!(ty.program.replaced(), n);
     }
     assert!(before.var_names.is_empty());

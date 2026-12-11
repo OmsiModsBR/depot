@@ -36,7 +36,7 @@ pub(crate) fn weather_files() -> Vec<String> {
 /// The drop-down of the row `row` whose action is `id`, if that row has one.
 pub(crate) fn dropdown_for(app: &App, row: usize, id: &str) -> Option<Dropdown> {
     let tr = |t: &str| omsi_ui::tr(t).into_owned();
-    if app.metar_locked() && matches!(id, "weather" | "cloudkind" | "precipkind") {
+    if app.weather_locked() && matches!(id, "weather" | "cloudkind" | "precipkind") {
         return None;
     }
     let mut current: Option<usize> = None;
@@ -132,11 +132,8 @@ pub(crate) fn dropdown_for(app: &App, row: usize, id: &str) -> Option<Dropdown> 
 /// Do an entry of a drop-down.
 pub(crate) fn dropdown_apply(app: &mut App, action: &str) {
     let (verb, arg) = action.split_once(' ').unwrap_or((action, ""));
-    if app.metar_locked() && matches!(verb, "wx" | "cloud" | "precip") {
-        app.service_msg = Some((
-            "The weather cannot be changed while the METAR sync is on".into(),
-            3.0,
-        ));
+    if app.weather_locked() && matches!(verb, "wx" | "cloud" | "precip") {
+        app.service_msg = Some((app.weather_lock_message(), 3.0));
         return;
     }
     match verb {
