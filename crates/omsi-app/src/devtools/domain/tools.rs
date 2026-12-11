@@ -5,7 +5,7 @@ use super::edit::{command_text, Edit, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::lines::InfoLine;
-use super::performance::{perf_lines, PerfMeter};
+use super::performance::PerfMeter;
 use super::physics::{physics_lines, PhysicsReading};
 use super::record::Recording;
 use super::world::{world_lines, WorldReading};
@@ -504,7 +504,7 @@ impl DevTools {
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
                 world: self.world.as_ref().map(world_lines),
-                perf: self.perf.shown.as_ref().map(perf_lines),
+                perf: self.perf.lines(),
                 events: self.event_rows.clone(),
                 events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
                 targets: self
@@ -591,7 +591,7 @@ pub struct PanelFrame {
     /// The World page's lines; none when the chosen object is not there.
     pub world: Option<Vec<InfoLine>>,
     /// The Perf page's lines; none until the first numbers are there.
-    pub perf: Option<Vec<InfoLine>>,
+    pub perf: Option<Arc<Vec<InfoLine>>>,
     /// The Events page's lines, newest first.
     pub events: Arc<Vec<EventRow>>,
     /// The chosen object is a vehicle: only a vehicle's triggers are shown.

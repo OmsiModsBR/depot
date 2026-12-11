@@ -3,6 +3,7 @@
 
 use clap::{CommandFactory, Parser};
 use glam::Vec2;
+use openomsi_game::testing::core::applog::profile_window;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
@@ -910,20 +911,26 @@ fn the_perf_meter_gives_each_stage_s_time_per_frame() {
     totals.insert("render", 100.0);
     totals.insert("traffic", 40.0);
     // (the first frame only starts the measuring)
-    m.frame(&totals, 10.0, 60.0, None);
-    assert_eq!(m.shown, None);
+    m.frame(&totals, 10.0, 60.0, None, profile_window);
+    assert_eq!(m.shown(), None);
     // 10 frames in half a second: render 6 ms a frame, traffic 2 ms, and a stage that
     // first ran within the time
     for i in 1..=10 {
         *totals.get_mut("render").unwrap() += 0.006;
         *totals.get_mut("traffic").unwrap() += 0.002;
         *totals.entry("hud").or_insert(0.0) += 0.001;
-        m.frame(&totals, 10.0 + 0.05 * f64::from(i), 20.0, Some(15.0));
+        m.frame(
+            &totals,
+            10.0 + 0.05 * f64::from(i),
+            20.0,
+            Some(15.0),
+            profile_window,
+        );
         if i < 10 {
-            assert_eq!(m.shown, None, "frame {i}");
+            assert_eq!(m.shown(), None, "frame {i}");
         }
     }
-    let r = m.shown.clone().unwrap();
+    let r = m.shown().cloned().unwrap();
     assert_eq!(r.frames, 10);
     assert!((r.frame_ms - 50.0).abs() < 0.01, "{}", r.frame_ms);
     assert_eq!((r.fps, r.fps_low), (20.0, Some(15.0)));
@@ -935,27 +942,34 @@ fn the_perf_meter_gives_each_stage_s_time_per_frame() {
     // the next half second is measured from where this one ended
     for i in 11..=20 {
         *totals.get_mut("render").unwrap() += 0.003;
-        m.frame(&totals, 10.0 + 0.05 * f64::from(i), 20.0, None);
+        m.frame(
+            &totals,
+            10.0 + 0.05 * f64::from(i),
+            20.0,
+            None,
+            profile_window,
+        );
     }
-    let r = m.shown.clone().unwrap();
+    let r = m.shown().cloned().unwrap();
     assert!((r.stages[0].1 - 3.0).abs() < 0.01);
-    assert!(r.stages[1].1.abs() < 0.01);
+    // (a stage that took next to nothing is left out, as in the profile report)
+    assert_eq!(r.stages.len(), 1);
     // no more than the costliest stages are listed
     let names: Vec<&'static str> = (0..PERF_STAGES_MOST + 6)
         .map(|i| &*Box::leak(format!("stage{i:02}").into_boxed_str()))
         .collect();
     let mut many = std::collections::BTreeMap::new();
     let mut m = PerfMeter::default();
-    m.frame(&many, 0.0, 60.0, None);
+    m.frame(&many, 0.0, 60.0, None, profile_window);
     for (i, name) in names.iter().enumerate() {
         many.insert(*name, 0.001 * (i + 1) as f64);
     }
-    m.frame(&many, 1.0, 60.0, None);
-    let r = m.shown.clone().unwrap();
+    m.frame(&many, 1.0, 60.0, None, profile_window);
+    let r = m.shown().cloned().unwrap();
     assert_eq!(r.stages.len(), PERF_STAGES_MOST);
     assert_eq!(r.stages[0].0, format!("stage{:02}", PERF_STAGES_MOST + 5));
     m.stop();
-    assert_eq!(m.shown, None);
+    assert_eq!(m.shown(), None);
 }
 
 /// The Perf page writes the frame's numbers and the stages, and waits for the first ones.
@@ -980,8 +994,8 @@ fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::Tab(Tab::Perf.index()));
     assert_eq!(t.frame(0.0).panel.unwrap().perf, None);
-    t.perf.shown = Some(perf_reading());
-    assert_eq!(t.frame(0.0).panel.unwrap().perf.unwrap(), lines);
+    t.perf.show(perf_reading());
+    assert_eq!(*t.frame(0.0).panel.unwrap().perf.unwrap(), lines);
     // (the panel closed and opened again: the numbers of before are not shown)
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::TogglePanel);
@@ -2035,7 +2049,7 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.physics = Some(physics_reading());
     shoot("dev-10-physics", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Perf.index()));
-    t.perf.shown = Some(perf_reading());
+    t.perf.show(perf_reading());
     shoot("dev-13-perf", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::World.index()));
     t.world = Some(world_reading());

@@ -167,7 +167,7 @@ impl PanelFrame {
                 ui,
                 body,
                 "dev-perf",
-                self.perf.as_deref(),
+                self.perf.as_ref().map(|lines| lines.as_slice()),
                 "Measuring the first half second",
             ),
             Tab::Events => self.draw_events(ui, body),
