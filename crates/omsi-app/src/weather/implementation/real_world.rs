@@ -6,63 +6,10 @@
 //! the game's options, and the weather and the clock can be changed again by hand; switched
 //! on again, they go back to the real ones.
 
+use super::super::domain::real_world::RealWorld;
 use crate::core::app::App;
 use crate::weather::real_world_rules as rules;
-use omsi_launcher_lib::realworld::{self as rw, Fetched, Outcome, Place, Reading, Throttle};
-use std::collections::VecDeque;
-use std::sync::mpsc::Receiver;
-
-/// The real world of a session.
-pub(crate) struct RealWorld {
-    /// The place, when the session was started with one.
-    pub place: Option<Place>,
-    /// The place's offset from UTC in seconds, once known.
-    pub offset_s: Option<i32>,
-    /// The session was started with the real weather / the real time: the game's options
-    /// offer the switch only then.
-    pub weather_offered: bool,
-    pub time_offered: bool,
-    /// They follow the real world now (the switches).
-    pub weather_on: bool,
-    pub time_on: bool,
-    /// The last reading, for the options to show.
-    pub last: Option<Reading>,
-    /// What went wrong with the last question, for the options to show (never the key).
-    pub problem: Option<&'static str>,
-    key: Option<String>,
-    throttle: Throttle,
-    /// Real seconds since the session started.
-    clock_s: f64,
-    rx: Option<Receiver<Fetched>>,
-    /// The weathers still to go through to the last reading (`real_world_rules::steps`),
-    /// each over `step_secs`.
-    queue: VecDeque<omsi_content::weather::Weather>,
-    step_secs: f32,
-    /// The map's own sun place, to go back to when the real time is switched off.
-    map_sun: Option<omsi_sim::daylight::SunPlace>,
-}
-
-impl Default for RealWorld {
-    fn default() -> Self {
-        RealWorld {
-            place: None,
-            offset_s: None,
-            weather_offered: false,
-            time_offered: false,
-            weather_on: false,
-            time_on: false,
-            last: None,
-            problem: None,
-            key: None,
-            throttle: Throttle::new(600.0),
-            clock_s: 0.0,
-            rx: None,
-            queue: VecDeque::new(),
-            step_secs: 60.0,
-            map_sun: None,
-        }
-    }
-}
+use omsi_launcher_lib::realworld::{self as rw, Fetched, Outcome, Place, Throttle};
 
 impl RealWorld {
     /// The real world of a session started with `args` (nothing when it asks for neither, or
@@ -138,8 +85,8 @@ impl RealWorld {
     }
 
     fn wants_readings(&self) -> bool {
-        // (the time needs a reading too while its offset is not known)
-        self.key.is_some() && (self.weather_on || (self.time_on && self.offset_s.is_none()))
+        // (the time too: its offset changes with summer time, and a saved one can be old)
+        self.key.is_some() && (self.weather_on || self.time_on)
     }
 }
 
@@ -203,6 +150,8 @@ impl App {
         }
         self.real_world.weather_on = on;
         self.real_world.queue.clear();
+        // (off: the weather stays as it is now - a change under way stops where it is)
+        self.weather_blend = None;
         if on {
             self.settings.metar_sync = false;
             self.metar_rx = None;
@@ -237,6 +186,11 @@ impl App {
         let now = self.real_world.clock_s;
         if self.real_world.time_on && !self.is_lan_client() {
             self.real_world.place_sun();
+        }
+        // (the world's load starts the physical model of the natural weather again after
+        // the session's start: the real weather is the only one, every frame it is on)
+        if self.real_world.weather_on && !self.is_lan_client() {
+            crate::weather::weather_model::stop();
         }
         if let Some(rx) = self.real_world.rx.as_ref() {
             match rx.try_recv() {

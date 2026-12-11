@@ -110,7 +110,9 @@ fn row_text(ui: &mut Ui, r: Rect, room: f32, label: &str, hint: &str) {
         Align::Left,
     );
     if !hint.is_empty() {
-        let hint = crate::kit::fit_text_as_is(ui, hint, 11.5, Weight::Regular, room);
+        // (a hint given as English text is translated here; one translated already stays)
+        let hint = omsi_ui::tr(hint);
+        let hint = crate::kit::fit_text_as_is(ui, &hint, 11.5, Weight::Regular, room);
         ui.text_in_as_is(
             &hint,
             Rect::new(x, r.y + 26.0, room, 16.0),

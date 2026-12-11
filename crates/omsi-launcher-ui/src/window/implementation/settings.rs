@@ -105,8 +105,9 @@ fn cards<'a>(opts: &[&'a Opt], sec: usize, mixed: bool, omsi2: bool) -> Vec<Card
             PRESETS => &["oop", "profiles", "files"],
             INTERFACE => &["preview"],
             MODULES if omsi2 => &["omsi-prefetch", "openhud"],
-            // (the real world is the Depot's own: OMSI 2 mode has none)
-            SIMULATION if !omsi2 => &["real-world"],
+            // (the real world is the Depot's own: OMSI 2 mode has none; its place window is
+            // drawn only on a computer's layout)
+            SIMULATION if !omsi2 && !crate::state::mobile() => &["real-world"],
             _ => &[],
         };
         // (the Depot's own radio stations, plug-ins and profiles are not OMSI 2's)
