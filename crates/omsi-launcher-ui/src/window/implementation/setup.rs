@@ -1318,10 +1318,13 @@ fn foot(f: &mut Frame, view: &mut SetupView, r: Rect) {
     // (nothing chosen yet on the first run: nothing to save)
     if !edited && !f.root.ok(&f.state.config.root) {
         dim_button(f.ui, save, "Save");
-    } else if f
-        .ui
-        .button("cfg-save", save, "Save", Some("save"), ButtonKind::Primary)
-    {
+    } else if f.ui.button(
+        "cfg-save",
+        save,
+        "Save",
+        Some("o-save"),
+        ButtonKind::Primary,
+    ) {
         save_folders(f, view);
     }
 }

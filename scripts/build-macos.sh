@@ -20,7 +20,6 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "target/$target/release/depot" "$app/Contents/MacOS/depot"
 cp "target/$target/release/depot-launcher" "$app/Contents/MacOS/depot-launcher"
-cp "assets/steam_redist/libsteam_api.dylib" "$app/Contents/MacOS/"
 cp assets/icons/app/depot.icns "$app/Contents/Resources/depot.icns"
 cp THIRD_PARTY.md "$out/THIRD_PARTY.txt"
 # (the bundle's version is numbers only: a test build's -pr<number> is left out there)

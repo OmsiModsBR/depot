@@ -4530,7 +4530,7 @@ impl World {
                 // invisible sound sources (ambient sound objects) still run their script
                 if let (Some(program), true) = (&ot.program, ot.sco.sound.is_some()) {
                     let inst = omsi_sim::scenery::SceneryInstance::new(
-                        program.clone(),
+                        program.current(),
                         &ot.mesh_defs(),
                         self.script_clock(),
                         &o.extra,
@@ -5515,7 +5515,7 @@ impl World {
                     if o.lamp.is_some() || (o.ot.dynamic_textures.is_empty() && !freetex) {
                         continue;
                     }
-                    if let Some(program) = o.ot.program.as_ref().map(|p| p.clone()) {
+                    if let Some(program) = o.ot.program.as_ref().map(|p| p.current()) {
                         o.script = Some(omsi_sim::scenery::SceneryInstance::new(
                             program,
                             &o.ot.mesh_defs(),
@@ -7010,7 +7010,7 @@ impl World {
                         overrides.iter().any(|o| !o.item && o.freetex.is_some())
                     });
                     let mut object_script = if needs_own_script {
-                        let program = ot.program.as_ref().map(|p| p.clone()).or_else(|| {
+                        let program = ot.program.as_ref().map(|p| p.current()).or_else(|| {
                             (has_pages || (has_freetex && !script_strings.is_empty()))
                                 .then(|| Arc::new(omsi_script::Program::default()))
                         });
@@ -7045,7 +7045,7 @@ impl World {
                     }) {
                         ot.program.as_ref().map(|program| {
                             let mut probe = omsi_sim::scenery::SceneryInstance::new(
-                                program.clone(),
+                                program.current(),
                                 &ot.mesh_defs(),
                                 self.script_clock(),
                                 script_strings,
@@ -7728,7 +7728,7 @@ impl World {
                             .unzip();
                         let script = ot.program.as_ref().map(|p| {
                             Arc::new(Mutex::new(omsi_sim::scenery::SceneryInstance::new(
-                                p.clone(),
+                                p.current(),
                                 &ot.mesh_defs(),
                                 self.script_clock(),
                                 script_strings,
