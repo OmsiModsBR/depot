@@ -130,7 +130,8 @@ bus's body, and are left out while the Esc menu is open.
 - **Centre of gravity**: for the chosen vehicle on its rigid body, per body (with the coupled
   parts that have one of their own) where its mass is centred with what it carries (the
   people aboard), drawn as a dot with the body's three axes through it, a plumb line down to
-  the lowest point its tyres stand on, and its mass in tonnes over it; and, when the load
+  the lowest point its tyres stand on, and its mass in kilograms (as on the
+  Physics page) over it; and, when the load
   moved it, the empty body's centre (the file's `[cog]`) as a blue dot joined to it.
 
 What holds for every drawing:

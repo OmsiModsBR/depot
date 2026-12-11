@@ -456,7 +456,7 @@ pub fn sketch_masses(sketch: &mut Sketch, bodies: &[BodyMass]) {
     }
 }
 
-/// A mass as the drawing writes it: tonnes, one decimal.
+/// A mass as the drawing writes it: in kilograms, as the Physics page does.
 pub fn mass_text(kg: f32) -> String {
-    format!("{:.1} t", kg / 1000.0)
+    format!("{:.0} kg", kg)
 }

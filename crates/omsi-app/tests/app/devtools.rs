@@ -2574,7 +2574,7 @@ mod drawings {
     /// empty body's centre only when the load moved it.
     #[test]
     fn the_centre_of_gravity_is_drawn_with_its_mass() {
-        assert_eq!(mass_text(12_345.0), "12.3 t");
+        assert_eq!(mass_text(12_345.4), "12345 kg");
         let body = BodyMass {
             cog: DVec3::new(0.0, 10.0, 1.2),
             empty: DVec3::new(0.0, 10.0, 1.2),
@@ -2585,7 +2585,7 @@ mod drawings {
         let mut s = Sketch::new(DVec3::ZERO);
         sketch_masses(&mut s, &[body]);
         assert_eq!((s.lines.len(), s.marks.len(), s.labels.len()), (4, 2, 1));
-        assert_eq!(s.labels[0].text, "12.0 t");
+        assert_eq!(s.labels[0].text, "12000 kg");
         assert!(s.lines.iter().all(|l| l.ink == Ink::Mass));
         let mut s = Sketch::new(DVec3::ZERO);
         sketch_masses(
