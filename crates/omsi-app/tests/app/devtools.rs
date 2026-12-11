@@ -2333,7 +2333,8 @@ mod drawings {
 
     fn picture_of(sketch: &Sketch) -> openomsi_game::testing::devtools::Picture {
         let cam = camera();
-        sketch.project(cam.view_proj(SIZE.x / SIZE.y, sketch.origin))
+        let view_proj = cam.view_proj(SIZE.x / SIZE.y, sketch.origin);
+        sketch.clone().project(view_proj)
     }
 
     /// The 3D page's switches: a drawing goes on and off with a click while the panel is
@@ -2382,9 +2383,18 @@ mod drawings {
         let mut s = Sketch::new(camera().position);
         sketch_wheels(&mut s, &[wheel(40_000.0, true, false, false)]);
         let mut frame = t.frame(0.0);
-        frame.world = Some(s.project(camera().view_proj(SIZE.x / SIZE.y, s.origin)));
+        let view_proj = camera().view_proj(SIZE.x / SIZE.y, s.origin);
+        frame.world = Some(s.project(view_proj));
         assert!(!frame.world.as_ref().unwrap().lines.is_empty());
         assert!(draw(frame) > page);
+    }
+
+    /// A drawing's number is its place in the list of drawings.
+    #[test]
+    fn a_drawing_s_number_is_its_place() {
+        for (i, d) in Drawing::ALL.into_iter().enumerate() {
+            assert_eq!(d.index(), i, "{d:?}");
+        }
     }
 
     /// A segment wholly behind the camera is left out, one that crosses the camera's plane
@@ -2619,7 +2629,7 @@ mod drawings {
     /// empty body's centre only when the load moved it.
     #[test]
     fn the_centre_of_gravity_is_drawn_with_its_mass() {
-        assert_eq!(mass_text(12_345.0), "12.3 t");
+        assert_eq!(mass_text(12_345.4), "12345 kg");
         let body = BodyMass {
             cog: DVec3::new(0.0, 10.0, 1.2),
             empty: DVec3::new(0.0, 10.0, 1.2),
@@ -2630,7 +2640,7 @@ mod drawings {
         let mut s = Sketch::new(DVec3::ZERO);
         sketch_masses(&mut s, &[body]);
         assert_eq!((s.lines.len(), s.marks.len(), s.labels.len()), (4, 2, 1));
-        assert_eq!(s.labels[0].text, "12.0 t");
+        assert_eq!(s.labels[0].text, "12000 kg");
         assert!(s.lines.iter().all(|l| l.ink == Ink::Mass));
         let mut s = Sketch::new(DVec3::ZERO);
         sketch_masses(

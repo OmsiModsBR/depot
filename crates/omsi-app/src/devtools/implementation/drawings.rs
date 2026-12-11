@@ -51,6 +51,13 @@ fn body_point(origin: DVec3, rotation: &Mat4, p: Vec3) -> DVec3 {
     origin + rotation.transform_vector3(p).as_dvec3()
 }
 
+/// Where a wheel's tyre stands, in the world: the hub, which the spring pushed up into the
+/// body, a radius down; a wheel in the air hangs no further than its droop.
+fn wheel_contact(w: &omsi_sim::physics::RigidWheel, origin: DVec3, rotation: &Mat4) -> DVec3 {
+    let z = w.compression().max(-omsi_sim::physics::DROOP) - w.radius();
+    body_point(origin, rotation, w.attach() + Vec3::Z * z)
+}
+
 /// The wheels of a body for the Forces drawing.
 fn body_wheels(
     rb: &omsi_sim::physics::RigidBody,
@@ -63,10 +70,7 @@ fn body_wheels(
         .normalize_or_zero()
         .as_dvec3();
     for w in rb.wheels() {
-        // (where the tyre stands: the hub, which the spring pushed up into the body, a
-        // radius down; a wheel in the air hangs no further than its droop)
-        let z = w.compression().max(-omsi_sim::physics::DROOP) - w.radius();
-        let contact = body_point(origin, &rotation, w.attach() + Vec3::Z * z);
+        let contact = wheel_contact(w, origin, &rotation);
         let (s, c) = w.steer().sin_cos();
         let rolling = rotation
             .transform_vector3(Vec3::new(s, c, 0.0))
@@ -100,15 +104,17 @@ pub fn wheel_forces(v: &omsi_sim::VehicleInstance) -> Option<Vec<WheelForce>> {
 
 /// A body for the Centre of gravity drawing.
 fn body_mass(rb: &omsi_sim::physics::RigidBody, origin: DVec3, rotation: Mat4) -> BodyMass {
-    let mut wheels = Vec::new();
-    body_wheels(rb, origin, rotation, &mut wheels);
     let axis = |v: Vec3| rotation.transform_vector3(v).normalize_or_zero().as_dvec3();
     BodyMass {
         cog: body_point(origin, &rotation, rb.cog()),
         empty: body_point(origin, &rotation, rb.empty_cog()),
         axes: [axis(Vec3::X), axis(Vec3::Y), axis(Vec3::Z)],
         mass_kg: rb.mass(),
-        ground_z: wheels.iter().map(|w| w.contact.z).reduce(f64::min),
+        ground_z: rb
+            .wheels()
+            .iter()
+            .map(|w| wheel_contact(w, origin, &rotation).z)
+            .reduce(f64::min),
     }
 }
 

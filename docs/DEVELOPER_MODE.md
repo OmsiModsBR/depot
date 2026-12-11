@@ -130,8 +130,9 @@ bus's body, and are left out while the Esc menu is open.
 - **Centre of gravity**: for the chosen vehicle on its rigid body, per body (with the coupled
   parts that have one of their own) where its mass is centred with what it carries (the
   people aboard), drawn as a dot with the body's three axes through it, a plumb line down to
-  the lowest point its tyres stand on, and its mass in tonnes over it; and, when the load
-  moved it, the empty body's centre (the file's `[cog]`) as a blue ring joined to it.
+  the lowest point its tyres stand on, and its mass in kilograms (as on the Physics page)
+  over it; and, when the load moved it, the empty body's centre (the file's `[cog]`) as a
+  blue ring joined to it.
 - **Lanes and splines**: the lanes of the traffic's network with a point within 120 m of
   the camera (the stretch within reach, nearest first), each a line with an arrow head every
   10 m the way it runs: streets grey, pavements green, rails brown, flight paths blue. The
@@ -154,6 +155,10 @@ What holds for every drawing:
   its switch. A line is drawn only as far as it shows (cut at the camera and a little past
   the picture's sides), and a value that is not a number (a vehicle whose physics blew up)
   is not drawn at all.
+- **Some cost while on.** The drawings are laid onto the picture on the CPU: each line
+  becomes two flat bands of the interface's drawing (its dark edge and its colour), so a
+  picture near the 12 000-line cap adds work to the frame (the Perf page shows it under the
+  interface). With every switch off there is none.
 
 ## Changing a variable
 
