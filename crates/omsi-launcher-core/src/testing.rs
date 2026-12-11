@@ -20,3 +20,13 @@ pub mod realworld {
         crate::realworld::parse_search(body)
     }
 }
+
+pub mod duty {
+    use std::path::Path;
+
+    /// `crate::duty_args_for_root`: a duty's arguments for the game, with `root` as the OMSI
+    /// folder.
+    pub fn args_for_root(d: &crate::Duty, root: &Path) -> anyhow::Result<Vec<String>> {
+        crate::duty_args_for_root(d, root)
+    }
+}
