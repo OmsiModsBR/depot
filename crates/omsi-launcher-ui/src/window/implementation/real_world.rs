@@ -26,6 +26,8 @@ pub const KEY_URL: &str = "https://home.openweathermap.org/api_keys";
 #[derive(Default)]
 struct CardState {
     file: Option<RealWorldFile>,
+    /// When `file` was read (read again after two seconds: others write it too).
+    read_at: Option<std::time::Instant>,
     key_saved: Option<bool>,
     typed: String,
     /// The answer of the last test or save, and whether it is good news.
@@ -37,6 +39,15 @@ thread_local! {
     static CARD: RefCell<CardState> = RefCell::new(CardState::default());
 }
 
+/// Change the file as it is on disk now (the Start window and the game write it too: the
+/// offsets they learn are kept), save it, and give it back for the card to show.
+fn edit(change: impl FnOnce(&mut RealWorldFile)) -> RealWorldFile {
+    let mut f = RealWorldFile::load();
+    change(&mut f);
+    f.save();
+    f
+}
+
 /// The intervals offered, in minutes.
 const INTERVALS: [u32; 4] = [5, 10, 15, 30];
 
@@ -44,9 +55,7 @@ const INTERVALS: [u32; 4] = [5, 10, 15, 30];
 pub fn set_default_place(p: Place) {
     CARD.with(|c| {
         let mut c = c.borrow_mut();
-        let f = c.file.get_or_insert_with(RealWorldFile::load);
-        f.default_place = Some(p);
-        f.save();
+        c.file = Some(edit(|f| f.default_place = Some(p)));
     });
 }
 
@@ -127,6 +136,10 @@ pub fn real_world_card(ui: &mut Ui, r: Rect, host: &dyn Host, choose_place: &mut
             }
         }
         let saved = *c.key_saved.get_or_insert_with(core::realworld::key_present);
+        if c.read_at.is_none_or(|t| t.elapsed().as_secs_f32() > 2.0) {
+            c.file = Some(RealWorldFile::load());
+            c.read_at = Some(std::time::Instant::now());
+        }
         let file = c.file.get_or_insert_with(RealWorldFile::load);
         let cw = (r.w * 0.42).clamp(160.0, 240.0);
         let ctrl_x = r.right() - 16.0 - cw;
@@ -261,8 +274,7 @@ pub fn real_world_card(ui: &mut Ui, r: Rect, host: &dyn Host, choose_place: &mut
             .map(|m| omsi_ui::tr("%{n} minutes").replace("%{n}", &m.to_string()))
             .collect();
         if ui.select("rw-interval", ctrl, &mut sel, &labels) {
-            file.interval_min = INTERVALS[sel];
-            file.save();
+            *file = edit(|f| f.interval_min = INTERVALS[sel]);
         }
         y += ROW_H;
         // the default place
@@ -314,8 +326,9 @@ pub fn real_world_card(ui: &mut Ui, r: Rect, host: &dyn Host, choose_place: &mut
             y += 28.0;
         }
         if let Some(m) = forget {
-            file.map_places.remove(&m);
-            file.save();
+            *file = edit(|f| {
+                f.map_places.remove(&m);
+            });
         }
         // attribution (ODbL asks for it where the data is shown)
         ui.p().rect(Rect::new(r.x, y + 4.0, r.w, 1.0), EDGE);

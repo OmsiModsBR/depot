@@ -1256,6 +1256,10 @@ fn files_card(ui: &mut Ui, r: Rect, out: &mut Outside, host: &dyn Host) -> f32 {
 /// The window that chooses the real world's default place, over the page; the place chosen
 /// is saved at once.
 pub fn settings_place_dialog(f: &mut Frame, view: &mut SettingsView) {
+    if f.ui.input.keys.contains(&omsi_ui::widgets::Key::Escape) {
+        view.place.open = false;
+        return;
+    }
     super::place::place_dialog(f.ui, &mut view.place);
     if let Some((p, _)) = view.place.answer.take() {
         super::real_world::set_default_place(p);
