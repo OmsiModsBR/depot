@@ -246,3 +246,18 @@ fn the_real_world_file_keeps_places_by_map_folder() {
     let empty: RealWorldFile = serde_json::from_str("{}").unwrap();
     assert_eq!(empty, RealWorldFile::default());
 }
+
+/// A place search's answer reads as places; one without coordinates, or no list at all, as
+/// none.
+#[test]
+fn a_search_answer_reads_as_places_and_junk_as_none() {
+    use omsi_launcher_lib::testing::realworld::parse_search;
+    let hits = parse_search(
+        r#"[{"display_name":"Santana, São Paulo","type":"suburb","lat":"-23.5030","lon":"-46.6251"},{"display_name":"no coordinates"}]"#,
+    );
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].kind, "suburb");
+    assert!((hits[0].lat + 23.503).abs() < 1e-9);
+    assert!(parse_search("<html>").is_empty());
+    assert!(parse_search(r#"{"error":"x"}"#).is_empty());
+}

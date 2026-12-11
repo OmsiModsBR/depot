@@ -13,3 +13,10 @@ pub mod instances {
         crate::instances::shown_file(dir, id)
     }
 }
+
+pub mod realworld {
+    /// `crate::realworld`'s reading of a place search's answer.
+    pub fn parse_search(body: &str) -> Vec<crate::realworld::Hit> {
+        crate::realworld::parse_search(body)
+    }
+}
