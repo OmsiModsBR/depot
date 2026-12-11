@@ -3,10 +3,11 @@
 pub use super::super::domain::localtime::{local_now, LocalNow};
 pub use super::super::domain::place::{resolve, Candidates, Origin, Place};
 pub use super::super::domain::reading::{parse_current, ParseError, Reading};
-pub use super::super::domain::sky::{intensity_of_mm_h, weather_of, Ladder};
+pub use super::super::domain::sky::{intensity_of_mm_h, Ladder};
 pub use super::super::domain::throttle::{Outcome, Throttle};
 pub use super::super::implementation::client::{fetch_current, Fetched};
 pub use super::super::implementation::search::{search_places, search_url, Hit, USER_AGENT};
 pub use super::super::implementation::store::{
     forget_key, key_present, load_key, save_key, RealWorldFile,
 };
+pub use super::super::implementation::weather::weather_of;
