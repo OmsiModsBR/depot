@@ -680,6 +680,9 @@ pub mod real_time {
 pub mod metar_sync {
     pub use crate::weather::metar_sync::*;
 }
+pub mod real_world {
+    pub use crate::weather::real_world_rules::*;
+}
 pub mod weather_cycle {
     pub use crate::weather::weather_cycle::*;
 }

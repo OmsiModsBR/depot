@@ -2349,6 +2349,8 @@ impl ApplicationHandler for App {
                 }
                 // (the METAR sync: the report's weather, in real time)
                 self.tick_metar(dt);
+                // (the real world, OpenWeather: its reports and its place's time, in real time)
+                self.tick_real_world(dt);
                 if !self.paused {
                     self.clock.advance(dt);
                     // (the real-time sync: the device's date and time)
