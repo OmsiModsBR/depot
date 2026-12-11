@@ -7,6 +7,9 @@
 //! to snow first stops.
 
 use omsi_content::weather::Weather;
+use omsi_launcher_lib::realworld::{Fetched, Place, Reading, Throttle};
+use std::collections::VecDeque;
+use std::sync::mpsc::Receiver;
 
 /// The cloud types a reading can give, thinnest to thickest (as `realworld::Ladder` names them).
 const LADDER: [&str; 5] = ["-1", "Cumulus 1", "Cumulus 2", "Cumulus 3", "Overcast 1"];
@@ -93,5 +96,57 @@ pub fn sun_place(lat: f64, lon: f64, offset_s: i32) -> omsi_sim::daylight::SunPl
         longitude: lon,
         timezone: offset_s as f64 / 3600.0,
         dst: Vec::new(),
+    }
+}
+
+/// The real world of a session.
+pub(crate) struct RealWorld {
+    /// The place, when the session was started with one.
+    pub(crate) place: Option<Place>,
+    /// The place's offset from UTC in seconds, once known.
+    pub(crate) offset_s: Option<i32>,
+    /// The session was started with the real weather / the real time: the game's options
+    /// offer the switch only then.
+    pub(crate) weather_offered: bool,
+    pub(crate) time_offered: bool,
+    /// They follow the real world now (the switches).
+    pub(crate) weather_on: bool,
+    pub(crate) time_on: bool,
+    /// The last reading, for the options to show.
+    pub(crate) last: Option<Reading>,
+    /// What went wrong with the last question, for the options to show (never the key).
+    pub(crate) problem: Option<&'static str>,
+    pub(crate) key: Option<String>,
+    pub(crate) throttle: Throttle,
+    /// Real seconds since the session started.
+    pub(crate) clock_s: f64,
+    pub(crate) rx: Option<Receiver<Fetched>>,
+    /// The weathers still to go through to the last reading (`real_world_rules::steps`),
+    /// each over `step_secs`.
+    pub(crate) queue: VecDeque<omsi_content::weather::Weather>,
+    pub(crate) step_secs: f32,
+    /// The map's own sun place, to go back to when the real time is switched off.
+    pub(crate) map_sun: Option<omsi_sim::daylight::SunPlace>,
+}
+
+impl Default for RealWorld {
+    fn default() -> Self {
+        RealWorld {
+            place: None,
+            offset_s: None,
+            weather_offered: false,
+            time_offered: false,
+            weather_on: false,
+            time_on: false,
+            last: None,
+            problem: None,
+            key: None,
+            throttle: Throttle::new(600.0),
+            clock_s: 0.0,
+            rx: None,
+            queue: VecDeque::new(),
+            step_secs: 60.0,
+            map_sun: None,
+        }
     }
 }

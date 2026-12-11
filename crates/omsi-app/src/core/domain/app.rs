@@ -366,7 +366,7 @@ pub(crate) struct App {
     pub(crate) metar_once: bool,
     pub(crate) metar_next: f64,
     /// The real world (OpenWeather): the weather and/or the time of a real place.
-    pub(crate) real_world: crate::weather::real_world::RealWorld,
+    pub(crate) real_world: crate::weather::RealWorld,
     /// The mouse cursor currently shows the hand (it is over a switch).
     pub(crate) cursor_kind: u8,
     pub(crate) settings: settings::Settings,

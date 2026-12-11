@@ -160,7 +160,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         crate::core::real_time::start_at_now(&mut args);
     }
     // the real world's time: the game starts at the local date and time of its place
-    let real_world = crate::weather::real_world::RealWorld::from_args(&args);
+    let real_world = crate::weather::RealWorld::from_args(&args);
     if real_world.time_on
         && real_world.offset_s.is_some()
         && args.lan_join.is_none()
