@@ -221,48 +221,32 @@ pub fn reload_scripts(
     Ok(types.len())
 }
 
-/// A scenery object type's program as the script reload exchanges it: every program the
-/// type's slot held before (an object made while a tile was being loaded may still run an
-/// older one) and the one compiled again from the same files.
-pub type ProgramSwap = (Vec<Arc<omsi_script::Program>>, Arc<omsi_script::Program>);
-
 /// Compile the scripts of the scenery object types `types` (each its program's slot and its
 /// `.sco`'s script files) again from their files, the builtin variables from the game
 /// folder `root`. Nothing is changed yet: every type's new program is compiled and checked
 /// ([`omsi_sim::program_fits`]) first, and one that does not fit refuses them all. Per
-/// type, the program in use and its successor, for [`give_new_program`] and then
-/// [`omsi_sim::ProgramSlot::replace`].
+/// type, its new program, for [`omsi_sim::ProgramSlot::replace`].
 pub fn recompile_scenery(
     types: &[(&omsi_sim::ProgramSlot, &omsi_scenery::sco::ScriptSet)],
     root: &std::path::Path,
-) -> Result<Vec<ProgramSwap>, String> {
-    let mut swaps = Vec::with_capacity(types.len());
+) -> Result<Vec<Arc<omsi_script::Program>>, String> {
+    let mut programs = Vec::with_capacity(types.len());
     for (slot, scripts) in types {
-        let old = omsi_sim::ProgramSlot::clone(slot);
         let new = omsi_sim::program_fits(
-            &old,
+            slot,
             omsi_sim::scenery::compile_scenery_quietly(root, scripts),
         )
         .map_err(|e| e.to_string())?;
-        swaps.push((slot.generations(), Arc::new(new)));
+        programs.push(Arc::new(new));
     }
-    Ok(swaps)
+    Ok(programs)
 }
 
-/// Give the scenery object `o` the new program when it runs one of the programs `swaps`
-/// takes the place of. It keeps its variables' values (the variables are the same ones),
-/// and no `{init}` runs again. Whether it was one of them.
-pub fn give_new_program(o: &mut omsi_sim::scenery::SceneryInstance, swaps: &[ProgramSwap]) -> bool {
-    match swaps
-        .iter()
-        .find(|(old, _)| old.iter().any(|p| Arc::ptr_eq(p, &o.program)))
-    {
-        Some((_, new)) => {
-            o.program = new.clone();
-            true
-        }
-        None => false,
-    }
+/// Give the scenery object `o`, an object of the type whose program `slot` holds, the
+/// program in use: after a reload, the new one. It keeps its variables' values (the
+/// variables are the same ones), and no `{init}` runs again.
+pub fn give_new_program(o: &mut omsi_sim::scenery::SceneryInstance, slot: &omsi_sim::ProgramSlot) {
+    o.program = slot.clone();
 }
 
 /// Whether two `.sco` paths name one file (the content's names come in either case).
@@ -588,30 +572,46 @@ impl App {
             .iter()
             .filter_map(|ty| ty.program.as_ref().map(|slot| (slot, &ty.sco.scripts)))
             .collect();
-        let swaps = recompile_scenery(&slots, &self.args.root)?;
+        let programs = recompile_scenery(&slots, &self.args.root)?;
         // the types first: an object a tile makes from now on (on a loading thread) takes
-        // the new program; one made before, still on its way in, runs an older one, which
-        // `give_new_program` knows as long as it is placed, and the next reload when not
-        for ((slot, _), (_, new)) in slots.iter().zip(&swaps) {
-            slot.replace(new.clone());
+        // the new program; then every placed object of these types, by its type, whichever
+        // program it ran (one a tile made before the reload and placed after it is reached
+        // by the next reload)
+        for ((slot, _), new) in slots.iter().zip(programs) {
+            slot.replace(new);
         }
+        let slot_of = |ty: &Arc<crate::world::scene::ObjectType>| {
+            types
+                .iter()
+                .find(|t| Arc::ptr_eq(t, ty))
+                .and_then(|t| t.program.as_ref())
+        };
         let mut objects = 0usize;
         for o in w.scripted.lock().iter_mut() {
-            objects += usize::from(give_new_program(&mut o.inst, &swaps));
+            if let Some(slot) = slot_of(&o.ty) {
+                give_new_program(&mut o.inst, slot);
+                objects += 1;
+            }
         }
         // (a lamp's script is shared by the copies of the lamp list: once each)
-        let lamps: Vec<Arc<parking_lot::Mutex<omsi_sim::scenery::SceneryInstance>>> = w
+        let lamps: Vec<(
+            Arc<parking_lot::Mutex<omsi_sim::scenery::SceneryInstance>>,
+            Arc<crate::world::scene::ObjectType>,
+        )> = w
             .light_objects
             .lock()
             .iter()
-            .filter_map(|l| l.script.clone())
+            .filter_map(|l| Some((l.script.clone()?, l.script_type.clone()?)))
             .collect();
         let mut seen: std::collections::HashSet<
             *const parking_lot::Mutex<omsi_sim::scenery::SceneryInstance>,
         > = std::collections::HashSet::new();
-        for lamp in lamps {
-            if seen.insert(Arc::as_ptr(&lamp)) {
-                objects += usize::from(give_new_program(&mut lamp.lock(), &swaps));
+        for (lamp, ty) in lamps {
+            if let Some(slot) = slot_of(&ty) {
+                if seen.insert(Arc::as_ptr(&lamp)) {
+                    give_new_program(&mut lamp.lock(), slot);
+                    objects += 1;
+                }
             }
         }
         Ok(format!(

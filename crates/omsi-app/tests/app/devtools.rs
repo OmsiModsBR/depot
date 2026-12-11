@@ -2091,17 +2091,17 @@ fn a_scenery_reload_runs_the_changed_script_and_keeps_the_values() {
         "{init}\n99 (S.L.start)\n{end}\n{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
     )
     .unwrap();
-    let swaps = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap();
-    assert_eq!(swaps.len(), 1);
-    // (nothing changed before the objects and the slot are given the new program)
+    let programs = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap();
+    assert_eq!(programs.len(), 1);
+    // (nothing changed before the slot is given the new program)
     assert_eq!(slot.replaced(), 0);
-    assert!(give_new_program(&mut a, &swaps));
-    assert!(give_new_program(&mut b, &swaps));
-    assert!(!give_new_program(&mut other, &swaps));
-    for (s, (_, new)) in [&slot].into_iter().zip(swaps) {
-        s.replace(new);
+    for new in programs {
+        slot.replace(new);
     }
     assert_eq!(slot.replaced(), 1);
+    // the objects of the type, by their type (the other type's object is not one)
+    give_new_program(&mut a, &slot);
+    give_new_program(&mut b, &slot);
     // (nothing moved by the reload itself)
     assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(7.0)));
     assert_eq!(a.str_var("label"), "from the map");
@@ -2118,14 +2118,14 @@ fn a_scenery_reload_runs_the_changed_script_and_keeps_the_values() {
 }
 
 /// An object made from the type before a reload and placed after it (a tile that was being
-/// loaded) runs an older program: the next reload gives it the new one too.
+/// loaded) runs an older program: the next reload, which finds it by its type, gives it the
+/// new one too.
 #[test]
 fn a_scenery_reload_reaches_an_object_of_an_older_program() {
     let (slot, scripts, dir) = file_scenery_type("older", COUNT_BY_ONE, "count\nstart\n");
     let mut late = placed(&slot);
     // a reload the late object missed
-    let swaps = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap();
-    for (_, new) in swaps {
+    for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
         slot.replace(new);
     }
     std::fs::write(
@@ -2133,8 +2133,10 @@ fn a_scenery_reload_reaches_an_object_of_an_older_program() {
         "{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
     )
     .unwrap();
-    let swaps = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap();
-    assert!(give_new_program(&mut late, &swaps));
+    for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
+        slot.replace(new);
+    }
+    give_new_program(&mut late, &slot);
     late.update(1.0 / 60.0, &Default::default());
     assert_eq!(late.var("count"), Some(10.0));
     std::fs::remove_dir_all(&dir).unwrap();
@@ -2182,11 +2184,10 @@ fn a_scenery_reload_of_unchanged_files_runs_as_no_reload() {
     reloaded.set_var("other", 1.0);
     for frame in 0..120 {
         if frame % 7 == 0 {
-            let swaps = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap();
-            assert!(give_new_program(&mut reloaded, &swaps));
-            for (_, new) in swaps {
+            for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
                 slot.replace(new);
             }
+            give_new_program(&mut reloaded, &slot);
         }
         plain.update(1.0 / 60.0, &Default::default());
         reloaded.update(1.0 / 60.0, &Default::default());

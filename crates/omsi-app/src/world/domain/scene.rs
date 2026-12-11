@@ -198,6 +198,9 @@ pub struct LightObject {
     /// Shared by the copies of the lamp list (the loaded tiles' lists are copied into
     /// `World::light_objects` whenever a tile comes or goes), so that it keeps its state.
     pub script: Option<Arc<Mutex<omsi_sim::scenery::SceneryInstance>>>,
+    /// The object type `script` was made from (developer mode's script reload finds the
+    /// lamps of a `.sco` by it).
+    pub script_type: Option<Arc<ObjectType>>,
     /// `[light_enh_2]` coronas switched by a lamp variable, and that variable.
     pub coronas: Vec<(omsi_render::Corona, String)>,
     /// Per corona the mesh its light belongs to and the light's place and direction in the

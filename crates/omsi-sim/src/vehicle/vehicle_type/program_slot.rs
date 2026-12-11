@@ -57,18 +57,6 @@ impl ProgramSlot {
         Arc::make_mut(&mut self.program)
     }
 
-    /// Every program the slot held, the first one first and the one in use last: an object
-    /// made from the slot before a replacement may still run an older one.
-    pub fn generations(&self) -> Vec<Arc<Program>> {
-        let mut all = vec![self.program.clone()];
-        let mut slot = self;
-        while let Some(next) = slot.next.get() {
-            slot = next;
-            all.push(slot.program.clone());
-        }
-        all
-    }
-
     /// How many times the program was replaced.
     pub fn replaced(&self) -> usize {
         let mut n = 0;
