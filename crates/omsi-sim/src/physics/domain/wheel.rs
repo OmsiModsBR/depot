@@ -86,6 +86,71 @@ pub struct RigidWheel {
 }
 
 impl RigidWheel {
+    /// Take on the motion of `old`, the same wheel of the body before it was made again from
+    /// a changed file (`RigidBody::refit`): its spin and grip, steering, spring travel,
+    /// ground and loads. Every field is named, without `..`: one added later does not build
+    /// until it is said here whether it is the file's (this wheel's, `_`) or the motion's.
+    pub(crate) fn carry_motion(&mut self, old: RigidWheel) {
+        let RigidWheel {
+            spin,
+            slipping,
+            locked,
+            inertia_inv: _,
+            attach: _,
+            lever: _,
+            radius: _,
+            driven: _,
+            steered: _,
+            steer,
+            hold_reach: _,
+            spring: _,
+            damper: _,
+            max_force: _,
+            spring_factor,
+            rest_load: _,
+            compression,
+            compression_rate,
+            touch,
+            on_ground,
+            rotation_deg,
+            rpm,
+            load,
+            ground_z,
+            ground_seen,
+            surface,
+            mu,
+            walls,
+            step_force,
+            design_travel: _,
+            unsprung: _,
+            tyre_k: _,
+            tyre_c: _,
+            point_v_up,
+            law: _,
+            leaf_friction,
+        } = old;
+        self.spin = spin;
+        self.slipping = slipping;
+        self.locked = locked;
+        self.steer = steer;
+        self.spring_factor = spring_factor;
+        self.compression = compression;
+        self.compression_rate = compression_rate;
+        self.touch = touch;
+        self.on_ground = on_ground;
+        self.rotation_deg = rotation_deg;
+        self.rpm = rpm;
+        self.load = load;
+        self.ground_z = ground_z;
+        self.ground_seen = ground_seen;
+        self.surface = surface;
+        self.mu = mu;
+        self.walls = walls;
+        self.step_force = step_force;
+        self.point_v_up = point_v_up;
+        self.leaf_friction = leaf_friction;
+    }
+
     /// The hub in the body frame (x right, y forward, z up, relative to the model origin) with
     /// the spring unloaded.
     pub fn attach(&self) -> Vec3 {

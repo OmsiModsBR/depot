@@ -1,6 +1,6 @@
 mod articulation;
 mod cases;
-mod def_slot;
+mod slot;
 mod radio;
 mod trolley;
 mod weather;

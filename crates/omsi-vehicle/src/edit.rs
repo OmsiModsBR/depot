@@ -205,20 +205,36 @@ impl FileKey {
     /// the keyboard (a number far too small or far too large) is not put in the running
     /// vehicle nor written into its file. A size, a mass or a radius is above zero.
     pub fn bounds(self, part: usize) -> (f32, f32) {
+        // Each range is an envelope around every vehicle there is, not a rule of the game:
+        // its ends lie one to three orders of magnitude past the values vehicles have, so
+        // they only stop a number typed wrong (a digit too many, a comma for a point).
         match self {
-            // (tonnes)
+            // (t) a car is about 1 t, a bus 10 to 20, a long tram or a train some 100: 1000 t
+            // is a train no file describes; 10 kg, a part lighter than any vehicle
             FileKey::Mass => (0.01, 1000.0),
+            // (as the file gives it, the mass's unit times m²) a bus's three are in the tens
+            // to hundreds; a million is far past a train's
             FileKey::MomentOfInertia => (0.001, 1.0e6),
+            // (m) sizes: 1 cm to 200 m, longer than any train set; then the box's place
             FileKey::BoundingBox if part < 3 => (0.01, 200.0),
             FileKey::BoundingBox => (-200.0, 200.0),
+            // (m) points on or near the vehicle: half of 200 m either way
             FileKey::Cog | FileKey::CogHeight | FileKey::RotPntLong => (-100.0, 100.0),
+            // (N, a force its wheels share) a million newtons is more than holds a train
             FileKey::RollingResistance => (0.0, 1.0e6),
+            // (1/m) a full lock's curvature: a bus turns on about 10 m (0.1), a tight car on
+            // 5 m; 10 is a turn on 10 cm
             FileKey::InvMinTurnRadius => (0.0, 10.0),
             FileKey::Axle(_, v) => match v {
+                // (m) an axle's place along the vehicle, as the points above
                 AxleValue::Long => (-100.0, 100.0),
+                // (m) track widths: 2 to 3 m for road and rail; 20 m is none
                 AxleValue::MaxWidth => (0.1, 20.0),
                 AxleValue::MinWidth => (0.0, 20.0),
+                // (m) a wheel: a tram's small wheels are about 0.6 m, a bus's 1 m; 5 cm to 10 m
                 AxleValue::WheelDiameter => (0.05, 10.0),
+                // (N/m, N s/m, N) a bus's spring is some 10⁵ to 10⁶ N/m, its damper and strut
+                // load of the same order or below: 10⁹ is a thousand times past them
                 AxleValue::Spring | AxleValue::MaxForce | AxleValue::Damper => (0.0, 1.0e9),
             },
         }

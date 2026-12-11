@@ -211,72 +211,113 @@ impl RigidBody {
     /// body the physics cannot step (a mass, inertia, centre, wheel place or radius that is
     /// not a finite number, or whose inverse is not).
     pub fn refit(&mut self, def: &Vehicle) -> bool {
-        let mut fresh = RigidBody::for_engine(def, &[], self.engine());
+        let fresh = RigidBody::for_engine(def, &[], self.engine());
         if fresh.wheels.len() != self.wheels.len() || !fresh.can_step() {
             return false;
         }
-        if self.leading {
-            fresh.lead();
+        let old = std::mem::replace(self, fresh);
+        // Every field of the old body is named here, without `..`: one added to the body
+        // later does not build until it is said here whether it is the file's (the new
+        // body's, `_`) or the motion's (carried over).
+        let RigidBody {
+            rules,
+            mass: _,
+            empty_mass: _,
+            payload,
+            inertia: _,
+            empty_inertia: _,
+            cog,
+            empty_cog: _,
+            position,
+            orientation,
+            velocity,
+            omega,
+            wheels,
+            wheel_axle: _,
+            steer_deg,
+            steer_axles,
+            leading,
+            file_turn_line: _,
+            kappa,
+            max_steer_deg: _,
+            rot_pnt_long: _,
+            inv_min_turn_radius: _,
+            body_freq: _,
+            empty_body_freq: _,
+            holding,
+            joint_across,
+            rolling_resistance: _,
+            accel_body,
+            friction,
+            road,
+            wheel_impacts,
+            coupled,
+            spawned_inside,
+            wheel_walls,
+            unstepped,
+            axle_mass: _,
+            axle_inertia: _,
+            last_position,
+            last_orientation,
+        } = old;
+        if leading {
+            self.lead();
+        }
+        // (the engine's own state: Project Depot Physics' yaw lag, and each tyre's rolling;
+        // a tyre's count and steering are the file's)
+        if let (
+            EngineState::Depot { yaw, tyres },
+            EngineState::Depot {
+                yaw: new_yaw,
+                tyres: new_tyres,
+            },
+        ) = (rules, &mut self.rules)
+        {
+            *new_yaw = yaw;
+            for (new, old) in new_tyres.iter_mut().zip(tyres) {
+                new.contact = old.contact;
+            }
         }
         // (the motion as it is, then the centre moved to the new `[cog]`: the new centre is
         // where the body's point at it is, moving as that point moves)
-        let cog = fresh.cog;
-        fresh.cog = self.cog;
-        fresh.position = self.position;
-        fresh.orientation = self.orientation;
-        fresh.velocity = self.velocity;
-        fresh.omega = self.omega;
-        fresh.last_position = self.last_position;
-        fresh.last_orientation = self.last_orientation;
-        fresh.move_cog(cog);
-        fresh.unstepped = self.unstepped;
-        fresh.steer_deg = self.steer_deg;
-        fresh.kappa = self.kappa;
-        fresh.holding = self.holding;
-        fresh.joint_across = self.joint_across;
-        fresh.accel_body = self.accel_body;
-        fresh.friction = self.friction;
-        fresh.road = self.road;
-        fresh.wheel_walls = self.wheel_walls;
-        fresh.spawned_inside = self.spawned_inside.take();
-        fresh.wheel_impacts = std::mem::take(&mut self.wheel_impacts);
-        fresh.coupled = std::mem::take(&mut self.coupled);
-        for (new, old) in fresh.wheels.iter_mut().zip(self.wheels.iter_mut()) {
-            new.spin = old.spin;
-            new.slipping = old.slipping;
-            new.locked = old.locked;
-            new.steer = old.steer;
-            new.spring_factor = old.spring_factor;
-            new.compression = old.compression;
-            new.compression_rate = old.compression_rate;
-            new.touch = old.touch;
-            new.on_ground = old.on_ground;
-            new.rotation_deg = old.rotation_deg;
-            new.rpm = old.rpm;
-            new.load = old.load;
-            new.ground_z = old.ground_z;
-            new.ground_seen = old.ground_seen;
-            new.surface = old.surface;
-            new.mu = old.mu;
-            new.walls = std::mem::take(&mut old.walls);
-            new.step_force = old.step_force;
-            new.point_v_up = old.point_v_up;
-            new.leaf_friction = old.leaf_friction;
+        let new_cog = self.cog;
+        self.cog = cog;
+        self.position = position;
+        self.orientation = orientation;
+        self.velocity = velocity;
+        self.omega = omega;
+        self.last_position = last_position;
+        self.last_orientation = last_orientation;
+        self.move_cog(new_cog);
+        self.unstepped = unstepped;
+        self.steer_deg = steer_deg;
+        self.kappa = kappa;
+        self.holding = holding;
+        self.joint_across = joint_across;
+        self.accel_body = accel_body;
+        self.friction = friction;
+        self.road = road;
+        self.wheel_walls = wheel_walls;
+        self.spawned_inside = spawned_inside;
+        self.wheel_impacts = wheel_impacts;
+        self.coupled = coupled;
+        for (new, old) in self.wheels.iter_mut().zip(wheels) {
+            new.carry_motion(old);
         }
         // (a steering axle the file still has keeps its angle and mode)
-        for (axle, state) in fresh.steer_axles.iter_mut() {
-            if let Some((_, old)) = self.steer_axles.iter().find(|(a, _)| a.axle == axle.axle) {
+        for (axle, state) in self.steer_axles.iter_mut() {
+            if let Some((_, old)) = steer_axles.iter().find(|(a, _)| a.axle == axle.axle) {
                 *state = *old;
             }
         }
-        if self.payload > 0.0 {
-            fresh.set_payload(Payload {
-                kg: self.payload,
-                centre: fresh.empty_cog,
+        if payload > 0.0 {
+            let centre = self.empty_cog;
+            self.set_payload(Payload {
+                kg: payload,
+                centre,
                 spread: Vec3::ZERO,
             });
         }
-        *self = fresh;
         true
     }
 

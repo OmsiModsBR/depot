@@ -154,6 +154,9 @@ pub enum FileView {
     Rows {
         /// The file's folder and name.
         file: String,
+        /// The file Save writes into, from the game's `Vehicles` folder on (the whole path
+        /// when it is in none), shown beside the button before it is clicked.
+        target: String,
         rows: Vec<FileRow>,
         /// How many of the file's values the running vehicle has other numbers for.
         changed: usize,
