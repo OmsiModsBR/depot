@@ -511,7 +511,7 @@ impl App {
         }
     }
 
-    /// After the clock was set by more than two minutes: the timetable's buses put out again
+    /// After the clock was set by two minutes or more: the timetable's buses put out again
     /// for the new time (`Schedule::restart`).
     pub(crate) fn timetable_after_clock_jump(&mut self) {
         let jump = std::mem::take(&mut self.clock_jump);
