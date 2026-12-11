@@ -1,0 +1,546 @@
+//! Developer mode: it is on only in a run started with `--dev`, and a run without the
+//! parameter has nothing of it.
+
+use clap::{CommandFactory, Parser};
+use glam::Vec2;
+use openomsi_game::testing::core::cli::Args;
+use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
+use openomsi_game::testing::devtools::{
+    badge_rect, order_targets, panel_rect, passes, read_vehicle, scenery_key, value_text,
+    Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Reading, Sample, Tab, Target,
+    TargetInfo, BADGE, FILTER_MAX, RECENT_S,
+};
+use openomsi_game::testing::script_test_vehicle;
+use winit::keyboard::KeyCode;
+
+fn args(list: &[&str]) -> Vec<String> {
+    list.iter().map(|a| a.to_string()).collect()
+}
+
+#[test]
+fn the_parameter_alone_switches_the_mode_on() {
+    assert!(!Args::parse_from(["depot"]).dev);
+    assert!(!Args::parse_from(["depot", "--no-menu", "--map", "x"]).dev);
+    assert!(Args::parse_from(["depot", DEV_FLAG]).dev);
+    assert!(Args::parse_from(["depot", "--no-menu", DEV_FLAG]).dev);
+}
+
+/// The parameter is not advertised: `--help` does not list it.
+#[test]
+fn the_help_does_not_list_the_parameter() {
+    let help = Args::command().render_long_help().to_string();
+    assert!(!help.contains(DEV_FLAG), "{help}");
+    assert!(!help.to_lowercase().contains("developer"), "{help}");
+}
+
+/// No environment variable stands for the parameter: `env.txt` and a variable another
+/// program sets can not switch the mode on.
+#[test]
+fn no_environment_variable_stands_for_the_parameter() {
+    for flag in omsi_cfg::flags::ALL {
+        let name = flag.name.to_uppercase();
+        assert!(
+            name != "OMSI_DEV" && !name.contains("DEVELOPER") && !name.contains("DEV_MODE"),
+            "{name}"
+        );
+    }
+}
+
+/// `depot --dev` is the launcher in developer mode, as `depot` is the launcher; with
+/// anything else asked for, the parameter does not make the run the launcher's.
+#[test]
+fn the_parameter_alone_opens_the_launcher() {
+    assert!(bare(&args(&["depot"])));
+    assert!(bare(&args(&["depot", DEV_FLAG])));
+    assert!(launcher_process(&args(&["depot", DEV_FLAG])));
+    assert!(launcher_process(&args(&["depot", "--launcher", DEV_FLAG])));
+    assert!(!bare(&args(&["depot", DEV_FLAG, "--no-menu"])));
+    assert!(!launcher_process(&args(&["depot", DEV_FLAG, "--no-menu"])));
+    assert!(!bare(&args(&["depot", "--menu"])));
+}
+
+#[test]
+fn a_run_without_the_parameter_has_no_tools() {
+    assert_eq!(Availability::of(false, false), Availability::Off);
+    assert_eq!(Availability::of(false, true), Availability::Off);
+    assert!(DevTools::for_run(Availability::Off).is_none());
+}
+
+/// Vanilla's Direct3D 9 renderer draws none of the tools: a run in developer mode has none
+/// there.
+#[test]
+fn vanilla_has_no_tools_even_in_developer_mode() {
+    assert_eq!(Availability::of(true, true), Availability::NotInVanilla);
+    assert!(DevTools::for_run(Availability::NotInVanilla).is_none());
+}
+
+/// A run in developer mode says so in its picture.
+#[test]
+fn a_run_in_developer_mode_shows_the_badge() {
+    assert_eq!(Availability::of(true, false), Availability::On);
+    let tools = DevTools::for_run(Availability::On).unwrap();
+    let frame = tools.frame(0.0);
+    assert_eq!(frame.badge, BADGE);
+    assert!(frame.panel.is_none());
+    let mut ui = omsi_ui::widgets::Ui::new();
+    ui.begin(SIZE, 1.0, 0.0);
+    assert!(frame.draw(&mut ui, SIZE).is_empty());
+    let (_, verts, _) = ui.finish();
+    assert!(!verts.is_empty());
+}
+
+const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
+
+fn tools() -> DevTools {
+    DevTools::for_run(Availability::On).unwrap()
+}
+
+/// Draw `frame` twice with the mouse at `at`: pressed, then released. What the click asked.
+fn click(frame: &DevFrame, at: Vec2) -> Vec<DevEvent> {
+    let mut ui = omsi_ui::widgets::Ui::new();
+    ui.input.pressed = true;
+    ui.input.down = true;
+    ui.begin(SIZE, 1.0, 0.016);
+    ui.input.mouse = at;
+    let mut events = frame.draw(&mut ui, SIZE);
+    ui.finish();
+    ui.input.pressed = false;
+    ui.input.released = true;
+    ui.input.down = false;
+    ui.begin(SIZE, 1.0, 0.016);
+    ui.input.mouse = at;
+    events.extend(frame.draw(&mut ui, SIZE));
+    ui.finish();
+    events
+}
+
+fn reading<'a>(
+    program: usize,
+    names: &'a [String],
+    values: &'a [f32],
+    str_names: &'a [String],
+    str_values: &'a [String],
+) -> Reading<'a> {
+    Reading {
+        program,
+        names,
+        values,
+        str_names,
+        str_values,
+    }
+}
+
+fn strings(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn a_click_on_the_badge_opens_and_closes_the_panel() {
+    let mut t = tools();
+    let badge = badge_rect(SIZE).center();
+    assert_eq!(click(&t.frame(0.0), badge), [DevEvent::TogglePanel]);
+    t.apply(DevEvent::TogglePanel);
+    assert!(t.panel);
+    let frame = t.frame(0.0);
+    assert!(frame.panel.is_some());
+    // (the panel and the badge take the mouse; the rest of the picture is the game's)
+    assert!(frame.over(SIZE, panel_rect(SIZE).center()));
+    assert!(frame.over(SIZE, badge));
+    assert!(!frame.over(SIZE, Vec2::new(900.0, 400.0)));
+    assert_eq!(click(&frame, badge), [DevEvent::TogglePanel]);
+    t.apply(DevEvent::TogglePanel);
+    assert!(!t.panel);
+    assert!(!t.frame(0.0).over(SIZE, panel_rect(SIZE).center()));
+}
+
+/// A reading marks what changed since the one before, for a moment, and marks nothing in
+/// the first reading of an object.
+#[test]
+fn a_reading_marks_the_values_that_changed() {
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 10.0, |_| {
+        String::new()
+    });
+    assert_eq!(*s.names, names);
+    assert_eq!(s.values, [1.0, 2.0]);
+    assert!(!s.recent(0, 10.0) && !s.recent(1, 10.0));
+    s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 11.0, |_| {
+        String::new()
+    });
+    assert_eq!(s.values, [1.0, 3.0]);
+    assert!(!s.recent(0, 11.0));
+    assert!(s.recent(1, 11.0));
+    assert!(s.recent(1, 11.0 + RECENT_S));
+    assert!(!s.recent(1, 11.1 + RECENT_S));
+    // (a NaN that stays a NaN did not change)
+    s.take(
+        &reading(1, &names, &[f32::NAN, 3.0], &[], &[]),
+        20.0,
+        |_| String::new(),
+    );
+    s.take(
+        &reading(1, &names, &[f32::NAN, 3.0], &[], &[]),
+        30.0,
+        |_| String::new(),
+    );
+    assert!(!s.recent(0, 30.0));
+}
+
+/// Another object type starts afresh; values past the declared names get the name the
+/// object knows them by.
+#[test]
+fn another_object_starts_the_reading_afresh() {
+    let names = strings(&["a"]);
+    let mut s = Sample::default();
+    s.take(&reading(1, &names, &[1.0], &[], &[]), 1.0, |_| {
+        String::new()
+    });
+    s.take(&reading(1, &names, &[2.0], &[], &[]), 2.0, |_| {
+        String::new()
+    });
+    assert!(s.recent(0, 2.0));
+    let other = strings(&["x"]);
+    let text_names = strings(&["ident"]);
+    let texts = strings(&["B-AB 1234"]);
+    s.take(
+        &reading(2, &other, &[5.0, 6.0], &text_names, &texts),
+        3.0,
+        |i| format!("extra{i}"),
+    );
+    assert_eq!(*s.names, strings(&["x", "extra1"]));
+    assert_eq!(s.values, [5.0, 6.0]);
+    assert!(!s.recent(0, 3.0) && !s.recent(1, 3.0));
+    assert_eq!(s.strings, [("ident".to_string(), "B-AB 1234".to_string())]);
+    let texts = strings(&["B-CD 5678"]);
+    s.take(
+        &reading(2, &other, &[5.0, 6.0], &text_names, &texts),
+        4.0,
+        |i| format!("extra{i}"),
+    );
+    assert_eq!(s.strings[0].1, "B-CD 5678");
+    s.clear();
+    assert_eq!(s, Sample::default());
+}
+
+/// Reading a vehicle copies its variables and leaves the vehicle as it was.
+#[test]
+fn reading_a_vehicle_changes_nothing_in_it() {
+    let mut v = script_test_vehicle(
+        "{frame}\n(L.L.speed) 1 + (S.L.speed)\n{end}\n",
+        "speed\nother\n",
+        "label\n",
+    );
+    v.set_var("other", 7.0);
+    let before = (v.state.vars.clone(), v.state.str_vars.clone());
+    let mut s = Sample::default();
+    read_vehicle(&v, &mut s, 1.0);
+    assert_eq!(v.state.vars, before.0);
+    assert_eq!(v.state.str_vars, before.1);
+    let at = |s: &Sample, name: &str| {
+        let i = s
+            .names
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(name))
+            .unwrap();
+        (i, s.values[i])
+    };
+    assert_eq!(at(&s, "other").1, 7.0);
+    assert!(s
+        .strings
+        .iter()
+        .any(|(n, _)| n.eq_ignore_ascii_case("label")));
+    assert_eq!(s.names.len(), s.values.len());
+    v.set_var("other", 8.0);
+    read_vehicle(&v, &mut s, 2.0);
+    let (i, value) = at(&s, "other");
+    assert_eq!(value, 8.0);
+    assert!(s.recent(i, 2.0));
+}
+
+#[test]
+fn the_filter_matches_anywhere_in_a_name_in_any_case() {
+    assert!(passes("Door_Front_Open", ""));
+    assert!(passes("Door_Front_Open", "  "));
+    assert!(passes("Door_Front_Open", "front"));
+    assert!(passes("Door_Front_Open", " DOOR "));
+    assert!(!passes("Door_Front_Open", "rear"));
+}
+
+#[test]
+fn values_are_written_short() {
+    assert_eq!(value_text(0.0), "0");
+    assert_eq!(value_text(-3.0), "-3");
+    assert_eq!(value_text(0.5), "0.5");
+    assert_eq!(value_text(1.23456), "1.2346");
+    assert_eq!(value_text(2.5e7), "25000000");
+    assert_eq!(value_text(1.5e-5), "1.500e-5");
+    assert_eq!(value_text(f32::NAN), "NaN");
+    assert_eq!(value_text(f32::INFINITY), "inf");
+}
+
+fn info(target: Target, distance_m: f32) -> TargetInfo {
+    TargetInfo {
+        target,
+        kind: "Object",
+        name: String::new(),
+        distance_m,
+    }
+}
+
+/// The player's vehicle first, the placed ones next, then the nearest of the traffic and of
+/// the objects, a limited number of each.
+#[test]
+fn the_list_of_objects_is_ordered_and_limited() {
+    let all = vec![
+        info(Target::Scenery(1), 5.0),
+        info(Target::Traffic(1), 90.0),
+        info(Target::Traffic(2), 10.0),
+        info(Target::Traffic(3), 50.0),
+        info(Target::Placed(9), 300.0),
+        info(Target::Player, 400.0),
+    ];
+    let order: Vec<Target> = order_targets(all, 2)
+        .into_iter()
+        .map(|t| t.target)
+        .collect();
+    assert_eq!(
+        order,
+        [
+            Target::Player,
+            Target::Placed(9),
+            Target::Traffic(2),
+            Target::Traffic(3),
+            Target::Scenery(1)
+        ]
+    );
+    assert_ne!(
+        scenery_key(glam::DVec3::new(1.0, 2.0, 3.0)),
+        scenery_key(glam::DVec3::new(1.0, 2.0, 3.5))
+    );
+    assert_eq!(info(Target::Player, 0.0).label(), "Object");
+}
+
+#[test]
+fn choosing_an_object_shows_its_variables_and_a_lost_one_gives_way_to_the_player_s() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Objects.index()));
+    assert_eq!(t.tab, Tab::Objects);
+    t.targets = vec![
+        info(Target::Player, 0.0),
+        TargetInfo {
+            target: Target::Traffic(7),
+            kind: "AI vehicle",
+            name: "Golf/golf.ovh".into(),
+            distance_m: 20.0,
+        },
+    ];
+    let frame = t.frame(0.0);
+    let rows = &frame.panel.as_ref().unwrap().targets;
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].chosen && !rows[1].chosen);
+    assert_eq!(rows[1].label, "AI vehicle: Golf/golf.ovh");
+    assert_eq!(rows[1].distance, "20 m");
+    t.apply(DevEvent::Select(Target::Traffic(7)));
+    assert_eq!(t.target, Target::Traffic(7));
+    assert_eq!(t.tab, Tab::Variables);
+    assert_eq!(
+        t.frame(0.0).panel.unwrap().title,
+        "AI vehicle: Golf/golf.ovh"
+    );
+    // (an object the list does not have chooses nothing)
+    t.apply(DevEvent::Select(Target::Traffic(40)));
+    assert_eq!(t.target, Target::Traffic(7));
+    // the list made again in another order between the click and its turn: the object
+    // clicked is chosen, not the one that took its line
+    t.targets.reverse();
+    t.apply(DevEvent::Select(Target::Player));
+    assert_eq!(t.target, Target::Player);
+    t.apply(DevEvent::Select(Target::Traffic(7)));
+    assert_eq!(t.target, Target::Traffic(7));
+    t.target_lost();
+    assert_eq!(t.target, Target::Player);
+    assert_eq!(t.frame(0.0).panel.unwrap().title, "Player's vehicle");
+}
+
+/// The filter's field takes the keys only while it has the keyboard, and gives back the
+/// release of every key it took; otherwise every key is the game's.
+#[test]
+fn the_filter_field_takes_the_keys_only_while_it_has_the_keyboard() {
+    let mut t = tools();
+    assert_eq!(t.key(KeyCode::KeyW, true), KeyAnswer::Game);
+    assert!(!t.type_text("w"));
+    t.apply(DevEvent::FocusFilter(true));
+    // (the panel is closed: the field is not there)
+    assert!(!t.filter_focus);
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::FocusFilter(true));
+    assert!(t.type_text("Door"));
+    t.took_key(KeyCode::KeyD);
+    assert_eq!(t.filter, "Door");
+    assert_eq!(t.key(KeyCode::KeyD, false), KeyAnswer::Taken);
+    assert_eq!(t.key(KeyCode::KeyD, false), KeyAnswer::Game);
+    assert_eq!(t.key(KeyCode::ArrowUp, true), KeyAnswer::Taken);
+    assert_eq!(t.key(KeyCode::ShiftLeft, true), KeyAnswer::Game);
+    assert_eq!(t.key(KeyCode::Backspace, true), KeyAnswer::Taken);
+    assert_eq!(t.filter, "Doo");
+    assert!(t.type_text(&"x".repeat(200)));
+    assert_eq!(t.filter.chars().count(), FILTER_MAX);
+    t.apply(DevEvent::ClearFilter);
+    assert!(t.filter.is_empty());
+    assert_eq!(t.key(KeyCode::Escape, true), KeyAnswer::Taken);
+    assert!(!t.filter_focus);
+    assert_eq!(t.key(KeyCode::KeyW, true), KeyAnswer::Game);
+    assert!(!t.type_text("w"));
+}
+
+/// The panel draws its pages, and a click on a line of the objects' list chooses it.
+#[test]
+fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["Door_Front", "Engine_RPM"]);
+    t.sample
+        .take(&reading(1, &names, &[1.0, 850.5], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    for tab in Tab::ALL {
+        t.apply(DevEvent::Tab(tab.index()));
+        let mut ui = omsi_ui::widgets::Ui::new();
+        ui.begin(SIZE, 1.0, 0.016);
+        t.frame(0.0).draw(&mut ui, SIZE);
+        let (_, verts, _) = ui.finish();
+        assert!(verts.len() > 100, "{tab:?}");
+    }
+    t.targets = vec![info(Target::Player, 0.0), info(Target::Traffic(3), 12.0)];
+    let frame = t.frame(0.0);
+    let panel = panel_rect(SIZE);
+    // (the second line of the list: below the title and the pages' buttons)
+    let second = Vec2::new(panel.center().x, panel.y + 12.0 + 92.0 + 28.0 + 13.0);
+    assert_eq!(
+        click(&frame, second),
+        [DevEvent::Select(Target::Traffic(3))]
+    );
+}
+
+/// The developer tools over a picture, into PNGs (`DEPOT_DEV_PNG`: the folder; else they
+/// are only drawn): the badge alone, and the panel's pages.
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn the_tools_draw_over_the_game_s_picture() {
+    use openomsi_game::testing::ui::overlay::NewUi;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let options = omsi_render::RenderOptions {
+        msaa: 1,
+        ssao: false,
+        shadow_size: 1024,
+        fxaa: false,
+        render_scale: 1.0,
+        ..Default::default()
+    };
+    let Ok(mut r) = pollster::block_on(omsi_render::Renderer::new_with(
+        &instance,
+        None,
+        Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+        options,
+    )) else {
+        eprintln!("no graphics adapter: skipped");
+        return;
+    };
+    let mut scene = r.new_scene();
+    let camera = omsi_render::Camera {
+        position: glam::DVec3::new(0.0, 0.0, 2.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        roll: 0.0,
+        fov_deg: 60.0,
+        near: 0.1,
+        far: 2000.0,
+    };
+    let lighting = omsi_render::Lighting {
+        shadows: false,
+        ..Default::default()
+    };
+    let size = (1600u32, 900u32);
+    let out = std::env::var("DEPOT_DEV_PNG").ok();
+    let mut ui = NewUi::default();
+    ui.install(&mut r, None);
+    let away = Vec2::new(-100.0, -100.0);
+    let mut shoot = |name: &str, dev: Option<DevFrame>| {
+        ui.set(None, None, None, None, None, away, None, dev);
+        let mut img = Vec::new();
+        for _ in 0..3 {
+            img = r
+                .render_to_image(&mut scene, size.0, size.1, &camera, &lighting)
+                .unwrap();
+        }
+        if let Some(dir) = out.as_ref() {
+            std::fs::create_dir_all(dir).unwrap();
+            image::save_buffer(
+                format!("{dir}/{name}.png"),
+                &img,
+                size.0,
+                size.1,
+                image::ExtendedColorType::Rgba8,
+            )
+            .unwrap();
+        }
+        img
+    };
+    let plain = shoot("dev-0-off", None);
+    let mut t = tools();
+    let badge = shoot("dev-1-badge", Some(t.frame(0.0)));
+    assert_ne!(plain, badge);
+    t.apply(DevEvent::TogglePanel);
+    let names: Vec<String> = (0..60)
+        .map(|i| match i {
+            0 => "Door_Front_Open".to_string(),
+            1 => "Engine_RPM".to_string(),
+            2 => "Velocity".to_string(),
+            _ => format!("Cockpit_Switch_{i:02}"),
+        })
+        .collect();
+    let values: Vec<f32> = (0..60).map(|i| i as f32 * 0.37).collect();
+    let text_names = strings(&["ident", "number", "Line_Text"]);
+    let texts = strings(&["B-AB 1234", "4711", "92 Stadtmitte"]);
+    t.sample.take(
+        &reading(1, &names, &values, &text_names, &texts),
+        0.0,
+        |_| String::new(),
+    );
+    let mut moved = values.clone();
+    moved[1] = 912.0;
+    moved[2] = 31.4;
+    t.sample.take(
+        &reading(1, &names, &moved, &text_names, &texts),
+        5.0,
+        |_| String::new(),
+    );
+    let variables = shoot("dev-2-variables", Some(t.frame(5.2)));
+    assert_ne!(variables, badge);
+    t.apply(DevEvent::Tab(Tab::Text.index()));
+    shoot("dev-3-text", Some(t.frame(5.2)));
+    t.apply(DevEvent::Tab(Tab::Objects.index()));
+    t.targets = vec![
+        TargetInfo {
+            target: Target::Player,
+            kind: "Player's vehicle",
+            name: "MAN_SD200/MAN_SD80.bus".into(),
+            distance_m: 4.0,
+        },
+        TargetInfo {
+            target: Target::Traffic(3),
+            kind: "AI vehicle",
+            name: "VW_Golf_2/Golf.ovh".into(),
+            distance_m: 38.0,
+        },
+        TargetInfo {
+            target: Target::Scenery(9),
+            kind: "Object",
+            name: "Ampeln/Ampel_Mast.sco".into(),
+            distance_m: 61.0,
+        },
+    ];
+    shoot("dev-4-objects", Some(t.frame(5.2)));
+}

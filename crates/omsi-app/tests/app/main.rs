@@ -5,6 +5,7 @@ mod about;
 mod core;
 mod crate_root;
 mod describe;
+mod devtools;
 mod diagnostics;
 mod env_file;
 mod frame;

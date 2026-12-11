@@ -17,14 +17,6 @@ identifies you beyond what any web request carries (your IP address and the prog
 | Downloads of the hidden original OMSI 2 mode | You confirm an install or update of OmsiLaunch or a module. | `api.github.com` and GitHub's download hosts (the project's own releases and modules) |
 | Links | You click one; it opens in your browser. | the project's GitHub pages, or Microsoft's .NET download page |
 
-## Steam
-
-On builds that include the Steam library (Windows x64, Linux x64, macOS), the program connects to
-the Steam client **if it is running**, as the game with Steam app id 252530. This is deliberate: it
-lets Steam count the game as running and show the in-game overlay. Steam itself then shows that you
-are playing, to the people your Steam privacy settings let see it. Depot sends no data of its own
-through it and does nothing when Steam is not running.
-
 The program does not check for updates, does not install anything by itself and has no
 multiplayer or "playing now" feature: those were removed (see [CHANGELOG](../CHANGELOG.md)).
 
