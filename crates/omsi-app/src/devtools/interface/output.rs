@@ -32,3 +32,7 @@ pub(in crate::devtools) fn backup_stamp() -> String {
 
 pub(in crate::devtools) use omsi_cfg::{write_atomic, CfgFile};
 pub(in crate::devtools) use omsi_map::backup::writable;
+
+/// Start a run record's file in the folder `dir`: the backend that names the file, keeps
+/// the newest records and writes the lines.
+pub(in crate::devtools) use omsi_devtools_record::start_in as start_record_in;
