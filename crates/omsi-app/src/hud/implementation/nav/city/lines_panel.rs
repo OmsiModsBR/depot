@@ -584,9 +584,9 @@ impl Navigator {
         ui.text(
             &mut self.atlas,
             &self.fonts,
-            &format!("{}  ·  {}", tr(lt.timetable), tr(lt.towards)).to_uppercase(),
-            11.5 * s,
-            Weight::Bold,
+            &format!("{}  ·  {}", tr(lt.timetable), tr(lt.towards)),
+            12.5 * s,
+            Weight::Medium,
             Vec2::new(x0 + pad, y0 + 20.0 * s),
             Align::Left,
             v5::MUTED,

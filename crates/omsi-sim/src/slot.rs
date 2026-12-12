@@ -4,6 +4,14 @@
 //! is the value it holds, so the game reads `ty.def` and `ty.program` as it always did; a
 //! game that never replaces one reads the very value it loaded, at the cost of one atomic
 //! load a read.
+//!
+//! Why values that only grow, and not `arc_swap::ArcSwap` or an `RwLock`: the callers hold
+//! `&Program` and `&Vehicle` across a whole frame, and a replacement arrives through `&self`
+//! (the type is shared by its vehicles). A swap or a lock hands out guards, not a reference
+//! that outlives the replacement, so every caller would have to hold a guard or take a
+//! shared copy at each read. Here a replaced value stays where it is for as long as the
+//! slot lives, so the references stay good. The price is memory: every replacement keeps
+//! the value before it until the slot is dropped.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -101,6 +109,13 @@ impl<T> std::ops::DerefMut for Slot<T> {
                     .expect("a replaced value is stored before the count")
             }
         }
+    }
+}
+
+impl<T> Slot<Arc<T>> {
+    /// The shared value in use: another holder of it, not a copy of the value.
+    pub fn current(&self) -> Arc<T> {
+        Arc::clone(self)
     }
 }
 

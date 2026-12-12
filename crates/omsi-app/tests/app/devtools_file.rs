@@ -6,8 +6,9 @@ use omsi_vehicle::edit::CameraList;
 use omsi_vehicle::Vehicle;
 use openomsi_game::testing::devtools::{
     camera_view_index, command_text, file_view, revert_file_values, revert_file_values_of_all,
-    save_target, set_file_value, set_file_value_of_all, write_file, DevEvent, DevTools, FileBase,
-    FileBases, FileSet, FileView, Outcome, Pending, PhysicsView, RowGroup, Tab, Target,
+    save_target, set_file_value, set_file_value_of_all, write_file, CommandNote, DevEvent,
+    DevTools, FileBase, FileBases, FileSet, FileView, Outcome, Pending, PhysicsView, RowGroup, Tab,
+    Target,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -156,7 +157,7 @@ fn player_of(path: &Path) -> omsi_sim::VehicleInstance {
 
 /// The tools with the panel open on the Physics page's file values of `def`.
 fn tools_on_file(def: &Vehicle, base: Option<&FileBase>) -> DevTools {
-    let mut t = DevTools::for_run(openomsi_game::testing::devtools::Availability::On).unwrap();
+    let mut t = DevTools::for_run(true).unwrap();
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::Tab(Tab::Physics.index()));
     t.apply(DevEvent::PhysicsView(PhysicsView::File.index()));
@@ -245,8 +246,10 @@ fn a_file_number_is_typed_and_sent_for_the_player_s_vehicle() {
     assert!(t.pending.is_empty());
     assert!(t.edit.is_some());
     assert_eq!(
-        t.command_note.as_deref(),
-        Some("mass: out of range (0.01 to 1000)")
+        t.command_note,
+        Some(CommandNote::FileValue(
+            "mass: out of range (0.01 to 1000)".into()
+        ))
     );
 }
 
@@ -524,7 +527,7 @@ fn a_number_no_vehicle_has_changes_nothing() {
 
 /// The tools with the panel open on the Cameras page, the mirrors of `def`.
 fn tools_on_mirrors(def: &Vehicle, base: Option<&FileBase>) -> DevTools {
-    let mut t = DevTools::for_run(openomsi_game::testing::devtools::Availability::On).unwrap();
+    let mut t = DevTools::for_run(true).unwrap();
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::Tab(Tab::Cameras.index()));
     t.file = Some(file_view(
@@ -584,8 +587,10 @@ fn a_mirror_s_number_is_typed_and_sent() {
     t.key(KeyCode::Enter, true);
     assert!(t.pending.is_empty());
     assert_eq!(
-        t.command_note.as_deref(),
-        Some("camera_reflexion 2 fov: out of range (1.1 to 179.9)")
+        t.command_note,
+        Some(CommandNote::FileValue(
+            "camera_reflexion 2 fov: out of range (1.1 to 179.9)".into()
+        ))
     );
     // (the game draws a mirror of 1° or less with 50°: none is sent that it would not draw)
     t.apply(DevEvent::EditFile(11));
@@ -633,7 +638,7 @@ fn a_mirror_s_change_is_live_saved_and_reverted() {
 
 /// The tools with the panel open on the Cameras page, the view `view` of `def`.
 fn tools_on_cameras(def: &Vehicle, view: CameraList) -> DevTools {
-    let mut t = DevTools::for_run(openomsi_game::testing::devtools::Availability::On).unwrap();
+    let mut t = DevTools::for_run(true).unwrap();
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::Tab(Tab::Cameras.index()));
     t.apply(DevEvent::CameraView(camera_view_index(view)));
