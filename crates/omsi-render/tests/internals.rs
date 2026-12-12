@@ -1386,6 +1386,37 @@ fn the_sky_map_is_drawn_again_where_it_was_while_the_camera_shakes() {
     assert!(drawn && centre != first);
 }
 
+/// Enhanced's sky occlusion map is centred ahead of a camera looking down: from high over a
+/// bus, the bus lay some 20 m off the camera, where the map fades out, and the shade of
+/// the trees on its roof and the road came and went with the camera. A level camera keeps
+/// the map round itself (a mirror reads the street behind from it).
+#[test]
+fn the_sky_map_lies_ahead_of_a_camera_looking_down() {
+    use omsi_render::testing::internals::passes::sky_map::sky_map_focus;
+    let at = DVec3::new(100.0, 200.0, 30.0);
+    let down = Camera {
+        position: at,
+        yaw: 90.0,
+        pitch: -45.0,
+        roll: 0.0,
+        fov_deg: 60.0,
+        near: 0.1,
+        far: 200.0,
+    };
+    let focus = sky_map_focus(at, down.forward());
+    assert!(
+        (focus - DVec3::new(116.0, 200.0, 30.0)).length() < 1e-3,
+        "{focus:?}"
+    );
+    let level = Camera { pitch: 0.0, ..down };
+    assert_eq!(sky_map_focus(at, level.forward()), at);
+    let up = Camera {
+        pitch: 20.0,
+        ..down
+    };
+    assert_eq!(sky_map_focus(at, up.forward()), at);
+}
+
 /// The sky occlusion map's draws open the frame's draw list, whatever shadow passes run with
 /// it: drawn after the near cascade's (every other frame) the map came out empty on
 /// Direct3D 12, and the sky's shade flickered.
