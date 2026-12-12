@@ -277,6 +277,9 @@ impl App {
         if save {
             self.dev_save_file();
         }
+        if let Some((list, i)) = self.devtools.as_mut().and_then(|t| t.go_to.take()) {
+            self.dev_go_to_camera(list, i);
+        }
     }
 
     /// The Mark button: a marker by hand, numbered, in the record being written at this
@@ -555,7 +558,8 @@ impl App {
         let file_set = if physics_page && tools.physics_view == PhysicsView::File {
             Some(FileSet::Physics)
         } else {
-            (tools.panel && tools.tab == Tab::Cameras).then_some(FileSet::Mirrors)
+            (tools.panel && tools.tab == Tab::Cameras)
+                .then_some(FileSet::Cameras(tools.camera_view))
         };
         tools.file = file_set.map(|set| {
             let mut given = tools.file_given.take();

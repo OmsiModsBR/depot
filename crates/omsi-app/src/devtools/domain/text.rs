@@ -135,6 +135,8 @@ pub enum CommandNote {
     /// A file value is none the physics takes: what `omsi_vehicle::edit::FileKey::check`
     /// says (the file's keyword and the range), shown as it is.
     FileValue(String),
+    /// A camera was asked for while the player is on foot.
+    NotOnFoot,
     /// The file's changed values were written into this file (its folder and name).
     FileSaved { file: String },
     /// The file's changed values were not written, and why.
@@ -156,6 +158,7 @@ impl fmt::Display for CommandNote {
             CommandNote::Refused { command, why } => write!(f, "{}: {why}", command_text(command)),
             CommandNote::Said { command, text } => write!(f, "{}: {text}", command_text(command)),
             CommandNote::FileValue(why) => f.write_str(why),
+            CommandNote::NotOnFoot => f.write_str("Not on foot: back in the vehicle first"),
             CommandNote::FileSaved { file } => write!(f, "Saved {file}"),
             CommandNote::FileNotSaved { why } => write!(f, "Not saved: {why}"),
             CommandNote::Done {
