@@ -57,6 +57,7 @@ pub(crate) fn spend() -> bool {
     let ok = b.spend(day);
     if ok {
         *own = b;
+        drop(own);
         save(&b);
         *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
@@ -65,8 +66,9 @@ pub(crate) fn spend() -> bool {
 
 /// The questions asked today.
 pub fn calls_today() -> u32 {
-    let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, n)) = *shown {
+    // (one lock at a time, so this cannot wait for `spend`, which takes them in its own order)
+    let cached = *SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, n)) = cached {
         if at.elapsed() < std::time::Duration::from_secs(3) {
             return n;
         }
@@ -74,6 +76,6 @@ pub fn calls_today() -> u32 {
     let day = today();
     let own = OWN.lock().unwrap_or_else(|e| e.into_inner()).on(day).count;
     let n = load().on(day).count.max(own);
-    *shown = Some((std::time::Instant::now(), n));
+    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), n));
     n
 }
