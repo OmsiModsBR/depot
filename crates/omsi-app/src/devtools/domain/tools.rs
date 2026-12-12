@@ -2,7 +2,7 @@
 //! them in a frame.
 
 use super::edit::{Edit, Outcome, Pending};
-use super::events::{EventLog, EventRow, ScriptEvent};
+use super::events::{EventKind, EventLog, EventRow, ScriptEvent};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::lines::InfoLine;
 use super::performance::PerfMeter;
@@ -28,7 +28,7 @@ pub enum Tab {
     Physics,
     /// Where the chosen object stands and what is around it.
     World,
-    /// The triggers asked of the chosen vehicle.
+    /// The triggers asked of the chosen vehicle, and the macros its scripts run.
     Events,
     /// Where the frames' time goes.
     Perf,
@@ -108,7 +108,8 @@ pub struct DevTools {
     pub world: Option<WorldReading>,
     /// What the frames cost, while the Perf page shows it.
     pub perf: PerfMeter,
-    /// The triggers asked of the chosen vehicle, while the Events page shows them.
+    /// The triggers asked of the chosen vehicle and the macros its scripts ran, while the
+    /// Events page shows them.
     pub events: EventLog,
     /// The page's lines of `events`, newest first: made again when events come, not for
     /// every picture.
@@ -296,22 +297,48 @@ impl DevTools {
         (wanted && !matches!(self.target, Target::Scenery(_))).then_some(self.target)
     }
 
-    /// The game took `asked` from the traced vehicle at the start of frame `frame`, the
-    /// simulation's time being `time_s`: they are the page's newest events, and `asked`
-    /// is left empty with its room.
+    /// The game took `asked` (each trigger with whether its block ran and the macros it
+    /// ran) from the traced vehicle at the start of frame `frame`, the simulation's time
+    /// being `time_s`: they are the page's newest events, and `asked` is left empty with
+    /// its room.
     pub fn triggers_taken(&mut self, frame: u64, time_s: f64, asked: &mut Vec<TriggerAsked>) {
         if asked.is_empty() {
             return;
         }
-        for TriggerAsked { name, ran } in asked.drain(..) {
+        for TriggerAsked {
+            name,
+            ran,
+            macros,
+            macros_more,
+        } in asked.drain(..)
+        {
             self.events.push(ScriptEvent {
                 frame,
                 time_s,
                 name,
-                ran,
+                kind: EventKind::Trigger {
+                    ran,
+                    macros,
+                    more: macros_more,
+                },
             });
         }
-        self.event_rows = Arc::new(self.events.newest_first().map(EventRow::of).collect());
+        self.rows_again();
+    }
+
+    /// The macros the traced vehicle's `{frame}` blocks ran, taken at the start of frame
+    /// `frame` (see [`EventLog::frame_macros_taken`]).
+    pub fn frame_macros_taken(&mut self, frame: u64, time_s: f64, names: Vec<Arc<str>>, frames: u32) {
+        let seen = self.events.seen;
+        self.events.frame_macros_taken(frame, time_s, names, frames);
+        if self.events.seen != seen {
+            self.rows_again();
+        }
+    }
+
+    /// Make the page's lines again from its events.
+    fn rows_again(&mut self) {
+        self.event_rows = Arc::new(self.events.newest_first().flat_map(EventRow::of).collect());
     }
 
     /// Forget the page's events: they were another object's.

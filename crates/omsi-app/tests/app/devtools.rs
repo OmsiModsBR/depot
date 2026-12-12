@@ -3,11 +3,13 @@
 
 use clap::{CommandFactory, Parser};
 use glam::Vec2;
+use std::sync::Arc;
 use openomsi_game::testing::core::applog::profile_window;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
-    ahead_m, world_lines, DutyReading, EventRow, LaneReading, LightReading, LightShowing,
+    ahead_m, world_lines, DutyReading, EventKind, EventLine, EventRow, LaneReading,
+    LightReading, LightShowing,
     WorldReading, EVENTS_KEPT,
 };
 use openomsi_game::testing::devtools::{
@@ -158,8 +160,32 @@ fn asked(list: &[(&str, bool)]) -> Vec<omsi_sim::TriggerAsked> {
         .map(|(name, ran)| omsi_sim::TriggerAsked {
             name: name.to_string(),
             ran: *ran,
+            ..Default::default()
         })
         .collect()
+}
+
+/// `list` with the trigger at `at` having run `macros` (name, depth), and `more` not kept.
+fn with_macros(
+    mut list: Vec<omsi_sim::TriggerAsked>,
+    at: usize,
+    macros: &[(&str, u8)],
+    more: u32,
+) -> Vec<omsi_sim::TriggerAsked> {
+    list[at].macros = macros
+        .iter()
+        .map(|(name, depth)| omsi_sim::MacroCalled {
+            name: Arc::from(*name),
+            depth: *depth,
+        })
+        .collect();
+    list[at].macros_more = more;
+    list
+}
+
+/// No trigger, for a record (the type its macros would have).
+fn no_triggers() -> Vec<(&'static str, Vec<&'static str>)> {
+    Vec::new()
 }
 
 fn tools() -> DevTools {
@@ -203,6 +229,10 @@ fn reading<'a>(
 
 fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
+}
+
+fn shared(list: &[&str]) -> Vec<Arc<str>> {
+    list.iter().map(|s| Arc::from(*s)).collect()
 }
 
 #[test]
@@ -951,17 +981,20 @@ fn the_events_page_keeps_the_latest_triggers_newest_first() {
             EventRow {
                 when: "1.54 s · f12".into(),
                 name: "door_close".into(),
-                ran: true
+                ran: true,
+                line: EventLine::Trigger,
             },
             EventRow {
                 when: "1.50 s · f10".into(),
                 name: "horn".into(),
-                ran: false
+                ran: false,
+                line: EventLine::Trigger,
             },
             EventRow {
                 when: "1.50 s · f10".into(),
                 name: "door_open".into(),
-                ran: true
+                ran: true,
+                line: EventLine::Trigger,
             },
         ]
     );
@@ -975,6 +1008,153 @@ fn the_events_page_keeps_the_latest_triggers_newest_first() {
     // the panel closed: no trace is wanted
     t.apply(DevEvent::TogglePanel);
     assert_eq!(t.wants_trace(), None);
+}
+
+/// A traced vehicle notes the macros each trigger's block ran, with how deep, and the
+/// macros its `{frame}` blocks ran; a trial of triggers keeps none of them.
+#[test]
+fn a_traced_vehicle_notes_the_macros_its_scripts_ran() {
+    let osc = "{frame}\n(L.L.speed) 0 > {if} (M.L.moving) {endif} (M.L.always)\n{end}\n\
+               {macro:always}\n(L.L.other) 1 + (S.L.other)\n{end}\n\
+               {macro:moving}\n(M.L.always)\n{end}\n\
+               {trigger:knock}\n(L.L.speed) 1 + (S.L.speed) (M.L.moving)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    // (no trace: nothing is noted)
+    v.update_scripts_only(0.0);
+    assert_eq!(v.take_frame_macros(), None);
+    v.trace_triggers(true);
+    v.update_scripts_only(0.0);
+    v.trigger("knock");
+    let trace = taken(&mut v);
+    assert_eq!(trace.len(), 1);
+    let macros: Vec<(&str, u8)> = trace[0]
+        .macros
+        .iter()
+        .map(|m| (&*m.name, m.depth))
+        .collect();
+    assert_eq!(macros, [("moving", 1), ("always", 2)]);
+    assert_eq!(trace[0].macros_more, 0);
+    // (the trigger's macros went with it: the frame's are its own)
+    let frame = v.take_frame_macros().unwrap();
+    assert_eq!(frame.names, shared(&["always"]));
+    assert_eq!(frame.frames, 1);
+    // (with speed above 0 now, the frame runs `moving` too, each macro named once)
+    v.update_scripts_only(0.0);
+    v.update_scripts_only(0.0);
+    let frame = v.take_frame_macros().unwrap();
+    assert_eq!(frame.names, shared(&["moving", "always"]));
+    assert_eq!(frame.frames, 2);
+    // (nothing ran: an empty list of no frame)
+    let frame = v.take_frame_macros().unwrap();
+    assert!(frame.names.is_empty());
+    assert_eq!(frame.frames, 0);
+    // a trial keeps none of the macros it ran
+    v.trial_triggers(&["knock"]);
+    assert!(taken(&mut v).is_empty());
+    assert!(v.take_frame_macros().unwrap().names.is_empty());
+    // switched off, no trace and nothing kept
+    v.trigger("knock");
+    v.trace_triggers(false);
+    assert!(v.vm.traced().is_none());
+    assert_eq!(v.take_frame_macros(), None);
+}
+
+/// When the machine's trace is full, a trigger's macros that could not be kept are counted
+/// as the trigger's, not as the frame's.
+#[test]
+fn a_full_trace_counts_a_trigger_s_lost_macros_as_its_own() {
+    let osc = "{frame}\n(M.L.tick)\n{end}\n{macro:tick}\n1 (S.L.other)\n{end}\n\
+               {trigger:knock}\n(M.L.tick) (M.L.tick) (M.L.tick)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    v.trace_triggers(true);
+    // (nobody takes the frame's macros: the trace fills up)
+    for _ in 0..omsi_script::MACRO_TRACE_MOST + 2 {
+        v.update_scripts_only(0.0);
+    }
+    v.trigger("knock");
+    let trace = taken(&mut v);
+    assert!(trace[0].macros.is_empty());
+    assert_eq!(trace[0].macros_more, 3);
+    let frame = v.take_frame_macros().unwrap();
+    assert_eq!(frame.lost, 2);
+    assert_eq!(frame.names, shared(&["tick"]));
+}
+
+/// A vehicle whose macros are traced computes as one whose are not, frame after frame.
+#[test]
+fn a_vehicle_with_traced_macros_runs_as_one_that_is_not() {
+    let osc = "{frame}\n(M.L.step) 10 random (S.L.other)\n{end}\n\
+               {macro:step}\n(L.L.speed) 0.5 + (S.L.speed)\n{end}\n\
+               {trigger:knock}\n(M.L.step) (M.L.step)\n{end}\n";
+    let mut plain = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    let mut traced = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    plain.vm.seed(11);
+    traced.vm.seed(11);
+    traced.trace_triggers(true);
+    for i in 0..60 {
+        for v in [&mut plain, &mut traced] {
+            v.update_scripts_only(0.016);
+            if i % 5 == 0 {
+                v.trigger("knock");
+            }
+        }
+        if i % 9 == 0 {
+            taken(&mut traced);
+            traced.take_frame_macros();
+        }
+    }
+    assert_eq!(plain.state.vars, traced.state.vars);
+    assert!(plain.var("speed").unwrap() > 40.0);
+}
+
+/// The Events page says which macros the `{frame}` blocks start and stop running, and
+/// shows a trigger's macros under it, further in the deeper they were called.
+#[test]
+fn the_events_page_shows_the_macros() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Events.index()));
+    // (the first take: every macro that runs is new)
+    t.frame_macros_taken(5, 0.1, shared(&["engine", "doors"]), 1);
+    // (no frame ran: nothing is said, the game stands still)
+    t.frame_macros_taken(6, 0.1, Vec::new(), 0);
+    t.frame_macros_taken(7, 0.2, shared(&["engine", "starter"]), 2);
+    t.triggers_taken(
+        8,
+        0.3,
+        &mut with_macros(
+            asked(&[("kw_m_enginestart", true)]),
+            0,
+            &[("starter_on", 1), ("sound", 2)],
+            3,
+        ),
+    );
+    let rows = t.frame(0.0).panel.unwrap().events;
+    let got: Vec<(&str, EventLine, &str)> = rows
+        .iter()
+        .map(|r| (r.name.as_str(), r.line, r.when.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("kw_m_enginestart", EventLine::Trigger, "0.30 s · f8"),
+            ("starter_on", EventLine::Macro { depth: 1 }, ""),
+            ("sound", EventLine::Macro { depth: 2 }, ""),
+            ("+3", EventLine::More, ""),
+            ("starter", EventLine::FrameStarted, "0.20 s · f7"),
+            ("doors", EventLine::FrameStopped, "0.20 s · f7"),
+            ("doors", EventLine::FrameStarted, "0.10 s · f5"),
+            ("engine", EventLine::FrameStarted, "0.10 s · f5"),
+        ]
+    );
+    // (emptied for another vehicle: the next take lists every macro again)
+    t.forget_events();
+    t.frame_macros_taken(9, 0.4, shared(&["engine"]), 1);
+    assert_eq!(t.events.len(), 1);
+    assert_eq!(
+        t.events.newest_first().next().unwrap().kind,
+        EventKind::FrameMacro { started: true }
+    );
 }
 
 /// A reading of the world around the player's bus on a duty, on a lane with a light.
@@ -1310,7 +1490,8 @@ fn the_pin_and_the_line_take_their_own_clicks() {
 }
 
 /// While a record is written the chosen vehicle's triggers are wanted too, and those that
-/// ran are in the record as event lines, after the object's line.
+/// ran are in the record as event lines, each followed by the macros it ran, after the
+/// object's line.
 #[test]
 fn a_record_holds_the_triggers_that_ran() {
     let dir = std::env::temp_dir().join(format!("depot_dev_record_ev_{}", std::process::id()));
@@ -1326,13 +1507,17 @@ fn a_record_holds_the_triggers_that_ran() {
     let mut rec = t.recording.take().unwrap();
     assert_eq!(t.wants_trace(), None);
     // (no trigger ran: nothing is written, not even the object's line)
-    rec.triggers(Target::Player, player_s, 99, 1.9, []).unwrap();
+    rec.triggers(Target::Player, player_s, 99, 1.9, no_triggers())
+        .unwrap();
     rec.triggers(
         Target::Player,
         player_s,
         100,
         2.0,
-        ["bus_doorfront0", "kw_m_enginestart"],
+        [
+            ("bus_doorfront0", vec!["door_front"]),
+            ("kw_m_enginestart", Vec::new()),
+        ],
     )
     .unwrap();
     let names = strings(&["a", "b"]);
@@ -1345,7 +1530,7 @@ fn a_record_holds_the_triggers_that_ran() {
         String::new()
     });
     rec.write(Target::Player, player_s, &s, 100, 2.0).unwrap();
-    rec.triggers(Target::Player, player_s, 101, 2.1, ["horn"])
+    rec.triggers(Target::Player, player_s, 101, 2.1, [("horn", Vec::new())])
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
@@ -1355,7 +1540,7 @@ fn a_record_holds_the_triggers_that_ran() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
-    assert_eq!(lines.len(), 6, "{text}");
+    assert_eq!(lines.len(), 7, "{text}");
     assert_eq!(lines[0]["t"], "run");
     assert_eq!(
         lines[1],
@@ -1365,16 +1550,21 @@ fn a_record_holds_the_triggers_that_ran() {
         lines[2],
         json(r#"{"t":"ev","frame":100,"kind":"trigger","name":"bus_doorfront0"}"#)
     );
+    // (the macro the trigger's block ran comes right after it)
     assert_eq!(
         lines[3],
-        json(r#"{"t":"ev","frame":100,"kind":"trigger","name":"kw_m_enginestart"}"#)
+        json(r#"{"t":"ev","frame":100,"kind":"macro","name":"door_front"}"#)
     );
     assert_eq!(
         lines[4],
-        json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":1.0,"b":2.0}}"#)
+        json(r#"{"t":"ev","frame":100,"kind":"trigger","name":"kw_m_enginestart"}"#)
     );
     assert_eq!(
         lines[5],
+        json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":1.0,"b":2.0}}"#)
+    );
+    assert_eq!(
+        lines[6],
         json(r#"{"t":"ev","frame":101,"kind":"trigger","name":"horn"}"#)
     );
     std::fs::remove_dir_all(&dir).unwrap();
@@ -2447,10 +2637,27 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.world = Some(world_reading());
     shoot("dev-12-world", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Events.index()));
+    t.frame_macros_taken(
+        5100,
+        85.0,
+        shared(&["engine_frame", "doors_frame", "matrix_refresh"]),
+        1,
+    );
     t.triggers_taken(
         5120,
         85.33,
-        &mut asked(&[("bus_doorfront0", true), ("kw_m_enginestart", true)]),
+        &mut with_macros(
+            asked(&[("bus_doorfront0", true), ("kw_m_enginestart", true)]),
+            0,
+            &[("door_front_toggle", 1), ("door_sound", 2)],
+            0,
+        ),
+    );
+    t.frame_macros_taken(
+        5121,
+        85.35,
+        shared(&["engine_frame", "doors_frame", "engine_starter"]),
+        1,
     );
     t.triggers_taken(5200, 86.66, &mut asked(&[("cp_wiper_toggle", false)]));
     shoot("dev-11-events", Some(t.frame(5.2)));

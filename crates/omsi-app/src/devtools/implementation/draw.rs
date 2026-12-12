@@ -2,6 +2,7 @@
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
 use super::super::domain::edit::{command_text, Outcome};
+use super::super::domain::events::EventLine;
 use super::super::domain::inspect::{value_text, variable_rows};
 use super::super::domain::lines::InfoLine;
 use super::super::domain::text::{
@@ -542,9 +543,9 @@ impl PanelFrame {
     /// The Events page: the triggers asked of the chosen vehicle, newest first.
     fn draw_events(&self, ui: &mut Ui, body: Rect) {
         let note = if !self.events_of_vehicle {
-            Some("Only a vehicle's triggers are shown".to_string())
+            Some("Only a vehicle's triggers and macros are shown".to_string())
         } else if self.events.is_empty() {
-            Some("No trigger since this page was opened".to_string())
+            Some("No trigger or macro since this page was opened".to_string())
         } else {
             None
         };
@@ -566,22 +567,61 @@ impl PanelFrame {
                     continue;
                 }
                 let (when, name) = line.pad(4.0, 0.0).cut_right(120.0);
-                // (a trigger the vehicle has no block for is written dim)
-                ui.text_in_as_is(
-                    &e.name,
-                    name,
-                    12.5,
-                    Weight::Medium,
-                    if e.ran { TEXT } else { TEXT_FAINT },
-                );
-                ui.text_as_is(
-                    &e.when,
-                    Vec2::new(when.right(), when.center().y + 4.5),
-                    11.5,
-                    Weight::Regular,
-                    TEXT_DIM,
-                    Align::Right,
-                );
+                match e.line {
+                    EventLine::Trigger => {
+                        // (a trigger the vehicle has no block for is written dim)
+                        ui.text_in_as_is(
+                            &e.name,
+                            name,
+                            12.5,
+                            Weight::Medium,
+                            if e.ran { TEXT } else { TEXT_FAINT },
+                        );
+                    }
+                    EventLine::Macro { depth } => {
+                        // (under the trigger that ran it, further in the deeper it was called)
+                        let indent = 14.0 * f32::from(depth.clamp(1, 4));
+                        let name = Rect::new(name.x + indent, name.y, name.w - indent, name.h);
+                        ui.text_in_as_is(&e.name, name, 11.5, Weight::Regular, TEXT_DIM);
+                    }
+                    EventLine::More => {
+                        let name = Rect::new(name.x + 14.0, name.y, name.w - 14.0, name.h);
+                        ui.text_in_as_is(&e.name, name, 11.5, Weight::Regular, TEXT_FAINT);
+                    }
+                    EventLine::FrameStarted | EventLine::FrameStopped => {
+                        let started = e.line == EventLine::FrameStarted;
+                        let (tag, name) = name.cut_right(118.0);
+                        ui.text_in_as_is(
+                            &e.name,
+                            name,
+                            12.5,
+                            Weight::Regular,
+                            if started { TEXT } else { TEXT_FAINT },
+                        );
+                        ui.text_in(
+                            if started {
+                                "started in {frame}"
+                            } else {
+                                "stopped in {frame}"
+                            },
+                            tag,
+                            11.0,
+                            Weight::Regular,
+                            if started { accent() } else { TEXT_FAINT },
+                            Align::Left,
+                        );
+                    }
+                }
+                if !e.when.is_empty() {
+                    ui.text_as_is(
+                        &e.when,
+                        Vec2::new(when.right(), when.center().y + 4.5),
+                        11.5,
+                        Weight::Regular,
+                        TEXT_DIM,
+                        Align::Right,
+                    );
+                }
             }
             self.events.len() as f32 * LINE
         });

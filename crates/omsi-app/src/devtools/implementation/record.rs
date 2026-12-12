@@ -48,24 +48,29 @@ impl Recording {
         self.target != Some(target)
     }
 
-    /// Write the triggers of the object `target` that ran, as the game
-    /// took them at the start of the frame `frame`, `sim_s` seconds into the simulation: an
-    /// event line each, after the object's line when it is another one than before
-    /// (only then is `label`, the name that line shows, called).
-    pub fn triggers<'a>(
+    /// Write the triggers of the object `target` that ran, as the game took them at the
+    /// start of the frame `frame`, `sim_s` seconds into the simulation, each with the macros
+    /// its block ran: an event each, in order (a trigger, then its macros), after the
+    /// object's line when it is another one than before (only then is `label`, the name that
+    /// line shows, called).
+    pub fn triggers<'a, M: IntoIterator<Item = &'a str>>(
         &mut self,
         target: Target,
         label: impl FnOnce() -> String,
         frame: u64,
         sim_s: f64,
-        ran: impl IntoIterator<Item = &'a str>,
+        ran: impl IntoIterator<Item = (&'a str, M)>,
     ) -> std::io::Result<()> {
+        let event = |kind, name: &str| Event {
+            frame,
+            kind,
+            name: name.to_string(),
+        };
         let events: Vec<Event> = ran
             .into_iter()
-            .map(|name| Event {
-                frame,
-                kind: EventKind::Trigger,
-                name: name.to_string(),
+            .flat_map(|(name, macros)| {
+                std::iter::once(event(EventKind::Trigger, name))
+                    .chain(macros.into_iter().map(|m| event(EventKind::Macro, m)))
             })
             .collect();
         if events.is_empty() {
