@@ -1,6 +1,6 @@
 //! The lines of a run record: one JSON object each, its kind in `t`.
 
-use omsi_devtools_proto::{Command, Event, EventKind, Hello, PhysicsSnapshot, Snapshot, VarValue};
+use omsi_devtools_proto::{Command, Event, EventKind, Hello, Snapshot, VarValue};
 use serde_json::{json, Map, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -38,7 +38,8 @@ pub(crate) fn snapshot_line(snapshot: &Snapshot) -> Option<String> {
         line.insert("vars".into(), Value::Object(vars));
     }
     if let Some(physics) = &snapshot.physics {
-        line.insert("phys".into(), physics_json(physics));
+        // (the struct's own serde form is the record's: names and rounding are on it)
+        line.insert("phys".into(), json!(physics));
     }
     Some(finish("snap", Value::Object(line)))
 }
@@ -90,25 +91,6 @@ fn value_json(value: &VarValue) -> Value {
         VarValue::Float(number) => json!(number),
         VarValue::Text(text) => json!(text),
     }
-}
-
-fn physics_json(physics: &PhysicsSnapshot) -> Value {
-    let wheels: Vec<Value> = physics
-        .wheels
-        .iter()
-        .map(|w| {
-            json!({
-                "load_n": w.load_n,
-                "slip": w.slip,
-                "suspension_travel_m": w.suspension_travel_m,
-            })
-        })
-        .collect();
-    json!({
-        "position": physics.position,
-        "velocity": physics.velocity,
-        "wheels": wheels,
-    })
 }
 
 /// The fields `fields` (an object) as one line of the kind `kind`: `t` comes first, so that

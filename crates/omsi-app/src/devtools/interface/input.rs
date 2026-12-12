@@ -18,7 +18,9 @@ pub use super::super::domain::performance::{
 pub use super::super::domain::physics::{
     physics_lines, BodyModel, PhysicsReading, TyreReading, WheelReading,
 };
-pub use super::super::domain::record::{snapshot, Recording};
+pub use super::super::domain::record::{
+    physics_snapshot, snapshot, RecordAt, Recording, PHYSICS_EVERY_MS,
+};
 pub use super::super::domain::text::{
     Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };

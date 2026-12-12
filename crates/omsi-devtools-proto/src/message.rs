@@ -1,8 +1,9 @@
+use crate::round::round;
 use serde::{Deserialize, Serialize};
 
 /// Bumped on every change of a message. Launcher and game of different versions refuse each
 /// other in the handshake instead of misreading bytes.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// First message of each side after the connection opens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,20 +36,79 @@ pub struct Event {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// What a wheel's tyre does on the ground (in a run record: `grip`, `slip` or `locked`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TyreState {
+    #[serde(rename = "grip")]
+    Gripping,
+    /// It spins or skids.
+    #[serde(rename = "slip")]
+    Slipping,
+    /// A brake stopped the wheel.
+    #[serde(rename = "locked")]
+    Locked,
+}
+
+/// A wheel after the frame. What the tyre does on the ground (`load_n`, `on_ground`,
+/// `tyre`) only a vehicle on its rigid body knows: none for the kinematic model.
+///
+/// The serde names and the rounding are those of a run record's `phys` line
+/// (`omsi-devtools-record`); the wire's bytes hold neither names nor rounding.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct WheelSnapshot {
-    pub load_n: f32,
-    pub slip: f32,
+    #[serde(serialize_with = "round::<1, _, _>")]
+    pub rpm: f32,
+    /// The spring's travel, m (positive: the wheel pushed up into the body).
+    #[serde(rename = "suspension_m", serialize_with = "round::<4, _, _>")]
     pub suspension_travel_m: f32,
+    /// The force the ground carries of the wheel, N.
+    #[serde(serialize_with = "round::<0, _, _>")]
+    pub load_n: Option<f32>,
+    pub on_ground: Option<bool>,
+    pub tyre: Option<TyreState>,
 }
 
 /// Simulated state after the last physics substep of the frame (not the interpolated pose
-/// that is drawn).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// that is drawn): what the inspector's Physics page shows of a vehicle.
+///
+/// Serialized as it is, this is the `phys` object of a run record: the field names and the
+/// rounding below are the record's. (No field is left out when it is none: the wire's
+/// format is not self-describing, so a record writes `null` for it.)
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PhysicsSnapshot {
-    pub position: [f32; 3],
-    pub velocity: [f32; 3],
-    pub wheels: Vec<WheelSnapshot>,
+    /// The model origin in the world, m.
+    #[serde(serialize_with = "round::<3, _, _>")]
+    pub position: [f64; 3],
+    /// Degrees, clockwise from north.
+    #[serde(serialize_with = "round::<2, _, _>")]
+    pub heading_deg: f64,
+    #[serde(serialize_with = "round::<2, _, _>")]
+    pub pitch_deg: f32,
+    #[serde(serialize_with = "round::<2, _, _>")]
+    pub bank_deg: f32,
+    /// Forward speed, m/s.
+    #[serde(serialize_with = "round::<3, _, _>")]
+    pub speed_ms: f32,
+    /// The body's acceleration without gravity (x right, y forward, z up), m/s².
+    #[serde(serialize_with = "round::<3, _, _>")]
+    pub accel: [f32; 3],
+    /// The front wheels' steering angle, degrees, positive to the right.
+    #[serde(serialize_with = "round::<2, _, _>")]
+    pub steer_deg: f32,
+    /// The driver's inputs: throttle, brake, clutch (0..1) and steering (-1..1).
+    #[serde(serialize_with = "round::<3, _, _>")]
+    pub controls: [f32; 4],
+    /// The grade of the road under the body, percent (a rigid body on two axles or more).
+    #[serde(rename = "grade_pct", serialize_with = "round::<2, _, _>")]
+    pub road_grade_pct: Option<f32>,
+    /// The tyres slide across the road, or one spins or is locked (a rigid body).
+    pub skidding: Option<bool>,
+    /// Per axle from the front: its left wheel, then its right one.
+    pub wheels: Vec<[WheelSnapshot; 2]>,
+    /// Per coupled part, front to back: the angle of its joint with the part before it,
+    /// degrees.
+    #[serde(serialize_with = "round::<2, _, _>")]
+    pub joints_deg: Vec<f32>,
 }
 
 /// One frame of the watched vehicle. Variables are only the ones the tool subscribed to and

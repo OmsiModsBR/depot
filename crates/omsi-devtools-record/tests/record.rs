@@ -1,7 +1,7 @@
 //! The run record: the lines a session's messages become, the cap and its last line.
 
 use omsi_devtools_proto::{
-    Command, Event, EventKind, Hello, PhysicsSnapshot, Snapshot, ToLauncher, VarValue,
+    Command, Event, EventKind, Hello, PhysicsSnapshot, Snapshot, ToLauncher, TyreState, VarValue,
     WheelSnapshot, PROTOCOL_VERSION,
 };
 use omsi_devtools_record::{RunRecord, RECORD_CAP_BYTES, TRUNCATED_LINE};
@@ -34,13 +34,26 @@ fn snapshot(frame: u64) -> Snapshot {
             name: "M_door_open".into(),
         }],
         physics: Some(PhysicsSnapshot {
-            position: [1.0, 2.0, 3.0],
-            velocity: [0.0, 0.0, 10.0],
-            wheels: vec![WheelSnapshot {
-                load_n: 25000.0,
-                slip: 0.25,
-                suspension_travel_m: 0.5,
-            }],
+            position: [1.234_56, 2.0, 3.0],
+            heading_deg: 90.004,
+            speed_ms: 10.0,
+            accel: [0.0, -1.5, 0.0],
+            controls: [0.0, 0.5, 0.0, 0.0],
+            wheels: vec![[
+                WheelSnapshot {
+                    rpm: 120.04,
+                    suspension_travel_m: 0.05,
+                    load_n: Some(25000.4),
+                    on_ground: Some(true),
+                    tyre: Some(TyreState::Gripping),
+                },
+                WheelSnapshot {
+                    rpm: 0.0,
+                    suspension_travel_m: 0.123_456,
+                    ..Default::default()
+                },
+            ]],
+            ..Default::default()
         }),
     }
 }
@@ -90,9 +103,23 @@ fn a_snapshot_is_its_line_and_a_line_for_each_event() {
             "sim_s": 85.5,
             "vars": { "throttle_in": 0.5, "ibis_line": "92" },
             "phys": {
-                "position": [1.0, 2.0, 3.0],
-                "velocity": [0.0, 0.0, 10.0],
-                "wheels": [{ "load_n": 25000.0, "slip": 0.25, "suspension_travel_m": 0.5 }],
+                "position": [1.235, 2.0, 3.0],
+                "heading_deg": 90.0,
+                "pitch_deg": 0.0,
+                "bank_deg": 0.0,
+                "speed_ms": 10.0,
+                "accel": [0.0, -1.5, 0.0],
+                "steer_deg": 0.0,
+                "controls": [0.0, 0.5, 0.0, 0.0],
+                "grade_pct": null,
+                "skidding": null,
+                "wheels": [[
+                    { "rpm": 120.0, "suspension_m": 0.05, "load_n": 25000.0,
+                      "on_ground": true, "tyre": "grip" },
+                    { "rpm": 0.0, "suspension_m": 0.1235, "load_n": null,
+                      "on_ground": null, "tyre": null },
+                ]],
+                "joints_deg": [],
             },
         })
     );

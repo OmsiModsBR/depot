@@ -4,7 +4,7 @@
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
-use super::super::domain::record::Recording;
+use super::super::domain::record::{RecordAt, Recording};
 use super::super::domain::text::RecordNote;
 use super::super::domain::tools::{title_of, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
@@ -257,10 +257,16 @@ impl App {
             let (chosen, target) = (tools.chosen.as_ref(), tools.target);
             let title = || title_of(chosen, target).to_string();
             let ran = asked.iter().filter(|t| t.ran).map(|t| t.name.as_str());
-            let written = tools.recording.as_mut().is_none_or(|r| {
-                r.triggers(traced, title, frame, self.clock.run_time, ran)
-                    .is_ok()
-            });
+            let at = RecordAt {
+                target: traced,
+                label: &title,
+                frame,
+                sim_s: self.clock.run_time,
+            };
+            let written = tools
+                .recording
+                .as_mut()
+                .is_none_or(|r| r.triggers(at, ran).is_ok());
             if !written {
                 record_stopped(tools, false);
             }
@@ -464,13 +470,25 @@ impl App {
             // (the record asks for the title only when its lines turn to another object)
             let (chosen, target) = (tools.chosen.as_ref(), tools.target);
             if let Some(recording) = tools.recording.as_mut() {
-                let written = recording.write(
+                let sim_s = self.clock.run_time;
+                // (the vehicle's physics, ten times a second: the Physics page's reading
+                // when it has one of this frame)
+                let physics = recording
+                    .physics_due(target, sim_s)
+                    .then(|| {
+                        tools
+                            .physics
+                            .clone()
+                            .or_else(|| self.dev_read_physics(target))
+                    })
+                    .flatten();
+                let at = RecordAt {
                     target,
-                    || title_of(chosen, target).to_string(),
-                    &tools.sample,
-                    u64::from(self.total_frames),
-                    self.clock.run_time,
-                );
+                    label: &|| title_of(chosen, target).to_string(),
+                    frame: u64::from(self.total_frames),
+                    sim_s,
+                };
+                let written = recording.write(at, &tools.sample, physics.as_ref());
                 let full = recording.full();
                 if written.is_err() || full {
                     record_stopped(&mut tools, full);

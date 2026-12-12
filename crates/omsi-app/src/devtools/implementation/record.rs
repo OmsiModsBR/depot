@@ -1,7 +1,8 @@
 //! Starting, writing and ending the run record of a game in developer mode.
 
 use super::super::domain::inspect::{Sample, Target};
-use super::super::domain::record::{snapshot, Recording};
+use super::super::domain::physics::PhysicsReading;
+use super::super::domain::record::{physics_snapshot, sim_ms, snapshot, RecordAt, Recording};
 use super::super::interface::output::start_record_in;
 use omsi_devtools_proto::{
     Command, Event, EventKind, Hello, Snapshot, ToLauncher, PROTOCOL_VERSION,
@@ -22,25 +23,28 @@ impl Recording {
             path,
             target: None,
             whole: false,
+            physics_at: None,
         })
     }
 
-    /// Write the reading `sample` of the object `target`, taken in the frame `frame`,
-    /// `sim_s` seconds into the simulation: the object's line when it is another one than
-    /// before, with every value of it; otherwise what changed. `label` gives the name the
-    /// object's line shows, and is only called when that line is written.
+    /// Write the reading `sample` of the object at `at`, with the vehicle's `physics` when
+    /// it was read for this snapshot ([`Recording::physics_due`]): the object's line when it
+    /// is another one than before (only then is
+    /// `at.label` called), with every value of it; otherwise what changed.
     pub fn write(
         &mut self,
-        target: Target,
-        label: impl FnOnce() -> String,
+        at: RecordAt,
         sample: &Sample,
-        frame: u64,
-        sim_s: f64,
+        physics: Option<&PhysicsReading>,
     ) -> std::io::Result<()> {
-        self.name(target, label, frame)?;
+        self.name(at.target, at.label, at.frame)?;
         let first = !std::mem::replace(&mut self.whole, true);
-        self.record
-            .message(&ToLauncher::Snapshot(snapshot(sample, frame, sim_s, first)))
+        let mut snap = snapshot(sample, at.frame, at.sim_s, first);
+        if let Some(physics) = physics {
+            snap.physics = Some(physics_snapshot(physics));
+            self.physics_at = Some(sim_ms(at.sim_s));
+        }
+        self.record.message(&ToLauncher::Snapshot(snap))
     }
 
     /// Whether the next reading written of `target` begins with the object's line.
@@ -48,18 +52,15 @@ impl Recording {
         self.target != Some(target)
     }
 
-    /// Write the triggers of the object `target` that ran, as the game
-    /// took them at the start of the frame `frame`, `sim_s` seconds into the simulation: an
-    /// event line each, after the object's line when it is another one than before
-    /// (only then is `label`, the name that line shows, called).
+    /// Write the triggers of the object at `at` that ran, as the game took them at the
+    /// start of its frame: an event line each, after the object's line when it is another
+    /// one than before (only then is `at.label` called).
     pub fn triggers<'a>(
         &mut self,
-        target: Target,
-        label: impl FnOnce() -> String,
-        frame: u64,
-        sim_s: f64,
+        at: RecordAt,
         ran: impl IntoIterator<Item = &'a str>,
     ) -> std::io::Result<()> {
+        let frame = at.frame;
         let events: Vec<Event> = ran
             .into_iter()
             .map(|name| Event {
@@ -71,10 +72,11 @@ impl Recording {
         if events.is_empty() {
             return Ok(());
         }
-        self.name(target, label, frame)?;
+        let frame = at.frame;
+        self.name(at.target, at.label, frame)?;
         self.record.message(&ToLauncher::Snapshot(Snapshot {
             frame,
-            sim_time_s: sim_s,
+            sim_time_s: at.sim_s,
             vars: Vec::new(),
             events,
             physics: None,
@@ -92,6 +94,7 @@ impl Recording {
             self.record.object(frame, &label())?;
             self.target = Some(target);
             self.whole = false;
+            self.physics_at = None;
         }
         Ok(())
     }
@@ -131,6 +134,7 @@ impl Recording {
     /// are written whole.
     pub fn another_object(&mut self) {
         self.target = None;
+        self.physics_at = None;
     }
 
     /// A reading was taken and not written (the game stands still): what changed in it
