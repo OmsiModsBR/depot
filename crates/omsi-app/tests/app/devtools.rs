@@ -3,6 +3,7 @@
 
 use clap::{CommandFactory, Parser};
 use glam::Vec2;
+use omsi_render::PassTotal;
 use openomsi_game::testing::core::applog::profile_window;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
@@ -22,9 +23,12 @@ use openomsi_game::testing::devtools::{
     WheelReading, BADGE_W_MIN, FILTER_MAX, PHYSICS_EVERY_MS, RECENT_S,
 };
 use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
-use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
+use openomsi_game::testing::devtools::{
+    gpu_times, mb, perf_lines, GpuTimes, MemoryReading, PerfMeter, PerfReading, PERF_STAGES_MOST,
+};
 use openomsi_game::testing::devtools::{read_sounds_again, vehicle_sound_files, SoundsReloaded};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
+use openomsi_game::testing::devtools::{History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S};
 use openomsi_game::testing::devtools::{
     Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch, HARD_BRAKE_DEFAULT,
     HARD_BRAKE_MAX, HARD_BRAKE_MIN,
@@ -1129,6 +1133,23 @@ fn perf_reading() -> PerfReading {
             ("player".into(), 1.1),
             ("humans".into(), 0.6),
         ],
+        gpu: Some(GpuTimes::Passes {
+            frames: 14,
+            passes: vec![
+                ("(all passes)".into(), 7.9),
+                ("main".into(), 4.1),
+                ("shadow".into(), 1.6),
+                ("post".into(), 0.9),
+                ("mirrors: main".into(), 0.7),
+            ],
+        }),
+        memory: Some(MemoryReading {
+            textures: 812_400_000,
+            meshes: 143_000_000,
+            draw_data: 6_300_000,
+            budget: Some(1_600_000_000),
+            card_mib: Some(8192),
+        }),
     }
 }
 
@@ -1202,6 +1223,76 @@ fn the_perf_meter_gives_each_stage_s_time_per_frame() {
     assert_eq!(m.shown(), None);
 }
 
+/// The GPU's time per pass is the difference of the renderer's sums over the half second,
+/// per timed frame, the longest first; the meter asks for the sums as each half second
+/// starts and says why there are none.
+#[test]
+fn the_perf_meter_gives_the_gpu_s_time_per_pass() {
+    let total = |name: &str, secs: f64, frames: u32| PassTotal {
+        name: name.to_string(),
+        secs,
+        frames,
+    };
+    let sums = |all: f64, main: f64, n: u32| {
+        vec![
+            total("(all passes)", all, n),
+            total("main", main, n),
+            total("shadow", 0.5, 3),
+        ]
+    };
+    let by_name = |v: Vec<PassTotal>| -> std::collections::BTreeMap<String, PassTotal> {
+        v.into_iter().map(|p| (p.name.clone(), p)).collect()
+    };
+    // 10 frames timed: 80 ms in all, 50 of them the main pass; the shadow pass not again
+    let GpuTimes::Passes { frames, passes } =
+        gpu_times(&by_name(sums(1.0, 0.6, 20)), &sums(1.08, 0.65, 30))
+    else {
+        panic!("no passes");
+    };
+    assert_eq!(frames, 10);
+    let names: Vec<&str> = passes.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(names, ["(all passes)", "main"]);
+    assert!((passes[0].1 - 8.0).abs() < 1e-3 && (passes[1].1 - 5.0).abs() < 1e-3);
+    // the meter: the first frame asks for the sums, the next ones not until the half second
+    // is over
+    let mut m = PerfMeter::default();
+    let totals = std::collections::BTreeMap::from([("render", 1.0)]);
+    assert!(m.frame(&totals, 0.0, 60.0, None, profile_window));
+    m.gpu(Some(sums(1.0, 0.6, 20)), false);
+    assert_eq!(m.shown(), None);
+    assert!(!m.frame(&totals, 0.2, 60.0, None, profile_window));
+    assert!(m.frame(&totals, 0.6, 60.0, None, profile_window));
+    m.gpu(Some(sums(1.08, 0.65, 30)), false);
+    let Some(GpuTimes::Passes { frames, .. }) = m.shown().unwrap().gpu else {
+        panic!("no passes");
+    };
+    assert_eq!(frames, 10);
+    assert!(m.frame(&totals, 1.2, 60.0, None, profile_window));
+    m.gpu(None, false);
+    assert_eq!(m.shown().unwrap().gpu, Some(GpuTimes::NotOnThisCard));
+    assert!(m.frame(&totals, 1.8, 60.0, None, profile_window));
+    m.gpu(Some(sums(2.0, 1.0, 40)), true);
+    assert_eq!(m.shown().unwrap().gpu, Some(GpuTimes::NotInDx9));
+    // (the page's lines are made again with the GPU's answer)
+    let lines = m.lines().unwrap();
+    assert!(
+        lines.iter().any(|l| l.value == "not in DirectX 9"),
+        "{lines:?}"
+    );
+    // what the scene keeps on the card goes with the numbers too, and in the lines
+    let memory = MemoryReading {
+        textures: 1,
+        ..Default::default()
+    };
+    m.memory(memory.clone());
+    assert_eq!(m.shown().unwrap().memory, Some(memory));
+    let lines = m.lines().unwrap();
+    assert!(lines.iter().any(|l| l.label == "Textures"), "{lines:?}");
+    let mut fresh = PerfMeter::default();
+    fresh.memory(MemoryReading::default());
+    assert_eq!(fresh.shown(), None);
+}
+
 /// The Perf page writes the frame's numbers and the stages, and waits for the first ones.
 #[test]
 fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
@@ -1220,6 +1311,70 @@ fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
     assert_eq!(value("Measured over"), "30 frames");
     assert_eq!(value("render"), "6.20 ms");
     assert_eq!(value("traffic.tick"), "1.90 ms");
+    assert_eq!(value("Timed frames"), "14");
+    assert_eq!(value("(all passes)"), "7.90 ms");
+    assert_eq!(value("mirrors: main"), "0.70 ms");
+    // (the GPU's lines come before the stages', which can be many)
+    let at = |label: &str| lines.iter().position(|l| l.label == label).unwrap();
+    assert!(at("GPU, per timed frame") < at("Stages, per frame"));
+    // where the passes are not timed the page says why
+    for (gpu, why) in [
+        (GpuTimes::NotInDx9, "not in DirectX 9"),
+        (GpuTimes::NotOnThisCard, "not on this graphics card"),
+        (
+            GpuTimes::Passes {
+                frames: 0,
+                passes: Vec::new(),
+            },
+            "measuring",
+        ),
+    ] {
+        let r = PerfReading {
+            gpu: Some(gpu),
+            ..perf_reading()
+        };
+        let lines = perf_lines(&r);
+        let pass = lines.iter().find(|l| l.label == "Pass times").unwrap();
+        assert_eq!(pass.value, why);
+    }
+    let r = PerfReading {
+        gpu: None,
+        ..perf_reading()
+    };
+    assert!(perf_lines(&r).iter().all(|l| !l.label.starts_with("GPU")));
+    // what the scene keeps on the card, with the textures' budget, before the stages
+    assert_eq!(value("Textures"), "812 MB of 1600 MB");
+    assert_eq!(value("Meshes"), "143 MB");
+    assert_eq!(value("Draw data"), "6.3 MB");
+    // (the card's memory as the system tells it, in MiB; the rest in MB of 10^6 bytes)
+    assert_eq!(value("Card's own memory"), "8192 MiB");
+    assert!(at("Memory, as the game counts it") < at("Stages, per frame"));
+    let r = PerfReading {
+        memory: Some(MemoryReading {
+            textures: 50_000_000,
+            budget: None,
+            card_mib: None,
+            ..Default::default()
+        }),
+        ..perf_reading()
+    };
+    let small = perf_lines(&r);
+    let textures = small.iter().find(|l| l.label == "Textures").unwrap();
+    assert_eq!(textures.value, "50 MB");
+    let card = small
+        .iter()
+        .find(|l| l.label == "Card's own memory")
+        .unwrap();
+    assert_eq!(card.value, "not known for this card");
+    let r = PerfReading {
+        memory: None,
+        ..perf_reading()
+    };
+    assert!(perf_lines(&r).iter().all(|l| l.label != "Textures"));
+    assert_eq!(
+        (mb(0), mb(9_960_000), mb(10_400_000)),
+        ("0.0 MB".into(), "10.0 MB".into(), "10 MB".into())
+    );
     let mut t = tools();
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::Tab(Tab::Perf.index()));
@@ -1292,6 +1447,201 @@ fn a_pinned_variable_stays_at_the_top_of_the_list() {
         t.apply(DevEvent::PinVar(i));
     }
     assert_eq!(t.pinned().len(), PINS_MOST);
+}
+
+/// The graph keeps the pinned variables' values of the readings, in the order they were
+/// pinned and no more than the most, over the last seconds of the simulation's time.
+#[test]
+fn the_graph_keeps_the_pinned_variables_values() {
+    let names = strings(&[
+        "Door_Front",
+        "Engine_RPM",
+        "Velocity",
+        "Wiper",
+        "Gear",
+        "Brake",
+    ]);
+    let mut sample = Sample::default();
+    let mut h = History::default();
+    let take = |sample: &mut Sample, h: &mut History, pins: &[&str], t: f64, values: &[f32]| {
+        sample.take(&reading(1, &names, values, &[], &[]), t, |_| String::new());
+        let pins: Vec<String> = pins.iter().map(|p| p.to_string()).collect();
+        h.take(None, &pins, sample, t);
+    };
+    // nothing pinned: no graph
+    take(&mut sample, &mut h, &[], 0.0, &[0.0; 6]);
+    assert_eq!(h.graph(), None);
+    // pinned in this order, one of a name the object has not
+    let pins = ["velocity", "nothing", "door_front"];
+    for i in 0..=10 {
+        let t = 1.0 + f64::from(i) * 0.1;
+        take(
+            &mut sample,
+            &mut h,
+            &pins,
+            t,
+            &[1.0, 800.0, i as f32, 0.0, 0.0, 0.0],
+        );
+    }
+    let g = h.graph().unwrap();
+    let names_of: Vec<&str> = g.lines.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names_of, ["Velocity", "Door_Front"]);
+    let v = &g.lines[0];
+    assert_eq!((v.min, v.max), (Some(0.0), Some(10.0)));
+    assert_eq!(v.points.len(), 11);
+    // (the newest at the right, up its range; a value that stays the same across the middle)
+    assert_eq!(v.points.last().unwrap(), &Vec2::new(1.0, 1.0));
+    assert_eq!(v.points[0].y, 0.0);
+    assert!((v.points[0].x - (1.0 - 1.0 / HISTORY_S as f32)).abs() < 1e-4);
+    assert!(g.lines[1].points.iter().all(|p| p.y == 0.5));
+    // (each line says which value it is, for the pin's colour)
+    assert_eq!((v.value, g.lines[1].value), (2, 0));
+    assert!(g.marks.is_empty());
+    // no more than the most are drawn
+    let all: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    take(&mut sample, &mut h, &all, 3.0, &[0.0; 6]);
+    assert_eq!(h.graph().unwrap().lines.len(), GRAPHED_MOST);
+    // a variable that stays pinned keeps its points; one let go goes
+    take(&mut sample, &mut h, &["velocity"], 3.5, &[0.0; 6]);
+    let g = h.graph().unwrap();
+    assert_eq!(g.lines.len(), 1);
+    assert_eq!(g.lines[0].points.len(), 13);
+}
+
+/// The graph forgets what is older than its time, keeps a point at most every sixtieth of a
+/// second, marks the commands, and starts afresh for another object or a time that went
+/// back.
+#[test]
+fn the_graph_keeps_its_time_and_marks_the_commands() {
+    let names = strings(&["Velocity"]);
+    let mut sample = Sample::default();
+    let mut h = History::default();
+    let pins = vec!["velocity".to_string()];
+    let take = |sample: &mut Sample, h: &mut History, program: usize, t: f64, v: f32| {
+        sample.take(&reading(program, &names, &[v], &[], &[]), t, |_| {
+            String::new()
+        });
+        h.take(None, &pins, sample, t);
+    };
+    // 240 frames a second for a second: 60 points
+    for i in 0..240 {
+        take(&mut sample, &mut h, 1, f64::from(i) / 240.0, i as f32);
+    }
+    let n = h.kept()[0];
+    assert!((59..=61).contains(&n), "{n}");
+    h.mark(0.5);
+    // further than the graph's time: the old points and the mark are gone
+    take(&mut sample, &mut h, 1, 0.5 + HISTORY_S + 0.1, 1.0);
+    let g = h.graph().unwrap();
+    assert!(g.marks.is_empty());
+    assert!(g.lines[0].points.iter().all(|p| p.x >= 0.0));
+    assert!(h.kept()[0] < n);
+    h.mark(HISTORY_S + 0.6);
+    assert_eq!(h.graph().unwrap().marks.len(), 1);
+    // a value that is no number leaves a gap, and counts for no range
+    take(&mut sample, &mut h, 1, HISTORY_S + 1.0, f32::NAN);
+    let g = h.graph().unwrap();
+    assert!(g.lines[0].points.last().unwrap().y.is_nan());
+    assert!(g.lines[0].min.unwrap().is_finite());
+    // another object: afresh
+    sample.clear();
+    take(&mut sample, &mut h, 2, HISTORY_S + 2.0, 5.0);
+    let g = h.graph().unwrap();
+    assert_eq!(g.lines[0].points.len(), 1);
+    assert!(g.marks.is_empty());
+    // the time went back (the session was loaded again): afresh
+    take(&mut sample, &mut h, 2, 1.0, 6.0);
+    assert_eq!(h.graph().unwrap().lines[0].points.len(), 1);
+    // the player sits in another vehicle of the same type (the same names): afresh
+    h.take(Some(7), &pins, &sample, 1.5);
+    h.take(Some(7), &pins, &sample, 1.6);
+    assert_eq!(h.graph().unwrap().lines[0].points.len(), 2);
+    h.take(Some(8), &pins, &sample, 1.7);
+    assert_eq!(h.graph().unwrap().lines[0].points.len(), 1);
+    h.clear();
+    assert_eq!(h.graph(), None);
+}
+
+/// The panel has the graph on the Variables page only, and only with a pinned variable.
+#[test]
+fn the_variables_page_shows_the_graph_of_the_pinned_variables() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["Door_Front", "Velocity"]);
+    t.sample
+        .take(&reading(1, &names, &[1.0, 12.0], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.take_history(None, 0.0);
+    assert_eq!(t.frame(0.0).panel.unwrap().graph, None);
+    t.apply(DevEvent::PinVar(1));
+    t.take_history(None, 0.1);
+    let graph = t.frame(0.0).panel.unwrap().graph.unwrap();
+    assert_eq!(graph.lines[0].name, "Velocity");
+    t.apply(DevEvent::Tab(Tab::Text.index()));
+    assert_eq!(t.frame(0.0).panel.unwrap().graph, None);
+}
+
+/// A graph's line is thinned to its first, lowest, highest and last point of each of its
+/// columns, in their order, as it is made, and breaks where a value was no number.
+#[test]
+fn a_graph_line_is_thinned_and_keeps_its_peaks() {
+    let names = strings(&["Velocity"]);
+    let pins = vec!["velocity".to_string()];
+    let mut sample = Sample::default();
+    let mut h = History::default();
+    // 20 s at 60 points a second, a single high point in the middle
+    for i in 0..1200 {
+        let t = f64::from(i) / 60.0 + 0.001;
+        let v = if i == 600 { 1.0 } else { 0.25 };
+        sample.take(&reading(1, &names, &[v], &[], &[]), t, |_| String::new());
+        h.take(None, &pins, &sample, t);
+    }
+    assert_eq!(h.kept(), [1200]);
+    let line = &h.graph().unwrap().lines[0];
+    assert!(
+        line.points.len() <= 4 * GRAPH_COLUMNS as usize,
+        "{}",
+        line.points.len()
+    );
+    assert!(line.points.iter().any(|p| p.y == 1.0));
+    assert_eq!(line.points.last().unwrap().x, 1.0);
+    // (across goes on, never back)
+    assert!(line.points.windows(2).all(|w| w[0].x <= w[1].x));
+    // a value that is no number: a gap between two pieces
+    let mut h = History::default();
+    for (i, v) in [0.1, f32::NAN, 0.2].into_iter().enumerate() {
+        let t = i as f64;
+        sample.take(&reading(2, &names, &[v], &[], &[]), t, |_| String::new());
+        h.take(None, &pins, &sample, t);
+    }
+    let ys: Vec<bool> = h.graph().unwrap().lines[0]
+        .points
+        .iter()
+        .map(|p| p.y.is_finite())
+        .collect();
+    assert_eq!(ys, [true, false, true]);
+}
+
+/// The pin of a graphed variable takes its line's colour: the frame says which line.
+#[test]
+fn the_frame_says_which_line_a_pinned_variable_is() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["Door_Front", "Velocity", "Wiper"]);
+    t.sample.take(
+        &reading(1, &names, &[1.0, 12.0, 0.0], &[], &[]),
+        0.0,
+        |_| String::new(),
+    );
+    t.apply(DevEvent::PinVar(2));
+    t.apply(DevEvent::PinVar(1));
+    t.take_history(None, 0.1);
+    let panel = t.frame(0.0).panel.unwrap();
+    assert_eq!(panel.graphed, [None, Some(1), Some(0)]);
+    t.apply(DevEvent::Tab(Tab::Text.index()));
+    assert_eq!(t.frame(0.0).panel.unwrap().graphed, [None; 3]);
 }
 
 /// A click on the pin at a line's left pins, and one on the rest of the line edits.
@@ -2971,7 +3321,27 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.apply(DevEvent::PinVar(2));
     t.apply(DevEvent::PinVar(40));
     shoot("dev-14-pinned", Some(t.frame(5.2)));
+    // the graph of the pinned variables: twenty seconds of a bus pulling away, a command
+    // halfway
+    t.apply(DevEvent::PinVar(1));
+    for i in 0..=1200 {
+        let s = f64::from(i) / 60.0;
+        let mut v = values.clone();
+        v[2] = (s * 2.2).min(36.0) as f32 + (s * 3.0).sin() as f32 * 0.4;
+        v[40] = if (s as u32 / 3) % 2 == 0 { 0.0 } else { 1.0 };
+        v[1] = 650.0 + ((s * 0.9).sin() as f32 + 1.0) * 700.0;
+        t.sample
+            .take(&reading(1, &names, &v, &text_names, &texts), s, |_| {
+                String::new()
+            });
+        t.take_history(None, s);
+        if i == 700 {
+            t.history.mark(s);
+        }
+    }
+    shoot("dev-15-history", Some(t.frame(20.0)));
     t.unpin_all();
+    t.history.clear();
     assert_ne!(variables, badge);
     let dir = std::env::temp_dir().join(format!("depot_dev_shot_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

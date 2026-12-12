@@ -208,7 +208,11 @@ impl Renderer {
         } else {
             wgpu::Features::empty()
         };
-        if crate::gpu::debug().gpu_timers {
+        // (OMSI_GPU_TIMERS, or the game's developer mode; not on the noop device the
+        // DirectX 9 renderer keeps its books on: it draws nothing to time)
+        if crate::gpu::debug().gpu_timers
+            || (options.pass_timers && info.backend != wgpu::Backend::Noop)
+        {
             required_features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
         }
         // DXT textures stay compressed on the GPU where it takes them (Apple silicon does);
@@ -390,6 +394,8 @@ impl Renderer {
                         );
                     }
                     renderer.assets.mesh_pages = mesh_pages;
+                    renderer.card_mb =
+                        vram.filter(|_| info.device_type == wgpu::DeviceType::DiscreteGpu);
                     made = Ok(renderer);
                     break;
                 }

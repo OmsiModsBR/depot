@@ -53,6 +53,12 @@ click closes it. The panel has eight pages:
   where it stays whatever the filter says; another click lets it go. Up to 32 can be pinned.
   The pins are names and last for the run: another object with a variable of a pinned name
   shows it at the top too.
+  While a variable is pinned a graph above the list draws its value over the last 20 seconds
+  of the simulation's time (a pause stops it): the first four pinned variables the object
+  has, each in its own colour and up its own range, which the legend below the graph gives
+  (lowest … highest). A dashed red line across the graph marks a moment a command of the panel
+  changed the simulation. The graph is kept from the readings the panel takes anyway, at
+  most 60 points a second; another object, or a session loaded again, starts it afresh.
 - **Text**: the object's string variables.
 - **Physics**: the chosen vehicle's motion as the physics left it after the frame, read
   only: what moves it (its rigid body or the kinematic model), the physics mode, mass,
@@ -90,8 +96,25 @@ click closes it. The panel has eight pages:
   more, as in the game's profile report; a stage with a dot in its name is
   a part of the one before the dot, and `acquire`, `present` and `gpu` are time spent
   waiting for the graphics card). The page times nothing itself: it reads the sums the game
-  keeps of its stages anyway. GPU pass times, draw counts and texture memory are not on the
-  page yet.
+  keeps of its stages anyway.
+  Above the stages, **GPU, per timed frame**: what each render pass took on the graphics
+  card over the last half second, the longest first (`(all passes)` is the whole frame on
+  the card; the mirrors' passes are named `mirrors: ...`), and how many frames were timed.
+  The card times one frame at a time, and only while the Perf page is shown: a game started
+  with `--dev` opens its graphics device able to take timestamps (where the card has them),
+  and no pass carries one until the page asks. Vanilla's DirectX 9 renderer does not time its
+  passes ("not in DirectX 9"), nor does a card without timestamp queries ("not on this
+  graphics card"). `OMSI_GPU_TIMERS` still times every frame's passes from the start, for the
+  log.
+  Then **Memory, as the game counts it**: what the scene keeps on the graphics card, made
+  anew with the other numbers twice a second: the textures (against their budget, the
+  setting or what the card is taken to hold, past which the far scenery textures lose their
+  finest level), the meshes' buffers and the per-draw data, in MB of 10^6 bytes (the unit of
+  the texture memory setting), and a discrete card's own memory in MiB as the system tells
+  it ("not known for this card" where it does not, and under DirectX 9). These are the sizes
+  the game put up, not what the driver reports: the
+  render targets and the driver's own memory are not in them, and under DirectX 9 they are
+  the game's own books of what it handed the device. Draw counts are not on the page yet.
 - **Record**: the markers the run record gets (see "Markers" under the run record below):
   a switch for each kind, the deceleration from which a braking is hard, the **Mark**
   button while a record is written, and the markers of the record, newest first.

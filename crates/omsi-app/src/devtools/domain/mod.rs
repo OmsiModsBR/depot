@@ -1,5 +1,6 @@
 pub mod edit;
 pub mod events;
+pub mod history;
 pub mod inspect;
 pub mod lines;
 pub mod markers;

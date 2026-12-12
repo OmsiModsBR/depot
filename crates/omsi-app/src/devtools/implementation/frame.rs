@@ -4,11 +4,12 @@
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
+use super::super::domain::performance::MemoryReading;
 use super::super::domain::record::{RecordAt, Recording};
 use super::super::domain::text::RecordNote;
 use super::super::domain::tools::{DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
-    profile_window, records_dir, scale_for, App, Area, WinInput, BUILD,
+    profile_window, records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
 };
 use super::draw::Layout;
 use glam::Vec2;
@@ -96,6 +97,23 @@ impl DevTools {
 }
 
 impl App {
+    /// What the scene keeps on the graphics card, for the Perf page (none before a scene).
+    fn dev_read_memory(&self) -> Option<MemoryReading> {
+        let (textures, meshes, draw_data) = self.scene.as_ref()?.gpu_bytes();
+        let budget = self
+            .world
+            .as_ref()
+            .map(|w| w.texture_budget_bytes())
+            .filter(|b| *b > 0);
+        Some(MemoryReading {
+            textures,
+            meshes,
+            draw_data,
+            budget,
+            card_mib: self.renderer.as_ref().and_then(|r| r.card_memory_mb()),
+        })
+    }
+
     /// What the overlay draws of the developer tools this frame (none in a game that was
     /// not started in developer mode).
     pub(crate) fn dev_frame(&self) -> Option<DevFrame> {
@@ -242,6 +260,17 @@ impl App {
             self.dev_toggle_record();
         }
         self.dev_mark_by_hand();
+        // the GPU times its passes while the Perf page is shown (one frame at a time), and
+        // not otherwise; Vanilla's Direct3D 9 renderer does not time them
+        let timing = self
+            .devtools
+            .as_ref()
+            .is_some_and(|t| t.panel && t.tab == Tab::Perf)
+            && self.game_menu.is_none()
+            && self.output.backend() != Backend::D3d9;
+        if let Some(r) = self.renderer.as_mut() {
+            r.set_pass_timing(timing);
+        }
     }
 
     /// The Mark button: a marker by hand, numbered, in the record being written at this
@@ -408,6 +437,7 @@ impl App {
             return;
         }
         let mut refused = None;
+        let applied = tools.applied;
         let mut said = None;
         tools.begin_frame(frame, |target, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
@@ -440,6 +470,10 @@ impl App {
         }
         if let Some((command, text)) = said {
             tools.command_says(&command, &text);
+        }
+        // (the Variables page's graph marks when a command changed the simulation)
+        if tools.applied > applied {
+            tools.history.mark(self.clock.run_time);
         }
         self.devtools = Some(tools);
     }
@@ -493,9 +527,22 @@ impl App {
         }
         // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
         if tools.panel && tools.tab == Tab::Perf {
-            tools
+            if tools
                 .perf
-                .frame(&self.profile, now, self.fps, self.fps_low, profile_window);
+                .frame(&self.profile, now, self.fps, self.fps_low, profile_window)
+            {
+                // (the GPU's sums of its passes, which it times while the page is shown)
+                let dx9 = self.output.backend() == Backend::D3d9;
+                let totals = self
+                    .renderer
+                    .as_ref()
+                    .filter(|_| !dx9)
+                    .and_then(|r| r.gpu_pass_totals());
+                tools.perf.gpu(totals, dx9);
+                if let Some(memory) = self.dev_read_memory() {
+                    tools.perf.memory(memory);
+                }
+            }
         } else {
             tools.perf.stop();
         }
@@ -503,6 +550,14 @@ impl App {
         tools.world = (tools.panel && tools.tab == Tab::World)
             .then(|| self.dev_read_world(tools.target))
             .flatten();
+        if read {
+            // (the Variables page's graph: the pinned variables' values of this reading; the
+            // player's vehicle by its uid, another of the same type being read by one names)
+            let who = (tools.target == Target::Player)
+                .then(|| self.player.as_ref().map(|p| p.uid))
+                .flatten();
+            tools.take_history(who, self.clock.run_time);
+        }
         if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)
             tools.target_lost();
