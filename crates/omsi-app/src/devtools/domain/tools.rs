@@ -333,7 +333,7 @@ impl DevTools {
                     self.edit = None;
                 }
             }
-            DevEvent::EditField(rect) => self.edit_field = Some(rect),
+            DevEvent::EditField(rect) => self.edit_field = self.edit.is_some().then_some(rect),
             DevEvent::EditCursor(place) => {
                 if let Some(edit) = self.edit.as_mut() {
                     edit.set_cursor(place);
