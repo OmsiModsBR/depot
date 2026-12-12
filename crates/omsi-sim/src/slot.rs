@@ -12,6 +12,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// replacements than a run can make.
 const BLOCKS: usize = 48;
 
+/// A block of values that took the first one's place (block `k` holds 2^k), made when the
+/// first of them is put in.
+type Block<T> = OnceLock<Box<[OnceLock<T>]>>;
+
 /// A value that [`Slot::replace`] can put another in the place of, through `&self`. The
 /// values it held before stay alive as long as the slot, so a reference taken before a
 /// replacement stays good. A read is a few loads whatever the history; the values that took
@@ -20,7 +24,7 @@ const BLOCKS: usize = 48;
 pub struct Slot<T> {
     first: T,
     /// The values that took the first one's place, in order (made at the first replacement).
-    later: OnceLock<Box<[OnceLock<Box<[OnceLock<T>]>>; BLOCKS]>>,
+    later: OnceLock<Box<[Block<T>; BLOCKS]>>,
     /// How many values took the first one's place: the last of them is the one in use.
     replaced: AtomicUsize,
     /// Held while a value is put in: two replacements at once both land, one after the other.
@@ -77,7 +81,7 @@ impl<T> std::ops::Deref for Slot<T> {
                     .get()
                     .and_then(|l| l[k].get())
                     .and_then(|b| b[j].get())
-                    .unwrap_or(&self.first)
+                    .expect("a replaced value is stored before the count")
             }
         }
     }
@@ -90,14 +94,11 @@ impl<T> std::ops::DerefMut for Slot<T> {
             0 => &mut self.first,
             n => {
                 let (k, j) = block_of(n - 1);
-                let later = self.later.get_mut();
-                match later
+                self.later
+                    .get_mut()
                     .and_then(|l| l[k].get_mut())
                     .and_then(|b| b[j].get_mut())
-                {
-                    Some(value) => value,
-                    None => &mut self.first,
-                }
+                    .expect("a replaced value is stored before the count")
             }
         }
     }
