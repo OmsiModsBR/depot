@@ -98,6 +98,42 @@ pub struct MenuFrame {
     pub(in crate::ui) clock: String,
     pub state: &'static str,
     pub selected: Option<String>,
+    /// The question over the menu, while it asks one (see `pause_menu::Ask`).
+    pub ask: Option<AskText>,
+}
+
+/// The texts of the question the menu asks before ending the session (English: the widgets
+/// translate what they draw).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AskText {
+    pub title: String,
+    pub text: String,
+    pub ok: String,
+    pub cancel: String,
+}
+
+impl AskText {
+    /// The question for the menu's line `label` that ends the session: "End the session"
+    /// alone, or "Leave the server" in a LAN session.
+    pub fn quit(label: &str) -> AskText {
+        let server = label == "Leave the server";
+        AskText {
+            title: if server {
+                "Leave the server?"
+            } else {
+                "End the session?"
+            }
+            .to_string(),
+            text: if server {
+                "You leave the session on the server and the game closes."
+            } else {
+                "The game closes."
+            }
+            .to_string(),
+            ok: label.to_string(),
+            cancel: "Cancel".to_string(),
+        }
+    }
 }
 
 /// Where a game menu line goes in the column, its icon, the key that does the same, and how it
@@ -165,6 +201,7 @@ pub fn menu_frame(
         clock,
         state: if paused { "paused" } else { "menu open" },
         selected: selected.and_then(|k| items.get(k)).map(|m| m.0.to_string()),
+        ask: None,
     }
 }
 

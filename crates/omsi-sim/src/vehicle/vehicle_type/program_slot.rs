@@ -2,6 +2,15 @@
 //! newer build of the same files while vehicles of the type are running (developer mode's
 //! script reload). Without a reload it is the program the type was loaded with. A scenery
 //! object type holds its program in one as well.
+//!
+//! Why a chain that only grows, and not `arc_swap::ArcSwap` or an `RwLock`: the callers
+//! hold `&Program` across a whole frame's script run, and a replacement arrives through
+//! `&self` (the type is shared by its vehicles). A swap or a lock hands out guards, not a
+//! `&Program` that outlives the replacement, so every caller would have to hold a guard or
+//! take a shared copy at each read. Here a replaced program stays where it is for as long
+//! as the slot lives, so the references stay good and a read is a walk to the last link:
+//! one atomic load without a reload, one more per reload. The price is memory: every
+//! reload keeps the program before it until the type is dropped.
 
 use omsi_script::Program;
 use std::sync::{Arc, OnceLock};
@@ -32,10 +41,9 @@ impl ProgramSlot {
         slot
     }
 
-    /// The program in use, shared (not a copy of the program: the name keeps `program.clone()`
-    /// meaning what it meant when the field was the `Arc` itself).
-    #[allow(clippy::should_implement_trait)]
-    pub fn clone(&self) -> Arc<Program> {
+    /// The program in use, shared: another holder of it, not a copy of the program.
+    /// (`slot.clone()` is not this: through `Deref` it would copy the whole [`Program`].)
+    pub fn current(&self) -> Arc<Program> {
         self.latest().program.clone()
     }
 

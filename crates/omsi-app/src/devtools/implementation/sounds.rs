@@ -4,7 +4,7 @@
 
 use super::super::domain::inspect::Target;
 use super::super::interface::output::App;
-use super::targets::{same_file, Found};
+use super::targets::same_file;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -173,9 +173,11 @@ fn among(files: &[PathBuf], path: &Path) -> bool {
 impl App {
     /// The sound configurations of the object `target`, when it is there and has any.
     fn dev_sound_files(&self, target: Target) -> Result<Vec<PathBuf>, String> {
-        let files = match self.dev_find(target).ok_or("the object is gone")? {
-            Found::Vehicle(v) => vehicle_sound_files(v),
-            Found::Scenery(o) => scenery_sound_file(&o.ty).into_iter().collect(),
+        let files: Vec<PathBuf> = match target {
+            Target::Scenery(key) => self
+                .dev_scenery(key, |o| scenery_sound_file(&o.ty).into_iter().collect())
+                .ok_or("the object is gone")?,
+            _ => vehicle_sound_files(self.dev_vehicle(target).ok_or("the object is gone")?),
         };
         if files.is_empty() {
             return Err("the object has no sounds".to_string());
