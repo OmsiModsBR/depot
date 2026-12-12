@@ -216,6 +216,16 @@ impl RigidBody {
         &self.wheels
     }
 
+    /// The wheel of the axle `axle` (in the vehicle file's order) on `side`: 0 left,
+    /// 1 right. Whoever wants one wheel asks here and not by its place in
+    /// [`RigidBody::wheels`].
+    pub fn wheel(&self, axle: usize, side: usize) -> Option<&RigidWheel> {
+        if side > 1 {
+            return None;
+        }
+        self.wheels.get(axle * 2 + side)
+    }
+
     /// The wheels a face stopped during the last step.
     pub fn wheel_impacts(&self) -> &[Impact] {
         &self.wheel_impacts

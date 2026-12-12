@@ -104,7 +104,7 @@ pub mod core {
 pub mod devtools {
     pub use crate::devtools::*;
     pub use crate::devtools::implementation::targets::{
-        apply_to, read_vehicle, reload_scripts, types_of_files,
+        apply_to, read_physics, read_vehicle, reload_scripts, types_of_files,
     };
 }
 pub mod describe {
