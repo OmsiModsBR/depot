@@ -7,7 +7,9 @@ use super::super::domain::about::{is_openable_url, DOTNET_DOWNLOAD_URL, REPO_URL
 /// browser (called only on a click). Other URLs are refused and logged.
 pub fn open_url(url: &str) {
     if !is_openable_url(url) {
-        log::warn!("not opening {url}: only pages of {REPO_URL} and the OpenWeather key page are opened");
+        log::warn!(
+            "not opening {url}: only pages of {REPO_URL} and the OpenWeather key page are opened"
+        );
         return;
     }
     open_in_browser(url);
