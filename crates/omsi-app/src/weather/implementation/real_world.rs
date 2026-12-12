@@ -241,6 +241,9 @@ impl App {
                     "OpenWeather refused the key (a new key can take up to two hours)"
                 }
                 Outcome::TooMany => "Too many requests to OpenWeather: trying again in an hour",
+                Outcome::DayLimit => {
+                    "Today's limit of OpenWeather questions is reached. It starts again at midnight UTC."
+                }
                 _ => "OpenWeather could not be reached: trying again",
             });
             log::warn!("real world: no reading ({})", f.why);
