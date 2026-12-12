@@ -11,6 +11,9 @@ pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, Reading, Sample, Target, TargetInfo, RECENT_S,
 };
 pub use super::super::domain::lines::InfoLine;
+pub use super::super::domain::performance::{
+    perf_lines, PerfMeter, PerfReading, PERF_EVERY_S, PERF_STAGES_MOST,
+};
 pub use super::super::domain::physics::{
     physics_lines, BodyModel, PhysicsReading, TyreReading, WheelReading,
 };
