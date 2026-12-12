@@ -43,6 +43,18 @@ pub(crate) fn snapshot_line(snapshot: &Snapshot) -> Option<String> {
     Some(finish("snap", Value::Object(line)))
 }
 
+/// The line that names the object the snapshots after it are of (`name`, as the tools show
+/// it), from the frame `frame` on.
+pub(crate) fn object_line(frame: u64, name: &str) -> String {
+    finish("obj", json!({ "frame": frame, "name": name }))
+}
+
+/// The line that marks a record of a run the tool had changed before the record began:
+/// `commands` were applied by the frame `frame`, none of them a line of this record.
+pub(crate) fn changed_line(frame: u64, commands: u64) -> String {
+    finish("changed", json!({ "frame": frame, "commands": commands }))
+}
+
 /// The line of a macro, trigger or toggle that fired, with the frame it fired in.
 pub(crate) fn event_line(event: &Event) -> String {
     finish(
@@ -67,6 +79,7 @@ pub(crate) fn command_line(frame: u64, command: &Command) -> String {
             json!({ "set": name, "value": value_json(value) })
         }
         Command::Reload { file_index } => json!({ "reload": file_index }),
+        Command::ReloadScripts => json!({ "reload": "scripts" }),
     };
     finish("cmd", json!({ "frame": frame, "cmd": cmd }))
 }

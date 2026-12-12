@@ -277,3 +277,32 @@ fn every_line_starts_with_its_kind() {
         ]
     );
 }
+
+/// A record begun in a run that was changed before says so in a line of its own.
+#[test]
+fn a_run_changed_before_the_record_is_marked() {
+    let mut r = record();
+    r.changed_before(5120, 2).unwrap();
+    assert_eq!(r.commands(), 0);
+    let lines = lines(r);
+    assert_eq!(
+        lines.last().unwrap(),
+        &json!({"t": "changed", "frame": 5120, "commands": 2})
+    );
+}
+
+/// The object the snapshots are of has a line of its own, and is no command: the run stays
+/// a 1:1 run.
+#[test]
+fn the_object_watched_has_its_line() {
+    let mut record = record();
+    record
+        .object(5120, "Player's vehicle: MAN_SD200/MAN_SD80.bus")
+        .unwrap();
+    assert_eq!(record.commands(), 0);
+    let lines = lines(record);
+    assert_eq!(
+        lines[1],
+        json!({"t": "obj", "frame": 5120, "name": "Player's vehicle: MAN_SD200/MAN_SD80.bus"})
+    );
+}

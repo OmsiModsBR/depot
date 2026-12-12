@@ -1,17 +1,34 @@
 //! The objects of the running game the inspector can look at, and the reading of one:
 //! the player's vehicle, the vehicles placed, the AI traffic's and the scenery objects with
-//! scripts. All of it reads; nothing here changes an object.
+//! scripts. The readings change nothing; the one write is a command's (`apply_to`), which
+//! the game makes at the start of a frame.
 
+use super::super::domain::edit::Outcome;
 use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
-use super::super::interface::output::App;
+use super::super::domain::physics::{BodyModel, PhysicsReading, TyreReading, WheelReading};
+use super::super::domain::text::Kind;
+use super::super::domain::world::{
+    ahead_m, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,
+};
+use super::super::interface::output::{App, ScriptedObject, Traffic};
 use glam::DVec3;
+use omsi_devtools_proto::{Command, VarValue};
+use std::sync::Arc;
 
 /// The most objects of one kind the list offers (the nearest ones).
 const MOST_OF_A_KIND: usize = 60;
 /// How far from the camera a scenery object is still listed, in metres.
 const SCENERY_REACH_M: f64 = 400.0;
+
+/// How far from an object a street lane still counts as its nearest, in metres: what the
+/// network's grid finds around a place without a search of the whole map.
+const LANE_REACH_M: f64 = omsi_sim::traffic::GRID_CELL;
+/// How far ahead, and how far to either side of its line of travel, a vehicle looks for
+/// the one in front of it on the World page, in metres.
+const AHEAD_REACH_M: f64 = 150.0;
+const AHEAD_HALF_WIDTH_M: f64 = 2.0;
 
 /// A vehicle's name for the list: its folder and its file.
 fn vehicle_name(v: &omsi_sim::VehicleInstance) -> String {
@@ -36,7 +53,11 @@ fn file_name(path: &std::path::Path) -> String {
 pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64) {
     let program = &v.ty.program;
     let reading = Reading {
-        program: std::sync::Arc::as_ptr(program) as usize,
+        // (the type's slot, not the program: the inspector keeps its names and marks over
+        // a reload. That holds only because a reload is refused unless the new program
+        // names the same variables in the same order, `VehicleType::fitting`; if that
+        // check is ever loosened, this identity has to change with the program.)
+        program: program as *const omsi_sim::ProgramSlot as usize,
         names: &program.var_names,
         values: &v.state.vars,
         str_names: &program.str_var_names,
@@ -50,7 +71,442 @@ pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64
     });
 }
 
+/// A whole turn folded into -180..180 degrees.
+fn wrap_deg(a: f64) -> f64 {
+    (a + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// A vehicle's motion as the physics left it after the last frame, copied. Reads only.
+pub fn read_physics(v: &omsi_sim::VehicleInstance) -> PhysicsReading {
+    let motion = v.motion();
+    let controls = v.controls();
+    let rigid = v.rigid();
+    let wheels = motion
+        .wheels
+        .iter()
+        .enumerate()
+        .map(|(a, axle)| {
+            [0, 1].map(|side| {
+                let w = &axle[side];
+                let tyre = rigid
+                    .and_then(|rb| rb.wheel(a, side))
+                    .map(|rw| TyreReading {
+                        load_n: rw.load(),
+                        on_ground: rw.on_ground(),
+                        slipping: rw.slipping(),
+                        locked: rw.locked(),
+                        mu: rw.mu(),
+                        surface: rw.surface_kind(),
+                    });
+                WheelReading {
+                    driven: w.driven,
+                    rpm: w.rpm,
+                    suspension_m: w.suspension,
+                    tyre,
+                }
+            })
+        })
+        .collect();
+    let mut before = v.body_heading();
+    let joints_deg = v
+        .trailers
+        .iter()
+        .map(|part| {
+            let own = part.body_heading();
+            let angle = wrap_deg(before - own) as f32;
+            before = own;
+            angle
+        })
+        .collect();
+    PhysicsReading {
+        model: if rigid.is_some() {
+            BodyModel::Rigid
+        } else {
+            BodyModel::Kinematic
+        },
+        mode: v.engine(),
+        mass_kg: v.mass_kg(),
+        position: v.position.to_array(),
+        heading_deg: v.heading,
+        pitch_deg: v.pitch,
+        bank_deg: v.bank,
+        speed_ms: motion.speed,
+        steer_deg: motion.steer_deg,
+        accel: motion.a_trans.to_array(),
+        controls: [
+            controls.throttle,
+            controls.brake,
+            controls.clutch,
+            controls.steering,
+        ],
+        road_grade: rigid.and_then(|rb| rb.road_grade()),
+        skidding: rigid.map(|rb| rb.skidding()),
+        wheels,
+        joints_deg,
+    }
+}
+
+/// An object whose script variables a command can set: a vehicle or a scenery object.
+pub trait Scripted {
+    /// Set the numeric variable `name`. False when the scripts have none of that name.
+    fn set_number(&mut self, name: &str, value: f32) -> bool;
+    /// The string variable `name`'s slot. `Err(UnknownName)` when the scripts have none of
+    /// that name, `Err(Gone)` when the object's state has no such slot (a program and a
+    /// state that do not belong together: nothing is written, and nothing fails).
+    fn text_slot(&mut self, name: &str) -> Result<&mut String, Outcome>;
+}
+
+impl Scripted for omsi_sim::VehicleInstance {
+    fn set_number(&mut self, name: &str, value: f32) -> bool {
+        self.set_var(name, value)
+    }
+
+    fn text_slot(&mut self, name: &str) -> Result<&mut String, Outcome> {
+        let i = self.ty.program.str_var(name).ok_or(Outcome::UnknownName)?;
+        self.state.str_vars.get_mut(i as usize).ok_or(Outcome::Gone)
+    }
+}
+
+impl Scripted for omsi_sim::scenery::SceneryInstance {
+    fn set_number(&mut self, name: &str, value: f32) -> bool {
+        self.set_var(name, value)
+    }
+
+    fn text_slot(&mut self, name: &str) -> Result<&mut String, Outcome> {
+        let i = self.program.str_var(name).ok_or(Outcome::UnknownName)?;
+        self.state.str_vars.get_mut(i as usize).ok_or(Outcome::Gone)
+    }
+}
+
+/// Set a variable of the vehicle or scenery object `object` as `command` says. The only
+/// write the developer tools make to an object: the variable's slot gets the value, as
+/// `--setvar` and `--setstr` set one.
+pub fn apply_to(object: &mut impl Scripted, command: &Command) -> Outcome {
+    let Command::SetVariable { name, value } = command else {
+        return Outcome::Unsupported;
+    };
+    match value {
+        VarValue::Float(number) if object.set_number(name, *number) => Outcome::Applied,
+        VarValue::Float(_) => Outcome::UnknownName,
+        VarValue::Text(text) => match object.text_slot(name) {
+            Ok(slot) => {
+                slot.clone_from(text);
+                Outcome::Applied
+            }
+            Err(why) => why,
+        },
+    }
+}
+
+/// Those of the vehicle types `loaded` that come from one of the files `paths`, each once
+/// (a type is met as often as it has holders).
+pub fn types_of_files<'a>(
+    paths: &[std::path::PathBuf],
+    loaded: impl IntoIterator<Item = &'a Arc<omsi_sim::VehicleType>>,
+) -> Vec<Arc<omsi_sim::VehicleType>> {
+    let mut types: Vec<Arc<omsi_sim::VehicleType>> = Vec::new();
+    for ty in loaded {
+        if paths.contains(&ty.def.path) && !types.iter().any(|t| Arc::ptr_eq(t, ty)) {
+            types.push(ty.clone());
+        }
+    }
+    types
+}
+
+/// Compile the scripts of the vehicle types `types` again from their files (the builtin
+/// variables from the game folder `root`) and put the results in the running programs'
+/// place. Whole or not at all: every type's new program is compiled and checked first, and
+/// one that does not fit leaves all of them as they were. How many types changed.
+pub fn reload_scripts(
+    types: &[Arc<omsi_sim::VehicleType>],
+    root: &std::path::Path,
+) -> Result<usize, String> {
+    let mut programs = Vec::with_capacity(types.len());
+    for ty in types {
+        programs.push(ty.recompiled_scripts(root).map_err(|e| e.to_string())?);
+    }
+    for (ty, program) in types.iter().zip(programs) {
+        ty.program.replace(Arc::new(program));
+    }
+    Ok(types.len())
+}
+
+/// Where a vehicle the inspector can choose is kept in the game.
+#[derive(Clone, Copy)]
+enum Seat {
+    /// The player's vehicle.
+    Player,
+    /// A vehicle placed in the map, by its place in the list.
+    Placed(usize),
+    /// An AI car, by its place in the traffic's list.
+    Traffic(usize),
+}
+
+/// The AI car `id` of `traffic`: by the traffic's own index of the last tick where it
+/// still holds, and by a search where a car came or went since.
+fn car_index(traffic: &Traffic, id: u64) -> Option<usize> {
+    traffic
+        .index_of
+        .get(&id)
+        .copied()
+        .filter(|&i| traffic.cars.get(i).is_some_and(|c| c.id == id))
+        .or_else(|| traffic.cars.iter().position(|c| c.id == id))
+}
+
 impl App {
+    /// Apply `command` to the object `target`. The game calls it at one point only, the
+    /// start of a frame, before the input and the scripts of that frame.
+    pub(in crate::devtools) fn dev_apply(&mut self, target: Target, command: &Command) -> Outcome {
+        if let Target::Scenery(key) = target {
+            return self
+                .dev_scenery(key, |o| apply_to(&mut o.inst, command))
+                .unwrap_or(Outcome::Gone);
+        }
+        match self.dev_vehicle_mut(target) {
+            Some(v) => apply_to(v, command),
+            None => Outcome::Gone,
+        }
+    }
+
+    /// `target`'s motion after the last frame, when it is a vehicle that is there.
+    pub(in crate::devtools) fn dev_read_physics(&self, target: Target) -> Option<PhysicsReading> {
+        self.dev_vehicle(target).map(read_physics)
+    }
+
+    /// Where the vehicle `target` is kept, when it is a vehicle and still there. The one
+    /// search behind [`App::dev_vehicle`] and [`App::dev_vehicle_mut`].
+    fn dev_seat(&self, target: Target) -> Option<Seat> {
+        match target {
+            Target::Player => self.player.as_ref().map(|_| Seat::Player),
+            Target::Placed(uid) => self
+                .placed
+                .iter()
+                .position(|p| p.uid == uid)
+                .map(Seat::Placed),
+            Target::Traffic(id) => self
+                .session
+                .traffic
+                .as_ref()
+                .and_then(|t| car_index(t, id))
+                .map(Seat::Traffic),
+            Target::Scenery(_) => None,
+        }
+    }
+
+    /// The vehicle `target` is, when it is one and still there.
+    fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
+        Some(match self.dev_seat(target)? {
+            Seat::Player => &self.player.as_ref()?.vehicle,
+            Seat::Placed(i) => &self.placed.get(i)?.vehicle,
+            Seat::Traffic(i) => &self.session.traffic.as_ref()?.cars.get(i)?.vehicle,
+        })
+    }
+
+    /// [`App::dev_vehicle`], to write to it: a command's value, or its trace of triggers.
+    fn dev_vehicle_mut(&mut self, target: Target) -> Option<&mut omsi_sim::VehicleInstance> {
+        Some(match self.dev_seat(target)? {
+            Seat::Player => &mut self.player.as_mut()?.vehicle,
+            Seat::Placed(i) => &mut self.placed.get_mut(i)?.vehicle,
+            Seat::Traffic(i) => &mut self.session.traffic.as_mut()?.cars.get_mut(i)?.vehicle,
+        })
+    }
+
+    /// Keep a trace of the triggers of the vehicle `wanted` and of no other: the one of
+    /// `traced` ends when it is another. Which vehicle has the trace now (none when
+    /// `wanted` is not there).
+    pub(in crate::devtools) fn dev_trace(
+        &mut self,
+        traced: Option<Target>,
+        wanted: Option<Target>,
+    ) -> Option<Target> {
+        if traced != wanted {
+            if let Some(v) = traced.and_then(|t| self.dev_vehicle_mut(t)) {
+                v.trace_triggers(false);
+            } else if let (Some(Target::Placed(uid)), Some(p)) = (traced, self.player.as_mut()) {
+                // (the placed vehicle that was traced is the player's now)
+                if p.uid == uid {
+                    p.vehicle.trace_triggers(false);
+                }
+            }
+        }
+        let v = self.dev_vehicle_mut(wanted?)?;
+        // (also when it was on: the player's vehicle may be another one by now)
+        v.trace_triggers(true);
+        wanted
+    }
+
+    /// Move the triggers asked of the vehicle `target` since they were last taken to the
+    /// end of `into`.
+    pub(in crate::devtools) fn dev_take_triggers(
+        &mut self,
+        target: Target,
+        into: &mut Vec<omsi_sim::TriggerAsked>,
+    ) {
+        if let Some(v) = self.dev_vehicle_mut(target) {
+            v.take_trigger_trace(into);
+        }
+    }
+
+    /// What `f` makes of the scripted scenery object `key`, when it is still there: the one
+    /// search for an object the inspector chose (its list is held while `f` runs).
+    fn dev_scenery<R>(&self, key: u64, f: impl FnOnce(&mut ScriptedObject) -> R) -> Option<R> {
+        let mut scripted = self.world.as_ref()?.scripted.lock();
+        scripted
+            .iter_mut()
+            .find(|o| scenery_key(o.pos) == key)
+            .map(f)
+    }
+
+    /// Where `target` stands: its place and, for a vehicle, its heading.
+    fn dev_place(&self, target: Target) -> Option<(DVec3, Option<f64>)> {
+        if let Target::Scenery(key) = target {
+            return self.dev_scenery(key, |o| (o.pos, None));
+        }
+        let v = self.dev_vehicle(target)?;
+        Some((v.position, Some(v.heading)))
+    }
+
+    /// The world around `target` after the last frame, when it is there. Reads only.
+    pub(in crate::devtools) fn dev_read_world(&self, target: Target) -> Option<WorldReading> {
+        let (pos, heading) = self.dev_place(target)?;
+        let size = omsi_map::tile_size();
+        let traffic = self.session.traffic.as_ref();
+        let lane = traffic.and_then(|t| {
+            let (lane, along_m, away_m) = t
+                .net
+                .nearest_lane_near(pos, omsi_sim::traffic::LaneKind::Street)
+                .filter(|(_, _, d)| *d <= LANE_REACH_M)?;
+            let l = t.net.lanes.get(lane)?;
+            Some(LaneReading {
+                lane,
+                along_m,
+                length_m: l.dist.last().copied().unwrap_or(0.0),
+                away_m,
+                width_m: l.width,
+                limit_kmh: l.speed_limit_kmh,
+                limit_from_map: l.limit_from_map,
+                next: l.next.len(),
+                light: l.traffic_light.map(|(controller, light)| LightReading {
+                    controller,
+                    light,
+                    showing: t
+                        .light_state(controller, light)
+                        .map(|(state, left_s)| LightShowing { state, left_s }),
+                }),
+            })
+        });
+        // the nearest other vehicle in the object's line of travel (only that one is named)
+        let ahead = heading.and_then(|heading| {
+            let from = [pos.x, pos.y];
+            let player = self.player.iter().map(|p| (Target::Player, &p.vehicle));
+            let placed = self
+                .placed
+                .iter()
+                .map(|p| (Target::Placed(p.uid), &p.vehicle));
+            let cars = traffic
+                .into_iter()
+                .flat_map(|t| t.cars.iter().map(|c| (Target::Traffic(c.id), &c.vehicle)));
+            player
+                .chain(placed)
+                .chain(cars)
+                .filter(|(other, _)| *other != target)
+                .filter_map(|(_, v)| {
+                    let to = [v.position.x, v.position.y];
+                    ahead_m(from, heading, to, AHEAD_REACH_M, AHEAD_HALF_WIDTH_M)
+                        .map(|far| (v, far))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(v, far)| (vehicle_name(v), far))
+        });
+        let player = target == Target::Player;
+        let duty = self.session.duty.as_ref().filter(|_| player).map(|d| {
+            let stop = d
+                .trips
+                .get(d.trip_index)
+                .and_then(|trip| trip.stops.get(d.next_stop));
+            DutyReading {
+                line: d.line.clone(),
+                tour: d.tour.clone(),
+                trip: d.trip_index + 1,
+                trips: d.trips.len(),
+                next_stop: stop.map(|s| s.name.clone()),
+                next_stop_m: stop
+                    .and_then(|s| s.position)
+                    .map(|at| (at - pos).truncate().length() as f32),
+                at_stop: d.at_stop,
+            }
+        });
+        Some(WorldReading {
+            position: pos.to_array(),
+            tile: ((pos.x / size).floor() as i32, (pos.y / size).floor() as i32),
+            lane,
+            ai_vehicles: traffic.map_or(0, |t| t.cars.len()),
+            ahead,
+            passengers: self
+                .session
+                .humans
+                .as_ref()
+                .filter(|_| player)
+                .map(|h| h.riding()),
+            duty,
+        })
+    }
+
+    /// Every vehicle type loaded from one of the files `paths`: those of the vehicles there
+    /// are (with their coupled parts) and those the traffic and the timetable keep to draw
+    /// their vehicles from, with or without one on the road. The player's copy of a bus,
+    /// the traffic's and the timetable's are separate types of one file.
+    fn dev_types_of(&self, paths: &[std::path::PathBuf]) -> Vec<Arc<omsi_sim::VehicleType>> {
+        let mut loaded: Vec<&Arc<omsi_sim::VehicleType>> = Vec::new();
+        fn vehicle(v: &omsi_sim::VehicleInstance) -> Vec<&Arc<omsi_sim::VehicleType>> {
+            let mut all = vec![&v.ty];
+            all.extend(v.trailers.iter().map(|part| &part.ty));
+            all
+        }
+        if let Some(p) = self.player.as_ref() {
+            loaded.extend(vehicle(&p.vehicle));
+        }
+        for p in &self.placed {
+            loaded.extend(vehicle(&p.vehicle));
+        }
+        if let Some(t) = self.session.traffic.as_ref() {
+            for car in &t.cars {
+                loaded.extend(vehicle(&car.vehicle));
+            }
+            loaded.extend(t.types.iter().map(|ty| &ty.0));
+            loaded.extend(t.trailer_types.values().flatten());
+        }
+        // (the timetable keeps its own: a bus it sends out later is of these)
+        if let Some(sched) = self.session.schedule.as_ref() {
+            loaded.extend(sched.depots.values().flatten().map(|(ty, _, _)| ty));
+            loaded.extend(sched.trains.values().flatten().flatten().map(|(ty, _)| ty));
+            loaded.extend(sched.pools.values().flatten());
+            loaded.extend(sched.fleet_reading.values());
+        }
+        types_of_files(paths, loaded)
+    }
+
+    /// Compile the scripts of the vehicle `target` again from their files and put them in
+    /// the running programs' place, for every loaded type of the same vehicle file and of
+    /// its coupled parts' files, whole or not at all ([`reload_scripts`]). The vehicles keep
+    /// their variables' values; no `{init}` runs again. Called at the start of a frame
+    /// only. How many types changed.
+    pub(in crate::devtools) fn dev_reload_scripts(
+        &mut self,
+        target: Target,
+    ) -> Result<usize, String> {
+        let Some(v) = self.dev_vehicle(target) else {
+            return Err(match target {
+                Target::Scenery(_) => "only a vehicle's".to_string(),
+                _ => "the object is gone".to_string(),
+            });
+        };
+        let mut paths = vec![v.ty.def.path.clone()];
+        paths.extend(v.trailers.iter().map(|p| p.ty.def.path.clone()));
+        let types = self.dev_types_of(&paths);
+        reload_scripts(&types, &self.args.root)
+    }
+
     /// The objects the inspector can choose from now, ordered for its list.
     pub(in crate::devtools) fn dev_targets(&self) -> Vec<TargetInfo> {
         let eye = self.camera.as_ref().map_or(DVec3::ZERO, |c| c.position);
@@ -59,7 +515,7 @@ impl App {
         if let Some(p) = self.player.as_ref() {
             all.push(TargetInfo {
                 target: Target::Player,
-                kind: "Player's vehicle",
+                kind: Kind::Player,
                 name: vehicle_name(&p.vehicle),
                 distance_m: far(p.vehicle.position),
             });
@@ -67,7 +523,7 @@ impl App {
         for p in &self.placed {
             all.push(TargetInfo {
                 target: Target::Placed(p.uid),
-                kind: "Placed vehicle",
+                kind: Kind::Placed,
                 name: vehicle_name(&p.vehicle),
                 distance_m: far(p.vehicle.position),
             });
@@ -76,7 +532,7 @@ impl App {
             for car in &t.cars {
                 all.push(TargetInfo {
                     target: Target::Traffic(car.id),
-                    kind: "AI vehicle",
+                    kind: Kind::Traffic,
                     name: vehicle_name(&car.vehicle),
                     distance_m: far(car.vehicle.position),
                 });
@@ -89,7 +545,7 @@ impl App {
                 }
                 all.push(TargetInfo {
                     target: Target::Scenery(scenery_key(o.pos)),
-                    kind: "Object",
+                    kind: Kind::Object,
                     name: file_name(&o.ty.sco.path),
                     distance_m: far(o.pos),
                 });
@@ -107,44 +563,30 @@ impl App {
         now: f64,
     ) -> bool {
         match target {
-            Target::Player => match self.player.as_ref() {
-                Some(p) => read_vehicle(&p.vehicle, sample, now),
-                // (on foot, or before the vehicle is there: nothing to show, and no other
-                // object to fall back to)
-                None => sample.clear(),
-            },
-            Target::Placed(uid) => match self.placed.iter().find(|p| p.uid == uid) {
-                Some(p) => read_vehicle(&p.vehicle, sample, now),
-                None => return false,
-            },
-            Target::Traffic(id) => {
-                let car = self
-                    .session
-                    .traffic
-                    .as_ref()
-                    .and_then(|t| t.cars.iter().find(|c| c.id == id));
-                match car {
-                    Some(car) => read_vehicle(&car.vehicle, sample, now),
+            Target::Player | Target::Placed(_) | Target::Traffic(_) => {
+                match self.dev_vehicle(target) {
+                    Some(v) => read_vehicle(v, sample, now),
+                    // (on foot, or before the vehicle is there: nothing to show, and no
+                    // other object to fall back to)
+                    None if target == Target::Player => sample.clear(),
                     None => return false,
                 }
             }
             Target::Scenery(key) => {
-                let Some(w) = self.world.as_ref() else {
+                let read = self.dev_scenery(key, |o| {
+                    let program = &o.inst.program;
+                    let reading = Reading {
+                        program: std::sync::Arc::as_ptr(program) as usize,
+                        names: &program.var_names,
+                        values: &o.inst.state.vars,
+                        str_names: &program.str_var_names,
+                        str_values: &o.inst.state.str_vars,
+                    };
+                    sample.take(&reading, now, |i| format!("#{i}"));
+                });
+                if read.is_none() {
                     return false;
-                };
-                let scripted = w.scripted.lock();
-                let Some(o) = scripted.iter().find(|o| scenery_key(o.pos) == key) else {
-                    return false;
-                };
-                let program = &o.inst.program;
-                let reading = Reading {
-                    program: std::sync::Arc::as_ptr(program) as usize,
-                    names: &program.var_names,
-                    values: &o.inst.state.vars,
-                    str_names: &program.str_var_names,
-                    str_values: &o.inst.state.str_vars,
-                };
-                sample.take(&reading, now, |i| format!("#{i}"));
+                }
             }
         }
         true

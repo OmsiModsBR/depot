@@ -34,7 +34,10 @@ pub use host::VehicleHost;
 pub use input::{engine_action, EngineAction, KeyboardAxes};
 pub use physics::{Controls, Dynamics, KinematicModel, PhysicsState, VehicleMotion};
 pub use textures::{htmltex, scripttex, texttex};
-pub use vehicle::{resolve_physics_mode, Trolley, VehicleInstance, VehicleType};
+pub use vehicle::{
+    resolve_physics_mode, ProgramSlot, ScriptReloadError, Trolley, VehicleInstance, VehicleType,
+};
+pub use vehicle::{TriggerAsked, TRIGGER_TRACE_MOST};
 
 #[cfg(feature = "test-support")]
 pub mod testing;

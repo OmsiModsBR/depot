@@ -1,8 +1,9 @@
 # Developer mode
 
 Status: **in progress**. The mode can be switched on, a game in it says so, and the first
-tool, the inspector, shows the script variables of any vehicle or scripted object. Editing,
-reloading and the run record follow. The design is in
+tool, the inspector, shows the script variables of any vehicle or scripted object and can
+record them to a file, and a variable can be changed from it. Reloading and the editors
+for physics, mirrors and cameras follow. The design is in
 [#500](https://github.com/OmsiModsBR/depot/issues/500).
 
 Developer mode is for people who make or test vehicles and maps: a live view of a running
@@ -31,8 +32,9 @@ What holds in both cases:
   for them and no extra work: it is the game as it was before this mode.
 - **A run in developer mode says so**: a "Developer mode" badge at the bottom left of the
   game's picture, and a line in `game.log`.
-- **Vanilla (DirectX 9) draws no developer tools**, the badge included. A game started in
-  developer mode there logs that and runs as usual; choose Vanilla+ to use the tools.
+- **Every graphics mode has the tools**: Vanilla (DirectX 9), Vanilla+ and Enhanced draw the
+  badge and the panel alike, with the interface's own drawing. (Vanilla not yet checked in
+  the game.)
 - **Another launcher** (`OMSI_LAUNCHER=<program>`) is a program with a command line of its
   own: `depot --dev` opens it without handing the mode on, and logs that. A game started
   with `--dev` has the tools whoever started it.
@@ -42,12 +44,54 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has three pages:
+click closes it. The panel has seven pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
   name). A value that changed within the last second is shown in amber.
+  A click on the small ring at the left of a line pins that variable to the top of the list,
+  where it stays whatever the filter says; another click lets it go. Up to 32 can be pinned.
+  The pins are names and last for the run: another object with a variable of a pinned name
+  shows it at the top too.
 - **Text**: the object's string variables.
+- **Physics**: the chosen vehicle's motion as the physics left it after the frame, read
+  only: what moves it (its rigid body or the kinematic model), the physics mode, mass,
+  position, heading, pitch, bank, speed, acceleration without gravity, steering angle and the
+  driver's controls; per wheel its speed and suspension travel; per coupled part the angle of
+  its joint. A vehicle on its rigid body (the player's) also shows the road grade, whether it
+  skids, and per wheel the load, whether it stands on the ground, whether the tyre grips,
+  slips or is locked, the ground's friction and its surface kind. Engine, gearbox and brake
+  values are the vehicle's script variables and are on the Variables page. The values are
+  copied once a frame while the page is shown; a scenery object has no physics to show.
+- **World**: where the chosen object stands and what is around it, read only: its position
+  and tile; the nearest street lane of the traffic's network within 50 m (its number, how far
+  along it and away from its line the object is, its width, its speed limit and whether the
+  map or the street's default gave it, how many lanes go on from its end, and the traffic
+  light at its entry with the state it shows and the seconds it keeps it); how many AI
+  vehicles there are and, for a vehicle, the nearest other vehicle in its line of travel
+  (within 150 m ahead and 2 m to either side of the line through its origin). For the
+  player's vehicle also how many ride in it and the duty (line, tour, trip, next stop and its
+  distance, whether it stands at the stop). The light's state is the number its phase gives
+  its lamps. The values are copied once a frame while the page is shown. Collisions and the
+  doors' state are not on this page (the doors are script variables).
+- **Events**: the triggers asked of the chosen vehicle (a key, a click in the cab, the game
+  itself), newest first, each with the simulation's time and the frame at whose start the
+  game took it. A trigger the vehicle's scripts have no block for is written dim. The latest
+  200 are kept. The list starts when the page is opened (or with a run record, which asks
+  for the triggers too) and is of one vehicle: choosing another, or leaving the page and
+  closing the panel with no record being written, empties it. While the page is open or a
+  record is written the chosen vehicle keeps a list of the triggers asked of it, which the game takes at the start
+  of each frame; the scripts and the physics never read that list, so the vehicle runs the
+  same with it and without. Macros called inside scripts and a scenery object's triggers are
+  not shown yet.
+- **Perf**: where the frames' time goes, made anew twice a second: a frame's time, the
+  game's frame rate and its 1 % low, and what each stage of a frame took per frame over the
+  last half second, the costliest first (the 24 costliest that took 0.05 ms a frame or
+  more, as in the game's profile report; a stage with a dot in its name is
+  a part of the one before the dot, and `acquire`, `present` and `gpu` are time spent
+  waiting for the graphics card). The page times nothing itself: it reads the sums the game
+  keeps of its stages anyway. GPU pass times, draw counts and texture memory are not on the
+  page yet.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's
   vehicle, the vehicles placed in the world, the 60 nearest vehicles of the AI traffic and the
   60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to
@@ -56,7 +100,7 @@ click closes it. The panel has three pages:
 
 What it does and does not do:
 
-- **It only reads.** Once a frame, after the scripts ran, the values of the chosen object are
+- **Looking only reads.** Once a frame, after the scripts ran, the values of the chosen object are
   copied for the panel. Nothing is written back, and nothing is read while the panel is
   closed. A run with the panel open is still a 1:1 comparison run.
 - **The mouse over the panel is the panel's**, and while the filter's field has the keyboard
@@ -65,6 +109,81 @@ What it does and does not do:
 - The names shown are the content's own (its `varlist` files and the game's built-in lists).
   The values are the Depot's; they carry no claim about OMSI 2's internals.
 - While the Esc menu is open the panel is not drawn (the badge stays) and takes no click.
+- The badge, the panel's heading, its tabs, its notes and its status line are in the
+  interface's language; a vehicle's, a variable's or a file's name is written as it is. The
+  badge is as wide as its text in that language. The log and the run record keep the English
+  of the same messages.
+
+## Changing a variable
+
+A click on a line of the Variables or the Text page puts its value in a field. Type the new
+value; **Enter** sends it, **Escape** or a click elsewhere drops it.
+
+- **One point of the frame.** What was sent waits, and the game applies it at the start of
+  the next frame, before that frame's input and scripts, so no frame sees half of a change.
+  This is the only place the developer tools change the simulation.
+- **Checked first.** A number must be a finite number (a decimal point or a comma); a text
+  may have 1024 characters and no control characters; the name must be one the object has.
+  What does not pass is not applied, and the panel's status line says why. The check is
+  made when the value is sent and again at the start of the frame, where the write happens.
+- **Enter on a value that was not typed over sends nothing**: the field shows the value as
+  the panel shortens it, and sending that would change the variable.
+- **While the game is paused** a command is applied the same way, at the start of the next
+  frame drawn, and is marked like any other; the panel shows the new value.
+- A value being typed is dropped when the lines become another vehicle's (the player sat
+  in another one).
+- **What it does.** The variable's slot gets the value, as the `--setvar` and `--setstr`
+  parameters set one. A variable its script writes every frame holds the value for that
+  frame and is then written again by the script; an input or a state the scripts only read
+  keeps it.
+- **Any object.** The player's vehicle, a placed vehicle, an AI vehicle or a scripted scenery
+  object, whichever is chosen.
+- **The run is marked.** A run in which a command was applied is **no 1:1 comparison run**.
+  From the first one on, for the rest of the run, the badge reads "Developer mode · changed",
+  the status line counts the commands, `game.log` has a line for each (the first with a
+  warning), and a run record being written gets a `cmd` line. While a record is written
+  the badge reads "Developer mode · changed · REC". A record started after a command was
+  applied begins with a `changed` line, since those commands are no lines of it.
+- A run in developer mode in which nothing was sent is unchanged by all this: the readings
+  stay read-only.
+
+## Reloading a vehicle's scripts
+
+The **Reload** button of the panel compiles the chosen vehicle's scripts again from their
+files as they are now and puts the result in the running program's place, without loading
+the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next frame runs it.
+
+- **One point of the frame, whole or not at all.** The reload waits for the start of the
+  next frame, as a changed variable does. Every program is compiled and checked before any
+  is put in use; when one is refused, all stay as they were and the vehicle goes on with
+  the scripts it had. The status line and `game.log` say why.
+- **Refused: a new script error.** An error the running program does not have (as the log
+  writes it, with file and line). Errors the vehicle already had when it was loaded do not
+  stand in the way; one more of the same kind in the same file does.
+- **Refused: other variables.** The varlists and stringvarlists must name the same
+  variables in the same order, because the running vehicles' values are kept by their
+  place. To add or remove a variable, load the vehicle again.
+- **What is kept.** Every vehicle keeps the values of its variables; `{init}` does not run
+  again (a vehicle that appears after the reload runs the new `{init}`).
+- **What stays from the scripts as they were.** What the game worked out when the vehicle
+  appeared or the player sat down: which keys open which doors, whether the gearbox is a
+  manual one, how the bus is started, constants read once. A text being typed into the
+  ticket printer or the destination unit by the game goes on with the old scripts until
+  it ends. To test changes to exactly these, load the vehicle again.
+- **Which files.** The script, varlist and constfile names the vehicle file listed when it
+  was loaded; a changed list in the `.bus` file itself needs the vehicle loaded again.
+  Sounds, models and the `.bus` values are not reloaded.
+- **Which vehicles.** Every loaded vehicle of the same vehicle file, the player's, the
+  traffic's and the timetable's copies alike (also those the timetable sends out later),
+  with the coupled parts of the chosen one. A scenery object's scripts are not reloaded in
+  this version.
+- **The run is marked** as by a changed variable: the badge, the status line, `game.log`
+  and a `cmd` line `{"reload":"scripts"}` in a run record being written.
+- **Memory.** A program that was replaced stays in memory until its vehicle type is
+  unloaded, so a session with very many reloads grows by one compiled program of the
+  vehicle per reload. Load the map again to give it back.
+- A game that was not started in developer mode has no reload: its vehicles run the
+  program they were loaded with to the end.
 
 ## What is planned (not in this version)
 
@@ -73,14 +192,17 @@ In order, one change each (see #500):
 1. The launcher-owned local socket and the game's side of it, behind a trait. The message types
    and framing already exist in the `omsi-devtools-proto` crate. Only a tool window in the
    launcher needs it; the tools drawn in the game do not.
-2. Variable viewer (done, read-only: the inspector above), then editing and the macro/toggle
-   status bar.
-3. Physics view and editor, save to `.bus` with a backup of the original.
-4. Mirror editor, 5. camera editor, 6. hot reload of scripts and sounds.
+2. Variable viewer with editing (done: the inspector and "Changing a variable" above), then
+   the macro/toggle status bar (the triggers: the Events page above; macros not yet).
+3. Physics view (done: the Physics page above) and editor, save to `.bus` with a backup of
+   the original.
+4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
+   a vehicle's scripts" above; scenery objects not yet) and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
    asks for them.
-8. The run record written by the launcher and the recorded-session viewer. The format and the
-   writer exist already (below); nothing writes a record until the socket of step 1 exists.
+8. The run record (done for script variables and triggers, below), then its other events and
+   physics values,
+   and the recorded-session viewer.
 
 The tools drawn in the game need no connection to the launcher. A tool window in the
 launcher, if one is built later, gets its data over the launcher-owned local socket of step 1,
@@ -88,27 +210,45 @@ which the game opens only in developer mode.
 
 ## The run record (format)
 
-A run record is what the launcher receives from the game during one session, kept as a file to
-open later as graphs. The `omsi-devtools-record` crate writes it; **nothing calls it yet**, so
-no record is written by this version.
+A run record is what the inspector read of the chosen object while the **Record** button of
+its panel was on, kept as a file to open later as graphs. The game writes it, with the
+`omsi-devtools-record` crate, and only in developer mode.
 
-- One file per session, next to `game.log`: `run-<date>-<time>.jsonl` (UTC), for instance
+- **Record** starts a record of the chosen object; **Stop** ends it. It goes on with the
+  panel closed (the badge reads "Developer mode · REC"), writes nothing while the game is
+  paused, and ends by itself with the game or at the size limit. The first snapshot after
+  a pause holds every variable again, so what changed while the game stood still is not
+  lost; when the player's vehicle becomes another one, that vehicle gets its own `obj`
+  line and all its values.
+- Recording only reads, as looking does: a recorded run in which no command was applied is
+  still a 1:1 comparison run.
+- Today a record holds the script variables (numbers and strings) and, for a vehicle, the
+  triggers that ran as `ev` lines of kind `trigger`. `ev` lines of kind `macro` and `toggle`
+  and the `phys` part of a snapshot are in the format but not written yet.
+- One file per recording, next to `game.log`: `run-<date>-<time>.jsonl` (UTC), for instance
   `run-20261122-101500.jsonl`.
 - **JSON Lines**: one JSON object a line, its kind in `t`, which comes first.
-- **The last 5 sessions are kept.** The oldest record is removed when a new session starts,
+- **The last 5 records are kept.** The oldest record is removed when a new one starts,
   never while one is written. Other files of the folder are not touched.
 - **50 MB at most per file.** A record that reaches the limit ends with the line
   `{"t":"truncated"}`, whose room is always kept free, and takes no more lines. (The text logs
   have their own limit of 30 MB, see [LOGS](LOGS.md).)
-- Only the launcher writes it, and only with developer mode on. Nothing is sent anywhere.
+- Only a game in developer mode writes it, and only while Record is on. Nothing is sent
+  anywhere. The names in it are the content's own (a vehicle's folder and file, its
+  variables); it holds no path of the computer.
 
 | Line | Fields | Meaning |
 |---|---|---|
 | `{"t":"run",...}` | `protocol`, `build`, `started` | the first line: the protocol version and the build the game named in its hello, and when the record started (RFC 3339, UTC) |
+| `{"t":"changed",...}` | `frame`, `commands` | the record began in a run the tool had already changed: `commands` were applied by that frame, none of them a line of this record |
+| `{"t":"obj",...}` | `frame`, `name` | the object the snapshots after it are of, as the panel names it ("Player's vehicle: MAN_SD200/MAN_SD80.bus"); written when the record starts and when another object is chosen. The snapshot after it holds every variable of the object |
 | `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (`position`, `velocity`, `wheels` with `load_n`, `slip`, `suspension_travel_m`). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
-| `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired, with the frame it fired in |
-| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
+| `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired. For a `trigger`: one asked of the vehicle whose scripts have a block for it, with the frame at whose start the game took it (it ran between the start of the frame before and then); one the vehicle has no block for is not written |
+| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the vehicle's scripts compiled again), `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
 | `{"t":"truncated"}` | | the last line of a record that reached the limit |
 
-A record with a `cmd` line is of a run the tool changed. Such a run is not a 1:1 comparison
+After a `cmd` line the next snapshot holds every variable of the object again, so a value
+changed while the game stood still is in it.
+
+A record with a `cmd` or a `changed` line is of a run the tool changed. Such a run is not a 1:1 comparison
 run. CSV for graphs is an export made from a record later; the record is the only source.

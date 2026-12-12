@@ -1,27 +1,97 @@
 //! The tools' side of the game's frame: the mouse and the keys they take, what their clicks
 //! ask for, and the reading of the chosen object after the frame's scripts.
 
-use super::super::domain::tools::{Availability, DevFrame, DevTools, KeyAnswer, Tab};
-use super::super::interface::output::{scale_for, App, Area, Backend, WinInput};
+use super::super::domain::edit::{command_text, Outcome};
+use super::super::domain::events::left_behind;
+use super::super::domain::inspect::Target;
+use super::super::domain::record::Recording;
+use super::super::domain::text::RecordNote;
+use super::super::domain::tools::{DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
+use super::super::interface::output::{
+    profile_window, records_dir, scale_for, App, Area, WinInput, BUILD,
+};
+use super::draw::Layout;
 use glam::Vec2;
+use omsi_devtools_proto::{validate_command, Command};
+use omsi_ui::Rect;
 use winit::keyboard::KeyCode;
 
 /// How often the list of objects is made again while the panel shows it, in seconds.
 const TARGETS_EVERY_S: f32 = 0.5;
+/// How often the Physics page reads the vehicle again, in seconds.
+const PHYSICS_EVERY_S: f32 = 0.1;
+
+/// The record being written ends here, because it is `full` or could not be written: the
+/// panel and the log say so, and what is still in memory goes to the file.
+fn record_stopped(tools: &mut DevTools, full: bool) {
+    let Some(recording) = tools.recording.take() else {
+        return;
+    };
+    tools.record_note = Some(if full {
+        RecordNote::Full {
+            file: recording.file_name(),
+        }
+    } else {
+        RecordNote::WriteFailed
+    });
+    log::warn!(
+        "developer mode: run record ended ({}), {}",
+        if full { "size limit" } else { "write error" },
+        recording.path.display()
+    );
+    if let Err(e) = recording.end() {
+        log::warn!("developer mode: the run record's last lines were not written: {e}");
+    }
+}
 
 impl DevTools {
     /// The tools of a game started with (`dev`) or without the developer mode's parameter,
-    /// its window drawn by `backend`; the log says when the mode is on and what it gives.
-    pub(crate) fn start(dev: bool, backend: Backend) -> Option<DevTools> {
-        let availability = Availability::of(dev, backend == Backend::D3d9);
-        match availability {
-            Availability::Off => {}
-            Availability::NotInVanilla => log::warn!(
-                "developer mode: its tools are not drawn in Vanilla (DirectX 9); choose Vanilla+ to use them"
-            ),
-            Availability::On => log::info!("developer mode: on for this run"),
+    /// in whichever graphics mode; the log says when the mode is on.
+    pub(crate) fn start(dev: bool) -> Option<DevTools> {
+        if dev {
+            log::info!("developer mode: on for this run");
         }
-        DevTools::for_run(availability)
+        DevTools::for_run(dev)
+    }
+}
+
+impl DevTools {
+    /// The start of the frame `frame`: every command that waits is checked again (the
+    /// protocol's shape check, here where the write happens, whoever queued the command)
+    /// and handed to `apply`, which writes it to its object and says what became of it. A
+    /// command that does not pass is not handed on. A run in which one was applied is no
+    /// 1:1 comparison run: the badge, the log and the run record say so.
+    pub fn begin_frame(&mut self, frame: u64, mut apply: impl FnMut(Target, &Command) -> Outcome) {
+        for pending in std::mem::take(&mut self.pending) {
+            let outcome = match validate_command(&pending.command, 0) {
+                Ok(()) => apply(pending.target, &pending.command),
+                Err(_) => Outcome::Invalid,
+            };
+            let text = command_text(&pending.command);
+            if outcome == Outcome::Applied {
+                if self.applied == 0 {
+                    log::warn!(
+                        "developer mode: a command changed the simulation; this run is no 1:1 comparison run"
+                    );
+                }
+                log::info!("developer mode: {}: {text} at frame {frame}", pending.label);
+                if let Some(recording) = self.recording.as_mut() {
+                    if let Err(e) =
+                        recording.command(pending.target, &pending.label, frame, &pending.command)
+                    {
+                        log::warn!(
+                            "developer mode: the command was not written to the run record: {e}"
+                        );
+                    }
+                }
+            } else {
+                log::info!(
+                    "developer mode: {}: {text} not applied ({outcome:?})",
+                    pending.label
+                );
+            }
+            self.command_done(&pending, outcome, frame);
+        }
     }
 }
 
@@ -31,6 +101,7 @@ impl App {
     pub(crate) fn dev_frame(&self) -> Option<DevFrame> {
         let now = self.started.elapsed().as_secs_f64();
         let mut frame = self.devtools.as_ref().map(|d| d.frame(now))?;
+        frame.clear = self.dev_clear();
         // (the Esc menu and its pages have the mouse while they show: the panel would lie
         // over them and take no click, so only the badge stays)
         if self.game_menu.is_some() {
@@ -54,16 +125,44 @@ impl App {
         ))
     }
 
+    /// Where the tools stand now and the cursor, in the interface's units: placed as the
+    /// last frame drew them, from the panel's state alone (no frame is made for a hit test).
+    fn dev_layout(&self) -> Option<(Layout, Vec2)> {
+        let (size, at) = self.dev_units()?;
+        let layout = Layout::new(size)
+            .clear_of(self.dev_clear())
+            .badge_wide(self.new_ui.dev_badge_width());
+        Some((layout, at))
+    }
+
     /// Whether the cursor is over the tools (their badge, or their panel while it is open).
     fn over_dev(&self) -> bool {
         // (the Esc menu and its pages have the mouse while they show)
         if self.game_menu.is_some() {
             return false;
         }
-        let (Some(tools), Some((size, at))) = (self.devtools.as_ref(), self.dev_units()) else {
+        let (Some(tools), Some((layout, at))) = (self.devtools.as_ref(), self.dev_layout()) else {
             return false;
         };
-        tools.frame(0.0).over(size, at)
+        layout.over(tools.panel, at)
+    }
+
+    /// The navigator, in the interface's units, for the tools to stand clear of (none while
+    /// it is not drawn).
+    fn dev_clear(&self) -> Option<Rect> {
+        let r = self.navigator.as_ref()?.panel_rect;
+        if r[2] <= r[0] || r[3] <= r[1] {
+            return None;
+        }
+        let s = self.surface.as_ref()?;
+        let whole = (s.config.width, s.config.height);
+        let area = self
+            .new_ui_area()
+            .map_or(Area::whole(whole), |a| a.within(whole));
+        let scale = scale_for(area.size.0, area.size.1);
+        let a = area.local(Vec2::new(r[0], r[1])) / scale;
+        let b = area.local(Vec2::new(r[2], r[3])) / scale;
+        Some(Rect::new(a.x, a.y, b.x - a.x, b.y - a.y))
     }
 
     /// A press or release of the left button. True when the tools take it: a press over
@@ -74,19 +173,17 @@ impl App {
         }
         let over = self.over_dev();
         let over_filter = over
-            && self
-                .dev_units()
-                .zip(self.devtools.as_ref())
-                .is_some_and(|((size, at), tools)| tools.frame(0.0).over_filter(size, at));
+            && self.dev_layout().zip(self.devtools.as_ref()).is_some_and(
+                |((layout, at), tools)| layout.over_filter(tools.panel.then_some(tools.tab), at),
+            );
         let Some(tools) = self.devtools.as_mut() else {
             return false;
         };
         if pressed {
             tools.pressed = over;
-            // (a click anywhere but in the filter's field lets go of the keyboard)
-            if !over_filter {
-                tools.filter_focus = false;
-            }
+            // (a click anywhere but in the filter's field lets go of the keyboard, and a
+            // value being typed is dropped: a click on a line starts typing its value)
+            tools.unfocus(over_filter);
             if !over {
                 return false;
             }
@@ -116,7 +213,8 @@ impl App {
             .is_some_and(|t| t.key(code, pressed) == KeyAnswer::Taken)
     }
 
-    /// Text typed while the filter's field has the keyboard. True when it took it.
+    /// Text typed while a field of the panel (the filter's, or a value's) has the keyboard.
+    /// True when the field took it.
     pub(crate) fn dev_text(&mut self, text: &str, code: Option<KeyCode>) -> bool {
         let Some(tools) = self.devtools.as_mut() else {
             return false;
@@ -135,16 +233,176 @@ impl App {
         let Some(tools) = self.devtools.as_mut() else {
             return;
         };
+        let mut toggle_record = false;
         for e in self.new_ui.take_dev_events() {
+            toggle_record ^= e == DevEvent::ToggleRecord;
             tools.apply(e);
         }
+        if toggle_record {
+            self.dev_toggle_record();
+        }
+    }
+
+    /// Take what was asked of the traced vehicle since it was last taken: to the Events
+    /// page's log and, for those that ran, to the run record being written. A write that
+    /// fails ends the record, with a note in the panel and the log, as a reading's does.
+    fn dev_take_events(&mut self, tools: &mut DevTools, frame: u64) {
+        let Some(traced) = tools.traced else {
+            return;
+        };
+        let mut asked = std::mem::take(&mut tools.asked);
+        self.dev_take_triggers(traced, &mut asked);
+        // (nothing ran, as in most frames: no title is made and nothing is written)
+        if tools.recording.is_some() && asked.iter().any(|t| t.ran) {
+            let title = match tools.recording.as_ref() {
+                Some(recording) if recording.names_next(traced) => tools.title().to_string(),
+                _ => String::new(),
+            };
+            let ran = asked.iter().filter(|t| t.ran).map(|t| t.name.as_str());
+            let written = tools.recording.as_mut().is_none_or(|r| {
+                r.triggers(traced, &title, frame, self.clock.run_time, ran)
+                    .is_ok()
+            });
+            if !written {
+                record_stopped(tools, false);
+            }
+        }
+        tools.triggers_taken(frame, self.clock.run_time, &mut asked);
+        tools.asked = asked;
+    }
+
+    /// The Record button: end the record being written, or start one in the folder the
+    /// game's log is in. A record that cannot be started says why in the panel and the log.
+    fn dev_toggle_record(&mut self) {
+        let frame = u64::from(self.total_frames);
+        // (a record that ends: the triggers of the frame just run are still its own)
+        if self
+            .devtools
+            .as_ref()
+            .is_some_and(|t| t.recording.is_some())
+        {
+            let mut tools = self.devtools.take().expect("checked above");
+            self.dev_take_events(&mut tools, frame);
+            self.devtools = Some(tools);
+        }
+        let Some(tools) = self.devtools.as_mut() else {
+            return;
+        };
+        if let Some(recording) = tools.recording.take() {
+            tools.record_note = Some(RecordNote::Saved {
+                file: recording.file_name(),
+            });
+            log::info!(
+                "developer mode: run record ended, {}",
+                recording.path.display()
+            );
+            if let Err(e) = recording.end() {
+                log::warn!("developer mode: the run record's last lines were not written: {e}");
+            }
+            return;
+        }
+        let Some(dir) = records_dir() else {
+            tools.record_note = Some(RecordNote::NoFolder);
+            log::warn!("developer mode: no data folder, so no run record");
+            return;
+        };
+        match Recording::start(&dir, BUILD) {
+            Ok(recording) => {
+                log::info!(
+                    "developer mode: run record started, {}",
+                    recording.path.display()
+                );
+                let mut recording = recording;
+                if tools.applied > 0 {
+                    // (its commands are no lines of this record: the record says so itself)
+                    if let Err(e) = recording.changed_before(frame, tools.applied) {
+                        log::warn!("developer mode: the run record's mark was not written: {e}");
+                    }
+                }
+                tools.record_note = None;
+                tools.recording = Some(recording);
+            }
+            Err(e) => {
+                tools.record_note = Some(RecordNote::NotStarted);
+                log::warn!("developer mode: the run record could not be started: {e}");
+            }
+        }
+    }
+
+    /// The Events page's and the run record's part of a frame's start: take what was asked
+    /// of the traced vehicle since the last frame's start, then keep the trace on the
+    /// vehicle wanted now and on no other. A trace is a list beside the simulation: this changes nothing a
+    /// script or the physics reads.
+    fn dev_follow_trace(&mut self, tools: &mut DevTools, frame: u64) {
+        // (the player sits in another vehicle than the one traced: the one left ends its
+        // trace, and what the page shows of it goes)
+        let player_uid = self.player.as_ref().map(|p| p.uid);
+        if let Some(left) = left_behind(tools.traced, tools.traced_uid, player_uid) {
+            self.dev_trace(Some(left), None);
+            tools.forget_events();
+            tools.traced = None;
+        }
+        self.dev_take_events(tools, frame);
+        let wanted = tools.wants_trace();
+        if tools.traced != wanted {
+            // (another object's events are dropped)
+            tools.forget_events();
+        }
+        tools.traced = self.dev_trace(tools.traced, wanted);
+        tools.traced_uid = player_uid.filter(|_| tools.traced == Some(Target::Player));
+    }
+
+    /// At the start of a frame, before its input and its scripts: apply the commands the
+    /// panel sent since the last one ([`DevTools::begin_frame`]). This is the only place the
+    /// developer tools change the simulation, and a game that was not started in developer
+    /// mode has no command.
+    pub(crate) fn dev_begin_frame(&mut self) {
+        if self
+            .devtools
+            .as_ref()
+            .is_none_or(DevTools::idle_at_frame_start)
+        {
+            return;
+        }
+        let mut tools = self.devtools.take().expect("checked above");
+        let frame = u64::from(self.total_frames);
+        self.dev_follow_trace(&mut tools, frame);
+        if tools.pending.is_empty() {
+            self.devtools = Some(tools);
+            return;
+        }
+        let mut refused = None;
+        tools.begin_frame(frame, |target, command| match command {
+            Command::ReloadScripts => match self.dev_reload_scripts(target) {
+                Ok(types) => {
+                    log::info!(
+                        "developer mode: scripts compiled again for {types} vehicle type(s)"
+                    );
+                    Outcome::Applied
+                }
+                Err(why) => {
+                    log::warn!("developer mode: scripts not reloaded: {why}");
+                    refused = Some(why);
+                    Outcome::Refused
+                }
+            },
+            _ => self.dev_apply(target, command),
+        });
+        if let Some(why) = refused {
+            tools.command_refused(&Command::ReloadScripts, &why);
+        }
+        self.devtools = Some(tools);
     }
 
     /// After the frame's scripts ran: read the chosen object for the panel, and list the
     /// objects again when the panel shows them. Nothing is read while the panel is closed,
     /// and the reading writes nothing back.
     pub(crate) fn dev_sample(&mut self, dt: f32) {
-        if self.devtools.as_ref().is_none_or(|t| !t.panel) {
+        if self
+            .devtools
+            .as_ref()
+            .is_none_or(|t| !t.panel && t.recording.is_none())
+        {
             return;
         }
         let now = self.started.elapsed().as_secs_f64();
@@ -154,9 +412,70 @@ impl App {
             tools.targets_due = TARGETS_EVERY_S;
             tools.targets = self.dev_targets();
         }
-        if !self.dev_read(tools.target, &mut tools.sample, now) {
+        let names = tools.sample.names.clone();
+        let read = self.dev_read(tools.target, &mut tools.sample, now);
+        tools.reading_taken();
+        // (the reading started afresh: the player sits in another vehicle, or in one now)
+        let afresh = !std::sync::Arc::ptr_eq(&names, &tools.sample.names)
+            && !(names.is_empty() && tools.sample.names.is_empty());
+        if afresh && !names.is_empty() {
+            // (the lines are another vehicle's variables now)
+            tools.reading_afresh();
+        }
+        if let Some(recording) = tools.recording.as_mut() {
+            if afresh {
+                recording.another_object();
+            }
+            if self.paused {
+                recording.stood_still();
+            }
+        }
+        // (the Physics page: read while it is shown only, and a few times a second, so
+        // that its numbers can be read)
+        if tools.panel && tools.tab == Tab::Physics {
+            tools.physics_due -= dt;
+            if tools.physics_due <= 0.0 || tools.physics.is_none() {
+                tools.physics_due = PHYSICS_EVERY_S;
+                tools.physics = self.dev_read_physics(tools.target);
+            }
+        } else {
+            tools.physics = None;
+        }
+        // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
+        if tools.panel && tools.tab == Tab::Perf {
+            tools
+                .perf
+                .frame(&self.profile, now, self.fps, self.fps_low, profile_window);
+        } else {
+            tools.perf.stop();
+        }
+        // (the World page: read while it is shown only)
+        tools.world = (tools.panel && tools.tab == Tab::World)
+            .then(|| self.dev_read_world(tools.target))
+            .flatten();
+        if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)
             tools.target_lost();
+        } else if !self.paused {
+            // the run record: this frame's reading (none while the game stands still)
+            // (the title is only written when the record's lines turn to another object)
+            let title = match tools.recording.as_ref() {
+                Some(recording) if recording.names_next(tools.target) => tools.title().to_string(),
+                _ => String::new(),
+            };
+            if let Some(recording) = tools.recording.as_mut() {
+                let written = recording.write(
+                    tools.target,
+                    &title,
+                    &tools.sample,
+                    u64::from(self.total_frames),
+                    self.clock.run_time,
+                );
+                let full = recording.full();
+                if written.is_err() || full {
+                    record_stopped(&mut tools, full);
+                }
+            }
         }
         self.devtools = Some(tools);
     }

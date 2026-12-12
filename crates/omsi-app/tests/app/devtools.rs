@@ -3,13 +3,26 @@
 
 use clap::{CommandFactory, Parser};
 use glam::Vec2;
+use openomsi_game::testing::core::applog::profile_window;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
-    badge_rect, order_targets, panel_rect, passes, read_vehicle, scenery_key, value_text,
-    Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Reading, Sample, Tab, Target,
-    TargetInfo, BADGE, FILTER_MAX, RECENT_S,
+    ahead_m, world_lines, DutyReading, EventRow, LaneReading, LightReading, LightShowing,
+    WorldReading, EVENTS_KEPT,
 };
+use openomsi_game::testing::devtools::{
+    apply_to, command_text, parse_number, reload_scripts, types_of_files, Edit, Outcome, Pending,
+    NUMBER_MAX,
+};
+use openomsi_game::testing::devtools::{
+    badge_text, order_targets, passes, physics_lines, read_physics, read_vehicle, record_note_text,
+    scenery_key, snapshot, status_text, title_text, value_text, Badge, BodyModel, CommandNote,
+    DevEvent, DevFrame, DevTools, KeyAnswer, Kind, Layout, PhysicsReading, Reading, RecordNote,
+    Recording, Sample, Status, Tab, Target, TargetInfo, Title, TyreReading, WheelReading,
+    BADGE_W_MIN, FILTER_MAX, RECENT_S,
+};
+use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
+use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
 
@@ -61,24 +74,20 @@ fn the_parameter_alone_opens_the_launcher() {
 
 #[test]
 fn a_run_without_the_parameter_has_no_tools() {
-    assert_eq!(Availability::of(false, false), Availability::Off);
-    assert_eq!(Availability::of(false, true), Availability::Off);
-    assert!(DevTools::for_run(Availability::Off).is_none());
+    assert!(DevTools::for_run(false).is_none());
 }
 
-/// Vanilla's Direct3D 9 renderer draws none of the tools: a run in developer mode has none
-/// there.
+/// The parameter alone decides: the tools are there in every graphics mode (the graphics
+/// mode is no part of the question).
 #[test]
-fn vanilla_has_no_tools_even_in_developer_mode() {
-    assert_eq!(Availability::of(true, true), Availability::NotInVanilla);
-    assert!(DevTools::for_run(Availability::NotInVanilla).is_none());
+fn the_parameter_gives_the_tools_in_every_graphics_mode() {
+    assert!(DevTools::for_run(true).is_some());
 }
 
 /// A run in developer mode says so in its picture.
 #[test]
 fn a_run_in_developer_mode_shows_the_badge() {
-    assert_eq!(Availability::of(true, false), Availability::On);
-    let tools = DevTools::for_run(Availability::On).unwrap();
+    let tools = DevTools::for_run(true).unwrap();
     let frame = tools.frame(0.0);
     assert_eq!(frame.badge, BADGE);
     assert!(frame.panel.is_none());
@@ -91,8 +100,70 @@ fn a_run_in_developer_mode_shows_the_badge() {
 
 const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
 
+/// The badges of a run: plain, recorded, changed, and changed while recorded.
+const BADGE: Badge = Badge {
+    changed: false,
+    recording: false,
+};
+const BADGE_RECORDING: Badge = Badge {
+    changed: false,
+    recording: true,
+};
+const BADGE_CHANGED: Badge = Badge {
+    changed: true,
+    recording: false,
+};
+const BADGE_CHANGED_RECORDING: Badge = Badge {
+    changed: true,
+    recording: true,
+};
+
+/// `[x0, y0, x1, y1]` as a rectangle.
+fn rect(c: [f32; 4]) -> omsi_ui::Rect {
+    omsi_ui::Rect::new(c[0], c[1], c[2] - c[0], c[3] - c[1])
+}
+
+/// Where the badge and the panel stand in a picture of `size` (clear of `clear`), the badge
+/// at its narrowest, as the plain badge is drawn.
+fn badge_rect(size: Vec2) -> omsi_ui::Rect {
+    Layout::new(size).badge()
+}
+fn panel_rect(size: Vec2) -> omsi_ui::Rect {
+    Layout::new(size).panel()
+}
+fn badge_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> omsi_ui::Rect {
+    Layout::new(size).clear_of(clear.map(rect)).badge()
+}
+fn panel_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> omsi_ui::Rect {
+    Layout::new(size).clear_of(clear.map(rect)).panel()
+}
+
+/// Whether the game takes `p` for the tools of `frame` in a picture of `size`, as its hit
+/// test does: from the panel's state and the badge's width as drawn.
+fn over(frame: &DevFrame, size: Vec2, p: Vec2) -> bool {
+    let ui = omsi_ui::widgets::Ui::new();
+    frame.layout(&ui, size).over(frame.panel.is_some(), p)
+}
+
+/// The triggers asked of `v` since its trace was last taken.
+fn taken(v: &mut omsi_sim::VehicleInstance) -> Vec<omsi_sim::TriggerAsked> {
+    let mut all = Vec::new();
+    v.take_trigger_trace(&mut all);
+    all
+}
+
+/// Triggers as a vehicle's trace gives them: name, and whether a block ran.
+fn asked(list: &[(&str, bool)]) -> Vec<omsi_sim::TriggerAsked> {
+    list.iter()
+        .map(|(name, ran)| omsi_sim::TriggerAsked {
+            name: name.to_string(),
+            ran: *ran,
+        })
+        .collect()
+}
+
 fn tools() -> DevTools {
-    DevTools::for_run(Availability::On).unwrap()
+    DevTools::for_run(true).unwrap()
 }
 
 /// Draw `frame` twice with the mouse at `at`: pressed, then released. What the click asked.
@@ -144,13 +215,151 @@ fn a_click_on_the_badge_opens_and_closes_the_panel() {
     let frame = t.frame(0.0);
     assert!(frame.panel.is_some());
     // (the panel and the badge take the mouse; the rest of the picture is the game's)
-    assert!(frame.over(SIZE, panel_rect(SIZE).center()));
-    assert!(frame.over(SIZE, badge));
-    assert!(!frame.over(SIZE, Vec2::new(900.0, 400.0)));
+    assert!(over(&frame, SIZE, panel_rect(SIZE).center()));
+    assert!(over(&frame, SIZE, badge));
+    assert!(!over(&frame, SIZE, Vec2::new(900.0, 400.0)));
     assert_eq!(click(&frame, badge), [DevEvent::TogglePanel]);
     t.apply(DevEvent::TogglePanel);
     assert!(!t.panel);
-    assert!(!t.frame(0.0).over(SIZE, panel_rect(SIZE).center()));
+    assert!(!over(&t.frame(0.0), SIZE, panel_rect(SIZE).center()));
+}
+
+/// The badge and the panel never lie over the navigator: above it in the bottom left corner,
+/// below it in the top left one, where they were when it stands elsewhere; and a click on
+/// the moved badge still opens the panel.
+#[test]
+fn the_tools_stand_clear_of_the_navigator() {
+    let apart = |a: omsi_ui::Rect, c: [f32; 4]| {
+        a.right() <= c[0] || a.x >= c[2] || a.bottom() <= c[1] || a.y >= c[3]
+    };
+    let bottom_left = [10.0, SIZE.y - 300.0, 370.0, SIZE.y - 10.0];
+    let top_left = [10.0, 70.0, 370.0, 330.0];
+    let right = [SIZE.x - 370.0, SIZE.y - 300.0, SIZE.x - 10.0, SIZE.y - 10.0];
+    for c in [bottom_left, top_left] {
+        let badge = badge_rect_clear(SIZE, Some(c));
+        let panel = panel_rect_clear(SIZE, Some(c));
+        assert!(apart(badge, c), "{badge:?} over {c:?}");
+        assert!(apart(panel, c), "{panel:?} over {c:?}");
+        assert!(apart(
+            panel,
+            [badge.x, badge.y, badge.right(), badge.bottom()]
+        ));
+        assert!(panel.h > 160.0, "{panel:?} too short to show");
+    }
+    assert_eq!(badge_rect_clear(SIZE, Some(right)), badge_rect(SIZE));
+    assert_eq!(panel_rect_clear(SIZE, Some(right)), panel_rect(SIZE));
+
+    let mut t = tools();
+    let mut frame = t.frame(0.0);
+    frame.clear = Some(rect(bottom_left));
+    let badge = badge_rect_clear(SIZE, Some(bottom_left)).center();
+    assert_eq!(click(&frame, badge), [DevEvent::TogglePanel]);
+    t.apply(DevEvent::TogglePanel);
+    let mut frame = t.frame(0.0);
+    frame.clear = Some(rect(bottom_left));
+    assert!(over(
+        &frame,
+        SIZE,
+        panel_rect_clear(SIZE, Some(bottom_left)).center()
+    ));
+    // (the navigator under the old place of the badge is the game's)
+    assert!(!over(&frame, SIZE, badge_rect(SIZE).center()));
+}
+
+/// A tall navigator in a small picture (1280 x 720 at 1.5) leaves too little room above it:
+/// the panel stands beside it instead, still clear of it and tall enough to be drawn. A
+/// panel too small to be drawn anywhere takes no click.
+#[test]
+fn a_tall_navigator_puts_the_panel_beside_it() {
+    let small = Vec2::new(853.0, 480.0);
+    let nav = [10.0, 140.0, 370.0, 470.0];
+    let panel = panel_rect_clear(small, Some(nav));
+    assert!(panel.x >= nav[2], "{panel:?} over {nav:?}");
+    assert!(
+        panel.h >= 160.0 && panel.w >= 120.0,
+        "{panel:?} too small to show"
+    );
+    assert!(panel.right() <= small.x && panel.bottom() <= small.y);
+    // (a narrower navigator than the badge: the panel stands clear of the badge too)
+    let narrow = [10.0, 223.0, 210.0, 470.0];
+    let badge = badge_rect_clear(small, Some(narrow));
+    let panel = panel_rect_clear(small, Some(narrow));
+    assert!(panel.x >= badge.right(), "{panel:?} over {badge:?}");
+    assert!(panel.h >= 160.0, "{panel:?} too short to show");
+
+    let tiny = Vec2::new(400.0, 220.0);
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let frame = t.frame(0.0);
+    assert!(!over(&frame, tiny, panel_rect(tiny).center()));
+}
+
+/// The tools' messages are values: the draw code writes each in the interface's language
+/// (here, with no language set, the English one), a name or a file name as it is, and
+/// `Display` gives the same English for the log and the record. No text is read back.
+#[test]
+fn the_tools_texts_keep_names_and_files_as_they_are() {
+    assert_eq!(badge_text(&BADGE), "Developer mode");
+    assert_eq!(
+        badge_text(&BADGE_CHANGED_RECORDING),
+        "Developer mode \u{b7} changed \u{b7} REC"
+    );
+    assert_eq!(badge_text(&BADGE_RECORDING), BADGE_RECORDING.to_string());
+    let golf = Title {
+        kind: Kind::Traffic,
+        name: "MAN SD200".into(),
+    };
+    assert_eq!(title_text(&golf), "AI vehicle: MAN SD200");
+    assert_eq!(golf.to_string(), "AI vehicle: MAN SD200");
+    assert_eq!(title_text(&Title::player()), "Player's vehicle");
+    let note = RecordNote::Recording {
+        file: "run 1.jsonl".into(),
+    };
+    assert_eq!(record_note_text(&note), "Recording to run 1.jsonl");
+    assert_eq!(record_note_text(&note), note.to_string());
+    // (a file name that looks like the interface's own text stays as it is)
+    let odd = RecordNote::Saved {
+        file: "Developer mode".into(),
+    };
+    assert_eq!(record_note_text(&odd), "Saved Developer mode");
+    let status = Status {
+        applied: 2,
+        note: Some(CommandNote::OnlyVehicleReload),
+    };
+    assert_eq!(
+        status_text(&status),
+        "Commands applied: 2 \u{b7} not a 1:1 run \u{b7} reload scripts: only a vehicle's"
+    );
+    assert_eq!(status_text(&status), status.to_string());
+    let typed = CommandNote::NotANumber("abc".into());
+    assert_eq!(
+        status_text(&Status {
+            applied: 0,
+            note: Some(typed.clone()),
+        }),
+        "\"abc\" is not a number"
+    );
+    assert_eq!(typed.to_string(), "\"abc\" is not a number");
+}
+
+/// The badge is as wide as its text: the plain one at its narrowest, a longer one wider,
+/// and the game's hit test takes the width the badge was drawn with.
+#[test]
+fn the_badge_is_as_wide_as_its_text() {
+    let ui = omsi_ui::widgets::Ui::new();
+    let mut t = tools();
+    let plain = t.frame(0.0).badge_width(&ui);
+    assert_eq!(plain, BADGE_W_MIN, "the plain badge fits the narrowest one");
+    t.applied = 1;
+    let changed = t.frame(0.0);
+    let wide = changed.badge_width(&ui);
+    assert!(wide > plain, "{wide} not wider than {plain}");
+    let layout = Layout::new(SIZE).badge_wide(wide);
+    // (the end of the wider badge is the tools', past the end of the narrowest one)
+    let end = Vec2::new(layout.badge().right() - 2.0, layout.badge().center().y);
+    assert!(over(&changed, SIZE, end));
+    assert!(!Layout::new(SIZE).over(false, end));
+    assert_eq!(click(&changed, end), [DevEvent::TogglePanel]);
 }
 
 /// A reading marks what changed since the one before, for a moment, and marks nothing in
@@ -282,7 +491,7 @@ fn values_are_written_short() {
 fn info(target: Target, distance_m: f32) -> TargetInfo {
     TargetInfo {
         target,
-        kind: "Object",
+        kind: Kind::Object,
         name: String::new(),
         distance_m,
     }
@@ -318,7 +527,7 @@ fn the_list_of_objects_is_ordered_and_limited() {
         scenery_key(glam::DVec3::new(1.0, 2.0, 3.0)),
         scenery_key(glam::DVec3::new(1.0, 2.0, 3.5))
     );
-    assert_eq!(info(Target::Player, 0.0).label(), "Object");
+    assert_eq!(info(Target::Player, 0.0).title().to_string(), "Object");
 }
 
 #[test]
@@ -331,7 +540,7 @@ fn choosing_an_object_shows_its_variables_and_a_lost_one_gives_way_to_the_player
         info(Target::Player, 0.0),
         TargetInfo {
             target: Target::Traffic(7),
-            kind: "AI vehicle",
+            kind: Kind::Traffic,
             name: "Golf/golf.ovh".into(),
             distance_m: 20.0,
         },
@@ -340,13 +549,13 @@ fn choosing_an_object_shows_its_variables_and_a_lost_one_gives_way_to_the_player
     let rows = &frame.panel.as_ref().unwrap().targets;
     assert_eq!(rows.len(), 2);
     assert!(rows[0].chosen && !rows[1].chosen);
-    assert_eq!(rows[1].label, "AI vehicle: Golf/golf.ovh");
+    assert_eq!(title_text(&rows[1].title), "AI vehicle: Golf/golf.ovh");
     assert_eq!(rows[1].distance, "20 m");
     t.apply(DevEvent::Select(Target::Traffic(7)));
     assert_eq!(t.target, Target::Traffic(7));
     assert_eq!(t.tab, Tab::Variables);
     assert_eq!(
-        t.frame(0.0).panel.unwrap().title,
+        t.frame(0.0).panel.unwrap().title.to_string(),
         "AI vehicle: Golf/golf.ovh"
     );
     // (an object the list does not have chooses nothing)
@@ -361,7 +570,7 @@ fn choosing_an_object_shows_its_variables_and_a_lost_one_gives_way_to_the_player
     assert_eq!(t.target, Target::Traffic(7));
     t.target_lost();
     assert_eq!(t.target, Target::Player);
-    assert_eq!(t.frame(0.0).panel.unwrap().title, "Player's vehicle");
+    assert_eq!(t.frame(0.0).panel.unwrap().title, Title::player());
 }
 
 /// The filter's field takes the keys only while it has the keyboard, and gives back the
@@ -422,6 +631,1689 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
         click(&frame, second),
         [DevEvent::Select(Target::Traffic(3))]
     );
+}
+
+/// A reading of a two-axle vehicle on its rigid body, with one coupled part.
+fn physics_reading() -> PhysicsReading {
+    let wheel = |driven: bool, load_n: f32, slipping: bool| WheelReading {
+        driven,
+        rpm: 212.4,
+        suspension_m: 0.0314,
+        tyre: Some(TyreReading {
+            load_n,
+            on_ground: true,
+            slipping,
+            locked: false,
+            mu: 0.8,
+            surface: 1,
+        }),
+    };
+    PhysicsReading {
+        model: BodyModel::Rigid,
+        mode: omsi_sim::physics::Engine::Classic,
+        mass_kg: 11200.0,
+        position: [1204.25, -310.5, 41.02],
+        heading_deg: 91.5,
+        pitch_deg: -0.4,
+        bank_deg: 0.75,
+        speed_ms: 10.0,
+        steer_deg: 3.25,
+        accel: [0.1, 0.85, 0.0],
+        controls: [0.5, 0.0, 0.0, 0.125],
+        road_grade: Some(1.5),
+        skidding: Some(false),
+        wheels: vec![
+            [wheel(false, 21000.0, false), wheel(false, 20500.0, false)],
+            [wheel(true, 34000.0, true), wheel(true, 33500.0, false)],
+        ],
+        joints_deg: vec![-12.5],
+    }
+}
+
+/// The Physics page writes each value of a reading with its unit, in groups: the body, the
+/// controls, each wheel and the joints of the coupled parts.
+#[test]
+fn the_physics_page_writes_a_reading_with_its_units() {
+    let lines = physics_lines(&physics_reading());
+    let value = |label: &str| {
+        lines
+            .iter()
+            .find(|l| l.label == label)
+            .unwrap_or_else(|| panic!("no line {label}"))
+            .value
+            .clone()
+    };
+    assert_eq!(value("Model"), "Rigid body");
+    assert_eq!(value("Heading"), "91.50°");
+    // (a heading past a whole turn, or below north, is written as a compass reads)
+    for (held, written) in [(451.5, "91.50°"), (-20.0, "340.00°")] {
+        let mut turned = physics_reading();
+        turned.heading_deg = held;
+        let lines = physics_lines(&turned);
+        let heading = lines.iter().find(|l| l.label == "Heading").unwrap();
+        assert_eq!(heading.value, written);
+    }
+    assert_eq!(value("Physics mode"), "OMSI Classic");
+    assert_eq!(value("Mass"), "11200 kg");
+    assert_eq!(value("Position"), "1204.25  -310.50  41.02 m");
+    assert_eq!(value("Speed"), "10.00 m/s  (36.0 km/h)");
+    assert_eq!(value("Heading"), "91.50°");
+    assert_eq!(value("Road grade"), "1.5 %");
+    assert_eq!(value("Skidding"), "no");
+    assert_eq!(value("Throttle"), "0.500");
+    assert_eq!(value("Joint 1 angle"), "-12.50°");
+    let heads: Vec<&str> = lines
+        .iter()
+        .filter(|l| l.is_head())
+        .map(|l| l.label.as_str())
+        .collect();
+    assert_eq!(
+        heads,
+        [
+            "Body",
+            "Controls",
+            "Axle 1 left",
+            "Axle 1 right",
+            "Axle 2 left, driven",
+            "Axle 2 right, driven",
+            "Coupled parts"
+        ]
+    );
+    // (the driven left wheel spins; the others grip)
+    let tyres: Vec<&str> = lines
+        .iter()
+        .filter(|l| l.label == "Tyre")
+        .map(|l| l.value.as_str())
+        .collect();
+    assert_eq!(tyres, ["gripping", "gripping", "slipping", "gripping"]);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.label == "Suspension travel")
+            .count(),
+        4
+    );
+    // a vehicle on the kinematic model knows no tyre, road grade or skid
+    let mut plain = physics_reading();
+    plain.model = BodyModel::Kinematic;
+    plain.road_grade = None;
+    plain.skidding = None;
+    for axle in &mut plain.wheels {
+        for w in axle {
+            w.tyre = None;
+        }
+    }
+    let lines = physics_lines(&plain);
+    for absent in ["Load", "Tyre", "Road grade", "Skidding"] {
+        assert!(lines.iter().all(|l| l.label != absent), "{absent}");
+    }
+}
+
+/// Reading a vehicle's physics copies it and leaves the vehicle as it was.
+#[test]
+fn reading_a_vehicle_s_physics_changes_nothing_in_it() {
+    let mut v = script_test_vehicle("{frame}\n{end}\n", "speed\n", "label\n");
+    v.position = glam::DVec3::new(10.0, 20.0, 3.0);
+    v.heading = 45.0;
+    let before = (
+        v.state.vars.clone(),
+        v.state.str_vars.clone(),
+        v.position,
+        v.heading,
+        v.pitch,
+        v.bank,
+        v.motion().speed,
+    );
+    let r = read_physics(&v);
+    assert_eq!(r, read_physics(&v));
+    assert_eq!(
+        before,
+        (
+            v.state.vars.clone(),
+            v.state.str_vars.clone(),
+            v.position,
+            v.heading,
+            v.pitch,
+            v.bank,
+            v.motion().speed,
+        )
+    );
+    assert_eq!(r.position, [10.0, 20.0, 3.0]);
+    assert_eq!(r.heading_deg, 45.0);
+    assert_eq!(r.speed_ms, v.motion().speed);
+    assert_eq!(r.wheels.len(), v.motion().wheels.len());
+    assert!(r.joints_deg.is_empty());
+}
+
+/// The Physics page shows a vehicle's reading, and says so when the object is none.
+#[test]
+fn the_physics_page_shows_a_vehicle_s_reading_only() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Physics.index()));
+    assert_eq!(t.tab, Tab::Physics);
+    assert_eq!(t.frame(0.0).panel.unwrap().physics, None);
+    t.physics = Some(physics_reading());
+    let lines = t.frame(0.0).panel.unwrap().physics.unwrap();
+    assert_eq!(lines, physics_lines(&physics_reading()));
+}
+
+/// A vehicle keeps a trace of the triggers asked of it only while it is told to: each with
+/// its name and whether a block ran, in order, until the trace is taken.
+#[test]
+fn a_vehicle_traces_its_triggers_only_while_told_to() {
+    let osc = "{trigger:knock}\n(L.L.speed) 1 + (S.L.speed)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\n", "label\n");
+    assert!(!v.traces_triggers());
+    assert!(v.trigger("knock"));
+    assert!(taken(&mut v).is_empty());
+    v.trace_triggers(true);
+    assert!(v.trigger("knock"));
+    assert!(!v.trigger("no_such_trigger"));
+    let trace = taken(&mut v);
+    let got: Vec<(&str, bool)> = trace.iter().map(|t| (t.name.as_str(), t.ran)).collect();
+    assert_eq!(got, [("knock", true), ("no_such_trigger", false)]);
+    // (taken: the trace starts empty again, and goes on)
+    assert!(taken(&mut v).is_empty());
+    v.trigger("knock");
+    assert_eq!(taken(&mut v).len(), 1);
+    // a trace nobody takes stays small
+    for _ in 0..omsi_sim::TRIGGER_TRACE_MOST + 50 {
+        v.trigger("knock");
+    }
+    assert_eq!(taken(&mut v).len(), omsi_sim::TRIGGER_TRACE_MOST);
+    v.trigger("knock");
+    v.trace_triggers(false);
+    assert!(!v.traces_triggers());
+    assert!(taken(&mut v).is_empty());
+}
+
+/// A trial of triggers, which leaves the vehicle as it was, leaves its trace as it was too.
+#[test]
+fn a_trial_of_triggers_is_not_in_the_trace() {
+    let osc = "{trigger:knock}\n(L.L.speed) 1 + (S.L.speed)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\n", "label\n");
+    v.trace_triggers(true);
+    v.trigger("knock");
+    let speed = v.var("speed").unwrap();
+    v.trial_triggers(&["knock", "knock", "absent"]);
+    assert_eq!(v.var("speed").unwrap(), speed);
+    v.trigger("absent");
+    let trace = taken(&mut v);
+    let got: Vec<(&str, bool)> = trace.iter().map(|t| (t.name.as_str(), t.ran)).collect();
+    assert_eq!(got, [("knock", true), ("absent", false)]);
+    // (without a trace a trial keeps none either)
+    v.trace_triggers(false);
+    v.trial_triggers(&["knock"]);
+    assert!(!v.traces_triggers());
+}
+
+/// When the player's vehicle is traced and the player sits in another one, the one left
+/// (a placed vehicle now) is the one whose trace ends.
+#[test]
+fn the_vehicle_the_player_left_ends_its_trace() {
+    use openomsi_game::testing::devtools::left_behind;
+    let player = Some(Target::Player);
+    assert_eq!(left_behind(player, Some(4), Some(4)), None);
+    assert_eq!(
+        left_behind(player, Some(4), Some(9)),
+        Some(Target::Placed(4))
+    );
+    // (on foot with no vehicle: the one traced was left too)
+    assert_eq!(left_behind(player, Some(4), None), Some(Target::Placed(4)));
+    assert_eq!(left_behind(player, None, Some(9)), None);
+    assert_eq!(
+        left_behind(Some(Target::Traffic(4)), Some(4), Some(9)),
+        None
+    );
+    assert_eq!(left_behind(None, None, Some(9)), None);
+}
+
+/// A vehicle whose triggers are traced runs as one whose are not.
+#[test]
+fn a_traced_vehicle_runs_as_one_that_is_not() {
+    let osc = "{trigger:knock}\n(L.L.speed) 1 + (S.L.speed)\n{end}\n";
+    let mut plain = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    let mut traced = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    traced.trace_triggers(true);
+    for i in 0..40 {
+        for v in [&mut plain, &mut traced] {
+            let name = if i % 3 == 0 { "absent" } else { "knock" };
+            v.trigger(name);
+        }
+        if i % 7 == 0 {
+            taken(&mut traced);
+        }
+    }
+    assert_eq!(plain.state.vars, traced.state.vars);
+    assert_eq!(plain.state.str_vars, traced.state.str_vars);
+    assert!(plain.var("speed").unwrap() > 20.0);
+}
+
+/// A frame's start has nothing to do for the tools, and the game goes on at once, in a
+/// game without developer mode (it has no tools) and in one with the panel closed and no
+/// record; a command that waits, the Events page and a record give it work.
+#[test]
+fn a_frame_s_start_is_idle_without_a_command_a_trace_or_a_record() {
+    assert!(DevTools::for_run(false).is_none());
+    let mut t = tools();
+    assert!(t.idle_at_frame_start());
+    // (the panel open on a page that needs no trace: still nothing to do)
+    t.apply(DevEvent::TogglePanel);
+    assert!(t.idle_at_frame_start());
+    t.apply(DevEvent::Tab(Tab::Events.index()));
+    assert!(!t.idle_at_frame_start());
+    t.apply(DevEvent::TogglePanel);
+    assert!(t.idle_at_frame_start());
+    // a command that waits for the frame's start
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Variables.index()));
+    t.apply(DevEvent::ReloadScripts);
+    assert!(!t.pending.is_empty());
+    assert!(!t.idle_at_frame_start());
+    t.pending.clear();
+    t.apply(DevEvent::TogglePanel);
+    assert!(t.idle_at_frame_start());
+    // a record being written wants the triggers, panel closed or not
+    let dir = std::env::temp_dir().join(format!("depot_dev_idle_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    assert!(!t.idle_at_frame_start());
+    if let Some(rec) = t.recording.take() {
+        rec.end().unwrap();
+    }
+    assert!(t.idle_at_frame_start());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The Events page asks for a trace of the chosen vehicle only while the panel is open on
+/// it, keeps the latest events and shows them newest first.
+#[test]
+fn the_events_page_keeps_the_latest_triggers_newest_first() {
+    let mut t = tools();
+    assert_eq!(t.wants_trace(), None);
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.wants_trace(), None);
+    t.apply(DevEvent::Tab(Tab::Events.index()));
+    assert_eq!(t.wants_trace(), Some(Target::Player));
+    t.target = Target::Scenery(7);
+    assert_eq!(t.wants_trace(), None);
+    assert!(!t.frame(0.0).panel.unwrap().events_of_vehicle);
+    t.target = Target::Traffic(3);
+    assert_eq!(t.wants_trace(), Some(Target::Traffic(3)));
+    t.triggers_taken(10, 1.5, &mut asked(&[("door_open", true), ("horn", false)]));
+    t.triggers_taken(11, 1.52, &mut asked(&[]));
+    t.triggers_taken(12, 1.54, &mut asked(&[("door_close", true)]));
+    let rows = t.frame(0.0).panel.unwrap().events;
+    assert_eq!(
+        *rows,
+        [
+            EventRow {
+                when: "1.54 s · f12".into(),
+                name: "door_close".into(),
+                ran: true
+            },
+            EventRow {
+                when: "1.50 s · f10".into(),
+                name: "horn".into(),
+                ran: false
+            },
+            EventRow {
+                when: "1.50 s · f10".into(),
+                name: "door_open".into(),
+                ran: true
+            },
+        ]
+    );
+    for i in 0..EVENTS_KEPT as u64 + 20 {
+        t.triggers_taken(100 + i, 2.0, &mut asked(&[(&format!("t{i}"), true)]));
+    }
+    assert_eq!(t.events.len(), EVENTS_KEPT);
+    assert_eq!(t.events.seen, EVENTS_KEPT as u64 + 23);
+    let newest = t.events.newest_first().next().unwrap();
+    assert_eq!(newest.name, format!("t{}", EVENTS_KEPT + 19));
+    // the panel closed: no trace is wanted
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.wants_trace(), None);
+}
+
+/// A reading of the world around the player's bus on a duty, on a lane with a light.
+fn world_reading() -> WorldReading {
+    WorldReading {
+        position: [1204.25, -310.5, 41.02],
+        tile: (4, -2),
+        lane: Some(LaneReading {
+            lane: 318,
+            along_m: 42.5,
+            length_m: 120.0,
+            away_m: 0.35,
+            width_m: 3.5,
+            limit_kmh: 50.0,
+            limit_from_map: true,
+            next: 2,
+            light: Some(LightReading {
+                controller: 3,
+                light: 1,
+                showing: Some(LightShowing {
+                    state: 2,
+                    left_s: 7.5,
+                }),
+            }),
+        }),
+        ai_vehicles: 14,
+        ahead: Some(("VW_Golf_2/Golf.ovh".into(), 23.4)),
+        passengers: Some(12),
+        duty: Some(DutyReading {
+            line: "92".into(),
+            tour: "01".into(),
+            trip: 2,
+            trips: 6,
+            next_stop: Some("Stadtmitte".into()),
+            next_stop_m: Some(310.0),
+            at_stop: false,
+        }),
+    }
+}
+
+/// The World page writes a reading in groups, each value with its unit, and leaves out
+/// what the object does not have.
+#[test]
+fn the_world_page_writes_a_reading_with_its_units() {
+    let lines = world_lines(&world_reading());
+    let value = |lines: &[openomsi_game::testing::devtools::InfoLine], label: &str| {
+        lines
+            .iter()
+            .find(|l| l.label == label)
+            .unwrap_or_else(|| panic!("no line {label}"))
+            .value
+            .clone()
+    };
+    assert_eq!(value(&lines, "Tile"), "4  -2");
+    assert_eq!(value(&lines, "Lane"), "#318");
+    assert_eq!(value(&lines, "Along it"), "42.5 of 120.0 m");
+    assert_eq!(value(&lines, "Speed limit"), "50 km/h (map)");
+    assert_eq!(value(&lines, "Traffic light"), "controller 3, light 1");
+    assert_eq!(value(&lines, "Light state"), "2, 7.5 s left");
+    assert_eq!(value(&lines, "AI vehicles"), "14");
+    assert_eq!(value(&lines, "Vehicle ahead"), "VW_Golf_2/Golf.ovh, 23.4 m");
+    assert_eq!(value(&lines, "Aboard"), "12");
+    assert_eq!(value(&lines, "Trip"), "2 of 6");
+    assert_eq!(value(&lines, "Next stop"), "Stadtmitte, 310 m");
+    let heads: Vec<&str> = lines
+        .iter()
+        .filter(|l| l.is_head())
+        .map(|l| l.label.as_str())
+        .collect();
+    assert_eq!(
+        heads,
+        ["Place", "Street lane", "Traffic", "Passengers", "Duty"]
+    );
+    // an object away from every street, with nobody aboard and no duty
+    let bare = WorldReading {
+        position: [0.0, 0.0, 0.0],
+        tile: (0, 0),
+        ..Default::default()
+    };
+    let lines = world_lines(&bare);
+    assert_eq!(value(&lines, "Nearest"), "none near");
+    assert_eq!(value(&lines, "Vehicle ahead"), "none");
+    for absent in ["Lane", "Aboard", "Next stop", "Passengers", "Duty"] {
+        assert!(lines.iter().all(|l| l.label != absent), "{absent}");
+    }
+    // a lane with the street's default limit and no light
+    let mut plain = world_reading();
+    let lane = plain.lane.as_mut().unwrap();
+    lane.limit_from_map = false;
+    lane.light = None;
+    let lines = world_lines(&plain);
+    assert_eq!(value(&lines, "Speed limit"), "50 km/h (street default)");
+    assert_eq!(value(&lines, "Traffic light"), "none");
+    assert!(lines.iter().all(|l| l.label != "Light state"));
+}
+
+/// The vehicle ahead is one in front, within reach and within the line of travel's width.
+#[test]
+fn a_vehicle_is_ahead_only_in_front_and_in_line() {
+    // heading 0 is north (+y), 90 east (+x)
+    assert_eq!(
+        ahead_m([0.0, 0.0], 0.0, [0.0, 30.0], 150.0, 2.0),
+        Some(30.0)
+    );
+    assert_eq!(
+        ahead_m([0.0, 0.0], 0.0, [1.5, 30.0], 150.0, 2.0),
+        Some(30.0)
+    );
+    assert_eq!(ahead_m([0.0, 0.0], 0.0, [2.5, 30.0], 150.0, 2.0), None);
+    assert_eq!(ahead_m([0.0, 0.0], 0.0, [0.0, -30.0], 150.0, 2.0), None);
+    assert_eq!(ahead_m([0.0, 0.0], 0.0, [0.0, 151.0], 150.0, 2.0), None);
+    let east = ahead_m([10.0, 5.0], 90.0, [50.0, 5.5], 150.0, 2.0).unwrap();
+    assert!((east - 40.0).abs() < 1e-4);
+    assert_eq!(ahead_m([10.0, 5.0], 90.0, [10.0, 45.0], 150.0, 2.0), None);
+}
+
+/// The World page shows the reading it has, and says so when the object is not there.
+#[test]
+fn the_world_page_shows_the_reading_it_has() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::World.index()));
+    assert_eq!(t.tab, Tab::World);
+    assert_eq!(t.frame(0.0).panel.unwrap().world, None);
+    t.world = Some(world_reading());
+    assert_eq!(
+        t.frame(0.0).panel.unwrap().world.unwrap(),
+        world_lines(&world_reading())
+    );
+}
+
+/// Numbers of a game at 60 frames a second.
+fn perf_reading() -> PerfReading {
+    PerfReading {
+        frames: 30,
+        frame_ms: 16.67,
+        fps: 60.0,
+        fps_low: Some(48.0),
+        stages: vec![
+            ("render".into(), 6.2),
+            ("traffic".into(), 2.4),
+            ("traffic.tick".into(), 1.9),
+            ("player".into(), 1.1),
+            ("humans".into(), 0.6),
+        ],
+    }
+}
+
+/// The meter gives, every half second, what each stage took per frame over that time,
+/// costliest first, from the sums the game keeps; it starts anew when the page is left.
+#[test]
+fn the_perf_meter_gives_each_stage_s_time_per_frame() {
+    let mut m = PerfMeter::default();
+    let mut totals = std::collections::BTreeMap::new();
+    totals.insert("render", 100.0);
+    totals.insert("traffic", 40.0);
+    // (the first frame only starts the measuring)
+    m.frame(&totals, 10.0, 60.0, None, profile_window);
+    assert_eq!(m.shown(), None);
+    // 10 frames in half a second: render 6 ms a frame, traffic 2 ms, and a stage that
+    // first ran within the time
+    for i in 1..=10 {
+        *totals.get_mut("render").unwrap() += 0.006;
+        *totals.get_mut("traffic").unwrap() += 0.002;
+        *totals.entry("hud").or_insert(0.0) += 0.001;
+        m.frame(
+            &totals,
+            10.0 + 0.05 * f64::from(i),
+            20.0,
+            Some(15.0),
+            profile_window,
+        );
+        if i < 10 {
+            assert_eq!(m.shown(), None, "frame {i}");
+        }
+    }
+    let r = m.shown().cloned().unwrap();
+    assert_eq!(r.frames, 10);
+    assert!((r.frame_ms - 50.0).abs() < 0.01, "{}", r.frame_ms);
+    assert_eq!((r.fps, r.fps_low), (20.0, Some(15.0)));
+    let names: Vec<&str> = r.stages.iter().map(|s| s.0.as_str()).collect();
+    assert_eq!(names, ["render", "traffic", "hud"]);
+    for (got, want) in r.stages.iter().zip([6.0, 2.0, 1.0]) {
+        assert!((got.1 - want).abs() < 0.01, "{got:?}");
+    }
+    // the next half second is measured from where this one ended
+    for i in 11..=20 {
+        *totals.get_mut("render").unwrap() += 0.003;
+        m.frame(
+            &totals,
+            10.0 + 0.05 * f64::from(i),
+            20.0,
+            None,
+            profile_window,
+        );
+    }
+    let r = m.shown().cloned().unwrap();
+    assert!((r.stages[0].1 - 3.0).abs() < 0.01);
+    // (a stage that took next to nothing is left out, as in the profile report)
+    assert_eq!(r.stages.len(), 1);
+    // no more than the costliest stages are listed
+    let names: Vec<&'static str> = (0..PERF_STAGES_MOST + 6)
+        .map(|i| &*Box::leak(format!("stage{i:02}").into_boxed_str()))
+        .collect();
+    let mut many = std::collections::BTreeMap::new();
+    let mut m = PerfMeter::default();
+    m.frame(&many, 0.0, 60.0, None, profile_window);
+    for (i, name) in names.iter().enumerate() {
+        many.insert(*name, 0.001 * (i + 1) as f64);
+    }
+    m.frame(&many, 1.0, 60.0, None, profile_window);
+    let r = m.shown().cloned().unwrap();
+    assert_eq!(r.stages.len(), PERF_STAGES_MOST);
+    assert_eq!(r.stages[0].0, format!("stage{:02}", PERF_STAGES_MOST + 5));
+    m.stop();
+    assert_eq!(m.shown(), None);
+}
+
+/// The Perf page writes the frame's numbers and the stages, and waits for the first ones.
+#[test]
+fn the_perf_page_writes_the_frame_s_numbers_and_the_stages() {
+    let lines = perf_lines(&perf_reading());
+    let value = |label: &str| {
+        lines
+            .iter()
+            .find(|l| l.label == label)
+            .unwrap_or_else(|| panic!("no line {label}"))
+            .value
+            .clone()
+    };
+    assert_eq!(value("Frame time"), "16.67 ms");
+    assert_eq!(value("Frame rate"), "60 fps");
+    assert_eq!(value("1 % low"), "48 fps");
+    assert_eq!(value("Measured over"), "30 frames");
+    assert_eq!(value("render"), "6.20 ms");
+    assert_eq!(value("traffic.tick"), "1.90 ms");
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Perf.index()));
+    assert_eq!(t.frame(0.0).panel.unwrap().perf, None);
+    t.perf.show(perf_reading());
+    assert_eq!(*t.frame(0.0).panel.unwrap().perf.unwrap(), lines);
+    // (the panel closed and opened again: the numbers of before are not shown)
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.frame(0.0).panel.unwrap().perf, None);
+}
+
+/// A click on a variable's pin pins it to the top of the list, whatever the filter says,
+/// and another lets it go; the pins are names, and stay when another object is chosen.
+#[test]
+fn a_pinned_variable_stays_at_the_top_of_the_list() {
+    let mut t = tools();
+    let names = strings(&["Door_Front", "Engine_RPM", "Velocity", "Wiper"]);
+    let take = |t: &mut DevTools, program: usize| {
+        t.sample.take(
+            &reading(program, &names, &[1.0, 850.5, 12.0, 0.0], &[], &[]),
+            0.0,
+            |_| String::new(),
+        )
+    };
+    take(&mut t, 1);
+    // (the panel is closed: a click that comes late pins nothing)
+    t.apply(DevEvent::PinVar(2));
+    assert!(t.pinned().is_empty());
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::PinVar(2));
+    t.apply(DevEvent::PinVar(9));
+    assert_eq!(t.pinned(), ["velocity"]);
+    let panel = t.frame(0.0).panel.unwrap();
+    assert_eq!(*panel.pinned, [false, false, true, false]);
+    assert_eq!(
+        variable_rows(&panel.names, &panel.pinned, "", 4),
+        [2, 0, 1, 3]
+    );
+    assert_eq!(
+        variable_rows(&panel.names, &panel.pinned, "door", 4),
+        [2, 0]
+    );
+    assert_eq!(variable_rows(&panel.names, &panel.pinned, "zzz", 4), [2]);
+    // another object with a variable of that name has it pinned too
+    t.sample.clear();
+    take(&mut t, 2);
+    assert_eq!(
+        *t.frame(0.0).panel.unwrap().pinned,
+        [false, false, true, false]
+    );
+    t.apply(DevEvent::PinVar(0));
+    assert_eq!(t.pinned(), ["velocity", "door_front"]);
+    let panel = t.frame(0.0).panel.unwrap();
+    assert_eq!(
+        variable_rows(&panel.names, &panel.pinned, "", 4),
+        [0, 2, 1, 3]
+    );
+    t.apply(DevEvent::PinVar(2));
+    assert_eq!(t.pinned(), ["door_front"]);
+    // no more than the most are pinned
+    let many: Vec<String> = (0..PINS_MOST + 5).map(|i| format!("v{i}")).collect();
+    let values = vec![0.0; many.len()];
+    t.sample.clear();
+    t.sample
+        .take(&reading(3, &many, &values, &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    for i in 0..many.len() {
+        t.apply(DevEvent::PinVar(i));
+    }
+    assert_eq!(t.pinned().len(), PINS_MOST);
+}
+
+/// A click on the pin at a line's left pins, and one on the rest of the line edits.
+#[test]
+fn the_pin_and_the_line_take_their_own_clicks() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["Door_Front", "Engine_RPM"]);
+    t.sample
+        .take(&reading(1, &names, &[1.0, 850.5], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    let frame = t.frame(0.0);
+    let panel = panel_rect(SIZE);
+    // (the first line of the list: below the title, the pages' buttons and the filter)
+    let y = panel.y + 12.0 + 92.0 + 28.0 + 8.0 + 11.0;
+    assert_eq!(
+        click(&frame, Vec2::new(panel.x + 12.0 + 9.0, y)),
+        [DevEvent::PinVar(0)]
+    );
+    assert_eq!(
+        click(&frame, Vec2::new(panel.center().x, y)),
+        [DevEvent::EditVar(0)]
+    );
+}
+
+/// While a record is written the chosen vehicle's triggers are wanted too, and those that
+/// ran are in the record as event lines, after the object's line.
+#[test]
+fn a_record_holds_the_triggers_that_ran() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_record_ev_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut t = tools();
+    assert_eq!(t.wants_trace(), None);
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    // (the panel is closed: the record alone asks for the trace)
+    assert_eq!(t.wants_trace(), Some(Target::Player));
+    t.target = Target::Scenery(4);
+    assert_eq!(t.wants_trace(), None);
+    t.target = Target::Player;
+    let mut rec = t.recording.take().unwrap();
+    assert_eq!(t.wants_trace(), None);
+    // (no trigger ran: nothing is written, not even the object's line)
+    rec.triggers(Target::Player, "Player's vehicle", 99, 1.9, [])
+        .unwrap();
+    rec.triggers(
+        Target::Player,
+        "Player's vehicle",
+        100,
+        2.0,
+        ["bus_doorfront0", "kw_m_enginestart"],
+    )
+    .unwrap();
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
+        String::new()
+    });
+    // (the first reading after the object's line still holds every value)
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 2.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
+        .unwrap();
+    rec.triggers(Target::Player, "Player's vehicle", 101, 2.1, ["horn"])
+        .unwrap();
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+    assert_eq!(lines.len(), 6, "{text}");
+    assert_eq!(lines[0]["t"], "run");
+    assert_eq!(
+        lines[1],
+        json(r#"{"t":"obj","frame":100,"name":"Player's vehicle"}"#)
+    );
+    assert_eq!(
+        lines[2],
+        json(r#"{"t":"ev","frame":100,"kind":"trigger","name":"bus_doorfront0"}"#)
+    );
+    assert_eq!(
+        lines[3],
+        json(r#"{"t":"ev","frame":100,"kind":"trigger","name":"kw_m_enginestart"}"#)
+    );
+    assert_eq!(
+        lines[4],
+        json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":1.0,"b":2.0}}"#)
+    );
+    assert_eq!(
+        lines[5],
+        json(r#"{"t":"ev","frame":101,"kind":"trigger","name":"horn"}"#)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A snapshot of the record holds what changed in the reading it is made from, or all of
+/// the object for its first one.
+#[test]
+fn a_record_s_snapshot_holds_what_changed() {
+    use omsi_devtools_proto::VarValue;
+    let names = strings(&["a", "b"]);
+    let text_names = strings(&["label"]);
+    let mut s = Sample::default();
+    let texts = strings(&["92"]);
+    s.take(
+        &reading(1, &names, &[1.0, 2.0], &text_names, &texts),
+        1.0,
+        |_| String::new(),
+    );
+    let all = snapshot(&s, 10, 0.5, true);
+    assert_eq!((all.frame, all.sim_time_s), (10, 0.5));
+    assert_eq!(
+        all.vars,
+        [
+            ("a".to_string(), VarValue::Float(1.0)),
+            ("b".to_string(), VarValue::Float(2.0)),
+            ("label".to_string(), VarValue::Text("92".into())),
+        ]
+    );
+    assert!(snapshot(&s, 10, 0.5, false).vars.is_empty());
+    let texts = strings(&["N92"]);
+    s.take(
+        &reading(1, &names, &[1.0, 5.0], &text_names, &texts),
+        2.0,
+        |_| String::new(),
+    );
+    assert_eq!(
+        snapshot(&s, 11, 0.6, false).vars,
+        [
+            ("b".to_string(), VarValue::Float(5.0)),
+            ("label".to_string(), VarValue::Text("N92".into())),
+        ]
+    );
+    // (nothing changed in the next reading: nothing to write)
+    s.take(
+        &reading(1, &names, &[1.0, 5.0], &text_names, &texts),
+        3.0,
+        |_| String::new(),
+    );
+    assert!(snapshot(&s, 12, 0.7, false).vars.is_empty());
+}
+
+/// What a reading holds that was not written (the game stood still) is in the next
+/// snapshot, and another vehicle under the same choice (the player changed buses) gets its
+/// own line and all its values.
+#[test]
+fn a_record_loses_nothing_over_a_pause_or_a_change_of_vehicle() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_pause_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    let none = |_: usize| String::new();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, none);
+    assert!(
+        rec.names_next(Target::Player),
+        "a new record names its object"
+    );
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
+        .unwrap();
+    assert!(!rec.names_next(Target::Player), "the same object: no title");
+    // paused: `a` changes in a reading that is not written
+    s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 2.0, none);
+    rec.stood_still();
+    // running again, nothing changes in this reading
+    s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 3.0, none);
+    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1)
+        .unwrap();
+    // the player sits in another bus: the reading starts afresh
+    let other = strings(&["x"]);
+    s.take(&reading(2, &other, &[4.0], &[], &[]), 4.0, none);
+    rec.another_object();
+    assert!(rec.names_next(Target::Player), "another vehicle is named");
+    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2)
+        .unwrap();
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 6, "{text}");
+    assert_eq!(lines[3]["vars"]["a"], 7.0, "{text}");
+    assert_eq!(lines[3]["vars"]["b"], 2.0, "{text}");
+    assert_eq!(lines[4]["t"], "obj", "{text}");
+    assert_eq!(lines[5]["vars"]["x"], 4.0, "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A record is a file of JSON lines: its header, the object watched with all its values,
+/// then what changes; another object chosen has its own line and all its values again.
+#[test]
+fn a_record_is_written_as_json_lines() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_record_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "0.3.0 (test)").unwrap();
+    assert!(rec.file_name().starts_with("run-") && rec.file_name().ends_with(".jsonl"));
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
+        .unwrap();
+    s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 2.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1)
+        .unwrap();
+    // (a frame in which nothing changed writes no line)
+    s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 3.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2)
+        .unwrap();
+    let other = strings(&["x"]);
+    s.clear();
+    s.take(&reading(2, &other, &[9.0], &[], &[]), 4.0, |_| {
+        String::new()
+    });
+    rec.write(
+        Target::Traffic(7),
+        "AI vehicle: Golf/golf.ovh",
+        &s,
+        103,
+        2.3,
+    )
+    .unwrap();
+    assert!(!rec.full());
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+    assert_eq!(lines.len(), 6, "{text}");
+    assert_eq!(lines[0]["t"], "run");
+    assert_eq!(lines[0]["build"], "0.3.0 (test)");
+    assert_eq!(
+        lines[1],
+        json(r#"{"t":"obj","frame":100,"name":"Player's vehicle"}"#)
+    );
+    assert_eq!(
+        lines[2],
+        json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":1.0,"b":2.0}}"#)
+    );
+    assert_eq!(
+        lines[3],
+        json(r#"{"t":"snap","frame":101,"sim_s":2.1,"vars":{"b":3.0}}"#)
+    );
+    assert_eq!(
+        lines[4],
+        json(r#"{"t":"obj","frame":103,"name":"AI vehicle: Golf/golf.ovh"}"#)
+    );
+    assert_eq!(
+        lines[5],
+        json(r#"{"t":"snap","frame":103,"sim_s":2.3,"vars":{"x":9.0}}"#)
+    );
+    // (no command line: reading and recording change nothing, the run stays a 1:1 run)
+    assert!(lines.iter().all(|l| l["t"] != "cmd"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The Record button asks the game for a record; while one is written the badge says so,
+/// and the readings go on with the panel closed.
+#[test]
+fn the_record_button_and_the_badge_while_recording() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let panel = panel_rect(SIZE);
+    // (the button: at the right of the title's line)
+    let button = Vec2::new(panel.right() - 12.0 - 36.0, panel.y + 12.0 + 26.0 + 11.0);
+    assert_eq!(click(&t.frame(0.0), button), [DevEvent::ToggleRecord]);
+    // (the event itself changes nothing in the tools: the game opens the file)
+    t.apply(DevEvent::ToggleRecord);
+    assert!(t.recording.is_none());
+    assert_eq!(t.frame(0.0).badge, BADGE);
+    let dir = std::env::temp_dir().join(format!("depot_dev_badge_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    let frame = t.frame(0.0);
+    assert_eq!(frame.badge, BADGE_RECORDING);
+    let p = frame.panel.as_ref().unwrap();
+    assert!(p.recording);
+    assert!(matches!(
+        p.record_note.as_ref().unwrap(),
+        RecordNote::Recording { file } if file.starts_with("run-")
+    ));
+    let names = strings(&["a"]);
+    t.sample
+        .take(&reading(1, &names, &[1.0], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.sample.values, [1.0]);
+    assert_eq!(t.frame(0.0).badge, BADGE_RECORDING);
+    // a changed run stays marked as one while it is recorded
+    t.applied = 1;
+    assert_eq!(t.frame(0.0).badge, BADGE_CHANGED_RECORDING);
+    let text = badge_text(&BADGE_CHANGED_RECORDING);
+    assert!(text.contains("changed") && text.contains("REC"));
+    t.recording.take().unwrap().end().unwrap();
+    assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn set(name: &str, value: f32) -> omsi_devtools_proto::Command {
+    omsi_devtools_proto::Command::SetVariable {
+        name: name.into(),
+        value: omsi_devtools_proto::VarValue::Float(value),
+    }
+}
+
+#[test]
+fn a_typed_number_takes_a_point_or_a_comma_and_must_be_finite() {
+    assert_eq!(parse_number("0.8"), Some(0.8));
+    assert_eq!(parse_number(" 0,8 "), Some(0.8));
+    assert_eq!(parse_number("-3"), Some(-3.0));
+    assert_eq!(parse_number("1e3"), Some(1000.0));
+    assert_eq!(parse_number(""), None);
+    assert_eq!(parse_number("abc"), None);
+    assert_eq!(parse_number("NaN"), None);
+    assert_eq!(parse_number("inf"), None);
+    assert_eq!(parse_number("1e99"), None);
+}
+
+/// What is typed becomes the protocol's command only when it passes its check: a number
+/// for a numeric variable, a text without control characters, a name that is no path.
+#[test]
+fn a_typed_value_becomes_a_checked_command() {
+    use omsi_devtools_proto::{Command, VarValue};
+    let mut e = Edit {
+        text_var: false,
+        index: 0,
+        name: "throttle_in".into(),
+        text: String::new(),
+        initial: String::new(),
+    };
+    e.type_text("0,8\n\u{7}");
+    assert_eq!(e.text, "0,8");
+    assert_eq!(e.command(), Ok(set("throttle_in", 0.8)));
+    e.type_text(&"9".repeat(100));
+    assert_eq!(e.text.chars().count(), NUMBER_MAX);
+    e.text = "fast".into();
+    assert_eq!(e.command(), Err(CommandNote::NotANumber("fast".into())));
+    e.text = "1".into();
+    e.name = "../x".into();
+    assert!(e.command().is_err());
+    let t = Edit {
+        text_var: true,
+        index: 0,
+        name: "ident".into(),
+        text: "B-AB 1234".into(),
+        initial: String::new(),
+    };
+    assert_eq!(
+        t.command(),
+        Ok(Command::SetVariable {
+            name: "ident".into(),
+            value: VarValue::Text("B-AB 1234".into())
+        })
+    );
+}
+
+/// A command sets the one variable it names, and nothing when the object has none of that
+/// name.
+#[test]
+fn a_command_sets_the_variable_it_names() {
+    use omsi_devtools_proto::{Command, VarValue};
+    let mut v = script_test_vehicle("{frame}\n{end}\n", "speed\nother\n", "label\n");
+    let before = v.state.vars.clone();
+    assert_eq!(apply_to(&mut v, &set("other", 7.5)), Outcome::Applied);
+    assert_eq!(v.var("other"), Some(7.5));
+    let changed: Vec<usize> = (0..before.len())
+        .filter(|&i| before[i].to_bits() != v.state.vars[i].to_bits())
+        .collect();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(apply_to(&mut v, &set("nothing", 1.0)), Outcome::UnknownName);
+    let text = Command::SetVariable {
+        name: "label".into(),
+        value: VarValue::Text("92".into()),
+    };
+    assert_eq!(apply_to(&mut v, &text), Outcome::Applied);
+    assert_eq!(v.str_var("label"), "92");
+    let no_text = Command::SetVariable {
+        name: "speed".into(),
+        value: VarValue::Text("92".into()),
+    };
+    assert_eq!(apply_to(&mut v, &no_text), Outcome::UnknownName);
+    assert_eq!(
+        apply_to(&mut v, &Command::Reload { file_index: 0 }),
+        Outcome::Unsupported
+    );
+    // a state that has no slot for a string the program names: nothing written, no failure
+    v.state.str_vars.clear();
+    assert_eq!(apply_to(&mut v, &text), Outcome::Gone);
+}
+
+/// The readings of the inspector leave a vehicle's run as it is: two vehicles of the same
+/// script and seed, one of them read every frame, hold the same values after the same
+/// frames. (What a 1:1 run needs of the tools while no command is sent; the reading borrows
+/// the vehicle without the right to change it, so the compiler holds it to that too.)
+#[test]
+fn a_vehicle_read_every_frame_runs_as_one_that_is_not() {
+    let script =
+        "{frame}\n(L.L.speed) 1.5 + (S.L.speed)\n(L.L.speed) (L.L.other) * (S.L.other)\n{end}\n";
+    let mut plain = script_test_vehicle(script, "speed\nother\n", "label\n");
+    let mut watched = script_test_vehicle(script, "speed\nother\n", "label\n");
+    plain.set_var("other", 1.0);
+    watched.set_var("other", 1.0);
+    let mut s = Sample::default();
+    for frame in 0..120 {
+        plain.update(1.0 / 60.0);
+        watched.update(1.0 / 60.0);
+        read_vehicle(&watched, &mut s, frame as f64 / 60.0);
+    }
+    // (the script's own variables; the built-in ones that differ from one vehicle to the
+    // next, such as its random numbers, are no part of the comparison)
+    for name in ["speed", "other"] {
+        assert_eq!(
+            plain.var(name).unwrap().to_bits(),
+            watched.var(name).unwrap().to_bits(),
+            "{name}"
+        );
+    }
+    assert_eq!(plain.state.str_vars, watched.state.str_vars);
+    assert!(plain.var("speed").unwrap() > 0.0);
+}
+
+/// A click on a line starts typing its value; Enter makes it a command that waits for the
+/// start of the next frame; Escape or a click elsewhere drops it. Nothing waits until Enter.
+#[test]
+fn a_value_is_typed_and_sent_with_enter() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["door", "throttle_in"]);
+    let text_names = strings(&["ident"]);
+    let texts = strings(&["B-AB 1234"]);
+    t.sample.take(
+        &reading(1, &names, &[1.0, 0.42], &text_names, &texts),
+        0.0,
+        |_| String::new(),
+    );
+    // (the second line of the list: below the filter's field)
+    let panel = panel_rect(SIZE);
+    let second = Vec2::new(panel.center().x, panel.y + 12.0 + 92.0 + 36.0 + 22.0 + 11.0);
+    assert_eq!(click(&t.frame(0.0), second), [DevEvent::EditVar(1)]);
+    t.apply(DevEvent::EditVar(1));
+    let edit = t.edit.clone().unwrap();
+    assert_eq!(
+        (edit.name.as_str(), edit.text.as_str()),
+        ("throttle_in", "0.42")
+    );
+    assert_eq!(t.frame(0.0).panel.unwrap().edit, Some(edit));
+    // (the field has the keyboard: the keys are not the game's)
+    assert_eq!(t.key(KeyCode::KeyW, true), KeyAnswer::Taken);
+    for _ in 0..4 {
+        assert_eq!(t.key(KeyCode::Backspace, true), KeyAnswer::Taken);
+    }
+    assert!(t.type_text("0.8"));
+    assert!(t.pending.is_empty());
+    assert_eq!(t.key(KeyCode::Enter, true), KeyAnswer::Taken);
+    assert!(t.edit.is_none());
+    assert_eq!(
+        t.pending,
+        [Pending {
+            target: Target::Player,
+            label: "Player's vehicle".into(),
+            command: set("throttle_in", 0.8),
+        }]
+    );
+    assert_eq!(t.applied, 0);
+    assert_eq!(t.frame(0.0).badge, BADGE);
+    // a value that is no number stays in its field, and nothing more waits
+    t.apply(DevEvent::EditVar(0));
+    t.edit.as_mut().unwrap().text = "open".into();
+    t.key(KeyCode::Enter, true);
+    assert!(t.edit.is_some());
+    assert_eq!(t.pending.len(), 1);
+    assert!(t.status().to_string().contains("is not a number"));
+    assert_eq!(t.key(KeyCode::Escape, true), KeyAnswer::Taken);
+    assert!(t.edit.is_none());
+    // Enter on a value nobody typed over sends nothing (the field holds the shortened
+    // value, not the variable's own)
+    t.apply(DevEvent::EditVar(1));
+    t.key(KeyCode::Enter, true);
+    assert!(t.edit.is_none());
+    assert_eq!(t.pending.len(), 1);
+    // the lines became another vehicle's: a value being typed is dropped
+    t.apply(DevEvent::EditVar(1));
+    t.reading_afresh();
+    assert!(t.edit.is_none());
+    // a click elsewhere drops a value being typed
+    t.apply(DevEvent::EditText(0));
+    assert_eq!(t.edit.as_ref().unwrap().text, "B-AB 1234");
+    assert!(t.edit.as_ref().unwrap().text_var);
+    t.unfocus(false);
+    assert!(t.edit.is_none());
+    assert_eq!(t.pending.len(), 1);
+    // (a line the list does not have starts nothing)
+    t.apply(DevEvent::EditVar(40));
+    assert!(t.edit.is_none());
+}
+
+/// Once the game applied a command the run is marked: the badge and the status line say
+/// it is no 1:1 run, for the rest of the run. A refused command marks nothing.
+#[test]
+fn an_applied_command_marks_the_run() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.status().to_string(), "Click a value to change it");
+    let pending = Pending {
+        target: Target::Player,
+        label: "Player's vehicle".into(),
+        command: set("throttle_in", 0.8),
+    };
+    t.command_done(&pending, Outcome::UnknownName, 5119);
+    assert_eq!(t.applied, 0);
+    assert_eq!(
+        t.status().to_string(),
+        "throttle_in = 0.8: no such variable"
+    );
+    assert_eq!(t.frame(0.0).badge, BADGE);
+    assert!(!t.frame(0.0).panel.unwrap().changed);
+    t.command_done(&pending, Outcome::Gone, 5119);
+    assert_eq!(t.applied, 0);
+    t.command_done(&pending, Outcome::Applied, 5120);
+    assert_eq!(t.applied, 1);
+    assert_eq!(
+        t.status().to_string(),
+        "Commands applied: 1 · not a 1:1 run · throttle_in = 0.8 at frame 5120"
+    );
+    assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
+    assert!(t.frame(0.0).panel.unwrap().changed);
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
+}
+
+/// The start of a frame hands each waiting command to its one object, once, after checking
+/// its shape again there; one that does not pass reaches no object. With nothing waiting
+/// nothing is handed on. (The game calls this from one place, with the tools it has only in
+/// developer mode.)
+#[test]
+fn the_frame_s_start_applies_each_waiting_command_to_its_object_only() {
+    use omsi_devtools_proto::{Command, VarValue};
+    let script = "{frame}\n(L.L.a) (S.L.b)\n{end}\n";
+    let mut player = script_test_vehicle(script, "a\nb\n", "label\n");
+    let mut other = script_test_vehicle(script, "a\nb\n", "label\n");
+    let mut t = tools();
+    let mut calls = 0;
+    t.begin_frame(1, |_, _| {
+        calls += 1;
+        Outcome::Applied
+    });
+    assert_eq!((calls, t.applied), (0, 0));
+    let wait = |target, command| Pending {
+        target,
+        label: "x".into(),
+        command,
+    };
+    t.pending = vec![
+        wait(Target::Placed(7), set("a", 0.5)),
+        // (queued by whoever: not finite, too long, a path for a name)
+        wait(Target::Placed(7), set("a", f32::NAN)),
+        wait(
+            Target::Placed(7),
+            Command::SetVariable {
+                name: "label".into(),
+                value: VarValue::Text("x".repeat(5000)),
+            },
+        ),
+        wait(Target::Placed(7), set("../a", 1.0)),
+        wait(Target::Placed(7), Command::Reload { file_index: 0 }),
+        wait(Target::Placed(8), set("a", 0.25)),
+    ];
+    let mut seen = Vec::new();
+    t.begin_frame(2, |target, command| {
+        seen.push(target);
+        match target {
+            Target::Player => apply_to(&mut player, command),
+            Target::Placed(7) => apply_to(&mut other, command),
+            _ => Outcome::Gone,
+        }
+    });
+    assert_eq!(seen, [Target::Placed(7), Target::Placed(8)]);
+    assert_eq!((other.var("a"), player.var("a")), (Some(0.5), Some(0.0)));
+    assert_eq!(other.str_var("label"), "");
+    assert_eq!(t.applied, 1);
+    assert!(t.pending.is_empty());
+}
+
+/// A record started after a command was applied says that the run was changed before it:
+/// its commands are no lines of that record.
+#[test]
+fn a_record_started_in_a_changed_run_is_marked() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_late_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    rec.changed_before(300, 2).unwrap();
+    assert_eq!(rec.commands(), 0);
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        last,
+        serde_json::from_str::<serde_json::Value>(r#"{"t":"changed","frame":300,"commands":2}"#)
+            .unwrap()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A value changed while the game stands still is in the next snapshot: after a command's
+/// line the object's values are written whole again.
+#[test]
+fn the_snapshot_after_a_command_holds_every_value() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_whole_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    let read = |s: &mut Sample, a: f32, now: f64| {
+        s.take(&reading(1, &names, &[a, 2.0], &[], &[]), now, |_| {
+            String::new()
+        });
+    };
+    read(&mut s, 0.0, 1.0);
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
+        .unwrap();
+    // (paused: the command is applied and read back, and no snapshot is written)
+    rec.command(Target::Player, "Player's vehicle", 101, &set("a", 0.5))
+        .unwrap();
+    read(&mut s, 0.5, 1.5);
+    // (running again: nothing changed in this reading)
+    read(&mut s, 0.5, 3.0);
+    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.1)
+        .unwrap();
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert_eq!(last["vars"]["a"], 0.5, "{text}");
+    assert_eq!(last["vars"]["b"], 2.0, "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An applied command is a line of the run record, under its object's line, and marks the
+/// record; the object's values are still written whole after it.
+#[test]
+fn an_applied_command_is_in_the_run_record() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_cmd_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    assert_eq!(rec.commands(), 0);
+    rec.command(Target::Player, "Player's vehicle", 100, &set("a", 0.5))
+        .unwrap();
+    assert_eq!(rec.commands(), 1);
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    s.take(&reading(1, &names, &[0.5, 2.0], &[], &[]), 1.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
+        .unwrap();
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+    assert_eq!(lines.len(), 4, "{text}");
+    assert_eq!(
+        lines[1],
+        json(r#"{"t":"obj","frame":100,"name":"Player's vehicle"}"#)
+    );
+    assert_eq!(
+        lines[2],
+        json(r#"{"t":"cmd","frame":100,"cmd":{"set":"a","value":0.5}}"#)
+    );
+    assert_eq!(
+        lines[3],
+        json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":0.5,"b":2.0}}"#)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A vehicle type whose scripts are files in a folder of their own, as a loaded vehicle's
+/// are: the script `osc` and the variables `varlist`. The folder comes with it.
+fn file_vehicle_type(
+    name: &str,
+    osc: &str,
+    varlist: &str,
+) -> (std::sync::Arc<omsi_sim::VehicleType>, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("depot_dev_reload_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.osc"), osc).unwrap();
+    std::fs::write(dir.join("vars.txt"), varlist).unwrap();
+    std::fs::write(dir.join("strings.txt"), "label\n").unwrap();
+    let def = omsi_vehicle::Vehicle {
+        path: dir.join("bus.bus"),
+        scripts: omsi_vehicle::vehicle::ScriptSet {
+            varlists: vec![dir.join("vars.txt")],
+            stringvarlists: vec![dir.join("strings.txt")],
+            scripts: vec![dir.join("main.osc")],
+            constfiles: Vec::new(),
+        },
+        ..Default::default()
+    };
+    let program = omsi_sim::VehicleType::compile_scripts(&dir, &def);
+    assert!(program.errors.is_empty(), "{:?}", program.errors);
+    let ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def,
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: program.into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    (ty, dir)
+}
+
+fn instance(ty: &std::sync::Arc<omsi_sim::VehicleType>) -> omsi_sim::VehicleInstance {
+    omsi_sim::VehicleInstance::new(ty.clone(), omsi_sim::VehicleHost::new(Default::default()))
+}
+
+const COUNT_BY_ONE: &str =
+    "{init}\n5 (S.L.start)\n{end}\n{frame}\n(L.L.count) 1 + (S.L.count)\n{end}\n";
+
+/// A reload puts the scripts as their files are now in the running program's place, for
+/// every vehicle of the type: the next frame runs the new script. The vehicles keep their
+/// variables' values, and no `{init}` runs again.
+#[test]
+fn a_reload_runs_the_changed_script_and_keeps_the_values() {
+    let (ty, dir) = file_vehicle_type("ok", COUNT_BY_ONE, "count\nstart\n");
+    let mut a = instance(&ty);
+    let mut b = instance(&ty);
+    for _ in 0..3 {
+        a.update(1.0 / 60.0);
+    }
+    b.update(1.0 / 60.0);
+    assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(5.0)));
+    a.set_var("start", 7.0);
+    std::fs::write(
+        dir.join("main.osc"),
+        "{init}\n99 (S.L.start)\n{end}\n{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    assert_eq!(reload_scripts(&[ty.clone()], &dir), Ok(1));
+    assert_eq!(ty.program.replaced(), 1);
+    // (nothing moved by the reload itself)
+    assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(7.0)));
+    a.update(1.0 / 60.0);
+    b.update(1.0 / 60.0);
+    assert_eq!((a.var("count"), a.var("start")), (Some(13.0), Some(7.0)));
+    assert_eq!((b.var("count"), b.var("start")), (Some(11.0), Some(5.0)));
+    // a vehicle made after the reload starts with the new script's `{init}`
+    assert_eq!(instance(&ty).var("start"), Some(99.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A script that does not compile is refused, with the error as the log writes it, and the
+/// running program stays: the vehicle goes on as before.
+#[test]
+fn a_reload_of_a_script_with_an_error_keeps_the_running_one() {
+    let (ty, dir) = file_vehicle_type("err", COUNT_BY_ONE, "count\nstart\n");
+    let mut v = instance(&ty);
+    v.update(1.0 / 60.0);
+    std::fs::write(
+        dir.join("main.osc"),
+        "{frame}\n(L.L.count) (L.L.not_declared) + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    let why = reload_scripts(&[ty.clone()], &dir).unwrap_err();
+    assert!(why.contains("main.osc"), "{why}");
+    assert_eq!(ty.program.replaced(), 0);
+    v.update(1.0 / 60.0);
+    assert_eq!(v.var("count"), Some(2.0));
+    // put right, it is taken
+    std::fs::write(dir.join("main.osc"), COUNT_BY_ONE).unwrap();
+    assert_eq!(reload_scripts(&[ty.clone()], &dir), Ok(1));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Other variables, or the same ones in another order, are refused: the running vehicles'
+/// values would not fit the new program.
+#[test]
+fn a_reload_with_other_variables_is_refused() {
+    let (ty, dir) = file_vehicle_type("vars", COUNT_BY_ONE, "count\nstart\n");
+    for varlist in ["start\ncount\n", "count\nstart\nextra\n", "count\n"] {
+        std::fs::write(dir.join("vars.txt"), varlist).unwrap();
+        std::fs::write(
+            dir.join("main.osc"),
+            "{frame}\n(L.L.count) 1 + (S.L.count)\n{end}\n",
+        )
+        .unwrap();
+        let why = reload_scripts(&[ty.clone()], &dir).unwrap_err();
+        assert!(why.contains("variable lists changed"), "{why}");
+        assert_eq!(ty.program.replaced(), 0);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A reload reaches every loaded type of the vehicle's file, also one no vehicle on the
+/// road is of (the timetable's copy before its bus is sent out): the bus that appears
+/// later runs the new scripts and their `{init}`. Types of other files are left alone.
+#[test]
+fn a_reload_reaches_a_type_of_the_file_that_has_no_vehicle_yet() {
+    let (player_ty, dir) = file_vehicle_type("held", COUNT_BY_ONE, "count\nstart\n");
+    // (the timetable's copy: another type of the same file)
+    let timetable_ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def: player_ty.def.clone(),
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: omsi_sim::VehicleType::compile_scripts(&dir, &player_ty.def).into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    let (other_ty, other_dir) = file_vehicle_type("other", COUNT_BY_ONE, "count\nstart\n");
+    let mut player = instance(&player_ty);
+    // (each holder names its type: the player's is met twice)
+    let loaded = [&player.ty, &timetable_ty, &other_ty, &player_ty];
+    let types = types_of_files(&[player_ty.def.path.clone()], loaded);
+    assert_eq!(types.len(), 2);
+    std::fs::write(
+        dir.join("main.osc"),
+        "{init}\n99 (S.L.start)\n{end}\n{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    assert_eq!(reload_scripts(&types, &dir), Ok(2));
+    assert_eq!(
+        (
+            player_ty.program.replaced(),
+            timetable_ty.program.replaced(),
+            other_ty.program.replaced()
+        ),
+        (1, 1, 0)
+    );
+    player.update(1.0 / 60.0);
+    assert_eq!(player.var("count"), Some(10.0));
+    // the bus the timetable sends out afterwards
+    let mut later = instance(&timetable_ty);
+    assert_eq!(later.var("start"), Some(99.0));
+    later.update(1.0 / 60.0);
+    assert_eq!(later.var("count"), Some(10.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&other_dir).unwrap();
+}
+
+/// One more error of a kind the vehicle already had is a new error: the reload is refused.
+#[test]
+fn a_reload_with_one_more_of_a_known_error_is_refused() {
+    let with_error = "{frame}\n(L.L.count) (L.L.nope) + (S.L.count)\n{end}\n";
+    let dir = std::env::temp_dir().join(format!("depot_dev_reload_known_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.osc"), with_error).unwrap();
+    std::fs::write(dir.join("vars.txt"), "count\n").unwrap();
+    let def = omsi_vehicle::Vehicle {
+        path: dir.join("bus.bus"),
+        scripts: omsi_vehicle::vehicle::ScriptSet {
+            varlists: vec![dir.join("vars.txt")],
+            stringvarlists: Vec::new(),
+            scripts: vec![dir.join("main.osc")],
+            constfiles: Vec::new(),
+        },
+        ..Default::default()
+    };
+    let program = omsi_sim::VehicleType::compile_scripts(&dir, &def);
+    let known = program.errors.len();
+    assert!(known > 0);
+    let ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def,
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: program.into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    // the known error on another line passes
+    std::fs::write(dir.join("main.osc"), format!("\n\n{with_error}")).unwrap();
+    assert_eq!(reload_scripts(&[ty.clone()], &dir), Ok(1));
+    // the same error once more does not
+    std::fs::write(
+        dir.join("main.osc"),
+        format!("{with_error}{{macro:again}}\n(L.L.nope)\n{{end}}\n"),
+    )
+    .unwrap();
+    assert!(reload_scripts(&[ty.clone()], &dir).is_err());
+    assert_eq!(ty.program.replaced(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Whole or not at all: when one of the types cannot take its new program, none gets one.
+#[test]
+fn a_reload_one_type_cannot_take_changes_none() {
+    let (good, dir) = file_vehicle_type("good", COUNT_BY_ONE, "count\nstart\n");
+    let (bad, bad_dir) = file_vehicle_type("bad", COUNT_BY_ONE, "count\nstart\n");
+    std::fs::write(dir.join("main.osc"), COUNT_BY_ONE.replace(" 1 +", " 2 +")).unwrap();
+    std::fs::write(bad_dir.join("vars.txt"), "start\ncount\n").unwrap();
+    assert!(reload_scripts(&[good.clone(), bad.clone()], &dir).is_err());
+    assert_eq!((good.program.replaced(), bad.program.replaced()), (0, 0));
+    let mut v = instance(&good);
+    v.update(1.0 / 60.0);
+    assert_eq!(v.var("count"), Some(1.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&bad_dir).unwrap();
+}
+
+/// A reload of files that did not change changes nothing in the run: a vehicle whose
+/// scripts were reloaded every few frames holds the values of one that was left alone.
+#[test]
+fn a_reload_of_unchanged_files_runs_as_no_reload() {
+    let script =
+        "{frame}\n(L.L.speed) 1.5 + (S.L.speed)\n(L.L.speed) (L.L.other) * (S.L.other)\n{end}\n";
+    let (plain_ty, plain_dir) = file_vehicle_type("plain", script, "speed\nother\n");
+    let (ty, dir) = file_vehicle_type("again", script, "speed\nother\n");
+    let mut plain = instance(&plain_ty);
+    let mut reloaded = instance(&ty);
+    plain.set_var("other", 1.0);
+    reloaded.set_var("other", 1.0);
+    for frame in 0..120 {
+        if frame % 7 == 0 {
+            assert_eq!(reload_scripts(&[ty.clone()], &dir), Ok(1));
+        }
+        plain.update(1.0 / 60.0);
+        reloaded.update(1.0 / 60.0);
+    }
+    for name in ["speed", "other"] {
+        assert_eq!(
+            plain.var(name).unwrap().to_bits(),
+            reloaded.var(name).unwrap().to_bits(),
+            "{name}"
+        );
+    }
+    assert!(ty.program.replaced() > 10);
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&plain_dir).unwrap();
+}
+
+/// The Reload button makes one command that waits for the start of the next frame, for a
+/// vehicle only; refused by the game, the status line says why and the run is not marked.
+#[test]
+fn the_reload_button_sends_one_command_for_a_vehicle() {
+    let mut t = tools();
+    t.apply(DevEvent::ReloadScripts);
+    assert!(t.pending.is_empty(), "the panel is closed");
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::ReloadScripts);
+    t.apply(DevEvent::ReloadScripts);
+    assert_eq!(t.pending.len(), 1);
+    let pending = t.pending.remove(0);
+    assert_eq!(pending.target, Target::Player);
+    assert_eq!(pending.command, omsi_devtools_proto::Command::ReloadScripts);
+    assert_eq!(command_text(&pending.command), "reload scripts");
+    t.command_done(&pending, Outcome::Refused, 10);
+    t.command_refused(&pending.command, "main.osc:2: unknown variable");
+    assert_eq!(t.applied, 0);
+    assert_eq!(t.frame(0.0).badge, BADGE);
+    assert!(
+        t.status().to_string().contains("main.osc:2"),
+        "{}",
+        t.status()
+    );
+    t.command_done(&pending, Outcome::Applied, 11);
+    assert_eq!(t.applied, 1);
+    assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
+    // a scenery object's scripts are not reloaded
+    t.target = Target::Scenery(scenery_key(glam::DVec3::new(1.0, 2.0, 3.0)));
+    t.apply(DevEvent::ReloadScripts);
+    assert!(t.pending.is_empty());
+    assert!(
+        t.status().to_string().contains("only a vehicle's"),
+        "{}",
+        t.status()
+    );
+}
+
+/// A reload is a line of the run record.
+#[test]
+fn a_reload_is_in_the_run_record() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_reload_rec_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    rec.command(
+        Target::Player,
+        "Player's vehicle",
+        42,
+        &omsi_devtools_proto::Command::ReloadScripts,
+    )
+    .unwrap();
+    assert_eq!(rec.commands(), 1);
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        last,
+        serde_json::from_str::<serde_json::Value>(
+            r#"{"t":"cmd","frame":42,"cmd":{"reload":"scripts"}}"#
+        )
+        .unwrap()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The developer tools over a picture, into PNGs (`DEPOT_DEV_PNG`: the folder; else they
@@ -518,26 +2410,70 @@ fn the_tools_draw_over_the_game_s_picture() {
         |_| String::new(),
     );
     let variables = shoot("dev-2-variables", Some(t.frame(5.2)));
+    t.apply(DevEvent::PinVar(2));
+    t.apply(DevEvent::PinVar(40));
+    shoot("dev-14-pinned", Some(t.frame(5.2)));
+    t.unpin_all();
     assert_ne!(variables, badge);
+    let dir = std::env::temp_dir().join(format!("depot_dev_shot_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    shoot("dev-5-recording", Some(t.frame(5.2)));
+    t.recording.take().unwrap().end().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    t.apply(DevEvent::EditVar(1));
+    t.edit.as_mut().unwrap().text = "1200".into();
+    shoot("dev-6-editing", Some(t.frame(5.2)));
+    t.edit = None;
+    let pending = Pending {
+        target: Target::Player,
+        label: "Player's vehicle".into(),
+        command: set("Engine_RPM", 1200.0),
+    };
+    t.command_done(&pending, Outcome::Applied, 5120);
+    shoot("dev-7-changed", Some(t.frame(5.2)));
+    let dir = std::env::temp_dir().join(format!("depot_dev_shot2_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    shoot("dev-8-changed-recording", Some(t.frame(5.2)));
+    t.recording.take().unwrap().end().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
     t.apply(DevEvent::Tab(Tab::Text.index()));
     shoot("dev-3-text", Some(t.frame(5.2)));
+    t.apply(DevEvent::Tab(Tab::Physics.index()));
+    t.physics = Some(physics_reading());
+    shoot("dev-10-physics", Some(t.frame(5.2)));
+    t.apply(DevEvent::Tab(Tab::Perf.index()));
+    t.perf.show(perf_reading());
+    shoot("dev-13-perf", Some(t.frame(5.2)));
+    t.apply(DevEvent::Tab(Tab::World.index()));
+    t.world = Some(world_reading());
+    shoot("dev-12-world", Some(t.frame(5.2)));
+    t.apply(DevEvent::Tab(Tab::Events.index()));
+    t.triggers_taken(
+        5120,
+        85.33,
+        &mut asked(&[("bus_doorfront0", true), ("kw_m_enginestart", true)]),
+    );
+    t.triggers_taken(5200, 86.66, &mut asked(&[("cp_wiper_toggle", false)]));
+    shoot("dev-11-events", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Objects.index()));
     t.targets = vec![
         TargetInfo {
             target: Target::Player,
-            kind: "Player's vehicle",
+            kind: Kind::Player,
             name: "MAN_SD200/MAN_SD80.bus".into(),
             distance_m: 4.0,
         },
         TargetInfo {
             target: Target::Traffic(3),
-            kind: "AI vehicle",
+            kind: Kind::Traffic,
             name: "VW_Golf_2/Golf.ovh".into(),
             distance_m: 38.0,
         },
         TargetInfo {
             target: Target::Scenery(9),
-            kind: "Object",
+            kind: Kind::Object,
             name: "Ampeln/Ampel_Mast.sco".into(),
             distance_m: 61.0,
         },

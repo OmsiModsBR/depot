@@ -56,7 +56,7 @@ fn vehicle_type(def: omsi_vehicle::Vehicle, axle: Option<usize>) -> Arc<VehicleT
         def,
         model: Model::default(),
         model_dir: PathBuf::new(),
-        program: Arc::new(program),
+        program: program.into(),
         meshes: Vec::new(),
         paint_schemes: Vec::new(),
         texchanges: Vec::new(),

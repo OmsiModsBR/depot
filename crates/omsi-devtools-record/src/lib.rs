@@ -1,15 +1,17 @@
 //! The run record of the developer tools (#500).
 //!
-//! While developer mode watches a game, the launcher can keep what it receives as a file to
-//! open later: one JSON object a line (`.jsonl`), one file per session next to `game.log`.
+//! While developer mode watches an object of a game, what is watched can be kept as a file to
+//! open later: one JSON object a line (`.jsonl`), one file per recording next to `game.log`.
 //! This crate turns the messages of `omsi-devtools-proto` into those lines, stops a file at
-//! its cap with a last line that says so, and keeps the last five sessions.
+//! its cap with a last line that says so, and keeps the last five recordings.
 //!
-//! It only writes what it is handed: it opens no connection, and nothing calls it unless the
-//! launcher runs with developer mode on. The lines:
+//! It only writes what it is handed: it opens no connection, and nothing calls it unless a
+//! game runs in developer mode and its Record button was pressed. The lines:
 //!
 //! ```text
-//! {"t":"run","protocol":1,"build":"0.3.0","started":"2026-11-22T10:15:00Z"}
+//! {"t":"run","protocol":2,"build":"0.3.0","started":"2026-11-22T10:15:00Z"}
+//! {"t":"changed","frame":5120,"commands":2}
+//! {"t":"obj","frame":5120,"name":"Player's vehicle: MAN_SD200/MAN_SD80.bus"}
 //! {"t":"snap","frame":5120,"sim_s":85.3,"vars":{"throttle_in":0.8},"phys":{...}}
 //! {"t":"ev","frame":5118,"kind":"macro","name":"M_door_open"}
 //! {"t":"cmd","frame":5121,"cmd":{"set":"throttle_in","value":1.0}}

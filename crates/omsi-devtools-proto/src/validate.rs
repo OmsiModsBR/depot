@@ -8,7 +8,7 @@ pub struct HelloError {
     pub ours: u32,
 }
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Clone, Debug, thiserror::Error, PartialEq, Eq)]
 pub enum CommandError {
     #[error("name is empty or longer than {0} characters")]
     BadName(usize),
@@ -82,6 +82,6 @@ pub fn validate_command(cmd: &Command, reload_files: u32) -> Result<(), CommandE
         Command::Reload { file_index } if *file_index >= reload_files => {
             Err(CommandError::UnknownFile(*file_index))
         }
-        Command::Reload { .. } => Ok(()),
+        Command::Reload { .. } | Command::ReloadScripts => Ok(()),
     }
 }

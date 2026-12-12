@@ -19,6 +19,7 @@ mod pose;
 pub(crate) mod props;
 pub(crate) mod radio;
 pub(crate) mod scripts;
+pub use scripts::{TriggerAsked, TRIGGER_TRACE_MOST};
 mod skin;
 pub(crate) mod trolley;
 #[cfg(feature = "test-support")]
@@ -40,7 +41,10 @@ pub use trailer::{
     coupling_points, joint_angles, TrailerPart,
 };
 pub use trolley::Trolley;
-pub use vehicle_type::{load_paint_schemes, PaintScheme, SkinBone, VehicleMesh, VehicleType};
+pub use vehicle_type::{
+    load_paint_schemes, PaintScheme, ProgramSlot, ScriptReloadError, SkinBone, VehicleMesh,
+    VehicleType,
+};
 pub use visuals::{fit_plane, onto_plane, SHADOW_LIFT};
 pub use weather::{relative_humidity, route_grip};
 
@@ -118,6 +122,11 @@ pub struct VehicleInstance {
     pub radio_text: Option<String>,
     /// The frequency the station is on where the bus is (`94.6 MHz`), where it is known.
     pub radio_frequency: Option<String>,
+    /// The triggers asked of this vehicle since the trace was last taken, while someone
+    /// keeps one (the developer tools, for the vehicle they show; see `trace_triggers`).
+    /// None, as every vehicle starts: nothing is kept. Only written, never read back by
+    /// the simulation.
+    trigger_trace: Option<Vec<TriggerAsked>>,
     /// Crashes so far and the energy of the latest (J), kept for logs and the HUD.
     pub crashes: u32,
     pub last_impact: f32,
@@ -441,7 +450,7 @@ impl VehicleInstance {
     }
 
     pub fn new(ty: Arc<VehicleType>, host: VehicleHost) -> VehicleInstance {
-        let program = ty.program.clone();
+        let program = ty.program.current();
         let mut host = host;
         let (script_textures, html_textures) = Self::load_textures(&ty);
         host.script_textures = script_textures;
@@ -557,6 +566,7 @@ impl VehicleInstance {
             springs_full: false,
             radio_text: None,
             radio_frequency: None,
+            trigger_trace: None,
             crashes: 0,
             last_impact: 0.0,
             dirt: 0.0,
@@ -680,7 +690,7 @@ impl VehicleInstance {
         // late: off the wire by the way the bus turned in that frame)
         self.place_trailers(dt);
         self.step_trolley(dt);
-        let p = self.ty.program.clone();
+        let p = self.ty.program.current();
         self.vm.run_frame(&p, &mut self.state, &mut self.host);
         self.show_radio_text();
         self.clear_pax_requests();
@@ -700,7 +710,7 @@ impl VehicleInstance {
     /// Run the scripts' frame once with no time passing (no physics, no clock): what a
     /// switch just pressed makes of the variables the scripts derive from it.
     pub fn update_scripts_only(&mut self, _dt: f32) {
-        let p = self.ty.program.clone();
+        let p = self.ty.program.current();
         let gap = self.host.clock.timegap;
         self.host.clock.timegap = 0.0;
         self.vm.run_frame(&p, &mut self.state, &mut self.host);

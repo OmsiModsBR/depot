@@ -1,0 +1,146 @@
+//! Starting, writing and ending the run record of a game in developer mode.
+
+use super::super::domain::inspect::{Sample, Target};
+use super::super::domain::record::{snapshot, Recording};
+use omsi_devtools_proto::{
+    Command, Event, EventKind, Hello, Snapshot, ToLauncher, PROTOCOL_VERSION,
+};
+use std::path::Path;
+
+impl Recording {
+    /// Start a record in the folder `dir` (the one `game.log` is in), of the game build
+    /// `build`. The oldest records there go so that five are kept with this one.
+    pub fn start(dir: &Path, build: &str) -> std::io::Result<Recording> {
+        let hello = Hello {
+            protocol: PROTOCOL_VERSION,
+            build: build.to_string(),
+        };
+        let (record, path) =
+            omsi_devtools_record::start_in(dir, &hello, std::time::SystemTime::now())?;
+        Ok(Recording {
+            record,
+            path,
+            target: None,
+            whole: false,
+        })
+    }
+
+    /// Write the reading `sample` of the object `target` (shown as `label`), taken
+    /// in the frame `frame`, `sim_s` seconds into the simulation: the object's line when it
+    /// is another one than before ([`Recording::names_next`]; `label` is not read
+    /// otherwise), with every value of it; otherwise what changed.
+    pub fn write(
+        &mut self,
+        target: Target,
+        label: &str,
+        sample: &Sample,
+        frame: u64,
+        sim_s: f64,
+    ) -> std::io::Result<()> {
+        self.name(target, label, frame)?;
+        let first = !std::mem::replace(&mut self.whole, true);
+        self.record
+            .message(&ToLauncher::Snapshot(snapshot(sample, frame, sim_s, first)))
+    }
+
+    /// Whether the next reading written of `target` begins with the object's line: only
+    /// then is the `label` given to [`Recording::write`] used.
+    pub fn names_next(&self, target: Target) -> bool {
+        self.target != Some(target)
+    }
+
+    /// Write the triggers of the object `target` (shown as `label`) that ran, as the game
+    /// took them at the start of the frame `frame`, `sim_s` seconds into the simulation: an
+    /// event line each, after the object's line when it is another one than before.
+    pub fn triggers<'a>(
+        &mut self,
+        target: Target,
+        label: &str,
+        frame: u64,
+        sim_s: f64,
+        ran: impl IntoIterator<Item = &'a str>,
+    ) -> std::io::Result<()> {
+        let events: Vec<Event> = ran
+            .into_iter()
+            .map(|name| Event {
+                frame,
+                kind: EventKind::Trigger,
+                name: name.to_string(),
+            })
+            .collect();
+        if events.is_empty() {
+            return Ok(());
+        }
+        self.name(target, label, frame)?;
+        self.record.message(&ToLauncher::Snapshot(Snapshot {
+            frame,
+            sim_time_s: sim_s,
+            vars: Vec::new(),
+            events,
+            physics: None,
+        }))
+    }
+
+    /// The object's line, when the lines that follow are of another object than before.
+    fn name(&mut self, target: Target, label: &str, frame: u64) -> std::io::Result<()> {
+        if self.names_next(target) {
+            self.record.object(frame, label)?;
+            self.target = Some(target);
+            self.whole = false;
+        }
+        Ok(())
+    }
+
+    /// Write the command the game applied to `target` (shown as `label`) at the start of
+    /// the frame `frame`. A record with such a line is of a run that was changed.
+    pub fn command(
+        &mut self,
+        target: Target,
+        label: &str,
+        frame: u64,
+        command: &Command,
+    ) -> std::io::Result<()> {
+        self.name(target, label, frame)?;
+        // (the next snapshot holds every value: one changed while the game stands still
+        // would otherwise be in no snapshot)
+        self.whole = false;
+        self.record.message(&ToLauncher::Applied {
+            frame,
+            command: command.clone(),
+        })
+    }
+
+    /// Mark the record as one of a run that `commands` commands had changed by the frame
+    /// `frame`, before the record began.
+    pub fn changed_before(&mut self, frame: u64, commands: u64) -> std::io::Result<()> {
+        self.record.changed_before(frame, commands)
+    }
+
+    /// How many applied commands the record holds.
+    pub fn commands(&self) -> u64 {
+        self.record.commands()
+    }
+
+    /// The lines that follow are of another object although the inspector's choice is the
+    /// same (the player's vehicle is another one now): it gets its line, and its values
+    /// are written whole.
+    pub fn another_object(&mut self) {
+        self.target = None;
+    }
+
+    /// A reading was taken and not written (the game stands still): what changed in it
+    /// would be in no snapshot, so the next one holds every value.
+    pub fn stood_still(&mut self) {
+        self.whole = false;
+    }
+
+    /// Whether the record reached its size limit: it takes no more lines.
+    pub fn full(&self) -> bool {
+        self.record.truncated()
+    }
+
+    /// End the record: what is still in memory goes to the file.
+    pub fn end(self) -> std::io::Result<()> {
+        self.record.finish().map(|_| ())
+    }
+}

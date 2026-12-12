@@ -57,6 +57,9 @@ rayon.workspace = true
 omsi-ui = { path = "../omsi-ui" }
 omsi-launcher-core = { path = "../omsi-launcher-core" }
 omsi-launcher-ui = { path = "../omsi-launcher-ui" }
+# the developer tools' messages and their run record (only a game started with --dev uses them)
+omsi-devtools-proto = { path = "../omsi-devtools-proto" }
+omsi-devtools-record = { path = "../omsi-devtools-record" }
 serde.workspace = true
 hashbrown.workspace = true
 bytemuck.workspace = true
