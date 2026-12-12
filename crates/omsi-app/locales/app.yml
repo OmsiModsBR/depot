@@ -86646,7 +86646,7 @@ _version: 2
   de: "%{n} von %{max} OpenWeather-Anfragen heute"
   es: "%{n} de %{max} consultas a OpenWeather hoy"
   fr: "%{n} requêtes sur %{max} à OpenWeather aujourd'hui"
-  hi: "आज OpenWeather को %{n} में से %{max} अनुरोध"
+  hi: "आज OpenWeather को %{max} में से %{n} अनुरोध"
   hu: "Ma %{n} / %{max} OpenWeather-kérés"
   id: "%{n} dari %{max} permintaan OpenWeather hari ini"
   it: "%{n} richieste su %{max} a OpenWeather oggi"
