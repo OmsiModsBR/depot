@@ -210,7 +210,7 @@ impl App {
                 put_cfg(&mut t.sound_cfgs, path, cfg);
             }
             if let Some(w) = self.world.as_ref() {
-                put_cfg(&mut *w.sound_cfgs.lock(), path, cfg);
+                put_cfg(&mut w.sound_cfgs.lock(), path, cfg);
             }
         }
         // the holders: their sounds stop and are made anew

@@ -2316,7 +2316,7 @@ fn sound_folder(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
 #[test]
 fn a_sound_reload_reads_the_configuration_and_its_files_again() {
     let (dir, cfg) = sound_folder("ok");
-    let reload = read_sounds_again(&[cfg.clone()], |_| false).unwrap();
+    let reload = read_sounds_again(std::slice::from_ref(&cfg), |_| false).unwrap();
     assert_eq!(reload.missing, vec![dir.join("horn.wav")]);
     assert_eq!(reload.configs.len(), 1);
     assert_eq!(reload.configs[0].1.sounds.len(), 2);
@@ -2331,7 +2331,7 @@ fn a_sound_reload_reads_the_configuration_and_its_files_again() {
     assert!(clip("horn.wav").unwrap().is_none());
     // a sound file changed on disk is read as it is now
     std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 10])).unwrap();
-    let again = read_sounds_again(&[cfg.clone()], |_| false).unwrap();
+    let again = read_sounds_again(std::slice::from_ref(&cfg), |_| false).unwrap();
     let engine = again
         .clips
         .iter()
@@ -2355,7 +2355,7 @@ fn a_sound_reload_with_a_file_lost_is_refused() {
     // a file the game had read is broken now
     std::fs::write(dir.join("engine.wav"), b"not a sound").unwrap();
     let engine = dir.join("engine.wav");
-    let why = read_sounds_again(&[cfg.clone()], |p| p == engine)
+    let why = read_sounds_again(std::slice::from_ref(&cfg), |p| p == engine)
         .err()
         .unwrap();
     assert!(why.contains("engine.wav"), "{why}");
@@ -2366,7 +2366,7 @@ fn a_sound_reload_with_a_file_lost_is_refused() {
         "[sound]\nengine.wav\n1\n\n[sound]\nhorn.wav\n1\n\n[sound]\nbell.wav\n1\n",
     )
     .unwrap();
-    let reload = read_sounds_again(&[cfg.clone()], |p| p == engine).unwrap();
+    let reload = read_sounds_again(std::slice::from_ref(&cfg), |p| p == engine).unwrap();
     assert_eq!(
         reload.missing,
         vec![dir.join("horn.wav"), dir.join("bell.wav")]
@@ -2390,7 +2390,7 @@ fn reloaded_clips_take_the_cache_s_place() {
     assert!(!engine.has_clip(&dir.join("horn.wav")));
     std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 8])).unwrap();
     std::fs::write(dir.join("horn.wav"), wav_bytes(&[0; 6])).unwrap();
-    let reload = read_sounds_again(&[cfg.clone()], |p| engine.has_clip(p)).unwrap();
+    let reload = read_sounds_again(std::slice::from_ref(&cfg), |p| engine.has_clip(p)).unwrap();
     // (until it is put in place the cache holds what it had)
     assert_eq!(
         engine.load_clip(&dir.join("engine.wav")).unwrap().frames(),
