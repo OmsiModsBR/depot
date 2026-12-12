@@ -3,6 +3,7 @@
 
 use super::edit::{Edit, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
+use super::history::{Graph, History};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::lines::InfoLine;
 use super::performance::PerfMeter;
@@ -92,6 +93,8 @@ pub struct DevTools {
     pin_mask: Arc<Vec<bool>>,
     /// The names `pin_mask` was made for.
     pin_mask_of: Arc<Vec<String>>,
+    /// The pinned variables' values over the last seconds, for the Variables page's graph.
+    pub history: History,
     /// The filter's field has the keyboard.
     pub filter_focus: bool,
     /// Keys the field took: their release is its too.
@@ -148,6 +151,7 @@ impl Default for DevTools {
             chosen: None,
             filter: String::new(),
             pinned: Vec::new(),
+            history: History::default(),
             pin_mask: Arc::default(),
             pin_mask_of: Arc::default(),
             filter_focus: false,
@@ -510,9 +514,27 @@ impl DevTools {
         }
     }
 
+    /// Per value of the sample: the graph's line it is drawn as, on the Variables page.
+    fn graphed(&self) -> Vec<Option<usize>> {
+        let mut graphed = vec![None; self.sample.values.len()];
+        let lines = self.history.graph().filter(|_| self.tab == Tab::Variables);
+        for (k, line) in lines.into_iter().flat_map(|g| g.lines.iter()).enumerate() {
+            if let Some(g) = graphed.get_mut(line.value) {
+                *g = Some(k);
+            }
+        }
+        graphed
+    }
+
     /// The names of the pinned variables (lower case), in the order they were pinned.
     pub fn pinned(&self) -> &[String] {
         &self.pinned
+    }
+
+    /// Keep this reading's values of the pinned variables for the graph, at the run's time
+    /// `t`; `who` is the vehicle's uid where the reading is of the player's vehicle.
+    pub fn take_history(&mut self, who: Option<u64>, t: f64) {
+        self.history.take(who, &self.pinned, &self.sample, t);
     }
 
     /// Let every pinned variable go.
@@ -581,6 +603,10 @@ impl DevTools {
                 recent: (0..self.sample.values.len())
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
+                graph: (self.tab == Tab::Variables)
+                    .then(|| self.history.graph().cloned())
+                    .flatten(),
+                graphed: self.graphed(),
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
                 world: self.world.as_ref().map(world_lines),
@@ -662,6 +688,11 @@ pub struct PanelFrame {
     pub recent: Vec<bool>,
     /// Per value: its variable is pinned to the top of the list.
     pub pinned: Arc<Vec<bool>>,
+    /// The graph of the pinned variables over the last seconds, on the Variables page;
+    /// none while no variable of the object is pinned.
+    pub graph: Option<Graph>,
+    /// Per value: the graph's line it is drawn as (its colour), if any.
+    pub graphed: Vec<Option<usize>>,
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<InfoLine>>,

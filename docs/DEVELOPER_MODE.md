@@ -53,6 +53,12 @@ click closes it. The panel has seven pages:
   where it stays whatever the filter says; another click lets it go. Up to 32 can be pinned.
   The pins are names and last for the run: another object with a variable of a pinned name
   shows it at the top too.
+  While a variable is pinned a graph above the list draws its value over the last 20 seconds
+  of the simulation's time (a pause stops it): the first four pinned variables the object
+  has, each in its own colour and up its own range, which the legend below the graph gives
+  (lowest … highest). A dashed red line across the graph marks a moment a command of the panel
+  changed the simulation. The graph is kept from the readings the panel takes anyway, at
+  most 60 points a second; another object, or a session loaded again, starts it afresh.
 - **Text**: the object's string variables.
 - **Physics**: the chosen vehicle's motion as the physics left it after the frame, read
   only: what moves it (its rigid body or the kinematic model), the physics mode, mass,

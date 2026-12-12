@@ -2,6 +2,7 @@
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
 use super::super::domain::edit::{command_text, Outcome};
+use super::super::domain::history::{Graph, GRAPHED_MOST};
 use super::super::domain::inspect::{value_text, variable_rows};
 use super::super::domain::lines::InfoLine;
 use super::super::domain::text::{
@@ -11,9 +12,9 @@ use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
 use glam::Vec2;
 use omsi_devtools_proto::{Command, CommandError};
 use omsi_ui::paint::Align;
-use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
+use omsi_ui::theme::{accent, DANGER, EDGE, FIELD, OK, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
 use omsi_ui::widgets::{id_nth, id_of, ButtonKind, Ui};
-use omsi_ui::{tr, Rect, Weight};
+use omsi_ui::{tr, Color, Rect, Weight};
 
 /// How far the tools stand from the picture's edges.
 const MARGIN: f32 = 12.0;
@@ -37,6 +38,11 @@ const LINE: f32 = 22.0;
 const PIN_W: f32 = 18.0;
 /// The status line at the panel's foot.
 const STATUS_H: f32 = 16.0;
+/// The graph of the pinned variables, above the list, and a line of its legend.
+const GRAPH_H: f32 = 84.0;
+const LEGEND_LINE: f32 = 16.0;
+/// The graph's variables' colours, in the order they were pinned.
+const GRAPH_COLOURS: [Color; GRAPHED_MOST] = [Color::hex(0x6aa8ff), WARN, OK, Color::hex(0xb48cff)];
 
 /// Where the tools stand in a picture: its size (in the interface's units), what they stand
 /// clear of (the navigator), and the badge's width (its text's, as last drawn). The drawing
@@ -438,12 +444,17 @@ impl PanelFrame {
         if ui.interact(id_of("dev-filter"), text).2 {
             events.push(DevEvent::FocusFilter(true));
         }
-        let list = Rect::new(
-            body.x,
-            field.bottom() + 8.0,
-            body.w,
-            (body.bottom() - field.bottom() - 8.0).max(0.0),
-        );
+        // the pinned variables' graph, between the field and the list
+        let mut top = field.bottom() + 8.0;
+        if let Some(graph) = &self.graph {
+            let h = GRAPH_H + graph.lines.len() as f32 * LEGEND_LINE;
+            // (only when the list keeps some room below it)
+            if body.bottom() - top - h - 8.0 >= 3.0 * LINE {
+                draw_graph(ui, Rect::new(body.x, top, body.w, h), graph);
+                top += h + 8.0;
+            }
+        }
+        let list = Rect::new(body.x, top, body.w, (body.bottom() - top).max(0.0));
         let is_pinned = |i: usize| self.pinned.get(i).copied().unwrap_or(false);
         let rows = variable_rows(&self.names, &self.pinned, &self.filter, self.values.len());
         if rows.is_empty() {
@@ -474,7 +485,14 @@ impl PanelFrame {
                 let (pin, line) = line.cut_left(PIN_W);
                 let dot = Rect::new(pin.center().x - 4.0, pin.center().y - 4.0, 8.0, 8.0);
                 if is_pinned(i) {
-                    ui.p().rounded(dot, 4.0, accent());
+                    // (a variable the graph draws has its line's colour)
+                    let colour = self
+                        .graphed
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .map_or(accent(), |k| GRAPH_COLOURS[k % GRAPH_COLOURS.len()]);
+                    ui.p().rounded(dot, 4.0, colour);
                 } else {
                     ui.p().rounded_border(dot, 4.0, 1.0, TEXT_FAINT);
                 }
@@ -687,4 +705,91 @@ fn edit_field(ui: &mut Ui, r: Rect, text: &str) {
         Weight::Medium,
         TEXT,
     );
+}
+
+/// The pinned variables' graph in `r`: the plot, each variable up its own range, the
+/// commands as red lines across it, and a legend line a variable below it.
+fn draw_graph(ui: &mut Ui, r: Rect, graph: &Graph) {
+    let (plot, legend) = r.cut_top(GRAPH_H);
+    ui.p().rounded(plot, 4.0, FIELD);
+    ui.p().rounded_border(plot, 4.0, 1.0, EDGE);
+    // (the time the graph spans: HISTORY_S)
+    ui.text_in(
+        "Last 20 s",
+        Rect::new(plot.x + 6.0, plot.y + 2.0, plot.w - 12.0, 14.0),
+        10.5,
+        Weight::Regular,
+        TEXT_FAINT,
+        Align::Left,
+    );
+    let area = Rect::new(plot.x + 6.0, plot.y + 16.0, plot.w - 12.0, plot.h - 22.0);
+    let at = |p: Vec2| Vec2::new(area.x + p.x * area.w, area.bottom() - p.y * area.h);
+    // (the middle, faint: where a value that stays the same is drawn)
+    seg(
+        ui,
+        Vec2::new(area.x, area.center().y),
+        Vec2::new(area.right(), area.center().y),
+        1.0,
+        EDGE,
+    );
+    for &m in &graph.marks {
+        let x = area.x + m * area.w;
+        let mut y = area.y;
+        while y < area.bottom() {
+            let to = (y + 4.0).min(area.bottom());
+            seg(ui, Vec2::new(x, y), Vec2::new(x, to), 1.0, DANGER);
+            y += 7.0;
+        }
+    }
+    for (k, line) in graph.lines.iter().enumerate() {
+        let colour = GRAPH_COLOURS[k % GRAPH_COLOURS.len()];
+        let mut prev: Option<Vec2> = None;
+        // (the points come thinned to the graph's columns; a gap where up is no number)
+        for &p in &line.points {
+            if !p.y.is_finite() {
+                prev = None;
+                continue;
+            }
+            let p = at(p);
+            if let Some(a) = prev {
+                seg(ui, a, p, 1.5, colour);
+            }
+            prev = Some(p);
+        }
+        // the legend: the colour, the name, and the range the line is drawn up
+        let row = Rect::new(
+            legend.x,
+            legend.y + k as f32 * LEGEND_LINE,
+            legend.w,
+            LEGEND_LINE,
+        );
+        ui.p()
+            .circle(Vec2::new(row.x + 5.0, row.center().y), 3.5, colour);
+        let (range, name) = row.pad(14.0, 0.0).cut_right(150.0);
+        ui.text_in_as_is(&line.name, name, 11.5, Weight::Regular, TEXT_DIM);
+        let range_text = match (line.min, line.max) {
+            (Some(a), Some(b)) if a == b => value_text(a),
+            (Some(a), Some(b)) => format!("{} \u{2026} {}", value_text(a), value_text(b)),
+            _ => String::new(),
+        };
+        ui.text_as_is(
+            &range_text,
+            Vec2::new(range.right(), range.center().y + 4.0),
+            11.5,
+            Weight::Medium,
+            TEXT,
+            Align::Right,
+        );
+    }
+}
+
+/// A straight piece of a line `w` wide, without the round ends of `Painter::line` (a graph
+/// has hundreds of them).
+fn seg(ui: &mut Ui, a: Vec2, b: Vec2, w: f32, c: Color) {
+    let d = (b - a).normalize_or_zero();
+    let d = if d == Vec2::ZERO { Vec2::Y } else { d };
+    let n = Vec2::new(-d.y, d.x) * w * 0.5;
+    // (half a width past each end: the pieces of a line join without a gap)
+    let (a, b) = (a - d * w * 0.5, b + d * w * 0.5);
+    ui.p().convex(&[a + n, b + n, b - n, a - n], c);
 }
