@@ -2,13 +2,15 @@
 //! changed and put back at the start of a frame (the commands' one place), and written into
 //! the file when Save is clicked, after a copy of the file is kept.
 
-use super::super::domain::file_values::{changes, file_rows, FileBase, FileBases, FileView};
+use super::super::domain::file_values::{
+    changes, file_rows, FileBase, FileBases, FileSet, FileView,
+};
 use super::super::domain::inspect::Target;
 use super::super::domain::text::CommandNote;
 use super::super::interface::output::{
     backup_stamp, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
 };
-use omsi_vehicle::edit::{keys_in_file, physics_keys, rewrite, FileKey};
+use omsi_vehicle::edit::{file_keys, keys_in_file, physics_keys, rewrite, FileKey};
 use omsi_vehicle::Vehicle;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -61,13 +63,18 @@ fn store_of(dir: &Path) -> Option<PathBuf> {
     Some(vehicle_backups_dir()?.join(dir.file_name()?))
 }
 
-/// The Physics page's file values of a vehicle of definition `def`; `base` is the file as
-/// it is on the disk, once a value was changed; `given`, the keys the file gives a line of
-/// their own, when known (`omsi_vehicle::edit::keys_in_file`).
-pub fn file_view(def: &Vehicle, base: Option<&FileBase>, given: Option<&[FileKey]>) -> FileView {
-    let keys = physics_keys(def);
-    let rows = file_rows(def, base, &keys, given);
-    let changed = base.map_or(0, |b| changes(def, b, &keys).len());
+/// The file values of `set` of a vehicle of definition `def`; `base` is the file as it is
+/// on the disk, once a value was changed; `given`, the keys the file gives a line of their
+/// own, when known (`omsi_vehicle::edit::keys_in_file`). The count of changed values is
+/// the whole file's, as a save writes them all.
+pub fn file_view(
+    def: &Vehicle,
+    base: Option<&FileBase>,
+    given: Option<&[FileKey]>,
+    set: FileSet,
+) -> FileView {
+    let rows = file_rows(def, base, &set.keys(def), given);
+    let changed = base.map_or(0, |b| changes(def, b, &file_keys(def)).len());
     FileView::Rows {
         file: short_name(&def.path),
         target: save_target(&def.path),
@@ -112,34 +119,81 @@ fn put_in_use(v: &mut omsi_sim::VehicleInstance, def: Vehicle, refit: bool) -> R
 /// its physics, the vehicle's bodies of the type are made again from it where they stand
 /// (the other holders of the type: [`App::dev_set_file_value`]). `bases` keeps the file as
 /// it was before its first change. Nothing changes when the key is none of the file's, the
-/// numbers none it takes, or the body cannot be made again; the error says why.
+/// numbers none it takes, or the body cannot be made again; the error says why. Whether
+/// the value was one of the physics (and the bodies were made again).
 pub fn set_file_value(
     v: &mut omsi_sim::VehicleInstance,
     key: &str,
     values: &[f32],
     bases: &mut FileBases,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let key = FileKey::parse(key).ok_or("no such file value")?;
     let before = (*v.ty.def).clone();
     let mut def = before.clone();
     key.set(&mut def, values)?;
-    put_in_use(v, def, true)?;
+    let physics = key.is_physics();
+    put_in_use(v, def, physics)?;
     bases.keep(&before.path, &before);
-    Ok(())
+    Ok(physics)
 }
 
 /// Put the file values of the vehicle `v` back as its file gives them (`bases`), its bodies
-/// made again.
+/// made again when a value of its physics was changed. Whether one was.
 pub fn revert_file_values(
     v: &mut omsi_sim::VehicleInstance,
     bases: &FileBases,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let base = bases.of(&v.ty.def.path).ok_or("no value is changed")?;
     let now: &Vehicle = &v.ty.def;
-    if changes(now, base, &physics_keys(now)).is_empty() {
+    if changes(now, base, &file_keys(now)).is_empty() {
         return Err("no value is changed".into());
     }
-    put_in_use(v, base.def.clone(), true)
+    // (a body whose physics values were not changed is not made again)
+    let physics = !changes(now, base, &physics_keys(now)).is_empty();
+    put_in_use(v, base.def.clone(), physics)?;
+    Ok(physics)
+}
+
+/// Every vehicle of `others` that holds the type `ty` gets its bodies of the type made
+/// again from the definition in use: they read the type's definition as the player's
+/// vehicle does. A body that cannot be made again is left as it was, and logged.
+fn refit_holders<'a>(
+    ty: &Arc<omsi_sim::VehicleType>,
+    others: impl IntoIterator<Item = &'a mut omsi_sim::VehicleInstance>,
+) {
+    for v in others {
+        if !v.refit_bodies_of(ty) {
+            log::warn!("developer mode: a vehicle of the changed type kept its body");
+        }
+    }
+}
+
+/// [`set_file_value`] of `v`, then, for a value of the physics, the bodies of the other
+/// vehicles of its type among `others` made again (a camera's value builds none again).
+pub fn set_file_value_of_all<'a>(
+    v: &mut omsi_sim::VehicleInstance,
+    others: impl IntoIterator<Item = &'a mut omsi_sim::VehicleInstance>,
+    key: &str,
+    values: &[f32],
+    bases: &mut FileBases,
+) -> Result<(), String> {
+    if set_file_value(v, key, values, bases)? {
+        refit_holders(&v.ty, others);
+    }
+    Ok(())
+}
+
+/// [`revert_file_values`] of `v`, then, when a value of the physics was put back, the
+/// bodies of the other vehicles of its type among `others` made again.
+pub fn revert_file_values_of_all<'a>(
+    v: &mut omsi_sim::VehicleInstance,
+    others: impl IntoIterator<Item = &'a mut omsi_sim::VehicleInstance>,
+    bases: &FileBases,
+) -> Result<(), String> {
+    if revert_file_values(v, bases)? {
+        refit_holders(&v.ty, others);
+    }
+    Ok(())
 }
 
 /// Write into the file of `def` the values it has other numbers for than the file (`base`),
@@ -155,7 +209,7 @@ pub fn write_file(
     if base.path != def.path {
         return Err("no value is changed".into());
     }
-    let changed = changes(def, base, &physics_keys(def));
+    let changed = changes(def, base, &file_keys(def));
     if changed.is_empty() {
         return Err("no value is changed".into());
     }
@@ -184,6 +238,7 @@ impl App {
         target: Target,
         bases: &FileBases,
         given: &mut Option<(PathBuf, Vec<FileKey>)>,
+        set: FileSet,
     ) -> FileView {
         if target != Target::Player {
             return FileView::NotPlayers;
@@ -195,36 +250,38 @@ impl App {
         if given.as_ref().is_none_or(|(path, _)| *path != def.path) {
             // (a file that cannot be read: every value counts as given; a save says why not)
             let keys = CfgFile::read(&def.path)
-                .map(|f| keys_in_file(&f, &physics_keys(def)))
-                .unwrap_or_else(|_| physics_keys(def));
+                .map(|f| keys_in_file(&f, &file_keys(def)))
+                .unwrap_or_else(|_| file_keys(def));
             *given = Some((def.path.clone(), keys));
         }
         file_view(
             def,
             bases.of(&def.path),
             given.as_ref().map(|(_, k)| k.as_slice()),
+            set,
         )
     }
 
-    /// Every other vehicle that holds the type `ty` (a placed vehicle, an AI vehicle, a
-    /// coupled part of one) gets its bodies of the type made again from the definition in
-    /// use: they read the type's definition as the player's vehicle does. A body that
-    /// cannot be made again is left as it was, and logged.
-    fn dev_refit_holders(&mut self, ty: &Arc<omsi_sim::VehicleType>) {
-        let mut holders: Vec<&mut omsi_sim::VehicleInstance> =
+    /// The player's vehicle and every other holder of a vehicle type: the placed and the AI
+    /// vehicles (their coupled parts with them). None without a player's vehicle.
+    fn dev_player_and_others(
+        &mut self,
+    ) -> Option<(
+        &mut omsi_sim::VehicleInstance,
+        Vec<&mut omsi_sim::VehicleInstance>,
+    )> {
+        let player = &mut self.player.as_mut()?.vehicle;
+        let mut others: Vec<&mut omsi_sim::VehicleInstance> =
             self.placed.iter_mut().map(|p| &mut p.vehicle).collect();
         if let Some(t) = self.session.traffic.as_mut() {
-            holders.extend(t.cars.iter_mut().map(|c| &mut c.vehicle));
+            others.extend(t.cars.iter_mut().map(|c| &mut c.vehicle));
         }
-        for v in holders {
-            if !v.refit_bodies_of(ty) {
-                log::warn!("developer mode: a vehicle of the changed type kept its body");
-            }
-        }
+        Some((player, others))
     }
 
     /// [`set_file_value`] of the player's vehicle, the only one whose file is changed here,
-    /// then of the other vehicles of its type.
+    /// then, for a value of the physics, of the other vehicles of its type (a camera's
+    /// value builds no body again).
     pub(in crate::devtools) fn dev_set_file_value(
         &mut self,
         target: Target,
@@ -235,15 +292,12 @@ impl App {
         if target != Target::Player {
             return Err("only the player's vehicle's file".into());
         }
-        let p = self.player.as_mut().ok_or("no vehicle")?;
-        set_file_value(&mut p.vehicle, key, values, bases)?;
-        let ty = p.vehicle.ty.clone();
-        self.dev_refit_holders(&ty);
-        Ok(())
+        let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
+        set_file_value_of_all(player, others, key, values, bases)
     }
 
-    /// [`revert_file_values`] of the player's vehicle, then of the other vehicles of its
-    /// type.
+    /// [`revert_file_values`] of the player's vehicle, then, when a value of the physics
+    /// was put back, of the other vehicles of its type.
     pub(in crate::devtools) fn dev_revert_file_values(
         &mut self,
         target: Target,
@@ -252,11 +306,8 @@ impl App {
         if target != Target::Player {
             return Err("only the player's vehicle's file".into());
         }
-        let p = self.player.as_mut().ok_or("no vehicle")?;
-        revert_file_values(&mut p.vehicle, bases)?;
-        let ty = p.vehicle.ty.clone();
-        self.dev_refit_holders(&ty);
-        Ok(())
+        let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
+        revert_file_values_of_all(player, others, bases)
     }
 
     /// The Save button: write the player's vehicle's changed file values into its file,

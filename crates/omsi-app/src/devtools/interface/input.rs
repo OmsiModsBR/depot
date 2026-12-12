@@ -8,7 +8,7 @@ pub use super::super::domain::edit::{
 };
 pub use super::super::domain::events::{left_behind, EventLog, EventRow, ScriptEvent, EVENTS_KEPT};
 pub use super::super::domain::file_values::{
-    changes, file_rows, FileBase, FileBases, FileRow, FileView,
+    changes, file_rows, FileBase, FileBases, FileRow, FileSet, FileView, RowGroup,
 };
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, variable_rows, Reading, Sample, Target,

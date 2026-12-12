@@ -8,7 +8,7 @@
 //! is made again from it where it stands. The file is written only when Save is clicked,
 //! after a copy of it is kept, and only with the lines of the changed values changed.
 
-use omsi_vehicle::edit::FileKey;
+use omsi_vehicle::edit::{camera_keys, physics_keys, CameraList, FileKey};
 use omsi_vehicle::Vehicle;
 use std::path::PathBuf;
 
@@ -18,6 +18,34 @@ use std::path::PathBuf;
 pub struct FileBase {
     pub path: PathBuf,
     pub def: Vehicle,
+}
+
+/// Which of the file's values a page lists: the body's and the axles' (the Physics page),
+/// or the mirrors' (the Cameras page).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileSet {
+    Physics,
+    Mirrors,
+}
+
+impl FileSet {
+    /// The set's keys in `def`, in the file's order.
+    pub fn keys(self, def: &Vehicle) -> Vec<FileKey> {
+        match self {
+            FileSet::Physics => physics_keys(def),
+            FileSet::Mirrors => camera_keys(def, CameraList::Mirror),
+        }
+    }
+}
+
+/// The heading a row is listed under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowGroup {
+    Body,
+    /// An axle, its number from 1.
+    Axle(usize),
+    /// A mirror, its number from 1.
+    Mirror(usize),
 }
 
 /// The files whose values were changed in the run, each as it is on the disk: one for each
@@ -78,16 +106,18 @@ impl FileRow {
         let part = self.key.parts().get(self.part).copied();
         match (self.key, part) {
             (FileKey::Axle(_, v), _) => v.word().to_string(),
+            (FileKey::Camera(_, _, v), _) => v.word().to_string(),
             (k, Some(p)) => format!("[{}] {p}", k.keyword()),
             (k, None) => format!("[{}]", k.keyword()),
         }
     }
 
-    /// The group the row is in: the body's, or an axle's (its number from 1).
-    pub fn group(&self) -> Option<usize> {
+    /// The group the row is in.
+    pub fn group(&self) -> RowGroup {
         match self.key {
-            FileKey::Axle(i, _) => Some(i + 1),
-            _ => None,
+            FileKey::Axle(i, _) => RowGroup::Axle(i + 1),
+            FileKey::Camera(_, i, _) => RowGroup::Mirror(i + 1),
+            _ => RowGroup::Body,
         }
     }
 }
@@ -143,8 +173,8 @@ pub fn changes(def: &Vehicle, base: &FileBase, keys: &[FileKey]) -> Vec<(FileKey
         .collect()
 }
 
-/// The File view of the Physics page in a frame: the chosen vehicle's file values, or why
-/// there are none.
+/// The file values a page shows in a frame (the Physics page's File view, the Cameras
+/// page): the chosen vehicle's, or why there are none.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FileView {
     /// The chosen object is not the player's vehicle: only its file is changed here.
@@ -158,7 +188,8 @@ pub enum FileView {
         /// when it is in none), shown beside the button before it is clicked.
         target: String,
         rows: Vec<FileRow>,
-        /// How many of the file's values the running vehicle has other numbers for.
+        /// How many of the file's values the running vehicle has other numbers for (those
+        /// of other pages too: a save writes them all).
         changed: usize,
     },
 }
