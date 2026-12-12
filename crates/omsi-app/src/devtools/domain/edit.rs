@@ -154,6 +154,9 @@ pub struct Pending {
     pub target: Target,
     /// That object as the panel, the log and the record name it.
     pub label: String,
+    /// The coupled part whose file a file value is of (0: the front part's, the vehicle's
+    /// own; the others have no file value to change).
+    pub part: usize,
     pub command: Command,
 }
 

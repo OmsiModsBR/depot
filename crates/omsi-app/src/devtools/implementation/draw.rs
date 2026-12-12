@@ -767,11 +767,37 @@ impl PanelFrame {
         if ui.segmented("dev-camera-view", views, &mut view, &CAMERA_VIEW_LABELS) {
             events.push(DevEvent::CameraView(view));
         }
+        // (a vehicle with coupled parts: the part whose cameras are listed; the game uses
+        // the front part's mirrors only)
+        let mut top = views.bottom();
+        if self.camera_view != CameraList::Mirror && self.file_parts > 1 {
+            let labels: Vec<String> = (0..self.file_parts)
+                .map(|k| {
+                    if k == 0 {
+                        omsi_ui::tr("Front part").into_owned()
+                    } else {
+                        omsi_ui::tr("Part %{n}").replace("%{n}", &(k + 1).to_string())
+                    }
+                })
+                .collect();
+            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+            let parts = Rect::new(
+                body.x,
+                top + 6.0,
+                body.w.min(110.0 * labels.len() as f32),
+                26.0,
+            );
+            let mut part = self.file_part;
+            if ui.segmented("dev-camera-part", parts, &mut part, &labels) {
+                events.push(DevEvent::FilePart(part));
+            }
+            top = parts.bottom();
+        }
         let rest = Rect::new(
             body.x,
-            views.bottom() + 8.0,
+            top + 8.0,
             body.w,
-            (body.h - views.h - 8.0).max(0.0),
+            (body.h - (top - body.y) - 8.0).max(0.0),
         );
         let none = match self.camera_view {
             CameraList::Mirror => "The vehicle's file has no mirrors",

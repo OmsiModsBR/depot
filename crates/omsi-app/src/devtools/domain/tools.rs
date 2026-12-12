@@ -164,6 +164,10 @@ pub struct DevTools {
     pub physics_view: PhysicsView,
     /// What the Cameras page shows.
     pub camera_view: CameraList,
+    /// The coupled part whose cameras the Cameras page lists (0: the front part's).
+    pub file_part: usize,
+    /// How many parts the player's vehicle has, the front one included (0 until read).
+    pub file_parts: usize,
     /// A camera of the player's vehicle to look through, asked by the Cameras page (the
     /// game switches its view to it before the frame is drawn).
     pub go_to: Option<(CameraList, usize)>,
@@ -245,6 +249,8 @@ impl Default for DevTools {
             physics: None,
             physics_view: PhysicsView::default(),
             camera_view: CameraList::Mirror,
+            file_part: 0,
+            file_parts: 0,
             go_to: None,
             file: None,
             file_bases: FileBases::default(),
@@ -421,6 +427,10 @@ impl DevTools {
                 self.camera_view = CAMERA_VIEWS.get(i).copied().unwrap_or(CameraList::Mirror);
                 self.edit = None;
             }
+            DevEvent::FilePart(i) => {
+                self.file_part = i.min(self.file_parts.saturating_sub(1));
+                self.edit = None;
+            }
             DevEvent::GoToCamera(i) => {
                 let list = self.camera_view;
                 if self.panel && list != CameraList::Mirror {
@@ -549,6 +559,17 @@ impl DevTools {
         }
     }
 
+    /// The coupled part whose file the page shows: on the Cameras page the driver's and the
+    /// passengers' cameras of the part chosen there (the game uses the front part's
+    /// mirrors only), the front part's everywhere else.
+    pub fn part_in_use(&self) -> usize {
+        if self.tab == Tab::Cameras && self.camera_view != CameraList::Mirror {
+            self.file_part.min(self.file_parts.saturating_sub(1))
+        } else {
+            0
+        }
+    }
+
     /// Whether `p` (the interface's units) is over the field a value is being typed in, as
     /// the last frame drew it.
     pub fn over_edit_field(&self, p: Vec2) -> bool {
@@ -579,9 +600,15 @@ impl DevTools {
                 } else {
                     self.target
                 };
+                let part = if edit.file.is_some() {
+                    self.part_in_use()
+                } else {
+                    0
+                };
                 self.pending.push(Pending {
                     target,
                     label: self.title().to_string(),
+                    part,
                     command,
                 });
                 self.edit = None;
@@ -605,6 +632,7 @@ impl DevTools {
         self.pending.push(Pending {
             target: self.target,
             label: self.title().to_string(),
+            part: 0,
             command,
         });
     }
@@ -625,6 +653,7 @@ impl DevTools {
         self.pending.push(Pending {
             target: Target::Player,
             label: self.title().to_string(),
+            part: 0,
             command,
         });
     }
@@ -862,6 +891,8 @@ impl DevTools {
                 physics: self.physics.as_ref().map(physics_lines),
                 physics_view: self.physics_view,
                 camera_view: self.camera_view,
+                file_part: self.part_in_use(),
+                file_parts: self.file_parts,
                 file: self.file.clone(),
                 file_note: self.save_note.clone(),
                 world: self.world.as_ref().map(world_lines),
@@ -932,6 +963,8 @@ pub enum DevEvent {
     EditFile(usize),
     /// The Cameras page's view was chosen (its place in [`CAMERA_VIEWS`]).
     CameraView(usize),
+    /// The Cameras page's part was chosen (0: the front part).
+    FilePart(usize),
     /// A camera's "Look through it" was clicked (its place in the file's list of the
     /// cameras shown): the player's view goes to that camera.
     GoToCamera(usize),
@@ -989,6 +1022,9 @@ pub struct PanelFrame {
     pub physics_view: PhysicsView,
     /// What the Cameras page shows.
     pub camera_view: CameraList,
+    /// The part the Cameras page lists the cameras of, and how many parts there are.
+    pub file_part: usize,
+    pub file_parts: usize,
     /// The Physics page's file values, while it shows them.
     pub file: Option<FileView>,
     /// Where the last save kept the file as it was.

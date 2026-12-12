@@ -2403,6 +2403,7 @@ fn a_value_is_typed_and_sent_with_enter() {
     assert_eq!(
         t.pending,
         [Pending {
+            part: 0,
             target: Target::Player,
             label: "Player's vehicle".into(),
             command: set("throttle_in", 0.8),
@@ -2449,6 +2450,7 @@ fn an_applied_command_marks_the_run() {
     t.apply(DevEvent::TogglePanel);
     assert_eq!(t.status().to_string(), "Click a value to change it");
     let pending = Pending {
+        part: 0,
         target: Target::Player,
         label: "Player's vehicle".into(),
         command: set("throttle_in", 0.8),
@@ -2487,12 +2489,13 @@ fn the_frame_s_start_applies_each_waiting_command_to_its_object_only() {
     let mut other = script_test_vehicle(script, "a\nb\n", "label\n");
     let mut t = tools();
     let mut calls = 0;
-    t.begin_frame(1, |_, _| {
+    t.begin_frame(1, |_, _, _| {
         calls += 1;
         Outcome::Applied
     });
     assert_eq!((calls, t.applied), (0, 0));
     let wait = |target, command| Pending {
+        part: 0,
         target,
         label: "x".into(),
         command,
@@ -2513,7 +2516,7 @@ fn the_frame_s_start_applies_each_waiting_command_to_its_object_only() {
         wait(Target::Placed(8), set("a", 0.25)),
     ];
     let mut seen = Vec::new();
-    t.begin_frame(2, |target, command| {
+    t.begin_frame(2, |target, _, command| {
         seen.push(target);
         match target {
             Target::Player => apply_to(&mut player, command),
@@ -3550,6 +3553,7 @@ fn the_tools_draw_over_the_game_s_picture() {
     shoot("dev-6-editing", Some(t.frame(5.2)));
     t.edit = None;
     let pending = Pending {
+        part: 0,
         target: Target::Player,
         label: "Player's vehicle".into(),
         command: set("Engine_RPM", 1200.0),
