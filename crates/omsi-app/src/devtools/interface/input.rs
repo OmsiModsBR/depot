@@ -1,5 +1,5 @@
 //! What the game reaches of the developer tools: their state (`DevTools`, which a game has
-//! only in developer mode), whether a run has them (`Availability`), what the overlay draws
+//! only in developer mode, `DevTools::for_run`), what the overlay draws
 //! of them (`DevFrame`) and what its clicks ask for (`DevEvent`), and the inspector's
 //! objects and readings.
 
@@ -11,7 +11,7 @@ pub use super::super::domain::inspect::{
 };
 pub use super::super::domain::record::{snapshot, Recording};
 pub use super::super::domain::tools::{
-    Availability, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, BADGE,
-    BADGE_CHANGED, BADGE_CHANGED_RECORDING, BADGE_RECORDING, FILTER_MAX,
+    DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, BADGE, BADGE_CHANGED,
+    BADGE_CHANGED_RECORDING, BADGE_RECORDING, FILTER_MAX,
 };
 pub use super::super::implementation::draw::{badge_rect, panel_rect};

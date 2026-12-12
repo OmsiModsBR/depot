@@ -228,7 +228,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
     let info_bar = settings.info_bar;
     let info_collapsed = settings.info_bar_collapsed;
     // (the developer tools: only in a run started with the developer mode's parameter)
-    let devtools = crate::devtools::DevTools::start(args.dev, settings.backend());
+    let devtools = crate::devtools::DevTools::start(args.dev);
     let mut app = App {
         args,
         instance: crate::core::startup::game_instance(),
