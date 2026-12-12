@@ -1,8 +1,8 @@
 # Developer mode
 
 Status: **in progress**. The mode can be switched on, a game in it says so, and the first
-tool, the inspector, shows the script variables of any vehicle or scripted object. Editing,
-reloading and the run record follow. The design is in
+tool, the inspector, shows the script variables of any vehicle or scripted object and can
+record them to a file. Editing and reloading follow. The design is in
 [#500](https://github.com/OmsiModsBR/depot/issues/500).
 
 Developer mode is for people who make or test vehicles and maps: a live view of a running
@@ -79,8 +79,8 @@ In order, one change each (see #500):
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
    asks for them.
-8. The run record written by the launcher and the recorded-session viewer. The format and the
-   writer exist already (below); nothing writes a record until the socket of step 1 exists.
+8. The run record (done for script variables, below), then its events and physics values,
+   and the recorded-session viewer.
 
 The tools drawn in the game need no connection to the launcher. A tool window in the
 launcher, if one is built later, gets its data over the launcher-owned local socket of step 1,
@@ -88,23 +88,35 @@ which the game opens only in developer mode.
 
 ## The run record (format)
 
-A run record is what the launcher receives from the game during one session, kept as a file to
-open later as graphs. The `omsi-devtools-record` crate writes it; **nothing calls it yet**, so
-no record is written by this version.
+A run record is what the inspector read of the chosen object while the **Record** button of
+its panel was on, kept as a file to open later as graphs. The game writes it, with the
+`omsi-devtools-record` crate, and only in developer mode.
 
-- One file per session, next to `game.log`: `run-<date>-<time>.jsonl` (UTC), for instance
+- **Record** starts a record of the chosen object; **Stop** ends it. It goes on with the
+  panel closed (the badge reads "Developer mode · REC"), writes nothing while the game is
+  paused, and ends by itself with the game or at the size limit. The first snapshot after
+  a pause holds every variable again, so what changed while the game stood still is not
+  lost; when the player's vehicle becomes another one, that vehicle gets its own `obj`
+  line and all its values.
+- Recording only reads, as the inspector does: a recorded run is still a 1:1 comparison run.
+- Today a record holds the script variables (numbers and strings). The `ev` lines and the
+  `phys` part of a snapshot are in the format but not written yet.
+- One file per recording, next to `game.log`: `run-<date>-<time>.jsonl` (UTC), for instance
   `run-20261122-101500.jsonl`.
 - **JSON Lines**: one JSON object a line, its kind in `t`, which comes first.
-- **The last 5 sessions are kept.** The oldest record is removed when a new session starts,
+- **The last 5 records are kept.** The oldest record is removed when a new one starts,
   never while one is written. Other files of the folder are not touched.
 - **50 MB at most per file.** A record that reaches the limit ends with the line
   `{"t":"truncated"}`, whose room is always kept free, and takes no more lines. (The text logs
   have their own limit of 30 MB, see [LOGS](LOGS.md).)
-- Only the launcher writes it, and only with developer mode on. Nothing is sent anywhere.
+- Only a game in developer mode writes it, and only while Record is on. Nothing is sent
+  anywhere. The names in it are the content's own (a vehicle's folder and file, its
+  variables); it holds no path of the computer.
 
 | Line | Fields | Meaning |
 |---|---|---|
 | `{"t":"run",...}` | `protocol`, `build`, `started` | the first line: the protocol version and the build the game named in its hello, and when the record started (RFC 3339, UTC) |
+| `{"t":"obj",...}` | `frame`, `name` | the object the snapshots after it are of, as the panel names it ("Player's vehicle: MAN_SD200/MAN_SD80.bus"); written when the record starts and when another object is chosen. The snapshot after it holds every variable of the object |
 | `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (`position`, `velocity`, `wheels` with `load_n`, `slip`, `suspension_travel_m`). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
 | `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired, with the frame it fired in |
 | `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":<file index>}` or `{"subscribe":[<names>]}` |

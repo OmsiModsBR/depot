@@ -6,9 +6,9 @@ use glam::Vec2;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
-    badge_rect, order_targets, panel_rect, passes, read_vehicle, scenery_key, value_text,
-    Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Reading, Sample, Tab, Target,
-    TargetInfo, BADGE, FILTER_MAX, RECENT_S,
+    badge_rect, order_targets, panel_rect, passes, read_vehicle, scenery_key, snapshot, value_text,
+    Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Reading, Recording, Sample, Tab, Target,
+    TargetInfo, BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
@@ -424,6 +424,217 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
     );
 }
 
+/// A snapshot of the record holds what changed in the reading it is made from, or all of
+/// the object for its first one.
+#[test]
+fn a_record_s_snapshot_holds_what_changed() {
+    use omsi_devtools_proto::VarValue;
+    let names = strings(&["a", "b"]);
+    let text_names = strings(&["label"]);
+    let mut s = Sample::default();
+    let texts = strings(&["92"]);
+    s.take(
+        &reading(1, &names, &[1.0, 2.0], &text_names, &texts),
+        1.0,
+        |_| String::new(),
+    );
+    let all = snapshot(&s, 10, 0.5, true);
+    assert_eq!((all.frame, all.sim_time_s), (10, 0.5));
+    assert_eq!(
+        all.vars,
+        [
+            ("a".to_string(), VarValue::Float(1.0)),
+            ("b".to_string(), VarValue::Float(2.0)),
+            ("label".to_string(), VarValue::Text("92".into())),
+        ]
+    );
+    assert!(snapshot(&s, 10, 0.5, false).vars.is_empty());
+    let texts = strings(&["N92"]);
+    s.take(
+        &reading(1, &names, &[1.0, 5.0], &text_names, &texts),
+        2.0,
+        |_| String::new(),
+    );
+    assert_eq!(
+        snapshot(&s, 11, 0.6, false).vars,
+        [
+            ("b".to_string(), VarValue::Float(5.0)),
+            ("label".to_string(), VarValue::Text("N92".into())),
+        ]
+    );
+    // (nothing changed in the next reading: nothing to write)
+    s.take(
+        &reading(1, &names, &[1.0, 5.0], &text_names, &texts),
+        3.0,
+        |_| String::new(),
+    );
+    assert!(snapshot(&s, 12, 0.7, false).vars.is_empty());
+}
+
+/// What a reading holds that was not written (the game stood still) is in the next
+/// snapshot, and another vehicle under the same choice (the player changed buses) gets its
+/// own line and all its values.
+#[test]
+fn a_record_loses_nothing_over_a_pause_or_a_change_of_vehicle() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_pause_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    let none = |_: usize| String::new();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, none);
+    assert!(
+        rec.names_next(Target::Player),
+        "a new record names its object"
+    );
+    rec.write(Target::Player, player_s, &s, 100, 2.0).unwrap();
+    assert!(!rec.names_next(Target::Player), "the same object: no title");
+    // paused: `a` changes in a reading that is not written
+    s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 2.0, none);
+    rec.stood_still();
+    // running again, nothing changes in this reading
+    s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 3.0, none);
+    // (the same object: its name is not asked for)
+    rec.write(
+        Target::Player,
+        || unreachable!("no title is due"),
+        &s,
+        101,
+        2.1,
+    )
+    .unwrap();
+    // the player sits in another bus: the reading starts afresh
+    let other = strings(&["x"]);
+    s.take(&reading(2, &other, &[4.0], &[], &[]), 4.0, none);
+    rec.another_object();
+    assert!(rec.names_next(Target::Player), "another vehicle is named");
+    rec.write(Target::Player, player_s, &s, 102, 2.2).unwrap();
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 6, "{text}");
+    assert_eq!(lines[3]["vars"]["a"], 7.0, "{text}");
+    assert_eq!(lines[3]["vars"]["b"], 2.0, "{text}");
+    assert_eq!(lines[4]["t"], "obj", "{text}");
+    assert_eq!(lines[5]["vars"]["x"], 4.0, "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A record is a file of JSON lines: its header, the object watched with all its values,
+/// then what changes; another object chosen has its own line and all its values again.
+#[test]
+fn a_record_is_written_as_json_lines() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_record_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "0.3.0 (test)").unwrap();
+    assert!(rec.file_name().starts_with("run-") && rec.file_name().ends_with(".jsonl"));
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, player_s, &s, 100, 2.0).unwrap();
+    s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 2.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, player_s, &s, 101, 2.1).unwrap();
+    // (a frame in which nothing changed writes no line)
+    s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 3.0, |_| {
+        String::new()
+    });
+    rec.write(Target::Player, player_s, &s, 102, 2.2).unwrap();
+    let other = strings(&["x"]);
+    s.clear();
+    s.take(&reading(2, &other, &[9.0], &[], &[]), 4.0, |_| {
+        String::new()
+    });
+    rec.write(
+        Target::Traffic(7),
+        || "AI vehicle: Golf/golf.ovh".to_string(),
+        &s,
+        103,
+        2.3,
+    )
+    .unwrap();
+    assert!(!rec.full());
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+    assert_eq!(lines.len(), 6, "{text}");
+    assert_eq!(lines[0]["t"], "run");
+    assert_eq!(lines[0]["build"], "0.3.0 (test)");
+    assert_eq!(
+        lines[1],
+        json(r#"{"t":"obj","frame":100,"name":"Player's vehicle"}"#)
+    );
+    assert_eq!(
+        lines[2],
+        json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":1.0,"b":2.0}}"#)
+    );
+    assert_eq!(
+        lines[3],
+        json(r#"{"t":"snap","frame":101,"sim_s":2.1,"vars":{"b":3.0}}"#)
+    );
+    assert_eq!(
+        lines[4],
+        json(r#"{"t":"obj","frame":103,"name":"AI vehicle: Golf/golf.ovh"}"#)
+    );
+    assert_eq!(
+        lines[5],
+        json(r#"{"t":"snap","frame":103,"sim_s":2.3,"vars":{"x":9.0}}"#)
+    );
+    // (no command line: reading and recording change nothing, the run stays a 1:1 run)
+    assert!(lines.iter().all(|l| l["t"] != "cmd"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The Record button asks the game for a record; while one is written the badge says so,
+/// and the readings go on with the panel closed.
+#[test]
+fn the_record_button_and_the_badge_while_recording() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let panel = panel_rect(SIZE);
+    // (the button: at the right of the title's line)
+    let button = Vec2::new(panel.right() - 12.0 - 36.0, panel.y + 12.0 + 26.0 + 11.0);
+    assert_eq!(click(&t.frame(0.0), button), [DevEvent::ToggleRecord]);
+    // (the event itself changes nothing in the tools: the game opens the file)
+    t.apply(DevEvent::ToggleRecord);
+    assert!(t.recording.is_none());
+    assert_eq!(t.frame(0.0).badge, BADGE);
+    let dir = std::env::temp_dir().join(format!("depot_dev_badge_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    let frame = t.frame(0.0);
+    assert_eq!(frame.badge, BADGE_RECORDING);
+    let p = frame.panel.as_ref().unwrap();
+    assert!(p.recording);
+    assert!(p
+        .record_note
+        .as_ref()
+        .unwrap()
+        .starts_with("Recording to run-"));
+    let names = strings(&["a"]);
+    t.sample
+        .take(&reading(1, &names, &[1.0], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.sample.values, [1.0]);
+    assert_eq!(t.frame(0.0).badge, BADGE_RECORDING);
+    t.recording.take().unwrap().end().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The developer tools over a picture, into PNGs (`DEPOT_DEV_PNG`: the folder; else they
 /// are only drawn): the badge alone, and the panel's pages.
 #[test]
@@ -519,6 +730,12 @@ fn the_tools_draw_over_the_game_s_picture() {
     );
     let variables = shoot("dev-2-variables", Some(t.frame(5.2)));
     assert_ne!(variables, badge);
+    let dir = std::env::temp_dir().join(format!("depot_dev_shot_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    shoot("dev-5-recording", Some(t.frame(5.2)));
+    t.recording.take().unwrap().end().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
     t.apply(DevEvent::Tab(Tab::Text.index()));
     shoot("dev-3-text", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Objects.index()));
@@ -543,4 +760,9 @@ fn the_tools_draw_over_the_game_s_picture() {
         },
     ];
     shoot("dev-4-objects", Some(t.frame(5.2)));
+}
+
+/// The name the record gives the player's vehicle in these tests.
+fn player_s() -> String {
+    "Player's vehicle".to_string()
 }

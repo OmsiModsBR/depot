@@ -1,8 +1,13 @@
 //! The tools' side of the game's frame: the mouse and the keys they take, what their clicks
 //! ask for, and the reading of the chosen object after the frame's scripts.
 
-use super::super::domain::tools::{Availability, DevFrame, DevTools, KeyAnswer, Tab};
-use super::super::interface::output::{scale_for, App, Area, Backend, WinInput};
+use super::super::domain::record::Recording;
+use super::super::domain::tools::{
+    title_of, Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab,
+};
+use super::super::interface::output::{
+    records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
+};
 use glam::Vec2;
 use winit::keyboard::KeyCode;
 
@@ -135,8 +140,51 @@ impl App {
         let Some(tools) = self.devtools.as_mut() else {
             return;
         };
+        let mut toggle_record = false;
         for e in self.new_ui.take_dev_events() {
+            toggle_record ^= e == DevEvent::ToggleRecord;
             tools.apply(e);
+        }
+        if toggle_record {
+            self.dev_toggle_record();
+        }
+    }
+
+    /// The Record button: end the record being written, or start one in the folder the
+    /// game's log is in. A record that cannot be started says why in the panel and the log.
+    fn dev_toggle_record(&mut self) {
+        let Some(tools) = self.devtools.as_mut() else {
+            return;
+        };
+        if let Some(recording) = tools.recording.take() {
+            tools.record_note = Some(format!("Saved {}", recording.file_name()));
+            log::info!(
+                "developer mode: run record ended, {}",
+                recording.path.display()
+            );
+            if let Err(e) = recording.end() {
+                log::warn!("developer mode: the run record's last lines were not written: {e}");
+            }
+            return;
+        }
+        let Some(dir) = records_dir() else {
+            tools.record_note = Some("No folder to record to".to_string());
+            log::warn!("developer mode: no data folder, so no run record");
+            return;
+        };
+        match Recording::start(&dir, BUILD) {
+            Ok(recording) => {
+                log::info!(
+                    "developer mode: run record started, {}",
+                    recording.path.display()
+                );
+                tools.record_note = None;
+                tools.recording = Some(recording);
+            }
+            Err(e) => {
+                tools.record_note = Some("The record could not be started".to_string());
+                log::warn!("developer mode: the run record could not be started: {e}");
+            }
         }
     }
 
@@ -144,7 +192,11 @@ impl App {
     /// objects again when the panel shows them. Nothing is read while the panel is closed,
     /// and the reading writes nothing back.
     pub(crate) fn dev_sample(&mut self, dt: f32) {
-        if self.devtools.as_ref().is_none_or(|t| !t.panel) {
+        if self
+            .devtools
+            .as_ref()
+            .is_none_or(|t| !t.panel && t.recording.is_none())
+        {
             return;
         }
         let now = self.started.elapsed().as_secs_f64();
@@ -154,9 +206,54 @@ impl App {
             tools.targets_due = TARGETS_EVERY_S;
             tools.targets = self.dev_targets();
         }
-        if !self.dev_read(tools.target, &mut tools.sample, now) {
+        let names = tools.sample.names.clone();
+        let read = self.dev_read(tools.target, &mut tools.sample, now);
+        // (the reading started afresh: the player sits in another vehicle, or in one now)
+        let afresh = !std::sync::Arc::ptr_eq(&names, &tools.sample.names)
+            && !(names.is_empty() && tools.sample.names.is_empty());
+        if let Some(recording) = tools.recording.as_mut() {
+            if afresh {
+                recording.another_object();
+            }
+            if self.paused {
+                recording.stood_still();
+            }
+        }
+        if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)
             tools.target_lost();
+        } else if !self.paused {
+            // the run record: this frame's reading (none while the game stands still)
+            // (the record asks for the title only when its lines turn to another object)
+            let (chosen, target) = (tools.chosen.as_ref(), tools.target);
+            if let Some(recording) = tools.recording.as_mut() {
+                let written = recording.write(
+                    target,
+                    || title_of(chosen, target),
+                    &tools.sample,
+                    u64::from(self.total_frames),
+                    self.clock.run_time,
+                );
+                let full = recording.full();
+                if written.is_err() || full {
+                    let recording = tools.recording.take().expect("is being written");
+                    tools.record_note = Some(if full {
+                        format!("{} is full (50 MB)", recording.file_name())
+                    } else {
+                        "The record stopped: it could not be written".to_string()
+                    });
+                    log::warn!(
+                        "developer mode: run record ended ({}), {}",
+                        if full { "size limit" } else { "write error" },
+                        recording.path.display()
+                    );
+                    if let Err(e) = recording.end() {
+                        log::warn!(
+                            "developer mode: the run record's last lines were not written: {e}"
+                        );
+                    }
+                }
+            }
         }
         self.devtools = Some(tools);
     }

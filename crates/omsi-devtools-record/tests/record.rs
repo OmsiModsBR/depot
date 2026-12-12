@@ -277,3 +277,19 @@ fn every_line_starts_with_its_kind() {
         ]
     );
 }
+
+/// The object the snapshots are of has a line of its own, and is no command: the run stays
+/// a 1:1 run.
+#[test]
+fn the_object_watched_has_its_line() {
+    let mut record = record();
+    record
+        .object(5120, "Player's vehicle: MAN_SD200/MAN_SD80.bus")
+        .unwrap();
+    assert_eq!(record.commands(), 0);
+    let lines = lines(record);
+    assert_eq!(
+        lines[1],
+        json!({"t": "obj", "frame": 5120, "name": "Player's vehicle: MAN_SD200/MAN_SD80.bus"})
+    );
+}

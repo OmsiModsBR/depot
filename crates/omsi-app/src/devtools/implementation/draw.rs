@@ -6,13 +6,15 @@ use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
 use glam::Vec2;
 use omsi_ui::paint::Align;
 use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
-use omsi_ui::widgets::{id_of, Ui};
+use omsi_ui::widgets::{id_of, ButtonKind, Ui};
 use omsi_ui::{Rect, Weight};
 
 /// How far the tools stand from the picture's edges.
 const MARGIN: f32 = 12.0;
 const BADGE_H: f32 = 18.0;
 const BADGE_W: f32 = 104.0;
+/// (room for the badge's longer text while a record is written)
+const BADGE_W_RECORDING: f32 = 136.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
 const PANEL_W: f32 = 380.0;
@@ -21,6 +23,7 @@ const PAD: f32 = 12.0;
 const LINE: f32 = 22.0;
 
 /// Where the badge stands in a picture of `size` (the interface's units): bottom left.
+/// While a record is written it is wider ([`DevFrame::badge_rect`]).
 pub fn badge_rect(size: Vec2) -> Rect {
     Rect::new(MARGIN, size.y - MARGIN - BADGE_H, BADGE_W, BADGE_H)
 }
@@ -34,10 +37,20 @@ pub fn panel_rect(size: Vec2) -> Rect {
 }
 
 impl DevFrame {
+    /// Where this frame's badge stands: as wide as its text, which is longer while a
+    /// record is written.
+    pub fn badge_rect(&self, size: Vec2) -> Rect {
+        let mut rect = badge_rect(size);
+        if self.recording {
+            rect.w = BADGE_W_RECORDING;
+        }
+        rect
+    }
+
     /// Whether the point `p` of a picture of `size` is over the tools: a click there is
     /// theirs and not the game's.
     pub fn over(&self, size: Vec2, p: Vec2) -> bool {
-        badge_rect(size).contains(p) || (self.panel.is_some() && panel_rect(size).contains(p))
+        self.badge_rect(size).contains(p) || (self.panel.is_some() && panel_rect(size).contains(p))
     }
 
     /// Whether `p` is over the filter's field.
@@ -51,7 +64,7 @@ impl DevFrame {
     /// clicks of this frame asked for.
     pub fn draw(&self, ui: &mut Ui, size: Vec2) -> Vec<DevEvent> {
         let mut events = Vec::new();
-        let badge = badge_rect(size);
+        let badge = self.badge_rect(size);
         // (a dark plate under it: the badge is read over any picture, a bright sky included)
         ui.p().rounded(badge, 4.0, PANEL.alpha(0.9));
         ui.p().rounded_border(badge, 4.0, 1.0, WARN.alpha(0.6));
@@ -88,13 +101,28 @@ impl PanelFrame {
         let inner = r.inset(PAD);
         let rest = ui.heading(inner, "Developer mode", None);
         // (the chosen object's name is the content's own text)
-        ui.text_in_as_is(
-            &self.title,
-            Rect::new(rest.x, rest.y, rest.w, 22.0),
-            13.0,
-            Weight::Medium,
-            TEXT,
-        );
+        let (button, title) = Rect::new(rest.x, rest.y, rest.w, 22.0).cut_right(72.0);
+        ui.text_in_as_is(&self.title, title.pad(0.0, 0.0), 13.0, Weight::Medium, TEXT);
+        // the Record button: a run record of the chosen object starts or ends
+        let (label, kind) = if self.recording {
+            ("Stop", ButtonKind::Danger)
+        } else {
+            ("Record", ButtonKind::Normal)
+        };
+        if ui.button("dev-record", button, label, None, kind) {
+            events.push(DevEvent::ToggleRecord);
+        }
+        if let Some(note) = &self.record_note {
+            // (over the heading's line, at its right: the record's file name)
+            ui.text_as_is(
+                note,
+                Vec2::new(inner.right(), inner.y + 14.0),
+                11.0,
+                Weight::Regular,
+                if self.recording { WARN } else { TEXT_DIM },
+                Align::Right,
+            );
+        }
         let mut tab = self.tab.index();
         let tabs = Rect::new(rest.x, rest.y + 30.0, rest.w, 28.0);
         if ui.segmented("dev-tabs", tabs, &mut tab, &Tab::LABELS) {

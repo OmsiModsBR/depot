@@ -2,6 +2,7 @@
 //! them in a frame.
 
 use super::inspect::{Sample, Target, TargetInfo};
+use super::record::Recording;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
@@ -74,6 +75,10 @@ pub struct DevTools {
     pub(in crate::devtools) pressed: bool,
     /// The chosen object's variables after the last frame's scripts.
     pub sample: Sample,
+    /// The run record, while the Record button is on.
+    pub recording: Option<Recording>,
+    /// What the panel says of the record last ended or refused (its file, or why not).
+    pub record_note: Option<String>,
 }
 
 impl Default for DevTools {
@@ -90,6 +95,8 @@ impl Default for DevTools {
             taken: Default::default(),
             pressed: false,
             sample: Sample::default(),
+            recording: None,
+            record_note: None,
         }
     }
 }
@@ -119,7 +126,8 @@ impl DevTools {
                 self.panel = !self.panel;
                 self.filter_focus = false;
                 self.targets_due = 0.0;
-                if !self.panel {
+                // (a record goes on with the panel closed, and needs the readings)
+                if !self.panel && self.recording.is_none() {
                     self.sample.clear();
                 }
             }
@@ -139,6 +147,8 @@ impl DevTools {
             }
             DevEvent::FocusFilter(on) => self.filter_focus = on && self.panel,
             DevEvent::ClearFilter => self.filter.clear(),
+            // (starting and ending a record is the game's: it opens the file)
+            DevEvent::ToggleRecord => {}
         }
     }
 
@@ -199,18 +209,28 @@ impl DevTools {
         self.taken.insert(code);
     }
 
+    /// The chosen object as the panel and the record name it.
+    pub fn title(&self) -> String {
+        title_of(self.chosen.as_ref(), self.target)
+    }
+
     /// What the overlay draws of the tools this frame, at the run's time `now`.
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
-            badge: BADGE.to_string(),
+            badge: if self.recording.is_some() {
+                BADGE_RECORDING.to_string()
+            } else {
+                BADGE.to_string()
+            },
+            recording: self.recording.is_some(),
             panel: self.panel.then(|| PanelFrame {
                 tab: self.tab,
-                title: self
-                    .chosen
-                    .as_ref()
-                    .filter(|c| c.target == self.target)
-                    .map(TargetInfo::label)
-                    .unwrap_or_else(|| "Player's vehicle".to_string()),
+                title: self.title(),
+                recording: self.recording.is_some(),
+                record_note: match self.recording.as_ref() {
+                    Some(r) => Some(format!("Recording to {}", r.file_name())),
+                    None => self.record_note.clone(),
+                },
                 filter: self.filter.clone(),
                 filter_focus: self.filter_focus,
                 names: self.sample.names.clone(),
@@ -236,6 +256,8 @@ impl DevTools {
 
 /// The badge's text: screenshots and reports of a run in developer mode show it.
 pub const BADGE: &str = "Developer mode";
+/// The badge's text while a run record is written.
+pub const BADGE_RECORDING: &str = "Developer mode · REC";
 
 /// What a click in the tools asks of the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,6 +271,8 @@ pub enum DevEvent {
     /// The filter's field takes or lets go of the keyboard.
     FocusFilter(bool),
     ClearFilter,
+    /// The Record button: a run record starts, or the one being written ends.
+    ToggleRecord,
 }
 
 /// A line of the objects' list.
@@ -267,6 +291,10 @@ pub struct PanelFrame {
     pub tab: Tab,
     /// The chosen object's name.
     pub title: String,
+    /// A run record is being written.
+    pub recording: bool,
+    /// The line under the title about the record: its file, or why there is none.
+    pub record_note: Option<String>,
     pub filter: String,
     pub filter_focus: bool,
     pub names: Arc<Vec<String>>,
@@ -283,6 +311,18 @@ pub struct PanelFrame {
 pub struct DevFrame {
     /// The badge that says the run is in developer mode.
     pub badge: String,
+    /// A record is being written: the badge says so and is wider.
+    pub recording: bool,
     /// The inspector's panel, while it is open.
     pub panel: Option<PanelFrame>,
+}
+
+/// The object `target` as the panel and the record name it, `chosen` being what the list
+/// last told of the choice. (A function of the two fields, so that the record can ask for
+/// the name while it is itself borrowed from the tools.)
+pub fn title_of(chosen: Option<&TargetInfo>, target: Target) -> String {
+    chosen
+        .filter(|c| c.target == target)
+        .map(TargetInfo::label)
+        .unwrap_or_else(|| "Player's vehicle".to_string())
 }

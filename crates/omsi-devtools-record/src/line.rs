@@ -43,6 +43,12 @@ pub(crate) fn snapshot_line(snapshot: &Snapshot) -> Option<String> {
     Some(finish("snap", Value::Object(line)))
 }
 
+/// The line that names the object the snapshots after it are of (`name`, as the tools show
+/// it), from the frame `frame` on.
+pub(crate) fn object_line(frame: u64, name: &str) -> String {
+    finish("obj", json!({ "frame": frame, "name": name }))
+}
+
 /// The line of a macro, trigger or toggle that fired, with the frame it fired in.
 pub(crate) fn event_line(event: &Event) -> String {
     finish(
