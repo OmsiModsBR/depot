@@ -188,6 +188,17 @@ pub fn passes(name: &str, filter: &str) -> bool {
     filter.is_empty() || name.to_lowercase().contains(&filter.to_lowercase())
 }
 
+/// The lines of the Variables page, as places in the values: the pinned variables first, in
+/// the values' order and whatever the filter says, then the others that pass `filter`.
+/// `names[i]` names value `i` of `values` many; `pinned[i]` says it is pinned.
+pub fn variable_rows(names: &[String], pinned: &[bool], filter: &str, values: usize) -> Vec<usize> {
+    let n = values.min(names.len());
+    let is_pinned = |i: usize| pinned.get(i).copied().unwrap_or(false);
+    let mut rows: Vec<usize> = (0..n).filter(|&i| is_pinned(i)).collect();
+    rows.extend((0..n).filter(|&i| !is_pinned(i) && passes(&names[i], filter)));
+    rows
+}
+
 /// A value as the panel writes it: whole numbers without decimals, others with up to four,
 /// very large and very small ones in exponent form.
 pub fn value_text(v: f32) -> String {
