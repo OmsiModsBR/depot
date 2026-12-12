@@ -12,6 +12,49 @@ pub fn script_test_vehicle(
     varlist: &str,
     stringvarlist: &str,
 ) -> omsi_sim::VehicleInstance {
+    script_test_vehicle_of(Default::default(), osc, varlist, stringvarlist)
+}
+
+/// A two-axle bus of 12 t without scripts, on its rigid body (as the player's vehicle runs),
+/// standing at the origin facing north: its front axle 4 m ahead of the model origin, its
+/// rear axle 2 m behind, the wheels 1 m across, the tyres 2 m apart, its centre of gravity
+/// 1 m ahead of the origin and 1.2 m up.
+pub fn rigid_test_vehicle() -> omsi_sim::VehicleInstance {
+    let axle = |long: f32, driven: bool| omsi_vehicle::Axle {
+        long,
+        max_width: 2.4,
+        min_width: 1.6,
+        wheel_diameter: 1.0,
+        spring: 300_000.0,
+        max_force: 120_000.0,
+        damper: 20_000.0,
+        driven,
+        inertia_inv: 0.002,
+        steer: None,
+        suspension: None,
+        steel_share: None,
+        roll: Default::default(),
+    };
+    let def = omsi_vehicle::Vehicle {
+        mass: 12.0,
+        cog: Some([0.0, 1.0, 1.2]),
+        cog_height: 1.2,
+        moment_of_inertia: [30_000.0, 6_000.0, 30_000.0],
+        bounding_box: Some([2.5, 12.0, 3.0, 0.0, 1.0, 1.5]),
+        axles: vec![axle(4.0, false), axle(-2.0, true)],
+        ..Default::default()
+    };
+    let mut v = script_test_vehicle_of(def, "{frame}\n{end}\n", "speed\n", "label\n");
+    v.enable_rigid_body();
+    v
+}
+
+fn script_test_vehicle_of(
+    def: omsi_vehicle::Vehicle,
+    osc: &str,
+    varlist: &str,
+    stringvarlist: &str,
+) -> omsi_sim::VehicleInstance {
     // (a folder of its own: tests run side by side)
     static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -31,7 +74,7 @@ pub fn script_test_vehicle(
     });
     assert!(program.errors.is_empty(), "{:?}", program.errors);
     let ty = std::sync::Arc::new(omsi_sim::VehicleType {
-        def: Default::default(),
+        def: def.into(),
         model: Default::default(),
         model_dir: dir.clone(),
         program: program.into(),
@@ -102,6 +145,7 @@ pub mod core {
     }
 }
 pub mod devtools {
+    pub use crate::devtools::implementation::drawings::wheel_forces;
     pub use crate::devtools::implementation::file_values::{
         file_view, revert_file_values, revert_file_values_of_all, save_target, set_file_value,
         set_file_value_of_all, write_file,

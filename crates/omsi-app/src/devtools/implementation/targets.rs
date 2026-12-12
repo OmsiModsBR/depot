@@ -340,7 +340,10 @@ impl App {
     }
 
     /// The vehicle `target` is, when it is one and still there.
-    pub(super) fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
+    pub(in crate::devtools) fn dev_vehicle(
+        &self,
+        target: Target,
+    ) -> Option<&omsi_sim::VehicleInstance> {
         Some(match self.dev_seat(target)? {
             Seat::Player => &self.player.as_ref()?.vehicle,
             Seat::Placed(i) => &self.placed.get(i)?.vehicle,

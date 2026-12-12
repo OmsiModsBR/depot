@@ -119,19 +119,29 @@ impl App {
     /// not started in developer mode).
     pub(crate) fn dev_frame(&self) -> Option<DevFrame> {
         let now = self.started.elapsed().as_secs_f64();
-        let mut frame = self.devtools.as_ref().map(|d| d.frame(now))?;
+        let tools = self.devtools.as_ref()?;
+        let mut frame = tools.frame(now);
         frame.clear = self.dev_clear();
         // (the Esc menu and its pages have the mouse while they show: the panel would lie
-        // over them and take no click, so only the badge stays)
+        // over them and take no click, so only the badge stays, and the drawings go too)
         if self.game_menu.is_some() {
             frame.panel = None;
+            return Some(frame);
+        }
+        // the drawings over the world: made only while one is on
+        if tools.drawings.any() {
+            let (world, none) = self.dev_drawings(tools.drawings, tools.target);
+            frame.world = world;
+            if let Some(panel) = frame.panel.as_mut() {
+                panel.drawn_none = none;
+            }
         }
         Some(frame)
     }
 
     /// The picture's size and the cursor in the interface's units, where the tools are
     /// drawn (the centre screen of a triple screen).
-    fn dev_units(&self) -> Option<(Vec2, Vec2)> {
+    pub(in crate::devtools) fn dev_units(&self) -> Option<(Vec2, Vec2)> {
         let s = self.surface.as_ref()?;
         let whole = (s.config.width, s.config.height);
         let area = self
