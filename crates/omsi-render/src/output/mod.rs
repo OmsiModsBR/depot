@@ -11,7 +11,7 @@ pub mod xr;
 pub use window::{winit_window, SurfaceState};
 
 pub use destination::Output;
-pub use diagnostics::Diagnostics;
+pub use diagnostics::{Diagnostics, PassTotal};
 pub use image::read_texture;
 pub use triple::swap_triple_culling;
 #[cfg(feature = "test-support")]

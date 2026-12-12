@@ -6,7 +6,7 @@ use crate::gpu::{
     wait_with, FaultHook, GpuWaitError,
 };
 use crate::lighting::Lighting;
-use crate::output::Output;
+use crate::output::{Output, PassTotal};
 use crate::renderer::{scene_scale_for, OverlayHook, RenderOptions, Renderer};
 use crate::scene::{Camera, Scene, TextureId, TripleScreen};
 use glam::Mat4;
@@ -431,9 +431,29 @@ impl Renderer {
         self.rain_reflection = reflection;
     }
 
-    /// Average GPU time per pass so far: (pass, milliseconds, frames measured).
-    /// The mirrors' frames (drawn without the overlays) are timed on their own.
-    pub fn gpu_pass_times(&self) -> Vec<(String, f64, u32)> {
+    /// Whether the GPU can time the passes of this renderer: the device has timestamp
+    /// queries and timing was asked for (OMSI_GPU_TIMERS, or `RenderOptions::pass_timers`
+    /// when the renderer opened).
+    pub fn can_time_passes(&self) -> bool {
+        self.diagnostics.gpu_timers.iter().any(Option::is_some)
+    }
+
+    /// Time the passes from the next frame on (`on`), or stop timing them. With
+    /// OMSI_GPU_TIMERS they are always timed and this changes nothing.
+    pub fn set_pass_timing(&mut self, on: bool) {
+        let on = on || crate::gpu::debug().gpu_timers;
+        for t in self.diagnostics.gpu_timers.iter_mut().flatten() {
+            t.on = on;
+        }
+    }
+
+    /// The GPU time of each pass so far, the mirrors' passes named "mirrors: ...". The sums
+    /// only grow: what a span of time took is the difference of two of them. None when the
+    /// passes cannot be timed.
+    pub fn gpu_pass_totals(&self) -> Option<Vec<PassTotal>> {
+        if !self.can_time_passes() {
+            return None;
+        }
         let mut out = Vec::new();
         for (k, t) in self.diagnostics.gpu_timers.iter().enumerate() {
             let Some(t) = t else { continue };
@@ -443,9 +463,23 @@ impl Renderer {
                 } else {
                     label.to_string()
                 };
-                out.push((name, v.0 / v.1.max(1) as f64 * 1000.0, v.1));
+                out.push(PassTotal {
+                    name,
+                    secs: v.0,
+                    frames: v.1,
+                });
             }
         }
-        out
+        Some(out)
+    }
+
+    /// Average GPU time per pass so far: (pass, milliseconds, frames measured).
+    /// The mirrors' frames (drawn without the overlays) are timed on their own.
+    pub fn gpu_pass_times(&self) -> Vec<(String, f64, u32)> {
+        self.gpu_pass_totals()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| (p.name, p.secs / p.frames.max(1) as f64 * 1000.0, p.frames))
+            .collect()
     }
 }
