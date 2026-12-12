@@ -4,8 +4,10 @@
 use super::edit::{command_text, Edit, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
-use super::physics::{physics_lines, PhysicsLine, PhysicsReading};
+use super::lines::InfoLine;
+use super::physics::{physics_lines, PhysicsReading};
 use super::record::Recording;
+use super::world::{world_lines, WorldReading};
 use omsi_devtools_proto::Command;
 use omsi_sim::TriggerAsked;
 use std::borrow::Cow;
@@ -22,6 +24,8 @@ pub enum Tab {
     Text,
     /// The chosen vehicle's motion as the physics left it.
     Physics,
+    /// Where the chosen object stands and what is around it.
+    World,
     /// The triggers asked of the chosen vehicle.
     Events,
     /// The objects there are to choose from.
@@ -29,14 +33,16 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [
+    pub const ALL: [Tab; 6] = [
         Tab::Variables,
         Tab::Text,
         Tab::Physics,
+        Tab::World,
         Tab::Events,
         Tab::Objects,
     ];
-    pub const LABELS: [&'static str; 5] = ["Variables", "Text", "Physics", "Events", "Objects"];
+    pub const LABELS: [&'static str; 6] =
+        ["Variables", "Text", "Physics", "World", "Events", "Objects"];
 
     pub fn index(self) -> usize {
         Tab::ALL.iter().position(|t| *t == self).unwrap_or(0)
@@ -73,6 +79,9 @@ pub struct DevTools {
     /// The chosen vehicle's motion after the last frame, while the Physics page shows it
     /// (none: the page is not shown, or the object is no vehicle).
     pub physics: Option<PhysicsReading>,
+    /// The world around the chosen object after the last frame, while the World page shows
+    /// it.
+    pub world: Option<WorldReading>,
     /// The triggers asked of the chosen vehicle, while the Events page shows them.
     pub events: EventLog,
     /// The page's lines of `events`, newest first: made again when events come, not for
@@ -117,6 +126,7 @@ impl Default for DevTools {
             pressed: false,
             sample: Sample::default(),
             physics: None,
+            world: None,
             events: EventLog::default(),
             event_rows: Arc::default(),
             asked: Vec::new(),
@@ -473,6 +483,7 @@ impl DevTools {
                     .collect(),
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
+                world: self.world.as_ref().map(world_lines),
                 events: self.event_rows.clone(),
                 events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
                 targets: self
@@ -555,7 +566,9 @@ pub struct PanelFrame {
     pub recent: Vec<bool>,
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
-    pub physics: Option<Vec<PhysicsLine>>,
+    pub physics: Option<Vec<InfoLine>>,
+    /// The World page's lines; none when the chosen object is not there.
+    pub world: Option<Vec<InfoLine>>,
     /// The Events page's lines, newest first.
     pub events: Arc<Vec<EventRow>>,
     /// The chosen object is a vehicle: only a vehicle's triggers are shown.
