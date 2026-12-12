@@ -13,3 +13,7 @@ pub(in crate::devtools) use crate::world::scene::ScriptedObject;
 pub(in crate::devtools) fn records_dir() -> Option<std::path::PathBuf> {
     omsi_cfg::paths::data_dir()
 }
+
+/// Start a run record's file in the folder `dir`: the backend that names the file, keeps
+/// the newest records and writes the lines.
+pub(in crate::devtools) use omsi_devtools_record::start_in as start_record_in;
