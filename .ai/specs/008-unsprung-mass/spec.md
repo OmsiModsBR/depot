@@ -312,7 +312,8 @@ as leaf springs, and with no type entry.
   file: air, mixed (with the share of the static load its steel spring carries), leaf, coil, or leaf
   with coil. An axle without the entry MUST keep today's strut law (linear from zero, no friction).
   The entry MUST be written so that OMSI 2 reads the rest of the file as before, and Classic MUST
-  ignore it.
+  ignore it. (Superseded 2026-12-09 by spec 010 FR-007 and FR-018: the entry becomes required under
+  Project Depot Physics, and an axle without it runs as `air` and is reported.)
 - **FR-019**: An air-sprung side MUST push with a preloaded law: the script's factor times the
   side's nominal load, plus the spring rate (`achse_feder`) times the travel past the design travel.
   The nominal load is the side's static load with the vehicle empty and at rest (`D-1`), worked out
