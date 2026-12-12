@@ -29,6 +29,8 @@ pub enum Tab {
     Text,
     /// The chosen vehicle's motion as the physics left it.
     Physics,
+    /// The player's vehicle's mirrors as its file gives them, to change and save.
+    Cameras,
     /// Where the chosen object stands and what is around it.
     World,
     /// The triggers asked of the chosen vehicle.
@@ -65,20 +67,22 @@ impl PhysicsView {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [
+    pub const ALL: [Tab; 9] = [
         Tab::Variables,
         Tab::Text,
         Tab::Physics,
+        Tab::Cameras,
         Tab::World,
         Tab::Events,
         Tab::Perf,
         Tab::Objects,
         Tab::Record,
     ];
-    pub const LABELS: [&'static str; 8] = [
+    pub const LABELS: [&'static str; 9] = [
         "Variables",
         "Text",
         "Physics",
+        "Cameras",
         "World",
         "Events",
         "Perf",

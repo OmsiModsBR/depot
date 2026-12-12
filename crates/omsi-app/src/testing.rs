@@ -103,7 +103,8 @@ pub mod core {
 }
 pub mod devtools {
     pub use crate::devtools::implementation::file_values::{
-        file_view, revert_file_values, save_target, set_file_value, write_file,
+        file_view, revert_file_values, revert_file_values_of_all, save_target, set_file_value,
+        set_file_value_of_all, write_file,
     };
     pub use crate::devtools::implementation::sounds::{
         read_sounds_again, vehicle_sound_files, SoundsReloaded,

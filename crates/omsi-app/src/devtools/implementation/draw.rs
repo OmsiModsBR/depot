@@ -2,7 +2,7 @@
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
 use super::super::domain::edit::{command_text, Outcome};
-use super::super::domain::file_values::FileView;
+use super::super::domain::file_values::{FileView, RowGroup};
 use super::super::domain::history::{Graph, GRAPHED_MOST};
 use super::super::domain::inspect::{value_text, variable_rows};
 use super::super::domain::lines::InfoLine;
@@ -414,6 +414,7 @@ impl PanelFrame {
             Tab::Variables => self.draw_variables(ui, body, filter, events),
             Tab::Text => self.draw_strings(ui, body, events),
             Tab::Physics => self.draw_physics(ui, body, events),
+            Tab::Cameras => self.draw_file(ui, body, events, "The vehicle's file has no mirrors"),
             Tab::World => self.draw_world(ui, body),
             Tab::Perf => draw_lines(
                 ui,
@@ -626,7 +627,6 @@ impl PanelFrame {
         });
     }
 
-    /// The Physics page: the chosen vehicle's motion, a line a value, read only.
     /// The Physics page: the chosen vehicle's motion, a line a value, read only; or the
     /// player's vehicle's file values, to change.
     fn draw_physics(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
@@ -649,14 +649,16 @@ impl PanelFrame {
                 self.physics.as_deref(),
                 "Only a vehicle has physics to show",
             ),
-            PhysicsView::File => self.draw_file(ui, rest, events),
+            PhysicsView::File => {
+                self.draw_file(ui, rest, events, "The file has none of these values")
+            }
         }
     }
 
     /// The player's vehicle's file values: a line a number, in the file's order, the ones
     /// the running vehicle has other numbers for marked with the file's; Save and Revert
-    /// below them while any is changed.
-    fn draw_file(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+    /// below them while any is changed. `none` is said when the page has no value to show.
+    fn draw_file(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>, none: &str) {
         let note = |ui: &mut Ui, text: &str| {
             ui.text_in(
                 text,
@@ -756,13 +758,27 @@ impl PanelFrame {
             body.w,
             (foot.y - 6.0 - head.bottom() - 6.0).max(0.0),
         );
-        // (a group's head before its first row: the body's values, then each axle's)
+        if rows.is_empty() {
+            ui.text_in(
+                none,
+                Rect::new(list.x, list.y, list.w, LINE),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+        }
+        // (a group's head before its first row: the body's values, then each axle's; or
+        // each mirror's)
         let mut lines: Vec<Result<usize, String>> = Vec::new();
         for (i, row) in rows.iter().enumerate() {
             if i == 0 || rows[i - 1].group() != row.group() {
                 lines.push(Err(match row.group() {
-                    None => omsi_ui::tr("Body").into_owned(),
-                    Some(n) => omsi_ui::tr("Axle %{n}").replace("%{n}", &n.to_string()),
+                    RowGroup::Body => omsi_ui::tr("Body").into_owned(),
+                    RowGroup::Axle(n) => omsi_ui::tr("Axle %{n}").replace("%{n}", &n.to_string()),
+                    RowGroup::Mirror(n) => {
+                        omsi_ui::tr("Mirror %{n}").replace("%{n}", &n.to_string())
+                    }
                 }));
             }
             lines.push(Ok(i));

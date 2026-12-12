@@ -71,6 +71,8 @@ click closes it. The panel has eight pages:
   copied once a frame while the page is shown; a scenery object has no physics to show.
   Its **File values** view lists the physics numbers of the player's vehicle's file and
   lets them be changed (see "Changing the vehicle's file values" below).
+- **Cameras**: the mirrors of the player's vehicle's file, to change and save (see "The
+  mirrors" below).
 - **World**: where the chosen object stands and what is around it, read only: its position
   and tile; the nearest street lane of the traffic's network within 50 m (its number, how far
   along it and away from its line the object is, its width, its speed limit and whether the
@@ -321,6 +323,27 @@ diameter, spring, maximum force and damper.
 - A game that was not started in developer mode has none of this; its vehicles keep the
   values they were loaded with.
 
+### The mirrors
+
+The **Cameras** page lists the mirrors of the player's vehicle's file the same way: one
+group a mirror, numbered as the game numbers them (`[add_camera_reflexion]`,
+`[add_camera_reflexion_2]` and `[add_camera_reflexion_static]` blocks together, in the
+file's order), with each value of the block: the place (x, y, z), the distance, the field
+of view, the heading (yaw), the pitch, and the one more value of a
+`[add_camera_reflexion_2]` block (extra).
+
+- A changed value works as a physics value does: sent with Enter after its range is checked
+  (a field of view from 1.1 to 179.9°, since the game draws one of 1° or less with 50°
+  instead; angles within three turns, places within 100 m),
+  applied at the start of the next frame, marked, kept for Revert and written by Save with
+  the same checks and the same copy. Save and Revert take every changed value of the file,
+  the Physics page's and this page's alike, and both pages count them all.
+- The mirrors are drawn from the vehicle type's description every frame, so the next
+  frame's mirror pictures show the change; no vehicle's body is built again for it, the
+  player's nor another vehicle's of the type (only a physics value does that). The
+  player's own turning of a mirror (the mirror keys) stays on top of the file's values.
+- A coupled part's mirrors are its own file's and are not listed.
+
 ## What is planned (not in this version)
 
 In order, one change each (see #500):
@@ -332,8 +355,8 @@ In order, one change each (see #500):
    the macro/toggle status bar (the triggers: the Events page above; macros not yet).
 3. Physics view and editor, save to `.bus` with a backup of the original (done: the
    Physics page above and "Changing the vehicle's file values").
-4. Mirror editor, 5. camera editor, 6. hot reload of scripts and sounds (done: "Reloading a
-   vehicle's scripts" and "Reloading sounds" above).
+4. Mirror editor (done: "The mirrors" above), 5. camera editor, 6. hot reload of scripts and sounds
+   (done: "Reloading a vehicle's scripts" and "Reloading sounds" above).
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
    asks for them.
 8. The run record (done for script variables, triggers, physics and markers, below, with a
