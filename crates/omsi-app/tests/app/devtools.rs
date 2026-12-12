@@ -3819,6 +3819,59 @@ fn the_tools_draw_over_the_game_s_picture() {
     frame.world =
         Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
     shoot("dev-18-lanes", Some(frame));
+    // the AI paths over the same road: two cars ahead in the right-hand lane, the nearer
+    // following the other, which waits at a red light; one coming the other way, chosen
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Lanes,
+    ));
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Paths,
+    ));
+    use openomsi_game::testing::devtools::{wait_point, way_along, AiPath};
+    let lanes = [
+        omsi_sim::traffic::LaneBuilder::polyline(
+            road(1.75),
+            omsi_sim::traffic::LaneKind::Street,
+            3.5,
+        ),
+        omsi_sim::traffic::LaneBuilder::polyline(
+            road(-1.75).into_iter().rev().collect(),
+            omsi_sim::traffic::LaneKind::Street,
+            3.5,
+        ),
+    ];
+    let from = |lane: usize, m: f32| way_along(&lanes, lane, m, &[], 90.0);
+    let first = from(0, 3.0);
+    let second = from(0, 16.0);
+    let paths = vec![
+        AiPath {
+            way: first.clone(),
+            wait: None,
+            lead: Some(second[0]),
+            at: first[0],
+            chosen: false,
+        },
+        AiPath {
+            way: second.clone(),
+            wait: wait_point(&lanes, 0, 16.0, &[], 12.0),
+            lead: None,
+            at: second[0],
+            chosen: false,
+        },
+        AiPath {
+            way: from(1, 50.0),
+            wait: None,
+            lead: None,
+            at: from(1, 50.0)[0],
+            chosen: true,
+        },
+    ];
+    let mut sketch = openomsi_game::testing::devtools::Sketch::new(camera.position);
+    openomsi_game::testing::devtools::sketch_paths(&mut sketch, &paths);
+    let mut frame = t.frame(5.2);
+    frame.world =
+        Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
+    shoot("dev-19-ai-paths", Some(frame));
 }
 
 /// What the markers' watch reads of a vehicle moving at `kmh` with the forward
@@ -4458,5 +4511,104 @@ mod lane_drawings {
             .lines
             .iter()
             .all(|l| l.ink == Ink::ChosenLane && l.width > 2.0));
+    }
+}
+
+mod path_drawings {
+    use glam::DVec3;
+    use omsi_sim::traffic::{LaneBuilder, LaneKind};
+    use openomsi_game::testing::devtools::{
+        sketch_paths, wait_point, way_along, AiPath, Ink, Sketch,
+    };
+
+    /// A straight lane north along x = `x` from y = `y0`, `n` points 10 m apart.
+    fn north(x: f64, y0: f64, n: usize) -> omsi_sim::traffic::Lane {
+        let pts = (0..n)
+            .map(|i| DVec3::new(x, y0 + i as f64 * 10.0, 0.0))
+            .collect();
+        LaneBuilder::polyline(pts, LaneKind::Street, 3.5)
+    }
+
+    /// An AI vehicle's way starts where it is on its lane, runs on along the lanes it
+    /// chose, and ends as far ahead as is drawn.
+    #[test]
+    fn the_way_ahead_follows_the_lanes_chosen() {
+        let lanes = vec![north(0.0, 0.0, 4), north(0.0, 30.0, 6), north(5.0, 0.0, 2)];
+        let way = way_along(&lanes, 0, 12.5, &[1], 40.0);
+        assert_eq!(way.first().copied(), Some(DVec3::new(0.0, 12.5, 0.0)));
+        assert_eq!(way.last().copied(), Some(DVec3::new(0.0, 52.5, 0.0)));
+        // (the second lane starts where the first ends: no step in between)
+        assert!(way.windows(2).all(|w| w[1].y >= w[0].y));
+        // without lanes after it, it ends with its own
+        let way = way_along(&lanes, 0, 0.0, &[], 500.0);
+        assert_eq!(way.last().copied(), Some(DVec3::new(0.0, 30.0, 0.0)));
+        // a lane that is not there: no way
+        assert!(way_along(&lanes, 9, 0.0, &[1], 40.0).is_empty());
+        // past its end: its last point
+        assert_eq!(
+            way_along(&lanes, 2, 99.0, &[], 40.0),
+            vec![DVec3::new(5.0, 10.0, 0.0)]
+        );
+    }
+
+    /// Metres are counted as the traffic counts them: along each lane, slopes included,
+    /// and nothing for going over from a lane's end to the next one's start.
+    #[test]
+    fn the_way_is_measured_as_the_traffic_measures_it() {
+        // two lanes north with a 2 m gap between them (as `Network::link` joins them)
+        let lanes = vec![north(0.0, 0.0, 4), north(0.0, 32.0, 6)];
+        let way = way_along(&lanes, 0, 0.0, &[1], 50.0);
+        assert!((*way.last().unwrap() - DVec3::new(0.0, 52.0, 0.0)).length() < 1e-9);
+        // a wait 45 m ahead: 30 m on the first lane, 15 m on the second
+        let (at, dir) = wait_point(&lanes, 0, 0.0, &[1], 45.0).unwrap();
+        assert!((at - DVec3::new(0.0, 47.0, 0.0)).length() < 1e-9, "{at:?}");
+        assert!((dir - DVec3::Y).length() < 1e-9);
+        // beyond the lanes' end: no wait point
+        assert!(wait_point(&lanes, 0, 0.0, &[1], 200.0).is_none());
+        // on a slope: 75 m up a 60 m long, 45 m high climb is its top
+        let up = vec![
+            DVec3::ZERO,
+            DVec3::new(0.0, 60.0, 45.0),
+            DVec3::new(0.0, 100.0, 45.0),
+        ];
+        let lanes = vec![LaneBuilder::polyline(up.clone(), LaneKind::Street, 3.5)];
+        assert!((lanes[0].dist[1] - 75.0).abs() < 1e-3);
+        let way = way_along(&lanes, 0, 0.0, &[], 75.0);
+        assert!((*way.last().unwrap() - up[1]).length() < 1e-6);
+        let (at, _) = wait_point(&lanes, 0, 0.0, &[], 75.0).unwrap();
+        assert!((at - up[1]).length() < 1e-6);
+    }
+
+    /// A way is a line, the chosen one wider; where it waits a red bar across it; a line to
+    /// the vehicle it follows.
+    #[test]
+    fn a_path_shows_where_it_waits_and_whom_it_follows() {
+        let path = AiPath {
+            way: vec![DVec3::ZERO, DVec3::new(0.0, 30.0, 0.0)],
+            wait: Some((DVec3::new(0.0, 20.0, 0.0), DVec3::Y)),
+            lead: Some(DVec3::new(0.0, 12.0, 0.0)),
+            at: DVec3::ZERO,
+            chosen: false,
+        };
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_paths(&mut s, &[path.clone()]);
+        let inks: Vec<Ink> = s.lines.iter().map(|l| l.ink).collect();
+        assert_eq!(inks, [Ink::Path, Ink::Wait, Ink::Lead]);
+        // (the bar across the way, 20 m along it)
+        let bar = s.lines[1];
+        assert!((bar.a.y - 20.0).abs() < 1e-4 && (bar.b.y - 20.0).abs() < 1e-4);
+        assert!((bar.a.x - bar.b.x).abs() > 2.0);
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_paths(
+            &mut s,
+            &[AiPath {
+                wait: None,
+                lead: None,
+                chosen: true,
+                ..path
+            }],
+        );
+        assert_eq!(s.lines.len(), 1);
+        assert_eq!(s.lines[0].ink, Ink::ChosenPath);
     }
 }

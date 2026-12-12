@@ -3,8 +3,8 @@
 //! made only while one is on, and read only.
 
 use super::super::domain::drawings::{
-    sketch_lanes, sketch_masses, sketch_wheels, spline_middle, BodyMass, Drawing, Drawings,
-    LaneShape, Picture, Sketch, WheelForce,
+    sketch_lanes, sketch_masses, sketch_paths, sketch_wheels, spline_middle, AiPath, BodyMass,
+    Drawing, Drawings, LaneShape, Picture, Sketch, WheelForce, PATH_AHEAD_M,
 };
 use super::super::domain::inspect::Target;
 use super::super::interface::output::App;
@@ -30,6 +30,103 @@ const LANES_REACH_M: f64 = 120.0;
 /// How far from a vehicle a street lane still counts as the one it is on, m (as on the
 /// World page).
 const ON_LANE_M: f64 = 60.0;
+
+/// The AI paths drawing without AI traffic.
+const NO_AI: &str = "No AI vehicle is near the camera";
+
+/// How far from the camera the AI vehicles' ways are drawn, m, and how many at most (the
+/// nearest).
+const PATHS_REACH_M: f64 = 150.0;
+const PATHS_MOST: usize = 60;
+
+/// The way along `lanes` from `s` metres along lane `lane`, then along each of `then` in
+/// turn, `ahead` metres long at most: their points, the first where the way starts. Metres
+/// are counted as the traffic counts them, along each lane only: going over from a lane's
+/// end to the next one's start costs none, however far apart they lie.
+pub fn way_along(
+    lanes: &[omsi_sim::traffic::Lane],
+    lane: usize,
+    s: f32,
+    then: &[usize],
+    ahead: f64,
+) -> Vec<DVec3> {
+    walk(lanes, lane, s, then, ahead).0
+}
+
+/// The point `m` metres on along the way of [`way_along`], and the way's direction there:
+/// where a vehicle waits that many metres ahead. None when its lanes end before.
+pub fn wait_point(
+    lanes: &[omsi_sim::traffic::Lane],
+    lane: usize,
+    s: f32,
+    then: &[usize],
+    m: f64,
+) -> Option<(DVec3, DVec3)> {
+    let (way, reached) = walk(lanes, lane, s, then, m);
+    let at = *way.last()?;
+    let dir = way
+        .windows(2)
+        .rev()
+        .map(|w| w[1] - w[0])
+        .find(|d| d.length() > 1e-9)?;
+    reached.then(|| (at, dir.normalize()))
+}
+
+/// The walk of [`way_along`], and whether it went all of `ahead` (false when the lanes
+/// ended first).
+fn walk(
+    lanes: &[omsi_sim::traffic::Lane],
+    lane: usize,
+    s: f32,
+    then: &[usize],
+    ahead: f64,
+) -> (Vec<DVec3>, bool) {
+    let mut out = Vec::new();
+    let Some(first) = lanes.get(lane) else {
+        return (out, false);
+    };
+    let mut left = ahead;
+    // (the start: the point `s` along the first lane)
+    let s = s.max(0.0);
+    // (`dist` grows along the lane: the first point past `s`, by halves)
+    let k = first.dist.partition_point(|d| *d <= s);
+    match k {
+        0 => out.extend(first.points.first().copied()),
+        k if k >= first.points.len() => out.extend(first.points.last().copied()),
+        k => {
+            let (d0, d1) = (first.dist[k - 1], first.dist[k]);
+            let t = ((s - d0) / (d1 - d0).max(1e-6)) as f64;
+            out.push(first.points[k - 1].lerp(first.points[k], t));
+        }
+    }
+    if out.is_empty() {
+        return (out, false);
+    }
+    let rest = first.points.get(k..).unwrap_or(&[]);
+    let lanes_then = then
+        .iter()
+        .filter_map(|i| lanes.get(*i))
+        .map(|l| &l.points[..]);
+    // (the first lane goes on from where the vehicle is; each lane after it starts at
+    // its own first point, reached without a metre)
+    for (n, points) in std::iter::once(rest).chain(lanes_then).enumerate() {
+        for (i, p) in points.iter().enumerate() {
+            if n > 0 && i == 0 {
+                out.push(*p);
+                continue;
+            }
+            let last = *out.last().expect("the start is in");
+            let step = (*p - last).length();
+            if step >= left {
+                out.push(last.lerp(*p, left / step.max(1e-9)));
+                return (out, true);
+            }
+            left -= step;
+            out.push(*p);
+        }
+    }
+    (out, false)
+}
 
 /// The stretch of `points` that comes within `reach` of `c` in plan, by their places: from
 /// the point before the first one within reach to the point after the last one (empty
@@ -58,13 +155,6 @@ fn body_point(origin: DVec3, rotation: &Mat4, p: Vec3) -> DVec3 {
     origin + rotation.transform_vector3(p).as_dvec3()
 }
 
-/// Where a wheel's tyre stands, in the world: the hub, which the spring pushed up into the
-/// body, a radius down; a wheel in the air hangs no further than its droop.
-fn wheel_contact(w: &omsi_sim::physics::RigidWheel, origin: DVec3, rotation: &Mat4) -> DVec3 {
-    let z = w.compression().max(-omsi_sim::physics::DROOP) - w.radius();
-    body_point(origin, rotation, w.attach() + Vec3::Z * z)
-}
-
 /// The wheels of a body for the Forces drawing.
 fn body_wheels(
     rb: &omsi_sim::physics::RigidBody,
@@ -77,7 +167,10 @@ fn body_wheels(
         .normalize_or_zero()
         .as_dvec3();
     for w in rb.wheels() {
-        let contact = wheel_contact(w, origin, &rotation);
+        // (where the tyre stands: the hub, which the spring pushed up into the body, a
+        // radius down; a wheel in the air hangs no further than its droop)
+        let z = w.compression().max(-omsi_sim::physics::DROOP) - w.radius();
+        let contact = body_point(origin, &rotation, w.attach() + Vec3::Z * z);
         let (s, c) = w.steer().sin_cos();
         let rolling = rotation
             .transform_vector3(Vec3::new(s, c, 0.0))
@@ -111,17 +204,15 @@ pub fn wheel_forces(v: &omsi_sim::VehicleInstance) -> Option<Vec<WheelForce>> {
 
 /// A body for the Centre of gravity drawing.
 fn body_mass(rb: &omsi_sim::physics::RigidBody, origin: DVec3, rotation: Mat4) -> BodyMass {
+    let mut wheels = Vec::new();
+    body_wheels(rb, origin, rotation, &mut wheels);
     let axis = |v: Vec3| rotation.transform_vector3(v).normalize_or_zero().as_dvec3();
     BodyMass {
         cog: body_point(origin, &rotation, rb.cog()),
         empty: body_point(origin, &rotation, rb.empty_cog()),
         axes: [axis(Vec3::X), axis(Vec3::Y), axis(Vec3::Z)],
         mass_kg: rb.mass(),
-        ground_z: rb
-            .wheels()
-            .iter()
-            .map(|w| wheel_contact(w, origin, &rotation).z)
-            .reduce(f64::min),
+        ground_z: wheels.iter().map(|w| w.contact.z).reduce(f64::min),
     }
 }
 
@@ -136,6 +227,16 @@ pub fn body_masses(v: &omsi_sim::VehicleInstance) -> Option<Vec<BodyMass>> {
         }
     }
     Some(out)
+}
+
+/// The lanes an AI vehicle chose for after its own, or its route's.
+fn then_lanes(st: &omsi_sim::traffic::AiState) -> Vec<usize> {
+    let mut then: Vec<usize> = st.planned_next.into_iter().collect();
+    then.extend(st.ahead.iter().copied());
+    if then.is_empty() {
+        then.extend(st.route.iter().skip(st.route_index + 1).copied());
+    }
+    then
 }
 
 impl App {
@@ -171,6 +272,7 @@ impl App {
                 Drawing::Forces => self.dev_sketch_forces(target, &mut sketch),
                 Drawing::Mass => self.dev_sketch_masses(target, &mut sketch),
                 Drawing::Lanes => self.dev_sketch_lanes(target, camera.position, &mut sketch),
+                Drawing::Paths => self.dev_sketch_paths(target, camera.position, &mut sketch),
             };
             if let Err(why) = drawn {
                 none[d.index()] = Some(why);
@@ -256,6 +358,69 @@ impl App {
         // (the chosen vehicle's lane over the others)
         lanes.sort_by_key(|l| l.chosen);
         sketch_lanes(sketch, &lanes, &middles);
+        Ok(())
+    }
+
+    /// The AI paths drawing: the ways of the AI vehicles nearest the camera.
+    fn dev_sketch_paths(
+        &self,
+        target: Target,
+        camera: DVec3,
+        sketch: &mut Sketch,
+    ) -> Result<(), &'static str> {
+        let t = self.session.traffic.as_ref().ok_or(NO_AI)?;
+        let mut near: Vec<(f64, usize)> = t
+            .cars
+            .iter()
+            .enumerate()
+            .map(|(i, c)| ((c.vehicle.position - camera).length(), i))
+            .filter(|(d, _)| *d <= PATHS_REACH_M)
+            .collect();
+        if near.is_empty() {
+            return Err(NO_AI);
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.truncate(PATHS_MOST);
+        let lanes = &t.net.lanes;
+        let mut paths: Vec<AiPath> = near
+            .into_iter()
+            .map(|(_, i)| {
+                let c = &t.cars[i];
+                let st = &c.state;
+                // the way it drives: the lane it moves over to while it changes lanes, else
+                // its own; then the lanes it chose for after it, or its route's
+                let way = match st.change.as_ref() {
+                    Some(change) => {
+                        way_along(lanes, change.to, change.s_to, &st.change_plan, PATH_AHEAD_M)
+                    }
+                    None => way_along(lanes, st.lane, st.s, &then_lanes(st), PATH_AHEAD_M),
+                };
+                // where it waits: the line it gives way at, or the light it stopped for, so
+                // many metres on along its lanes as the traffic counts them
+                let wait = c
+                    .wait_at
+                    .filter(|_| c.yielding || c.held)
+                    .or(c.light_at.filter(|_| c.light_hold))
+                    .and_then(|m| {
+                        let then = then_lanes(st);
+                        wait_point(lanes, st.lane, st.s, &then, f64::from(m))
+                    });
+                let lead = c
+                    .lead_car
+                    .and_then(|id| t.cars.iter().find(|o| o.id == id))
+                    .map(|o| o.vehicle.position);
+                AiPath {
+                    way,
+                    wait,
+                    lead,
+                    at: c.vehicle.position,
+                    chosen: target == Target::Traffic(c.id),
+                }
+            })
+            .collect();
+        // (the chosen vehicle's over the others)
+        paths.sort_by_key(|p| p.chosen);
+        sketch_paths(sketch, &paths);
         Ok(())
     }
 }
