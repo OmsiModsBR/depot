@@ -438,11 +438,7 @@ impl DevTools {
 
     /// The chosen object as the panel and the record name it.
     pub fn title(&self) -> String {
-        self.chosen
-            .as_ref()
-            .filter(|c| c.target == self.target)
-            .map(TargetInfo::label)
-            .unwrap_or_else(|| "Player's vehicle".to_string())
+        title_of(self.chosen.as_ref(), self.target)
     }
 
     /// The panel's status line: the commands applied in this run and the last one's fate.
@@ -592,4 +588,14 @@ pub struct DevFrame {
     pub changed: bool,
     /// The inspector's panel, while it is open.
     pub panel: Option<PanelFrame>,
+}
+
+/// The object `target` as the panel and the record name it, `chosen` being what the list
+/// last told of the choice. (A function of the two fields, so that the record can ask for
+/// the name while it is itself borrowed from the tools.)
+pub fn title_of(chosen: Option<&TargetInfo>, target: Target) -> String {
+    chosen
+        .filter(|c| c.target == target)
+        .map(TargetInfo::label)
+        .unwrap_or_else(|| "Player's vehicle".to_string())
 }

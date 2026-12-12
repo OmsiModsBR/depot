@@ -88,6 +88,7 @@ impl RigidBody {
                     point_v_up: 0.0,
                     law: SuspensionLaw::Linear,
                     leaf_friction: 0.0,
+                    beam: None,
                 });
                 wheel_axle.push(ai);
             }
@@ -148,6 +149,7 @@ impl RigidBody {
             last_orientation: Quat::IDENTITY,
             axle_mass: 0.0,
             axle_inertia: Vec3::ZERO,
+            beams: Vec::new(),
         };
         engine.fit_axles(&mut body, def);
         body
@@ -192,6 +194,9 @@ impl RigidBody {
             w.touch = None;
             w.point_v_up = 0.0;
             w.leaf_friction = 0.0;
+        }
+        for beam in self.beams.iter_mut() {
+            beam.lateral = 0.0;
         }
         // standing: the ground holds the body up against gravity
         self.accel_body = Vec3::new(0.0, 0.0, GRAVITY);
