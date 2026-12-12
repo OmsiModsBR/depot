@@ -202,6 +202,23 @@ pub fn v1_physical(kind: Option<omsi_vehicle::SuspensionType>, hz: f32, zeta: f3
     defs
 }
 
+/// `defs` as `D-10` alone sees them: an axle without `achse_suspension` on coil springs (the
+/// linear law), and the beam axles of `D-11` neutral (springs at the tyres, roll centre on the
+/// road, no bar, dampers alike both ways), for the checks of `D-10`'s closed forms.
+pub fn d10(mut defs: Vec<Vehicle>) -> Vec<Vehicle> {
+    for d in defs.iter_mut() {
+        for a in d.axles.iter_mut() {
+            a.suspension
+                .get_or_insert(omsi_vehicle::SuspensionType::Coil);
+            a.roll.spring_track = Some(a.max_width);
+            a.roll.roll_centre = Some(0.0);
+            a.roll.antiroll = Some(0.0);
+            a.roll.rebound_share = Some(0.5);
+        }
+    }
+    defs
+}
+
 /// V2: a 6x2 rigid bus, 15 m; steered front axle, driven middle axle, steered tag axle.
 pub fn v2_rigid_6x2() -> Vec<Vehicle> {
     vec![conformance_section(&Section {

@@ -7,7 +7,7 @@
 
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use omsi_geometry::MeshData;
-use omsi_render::{AlphaMode, Camera, Lighting, RenderOptions, Renderer, ShadingPath};
+use omsi_render::{AlphaMode, Camera, Lighting, RenderOptions, RenderPhase, Renderer, ShadingPath};
 
 const SIZE: u32 = 256;
 
@@ -168,4 +168,104 @@ fn without_the_ambient_occlusion_the_shelter_still_shades_the_pavement() {
         under < open - 0.5 * (open - patch),
         "under the roof {under}, half a stop down {patch}, open {open}"
     );
+}
+
+/// The brightness at each metre along a two-sided ground (as the map's terrain is) rising
+/// `rise` metres a metre, seen from above under an overcast sky.
+fn ramp(rise: f32) -> Vec<f32> {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let mut r = pollster::block_on(Renderer::new_with(
+        &instance,
+        None,
+        Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+        RenderOptions {
+            path: ShadingPath::Hdr,
+            msaa: 1,
+            ssao: false,
+            fxaa: false,
+            shadow_size: 1024,
+            render_scale: 1.0,
+            ..Default::default()
+        },
+    ))
+    .expect("test renderer");
+    let mut scene = r.new_scene();
+    let grey = r.add_material(
+        &mut scene,
+        None,
+        AlphaMode::Opaque,
+        [0.5, 0.5, 0.5, 1.0],
+        false,
+    );
+    // a terrain-like grid, 1 m cells, both sides seen, z = rise * y
+    let n = 41usize;
+    let mut ground = MeshData::default();
+    for j in 0..n {
+        for i in 0..n {
+            let (x, y) = (i as f32 - 20.0, j as f32 - 20.0);
+            ground.positions.push(Vec3::new(x, y, rise * y));
+            ground.normals.push(Vec3::new(0.0, -rise, 1.0).normalize());
+            ground.uvs.push(Vec2::ZERO);
+        }
+    }
+    for j in 0..n - 1 {
+        for i in 0..n - 1 {
+            let a = (j * n + i) as u32;
+            let (b, c) = (a + 1, a + n as u32);
+            ground
+                .indices
+                .extend_from_slice(&[a, c + 1, c, a, b, c + 1]);
+        }
+    }
+    ground.ranges.push((0, ground.indices.len() as u32, 0));
+    let m = r.add_mesh(&mut scene, &ground);
+    let i = r.add_instance(&mut scene, m, DVec3::ZERO, Mat4::IDENTITY, vec![grey]);
+    scene.instances[i].render_phase = RenderPhase::Terrain;
+    let sky = Lighting {
+        path: ShadingPath::Hdr,
+        shadows: true,
+        fog_density: 0.0,
+        overcast: 1.0,
+        sun_intensity: 0.0,
+        ..Default::default()
+    };
+    let cam = Camera {
+        position: DVec3::new(0.0, -12.0, 3.0),
+        yaw: 0.0,
+        pitch: -10.0,
+        roll: 0.0,
+        fov_deg: 60.0,
+        near: 0.1,
+        far: 200.0,
+    };
+    let img = r
+        .render_to_image(&mut scene, SIZE, SIZE, &cam, &sky)
+        .unwrap();
+    // every quarter metre over 14 m of the ramp in front of the camera
+    (0..56)
+        .map(|k| {
+            let y = -5.0 + k as f32 * 0.25;
+            let at = Vec3::new(0.0, y, rise * y);
+            let clip = cam.view_proj(1.0, DVec3::ZERO) * at.extend(1.0);
+            let x = ((clip.x / clip.w * 0.5 + 0.5) * SIZE as f32) as u32;
+            let y = ((0.5 - clip.y / clip.w * 0.5) * SIZE as f32) as u32;
+            assert!(x < SIZE && y < SIZE, "a point off the picture");
+            img[((y * SIZE + x) * 4 + 1) as usize] as f32
+        })
+        .collect()
+}
+
+/// The open ground of a ramp has the whole sky over it: no band of shade across it where the
+/// sky grid's layers cross the slope (the terrain, drawn from both sides, once stood in the
+/// map's undersides too, and the grid's points under it marched the sky from inside the
+/// ground: dark stripes, a metre of height apart, stepped along the grid's columns).
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn a_ramp_of_open_ground_has_no_bands_of_shade() {
+    let levels = ramp(0.3);
+    let (lo, hi) = levels
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+    assert!(hi - lo <= 3.0, "brightness along the ramp: {levels:?}");
 }

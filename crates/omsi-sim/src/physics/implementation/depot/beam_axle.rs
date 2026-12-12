@@ -4,27 +4,74 @@
 //! dampers work harder in rebound than in bump (`docs/physics/depot-model.md`).
 
 use crate::physics::domain::params::{
-    ANTIROLL_MAX, REBOUND_SHARE, ROLL_CENTRE_BELOW_COG, SPRING_TRACK_MIN,
+    AIR_BAR, AIR_SPRING_INSET, ANTIROLL_MAX, REBOUND_SHARE, REBOUND_SHARE_DEFAULT,
+    ROLL_CENTRE_BELOW_COG, ROLL_CENTRE_OVER_HUB, SPRING_TRACK_MIN, STEEL_BAR, STEEL_SPRING_TRACK,
 };
-use crate::physics::domain::{BeamAxle, BeamSide, RigidBody, RigidWheel};
+use crate::physics::domain::{BeamAxle, BeamSide, RigidBody, RigidWheel, SuspensionLaw};
+use crate::physics::implementation::depot::tyre::tyres_per_side;
 use glam::Vec3;
 use omsi_vehicle::Vehicle;
 
-/// Builds `body`'s beam axles from the axles of `def` that carry any `D-11` entry. What an axle
-/// does not give stays neutral: its springs at its tyres, its roll centre on the road, no bar,
-/// dampers alike both ways. Values out of range are kept in it and reported in one line.
+/// What an axle is for its defaults (`D-11`): steel or air sprung, and the driver's steered axle,
+/// a steerable one (`D-5`), a driven one or another.
+struct Role {
+    air: bool,
+    twin: bool,
+    front: bool,
+    steerable: bool,
+    driven: bool,
+}
+
+impl Role {
+    /// The spring track (m) of an axle whose tyres stand `tyre_track` apart: steel springs at
+    /// their typical track; air bellows inboard of the tyres by a tyre's width or, behind twin
+    /// tyres, by their pair's.
+    fn spring_track(&self, tyre_track: f32) -> f32 {
+        match (self.air, self.front) {
+            (true, _) => {
+                tyre_track
+                    - if self.twin {
+                        AIR_SPRING_INSET.1
+                    } else {
+                        AIR_SPRING_INSET.0
+                    }
+            }
+            (false, true) => STEEL_SPRING_TRACK.0,
+            (false, false) => STEEL_SPRING_TRACK.1,
+        }
+    }
+
+    /// The roll centre (m over the road) of an axle whose hub stands `hub` high.
+    fn roll_centre(&self, hub: f32) -> f32 {
+        if self.front {
+            hub
+        } else {
+            hub + ROLL_CENTRE_OVER_HUB
+        }
+    }
+
+    /// The anti-roll bar as a share of the axle's springs' own roll stiffness.
+    fn bar_share(&self) -> f32 {
+        let (front, driven, other) = if self.air { AIR_BAR } else { STEEL_BAR };
+        if self.steerable {
+            0.0
+        } else if self.front {
+            front
+        } else if self.driven {
+            driven
+        } else {
+            other
+        }
+    }
+}
+
+/// Builds a beam axle for every axle of `body` (`D-11`): each value the axle's file gives,
+/// kept within its range (reported in one line), the others its type's and role's defaults.
 pub(in crate::physics) fn fit_beams(body: &mut RigidBody, def: &Vehicle) {
     let mut kept = Vec::new();
     let mut beams = Vec::new();
     for (a, x) in def.axles.iter().enumerate() {
         let roll = &x.roll;
-        if roll.spring_track.is_none()
-            && roll.roll_centre.is_none()
-            && roll.antiroll.is_none()
-            && roll.rebound_share.is_none()
-        {
-            continue;
-        }
         let sides: Vec<usize> = (0..body.wheels.len())
             .filter(|&i| body.wheel_axle[i] == a)
             .collect();
@@ -35,6 +82,16 @@ pub(in crate::physics) fn fit_beams(body: &mut RigidBody, def: &Vehicle) {
             (j, i)
         };
         let tyre_track = (body.wheels[right].attach.x - body.wheels[left].attach.x).abs();
+        let w = &body.wheels[left];
+        let role = Role {
+            air: matches!(w.law, SuspensionLaw::Air | SuspensionLaw::Mixed { .. }),
+            twin: tyres_per_side(x.max_width, x.min_width) > 1.0,
+            front: w.steered,
+            // (a steerable axle declared on the driver's axle is dropped when the body leads)
+            steerable: !w.steered && body.steer_axles.iter().any(|(s, _)| s.axle == a),
+            driven: w.driven,
+        };
+        let (spring, hub) = (w.spring, w.radius);
         let mut keep = |name: &str, v: f32, lo: f32, hi: f32| {
             let k = v.clamp(lo, hi.max(lo));
             if k != v {
@@ -42,24 +99,29 @@ pub(in crate::physics) fn fit_beams(body: &mut RigidBody, def: &Vehicle) {
             }
             k
         };
-        let spring_track = roll.spring_track.map_or(tyre_track, |v| {
-            keep("achse_spring_track", v, SPRING_TRACK_MIN, tyre_track)
+        let roll_top = body.cog.z - ROLL_CENTRE_BELOW_COG;
+        let spring_track = match roll.spring_track {
+            Some(v) => keep("achse_spring_track", v, SPRING_TRACK_MIN, tyre_track),
+            None => role
+                .spring_track(tyre_track)
+                .clamp(SPRING_TRACK_MIN.min(tyre_track), tyre_track),
+        };
+        let roll_centre = match roll.roll_centre {
+            Some(v) => keep("achse_roll_centre", v, 0.0, roll_top),
+            None => role.roll_centre(hub).clamp(0.0, roll_top.max(0.0)),
+        };
+        // (the file gives kN m/rad; the default is a share of the springs' own `2 k (t_s/2)²`)
+        let antiroll = match roll.antiroll {
+            Some(v) => keep("achse_antiroll", v * 1000.0, 0.0, ANTIROLL_MAX),
+            None => {
+                let springs = 2.0 * spring * (0.5 * spring_track).powi(2);
+                (role.bar_share() * springs).clamp(0.0, ANTIROLL_MAX)
+            }
+        };
+        let rebound_share = Some(match roll.rebound_share {
+            Some(v) => keep("achse_rebound_share", v, REBOUND_SHARE.0, REBOUND_SHARE.1),
+            None => REBOUND_SHARE_DEFAULT,
         });
-        let roll_centre = roll.roll_centre.map_or(0.0, |v| {
-            keep(
-                "achse_roll_centre",
-                v,
-                0.0,
-                body.cog.z - ROLL_CENTRE_BELOW_COG,
-            )
-        });
-        // (the file gives kN m/rad)
-        let antiroll = roll.antiroll.map_or(0.0, |v| {
-            keep("achse_antiroll", v * 1000.0, 0.0, ANTIROLL_MAX)
-        });
-        let rebound_share = roll
-            .rebound_share
-            .map(|v| keep("achse_rebound_share", v, REBOUND_SHARE.0, REBOUND_SHARE.1));
         for side in [left, right] {
             // (the springs' lever is the beam's: the body takes their force where the tyres
             // stand, as much as it would take at the spring track, `RigidWheel::lever` is OMSI's)
