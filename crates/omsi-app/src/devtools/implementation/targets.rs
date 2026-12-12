@@ -7,7 +7,9 @@ use super::super::domain::edit::Outcome;
 use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
-use super::super::domain::physics::{BodyModel, PhysicsReading, TyreReading, WheelReading};
+use super::super::domain::physics::{
+    BodyModel, PartReading, PhysicsReading, TyreReading, WheelReading,
+};
 use super::super::domain::text::Kind;
 use super::super::domain::world::{
     ahead_m, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,
@@ -88,21 +90,11 @@ pub fn read_physics(v: &omsi_sim::VehicleInstance) -> PhysicsReading {
         .map(|(a, axle)| {
             [0, 1].map(|side| {
                 let w = &axle[side];
-                let tyre = rigid
-                    .and_then(|rb| rb.wheel(a, side))
-                    .map(|rw| TyreReading {
-                        load_n: rw.load(),
-                        on_ground: rw.on_ground(),
-                        slipping: rw.slipping(),
-                        locked: rw.locked(),
-                        mu: rw.mu(),
-                        surface: rw.surface_kind(),
-                    });
                 WheelReading {
                     driven: w.driven,
                     rpm: w.rpm,
                     suspension_m: w.suspension,
-                    tyre,
+                    tyre: rigid.and_then(|rb| rb.wheel(a, side)).map(tyre_reading),
                 }
             })
         })
@@ -143,6 +135,60 @@ pub fn read_physics(v: &omsi_sim::VehicleInstance) -> PhysicsReading {
         skidding: rigid.map(|rb| rb.skidding()),
         wheels,
         joints_deg,
+        parts: v.trailers.iter().map(read_part).collect(),
+    }
+}
+
+/// What a wheel of a rigid body does on the ground.
+fn tyre_reading(rw: &omsi_sim::physics::RigidWheel) -> TyreReading {
+    TyreReading {
+        load_n: rw.load(),
+        on_ground: rw.on_ground(),
+        slipping: rw.slipping(),
+        locked: rw.locked(),
+        mu: rw.mu(),
+        surface: rw.surface_kind(),
+    }
+}
+
+/// A coupled part's motion as the physics left it after the last frame, copied. Reads
+/// only. The wheels are those of the part's own body: a part that only follows its joint
+/// has no wheel state of its own to read.
+fn read_part(part: &omsi_sim::vehicle::TrailerPart) -> PartReading {
+    let rigid = part.rigid();
+    let wheels = rigid
+        .map(|rb| {
+            (0..rb.wheels().len() / 2)
+                .map(|a| {
+                    [0, 1].map(|side| {
+                        let rw = rb.wheel(a, side);
+                        WheelReading {
+                            driven: rw.is_some_and(|w| w.driven()),
+                            rpm: rw.map_or(0.0, |w| w.rpm()),
+                            // (as the part's `Axle_Suspension_*` shows it)
+                            suspension_m: rw.map_or(0.0, |w| -w.compression().max(0.0)),
+                            tyre: rw.map(tyre_reading),
+                        }
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    PartReading {
+        model: if rigid.is_some() {
+            BodyModel::Rigid
+        } else {
+            BodyModel::Kinematic
+        },
+        mass_kg: rigid.map(|rb| rb.mass()),
+        position: part.position.to_array(),
+        heading_deg: part.heading,
+        pitch_deg: part.pitch_bank_deg().0,
+        bank_deg: part.pitch_bank_deg().1,
+        road_grade: rigid.and_then(|rb| rb.road_grade()),
+        skidding: rigid.map(|rb| rb.skidding()),
+        first_axle: part.first_axle(),
+        wheels,
     }
 }
 
