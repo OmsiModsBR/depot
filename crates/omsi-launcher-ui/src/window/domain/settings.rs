@@ -43,6 +43,8 @@ pub const SECTIONS: [&str; 14] = [
 pub const GENERAL: usize = 0;
 pub const SIMULATION: usize = 1;
 pub const GRAPHICS: usize = 2;
+/// The Graphics section's advanced options: not a section of their own, they sit in an
+/// expandable area at the end of Graphics (collapsed at first); a search lists them too.
 pub(crate) const ADVANCED: usize = 3;
 pub(crate) const DISPLAY: usize = 4;
 pub(crate) const SOUND: usize = 5;
@@ -93,10 +95,11 @@ pub fn performance_offered(s: &Value, omsi2: bool) -> bool {
     !omsi2 && vanilla_on_d3d9(s)
 }
 
-/// Whether section `sec` is listed: Modules only while OMSI 2 is the engine, Developer only
+/// Whether section `sec` is listed: the advanced graphics never (they are in Graphics), Modules only while OMSI 2 is the engine, Developer only
 /// while the Depot is, Performance only where it is offered.
-pub(crate) fn section_shown(sec: usize, s: &Value, omsi2: bool) -> bool {
+pub fn section_shown(sec: usize, s: &Value, omsi2: bool) -> bool {
     match sec {
+        ADVANCED => false,
         MODULES => omsi2,
         DEVELOPER => !omsi2,
         PERFORMANCE => performance_offered(s, omsi2),
@@ -110,9 +113,13 @@ pub struct SettingsView {
     pub sec: usize,
     pub query: String,
     pub changed_only: bool,
+    /// Graphics' advanced options are unfolded (folded each time the launcher starts).
+    pub advanced_open: bool,
     /// OMSI 2 mode's own settings (`~/.depot/omsi2/settings.json`), read when the page is
     /// first drawn in that mode.
     pub omsi2_saved: Option<serde_json::Map<String, Value>>,
+    /// The window that chooses the real world's default place (Simulation).
+    pub place: super::place::PlaceView,
 }
 
 /// How an option is changed.
@@ -1013,82 +1020,15 @@ pub static OPTS: &[Opt] = &[
             ("0.03", "Few (fastest)"),
         ],
     ),
-    toggle(GRAPHICS, "Light and shadows", "shadows", "Sun shadows", ""),
-    pick(
-        GRAPHICS,
-        "Light and shadows",
-        "shadow_size",
-        "Shadow map",
-        "Sharper shadows, more memory",
-        &[("1024", "1024"), ("2048", "2048"), ("4096", "4096")],
-    ),
-    toggle(
-        GRAPHICS,
-        "Light and shadows",
-        "ssao",
-        "Ambient occlusion",
-        "",
-    ),
-    pick(
-        GRAPHICS,
-        "Light and shadows",
-        "shadow_casters",
-        "Shadows cast by",
-        "",
-        &[
-            ("all", "Every solid mesh"),
-            ("omsi", "[shadow] meshes, as OMSI"),
-        ],
-    ),
-    toggle(
-        GRAPHICS,
-        "Light and shadows",
-        "shadow_blobs",
-        "OMSI's shadow meshes",
-        "Under vehicles, in every graphics mode",
-    ),
     slide(
         GRAPHICS,
-        "Light and shadows",
+        "View",
         "night_brightness",
         "Night brightness",
         "How much brighter the night is shown",
         (0.0, 3.0, 0.25),
         night,
         quarters,
-    ),
-    toggle(
-        GRAPHICS,
-        "Effects",
-        "reflections",
-        "Reflection maps",
-        "Paint, chrome, glass",
-    ),
-    pick(
-        GRAPHICS,
-        "Effects",
-        "mirror_size",
-        "Mirrors",
-        "What mirrors show",
-        &[
-            ("0", "Off"),
-            ("128", "Low (128)"),
-            ("256", "Normal (256)"),
-            ("512", "High (512)"),
-            ("1024", "Very high (1024)"),
-        ],
-    ),
-    pick(
-        GRAPHICS,
-        "Effects",
-        "mirror_refresh",
-        "Real-time reflections",
-        "",
-        &[
-            ("off", "None (frozen picture)"),
-            ("eco", "Economical"),
-            ("full", "Full"),
-        ],
     ),
     toggle(GRAPHICS, "Effects", "clouds", "Clouds", ""),
     toggle(GRAPHICS, "Effects", "sun_glow", "Sun glow", ""),
@@ -1141,22 +1081,6 @@ pub static OPTS: &[Opt] = &[
     toggle(
         GRAPHICS,
         "Effects",
-        "rain_reflections",
-        "Rain reflections",
-        "The puddles on a wet road mirror the street; off, they mirror the sky alone",
-    ),
-    // (Vanilla only, with the rain reflections on, see `shown`)
-    toggle(
-        GRAPHICS,
-        "Effects",
-        "humans_in_rain_reflections",
-        "People in rain reflections",
-        "The people in the street show in the puddles' reflections",
-    ),
-    // (Vanilla only, see `shown`)
-    toggle(
-        GRAPHICS,
-        "Effects",
         "fewer_night_lights",
         "Fewer night lights",
         "Fewer street and building lamps light each spot, which saves a weak graphics card work; the night looks different from OMSI 2",
@@ -1190,7 +1114,90 @@ pub static OPTS: &[Opt] = &[
         "Cloud picture",
         "The clouds drawn over the sky; their light on the scene stays",
     ),
-    // Advanced graphics
+    // Advanced graphics (the Graphics section's "Advanced" part)
+    toggle(ADVANCED, "Light and shadows", "shadows", "Sun shadows", ""),
+    pick(
+        ADVANCED,
+        "Light and shadows",
+        "shadow_size",
+        "Shadow map",
+        "Sharper shadows, more memory",
+        &[("1024", "1024"), ("2048", "2048"), ("4096", "4096")],
+    ),
+    toggle(
+        ADVANCED,
+        "Light and shadows",
+        "ssao",
+        "Ambient occlusion",
+        "",
+    ),
+    pick(
+        ADVANCED,
+        "Light and shadows",
+        "shadow_casters",
+        "Shadows cast by",
+        "",
+        &[
+            ("all", "Every solid mesh"),
+            ("omsi", "[shadow] meshes, as OMSI"),
+        ],
+    ),
+    toggle(
+        ADVANCED,
+        "Light and shadows",
+        "shadow_blobs",
+        "OMSI's shadow meshes",
+        "Under vehicles, in every graphics mode",
+    ),
+    toggle(
+        ADVANCED,
+        "Reflections",
+        "reflections",
+        "Reflection maps",
+        "Paint, chrome, glass",
+    ),
+    pick(
+        ADVANCED,
+        "Reflections",
+        "mirror_size",
+        "Mirrors",
+        "What mirrors show",
+        &[
+            ("0", "Off"),
+            ("128", "Low (128)"),
+            ("256", "Normal (256)"),
+            ("512", "High (512)"),
+            ("1024", "Very high (1024)"),
+        ],
+    ),
+    pick(
+        ADVANCED,
+        "Reflections",
+        "mirror_refresh",
+        "Real-time reflections",
+        "",
+        &[
+            ("off", "None (frozen picture)"),
+            ("eco", "Economical"),
+            ("full", "Full"),
+        ],
+    ),
+    // (Vanilla only, see `shown`)
+    toggle(
+        ADVANCED,
+        "Reflections",
+        "rain_reflections",
+        "Rain reflections",
+        "The puddles on a wet road mirror the street; off, they mirror the sky alone",
+    ),
+    // (Vanilla only, with the rain reflections on, see `shown`)
+    toggle(
+        ADVANCED,
+        "Reflections",
+        "humans_in_rain_reflections",
+        "People in rain reflections",
+        "The people in the street show in the puddles' reflections",
+    ),
     special(
         ADVANCED,
         "Textures",
@@ -2539,4 +2546,6 @@ pub struct Outside {
     pub game_runs: bool,
     /// A module's install or removal (Modules, OMSI 2 mode).
     pub modules: Asks,
+    /// The real world's card asks for the window that chooses the default place.
+    pub choose_place: bool,
 }

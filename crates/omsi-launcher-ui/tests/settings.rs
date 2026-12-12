@@ -275,6 +275,19 @@ fn frame(
     start: &mut Value,
     out: &mut Outside,
 ) -> (bool, bool) {
+    frame_with(ui, sec, query, s, start, out, &mut false)
+}
+
+/// `frame`, with Graphics' advanced options unfolded or not (`advanced_open`).
+fn frame_with(
+    ui: &mut Ui,
+    sec: usize,
+    query: &str,
+    s: &mut Value,
+    start: &mut Value,
+    out: &mut Outside,
+    advanced_open: &mut bool,
+) -> (bool, bool) {
     ui.begin(Vec2::new(1400.0, 6000.0), 1.0, 1.0 / 60.0);
     let mut st = Store {
         s,
@@ -293,6 +306,7 @@ fn frame(
         !query.is_empty(),
         false,
         &opts,
+        advanced_open,
         &mut st,
         out,
         std::path::Path::new("/nowhere"),
@@ -381,6 +395,50 @@ fn every_shown_option_has_its_control() {
             );
         }
     }
+}
+
+/// Advanced graphics is not a section of its own: it is an area at the end of Graphics, folded
+/// at first, and holds the shadows and the reflections with the textures and the LED displays;
+/// the night's brightness stays in Graphics.
+#[test]
+fn advanced_graphics_is_an_area_of_graphics_with_the_shadows_and_reflections() {
+    let advanced = SECTIONS
+        .iter()
+        .position(|s| *s == "Advanced graphics")
+        .unwrap();
+    let (s0, _) = (all_rows(), ());
+    for omsi2 in [false, true] {
+        assert!(
+            !section_shown(advanced, &s0, omsi2),
+            "no section of its own"
+        );
+    }
+    let place = |key: &str| {
+        let o = OPTS.iter().find(|o| o.key == key).unwrap();
+        (o.sec, o.group)
+    };
+    for key in [
+        "shadows",
+        "shadow_size",
+        "ssao",
+        "shadow_casters",
+        "shadow_blobs",
+    ] {
+        assert_eq!(place(key), (advanced, "Light and shadows"), "{key}");
+    }
+    for key in [
+        "reflections",
+        "mirror_size",
+        "mirror_refresh",
+        "rain_reflections",
+        "humans_in_rain_reflections",
+    ] {
+        assert_eq!(place(key), (advanced, "Reflections"), "{key}");
+    }
+    for key in ["texture_memory", "led_glow"] {
+        assert_eq!(place(key).0, advanced, "{key}");
+    }
+    assert_eq!(place("night_brightness"), (GRAPHICS, "View"));
 }
 
 /// Every option of the Graphics and Advanced graphics sections, VR and the triple screen has a
@@ -916,4 +974,49 @@ fn the_physics_list_is_saved_and_read_back_with_its_notice() {
             json!(mode)
         );
     }
+}
+
+/// Graphics draws its advanced options only once the area at its end is unfolded; the click
+/// that unfolds it, and the one that folds it again, work, and a search lists them folded.
+#[test]
+fn graphics_advanced_area_is_folded_at_first_and_unfolds_on_a_click() {
+    let (mut s, mut start) = (all_rows(), start());
+    let mut out = Outside::default();
+    let mut ui = Ui::new();
+    let mut open = false;
+    for _ in 0..2 {
+        frame_with(
+            &mut ui, GRAPHICS, "", &mut s, &mut start, &mut out, &mut open,
+        );
+    }
+    assert!(ui.drawn.contains_key(&id_of("set-advanced-toggle")));
+    assert!(!ui.drawn.contains_key(&id_of("opt-shadows")), "folded");
+    let toggle = |ui: &mut Ui, open: &mut bool, s: &mut Value, start: &mut Value| {
+        let mut out = Outside::default();
+        let r = *ui.drawn.get(&id_of("set-advanced-toggle")).unwrap();
+        ui.input.mouse = r.center();
+        ui.input.pressed = true;
+        ui.input.down = true;
+        frame_with(ui, GRAPHICS, "", s, start, &mut out, open);
+        ui.input.pressed = false;
+        ui.input.down = false;
+        ui.input.released = true;
+        frame_with(ui, GRAPHICS, "", s, start, &mut out, open);
+        ui.input.released = false;
+        frame_with(ui, GRAPHICS, "", s, start, &mut out, open);
+        frame_with(ui, GRAPHICS, "", s, start, &mut out, open);
+    };
+    toggle(&mut ui, &mut open, &mut s, &mut start);
+    assert!(open, "the click unfolds it");
+    assert!(ui.drawn.contains_key(&id_of("opt-shadows")), "unfolded");
+    assert!(ui.drawn.contains_key(&id_of("opt-reflections")));
+    toggle(&mut ui, &mut open, &mut s, &mut start);
+    assert!(!open, "and folds it again");
+    assert!(!ui.drawn.contains_key(&id_of("opt-shadows")));
+    // (a search lists the advanced options without the area)
+    let mut ui = Ui::new();
+    for _ in 0..2 {
+        frame(&mut ui, GRAPHICS, "shadow", &mut s, &mut start, &mut out);
+    }
+    assert!(ui.drawn.contains_key(&id_of("opt-shadows")));
 }

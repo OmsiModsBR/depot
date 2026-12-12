@@ -66,7 +66,7 @@ depot --log-channels physics=debug,render=warn ...
 | `audio` | sound and the bus radio |
 | `physics` | vehicle physics, collisions, the trolleybus wires |
 | `ai` | AI vehicles, traffic and people |
-| `network` | the Steam status and the developer-mode link |
+| `network` | the developer-mode link |
 | `render` | the renderers and the cameras |
 | `input` | keyboard, mouse, wheels and gamepads |
 | `app` | everything else of the game and the launcher |

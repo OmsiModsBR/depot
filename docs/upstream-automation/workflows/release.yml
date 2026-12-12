@@ -107,8 +107,6 @@ jobs:
           # started with --server, and start.cmd
           New-Item -ItemType Directory -Force dist/server | Out-Null
           Copy-Item dist/windows/depot.exe, dist/windows/vcruntime140.dll, dist/windows/vcruntime140_1.dll, dist/windows/msvcp140.dll, scripts/server/start.cmd, LICENSE dist/server/
-          # (Steam's library: the x64 program does not start without it beside it)
-          if (Test-Path dist/windows/steam_api64.dll) { Copy-Item dist/windows/steam_api64.dll dist/server/ }
           Copy-Item docs/SERVER.md dist/server/README.md
           New-Item -ItemType File -Force dist/server/.depot-content | Out-Null
           Compress-Archive -Path dist/server/* -DestinationPath "out/depot-$env:OPENOMSI_VERSION-server-windows-${{ matrix.arch }}.zip"

@@ -1,5 +1,5 @@
 //! What the game reaches of the developer tools: their state (`DevTools`, which a game has
-//! only in developer mode), whether a run has them (`Availability`), what the overlay draws
+//! only in developer mode, `DevTools::for_run`), what the overlay draws
 //! of them (`DevFrame`) and what its clicks ask for (`DevEvent`), and the inspector's
 //! objects and readings.
 
@@ -14,22 +14,22 @@ pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, variable_rows, Reading, Sample, Target,
     TargetInfo, RECENT_S,
 };
+pub use super::super::domain::lines::InfoLine;
 pub use super::super::domain::performance::{
     perf_lines, PerfMeter, PerfReading, PERF_EVERY_S, PERF_STAGES_MOST,
 };
 pub use super::super::domain::physics::{
-    physics_lines, PhysicsLine, PhysicsReading, TyreReading, WheelReading,
+    physics_lines, BodyModel, PhysicsReading, TyreReading, WheelReading,
 };
 pub use super::super::domain::record::{snapshot, Recording};
 pub use super::super::domain::text::{
     Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
 pub use super::super::domain::tools::{
-    Availability, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, FILTER_MAX,
-    PINS_MOST,
+    DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, FILTER_MAX, PINS_MOST,
 };
 pub use super::super::domain::world::{
-    ahead_m, world_lines, DutyReading, LaneReading, WorldReading,
+    ahead_m, world_lines, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,
 };
 pub use super::super::implementation::draw::{
     badge_text, command_note_text, record_note_text, status_text, title_text, Layout, BADGE_W_MIN,
