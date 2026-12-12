@@ -17,6 +17,9 @@ const SKY_FIRST: f32 = 0.25;
 const SKY_GROWTH: f32 = 1.65;
 const SKY_BANDS: u32 = 8u;
 const SKY_PI: f32 = 3.14159265;
+// How far under a column's top a point is left out like one inside a solid (m): more than
+// a grid layer less the 0.3 m the AO reads a surface's sky off it.
+const SKY_SKIN: f32 = 0.75;
 
 // The first layer this pass writes: a constant of each pass's pipeline. (Not the draw's
 // instance: on Direct3D 12 that comes through a root constant, and the grid came out from the
@@ -152,7 +155,12 @@ fn fs_sky_grid(in: GridVertex) -> GridOut {
     }
     var res: array<vec4<f32>, 4>;
     for (var l = 0; l < SKY_GRID_PASS; l = l + 1) {
-        let inside = own.x <= own.y && z[l] > own.x && z[l] < own.y;
+        // (left out too: a point less than SKY_SKIN under its column's top. The AO reads a
+        // surface's sky 0.3 m off it from the layers a metre apart round that, so a point
+        // so close under a top is read only for a pixel on that top, which has the sky over
+        // it - and a slab, a car park's or a pavement's, has a bottom: a point under it, not
+        // inside it, sees the sky only past the slab's edge, and its top came out black)
+        let inside = own.x <= own.y && z[l] > min(own.x, own.y - SKY_SKIN) && z[l] < own.y;
         let u = up[l] / (total_up * f32(SKY_AZIMUTHS));
         let s = side[l] / max(total_facing, vec4<f32>(1.0e-4));
         let mean = (s.x + s.y + s.z + s.w) * 0.25;
