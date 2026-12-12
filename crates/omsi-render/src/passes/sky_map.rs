@@ -91,10 +91,25 @@ pub struct SkyMapStep {
     pub redraw: bool,
 }
 
-/// One step of the map's schedule from where it was last drawn (`last`), the camera's world
-/// position and whether this is the leading view. None for a view other than the leading one
-/// before the map was first drawn. `hold`: drawn again only when the camera has moved
-/// (`OMSI_SKY_MAP_HOLD`).
+/// How far ahead of a camera looking down the map's centre lies (m, horizontally): the map
+/// fades to the open sky from 22 m off its centre, and a camera high over a bus looks at
+/// it from about that far back.
+const SKY_MAP_LEAD: f64 = 16.0;
+
+/// Where the map is centred for a camera at `position` looking along `forward`: ahead of it,
+/// by `SKY_MAP_LEAD` for a camera looking down at 30 degrees or more and less as it levels
+/// (none for a level one: a mirror reads the street behind from the same map), at the
+/// camera's height.
+pub fn sky_map_focus(position: DVec3, forward: Vec3) -> DVec3 {
+    let along = glam::DVec2::new(forward.x as f64, forward.y as f64).normalize_or_zero();
+    let lead = SKY_MAP_LEAD * (-2.0 * forward.z as f64).clamp(0.0, 1.0);
+    position + (along * lead).extend(0.0)
+}
+
+/// One step of the map's schedule from where it was last drawn (`last`), where the camera
+/// would centre it (`sky_map_focus`) and whether this is the leading view. None for a view
+/// other than the leading one before the map was first drawn. `hold`: drawn again only when
+/// the camera has moved (`OMSI_SKY_MAP_HOLD`).
 pub fn sky_map_step(
     last: Option<SkyMapState>,
     camera: DVec3,
@@ -332,7 +347,7 @@ impl SkyMap {
     }
 
     /// This picture's use of the map: none where there is no map or no AO, else its matrix
-    /// round the camera (world position `camera`) and whether it is drawn anew. Only the
+    /// round `camera` (world position: the `sky_map_focus` of the camera) and whether it is drawn anew. Only the
     /// leading view moves the map; the others read it where it is.
     pub fn plan(&self, on: bool, camera: DVec3, ro: DVec3, lead: bool) -> Option<SkyMapPlan> {
         if !on || self.pipelines.is_none() {
