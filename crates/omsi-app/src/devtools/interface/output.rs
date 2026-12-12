@@ -4,7 +4,7 @@
 
 pub(in crate::devtools) use crate::core::app::App;
 pub(in crate::devtools) use crate::core::startup::BUILD;
-pub(in crate::devtools) use crate::gameplay::domain::traffic::Traffic;
+pub(in crate::devtools) use crate::gameplay::traffic::Traffic;
 pub(in crate::devtools) use crate::ui::domain::menu::{scale_for, Area};
 pub(in crate::devtools) use crate::ui::WinInput;
 
