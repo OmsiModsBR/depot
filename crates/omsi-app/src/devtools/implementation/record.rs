@@ -1,6 +1,7 @@
 //! Starting, writing and ending the run record of a game in developer mode.
 
 use super::super::domain::inspect::{Sample, Target};
+use super::super::domain::markers::{Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch};
 use super::super::domain::physics::PhysicsReading;
 use super::super::domain::record::{physics_snapshot, sim_ms, snapshot, RecordAt, Recording};
 use super::super::interface::output::start_record_in;
@@ -24,6 +25,10 @@ impl Recording {
             target: None,
             whole: false,
             physics_at: None,
+            watch: MarkerWatch::default(),
+            watched: None,
+            watched_vehicle: None,
+            by_hand: 0,
         })
     }
 
@@ -83,6 +88,59 @@ impl Recording {
         }))
     }
 
+    /// Watch the reading `input` of the object at `at` after its frame, and write a `mark`
+    /// line for each marker that `settings` asks for and it brings. Which markers were
+    /// written.
+    pub fn watch(
+        &mut self,
+        at: RecordAt,
+        input: &MarkerInput<'_>,
+        settings: &MarkerSettings,
+    ) -> std::io::Result<Vec<Marker>> {
+        // (the watch of another object starts afresh: its first reading marks nothing)
+        if self.watched != Some(at.target) {
+            self.watch = MarkerWatch::default();
+            self.watched = Some(at.target);
+        }
+        let found = self.watch.step(input, settings);
+        for marker in &found {
+            self.mark(at, marker)?;
+        }
+        Ok(found)
+    }
+
+    /// The player's vehicle is now the one numbered `uid` (none: there is none). Another one
+    /// than the watch was of starts the watch afresh, as another object does: switching to
+    /// another vehicle of the same type keeps the same object and the same variables.
+    pub fn player_vehicle_is(&mut self, uid: Option<u64>) {
+        if self.watched_vehicle != uid {
+            if self.watched == Some(Target::Player) {
+                self.watched = None;
+            }
+            self.watched_vehicle = uid;
+        }
+    }
+
+    /// Write a marker by hand of the object at `at`, numbered after those of this record
+    /// before it. The marker written.
+    pub fn mark_by_hand(&mut self, at: RecordAt) -> std::io::Result<Marker> {
+        let marker = Marker {
+            kind: MarkerKind::Manual,
+            note: format!("#{}", self.by_hand + 1),
+        };
+        self.mark(at, &marker)?;
+        self.by_hand += 1;
+        Ok(marker)
+    }
+
+    /// Write the marker `marker` of the object at `at`: after the object's line when it is
+    /// another one than before.
+    pub fn mark(&mut self, at: RecordAt, marker: &Marker) -> std::io::Result<()> {
+        self.name(at.target, at.label, at.frame)?;
+        self.record
+            .marker(at.frame, at.sim_s, marker.kind.code(), &marker.note)
+    }
+
     /// The object's line, when the lines that follow are of another object than before.
     fn name(
         &mut self,
@@ -135,6 +193,7 @@ impl Recording {
     pub fn another_object(&mut self) {
         self.target = None;
         self.physics_at = None;
+        self.watched = None;
     }
 
     /// A reading was taken and not written (the game stands still): what changed in it
