@@ -43,6 +43,9 @@ pub struct State {
     pub(in crate::ui) dev: Option<crate::devtools::DevFrame>,
     /// What clicks in the developer tools asked for, for the game to apply.
     pub(in crate::ui) dev_events: Vec<crate::devtools::DevEvent>,
+    /// The developer tools' badge as last drawn: its width, which follows its text (none
+    /// drawn yet: 0).
+    pub(in crate::ui) dev_badge_w: f32,
     /// The loading screen, while the first area of the map loads.
     pub loading: Option<crate::ui::LoadingFrame>,
     /// Screenshots decoded on their thread and not yet in the GPU.
