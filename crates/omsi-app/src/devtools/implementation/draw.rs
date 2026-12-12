@@ -221,7 +221,6 @@ pub fn command_note_text(note: &CommandNote) -> String {
     let of = |key: &str, command: &Command| filled(key, "%{command}", &command_shown(command));
     match note {
         CommandNote::Waiting(c) => of("%{command}: at the next frame's start", c),
-        CommandNote::OnlyVehicleReload => tr("reload scripts: only a vehicle's").into_owned(),
         CommandNote::NotANumber(text) => {
             filled("%{text} is not a number", "%{text}", &format!("\"{text}\""))
         }

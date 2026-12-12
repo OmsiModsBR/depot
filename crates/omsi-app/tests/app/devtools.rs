@@ -21,6 +21,7 @@ use openomsi_game::testing::devtools::{
     Recording, Sample, Status, Tab, Target, TargetInfo, Title, TyreReading, WheelReading,
     BADGE_W_MIN, FILTER_MAX, RECENT_S,
 };
+use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
 use openomsi_game::testing::script_test_vehicle;
@@ -324,11 +325,11 @@ fn the_tools_texts_keep_names_and_files_as_they_are() {
     assert_eq!(record_note_text(&odd), "Saved Developer mode");
     let status = Status {
         applied: 2,
-        note: Some(CommandNote::OnlyVehicleReload),
+        note: Some(CommandNote::Waiting(omsi_devtools_proto::Command::ReloadScripts)),
     };
     assert_eq!(
         status_text(&status),
-        "Commands applied: 2 \u{b7} not a 1:1 run \u{b7} reload scripts: only a vehicle's"
+        "Commands applied: 2 \u{b7} not a 1:1 run \u{b7} reload scripts: at the next frame's start"
     );
     assert_eq!(status_text(&status), status.to_string());
     let typed = CommandNote::NotANumber("abc".into());
@@ -2277,15 +2278,195 @@ fn the_reload_button_sends_one_command_for_a_vehicle() {
     t.command_done(&pending, Outcome::Applied, 11);
     assert_eq!(t.applied, 1);
     assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
-    // a scenery object's scripts are not reloaded
-    t.target = Target::Scenery(scenery_key(glam::DVec3::new(1.0, 2.0, 3.0)));
+    // a scenery object's scripts are reloaded the same way
+    let key = scenery_key(glam::DVec3::new(1.0, 2.0, 3.0));
+    t.target = Target::Scenery(key);
     t.apply(DevEvent::ReloadScripts);
-    assert!(t.pending.is_empty());
-    assert!(
-        t.status().to_string().contains("only a vehicle's"),
-        "{}",
-        t.status()
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].target, Target::Scenery(key));
+    assert_eq!(
+        t.pending[0].command,
+        omsi_devtools_proto::Command::ReloadScripts
     );
+}
+
+/// A scenery object type whose scripts are files in a folder of their own, as a placed
+/// object's `.sco` names them: its program's slot and its script files.
+fn file_scenery_type(
+    name: &str,
+    osc: &str,
+    varlist: &str,
+) -> (
+    omsi_sim::ProgramSlot,
+    omsi_scenery::sco::ScriptSet,
+    std::path::PathBuf,
+) {
+    let dir = std::env::temp_dir().join(format!(
+        "depot_dev_reload_sco_{name}_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.osc"), osc).unwrap();
+    std::fs::write(dir.join("vars.txt"), varlist).unwrap();
+    std::fs::write(dir.join("strings.txt"), "label\n").unwrap();
+    let scripts = omsi_scenery::sco::ScriptSet {
+        varlists: vec![dir.join("vars.txt")],
+        stringvarlists: vec![dir.join("strings.txt")],
+        scripts: vec![dir.join("main.osc")],
+        constfiles: Vec::new(),
+    };
+    let program = omsi_sim::scenery::compile_scenery(&dir, &scripts);
+    assert!(program.errors.is_empty(), "{:?}", program.errors);
+    (program.into(), scripts, dir)
+}
+
+/// A placed object of the type `slot` holds, as the map places one: with the strings the
+/// map gives it.
+fn placed(slot: &omsi_sim::ProgramSlot) -> omsi_sim::scenery::SceneryInstance {
+    omsi_sim::scenery::SceneryInstance::new(
+        slot.current(),
+        &[],
+        Default::default(),
+        &["from the map".to_string()],
+    )
+}
+
+/// A scenery object's reload: every placed object of the type runs the new script from the
+/// next frame, keeps its variables' values (also the strings the map gave it), and no
+/// `{init}` runs again; an object placed afterwards starts with the new `{init}`. An
+/// object of another type is left alone.
+#[test]
+fn a_scenery_reload_runs_the_changed_script_and_keeps_the_values() {
+    let (slot, scripts, dir) = file_scenery_type("ok", COUNT_BY_ONE, "count\nstart\n");
+    let (other_slot, _other_scripts, other_dir) =
+        file_scenery_type("ok_other", COUNT_BY_ONE, "count\nstart\n");
+    let mut a = placed(&slot);
+    let mut b = placed(&slot);
+    let mut other = placed(&other_slot);
+    for _ in 0..3 {
+        a.update(1.0 / 60.0, &Default::default());
+    }
+    b.update(1.0 / 60.0, &Default::default());
+    other.update(1.0 / 60.0, &Default::default());
+    assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(5.0)));
+    a.set_var("start", 7.0);
+    std::fs::write(
+        dir.join("main.osc"),
+        "{init}\n99 (S.L.start)\n{end}\n{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    let programs = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap();
+    assert_eq!(programs.len(), 1);
+    // (nothing changed before the slot is given the new program)
+    assert_eq!(slot.replaced(), 0);
+    for new in programs {
+        slot.replace(new);
+    }
+    assert_eq!(slot.replaced(), 1);
+    // the objects of the type, by their type (the other type's object is not one)
+    give_new_program(&mut a, &slot);
+    give_new_program(&mut b, &slot);
+    // (nothing moved by the reload itself)
+    assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(7.0)));
+    assert_eq!(a.str_var("label"), "from the map");
+    a.update(1.0 / 60.0, &Default::default());
+    b.update(1.0 / 60.0, &Default::default());
+    other.update(1.0 / 60.0, &Default::default());
+    assert_eq!((a.var("count"), a.var("start")), (Some(13.0), Some(7.0)));
+    assert_eq!((b.var("count"), b.var("start")), (Some(11.0), Some(5.0)));
+    assert_eq!(other.var("count"), Some(2.0));
+    // an object placed after the reload starts with the new script's `{init}`
+    assert_eq!(placed(&slot).var("start"), Some(99.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&other_dir).unwrap();
+}
+
+/// An object made from the type before a reload and placed after it (a tile that was being
+/// loaded) runs an older program: the next reload, which finds it by its type, gives it the
+/// new one too.
+#[test]
+fn a_scenery_reload_reaches_an_object_of_an_older_program() {
+    let (slot, scripts, dir) = file_scenery_type("older", COUNT_BY_ONE, "count\nstart\n");
+    let mut late = placed(&slot);
+    // a reload the late object missed
+    for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
+        slot.replace(new);
+    }
+    std::fs::write(
+        dir.join("main.osc"),
+        "{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
+        slot.replace(new);
+    }
+    give_new_program(&mut late, &slot);
+    late.update(1.0 / 60.0, &Default::default());
+    assert_eq!(late.var("count"), Some(10.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A scenery object's script with a new error, or with other variables, is refused with
+/// the reason, and nothing is exchanged: the objects run the script they had.
+#[test]
+fn a_scenery_reload_that_does_not_fit_changes_nothing() {
+    let (slot, scripts, dir) = file_scenery_type("bad", COUNT_BY_ONE, "count\nstart\n");
+    let mut o = placed(&slot);
+    o.update(1.0 / 60.0, &Default::default());
+    std::fs::write(
+        dir.join("main.osc"),
+        "{frame}\n(L.L.count) (L.L.not_declared) + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    let why = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap_err();
+    assert!(why.contains("main.osc"), "{why}");
+    std::fs::write(dir.join("main.osc"), COUNT_BY_ONE).unwrap();
+    std::fs::write(dir.join("vars.txt"), "start\ncount\n").unwrap();
+    let why = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap_err();
+    assert!(why.contains("variable lists changed"), "{why}");
+    // whole or not at all: a good type beside a bad one is not reloaded either
+    let (good, good_scripts, good_dir) = file_scenery_type("good", COUNT_BY_ONE, "count\nstart\n");
+    assert!(recompile_scenery(&[(&good, &good_scripts), (&slot, &scripts)], &dir).is_err());
+    assert_eq!((slot.replaced(), good.replaced()), (0, 0));
+    o.update(1.0 / 60.0, &Default::default());
+    assert_eq!(o.var("count"), Some(2.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&good_dir).unwrap();
+}
+
+/// A scenery reload of files that did not change changes nothing in the run.
+#[test]
+fn a_scenery_reload_of_unchanged_files_runs_as_no_reload() {
+    let script =
+        "{frame}\n(L.L.speed) 1.5 + (S.L.speed)\n(L.L.speed) (L.L.other) * (S.L.other)\n{end}\n";
+    let (plain_slot, _plain_scripts, plain_dir) =
+        file_scenery_type("plain", script, "speed\nother\n");
+    let (slot, scripts, dir) = file_scenery_type("again", script, "speed\nother\n");
+    let mut plain = placed(&plain_slot);
+    let mut reloaded = placed(&slot);
+    plain.set_var("other", 1.0);
+    reloaded.set_var("other", 1.0);
+    for frame in 0..120 {
+        if frame % 7 == 0 {
+            for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
+                slot.replace(new);
+            }
+            give_new_program(&mut reloaded, &slot);
+        }
+        plain.update(1.0 / 60.0, &Default::default());
+        reloaded.update(1.0 / 60.0, &Default::default());
+    }
+    for name in ["speed", "other"] {
+        assert_eq!(
+            plain.var(name).unwrap().to_bits(),
+            reloaded.var(name).unwrap().to_bits(),
+            "{name}"
+        );
+    }
+    assert!(slot.replaced() > 10);
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&plain_dir).unwrap();
 }
 
 /// A reload is a line of the run record.

@@ -175,8 +175,7 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
   Sounds, models and the `.bus` values are not reloaded.
 - **Which vehicles.** Every loaded vehicle of the same vehicle file, the player's, the
   traffic's and the timetable's copies alike (also those the timetable sends out later),
-  with the coupled parts of the chosen one. A scenery object's scripts are not reloaded in
-  this version.
+  with the coupled parts of the chosen one.
 - **The run is marked** as by a changed variable: the badge, the status line, `game.log`
   and a `cmd` line `{"reload":"scripts"}` in a run record being written.
 - **Memory.** A program that was replaced stays in memory until its vehicle type is
@@ -184,6 +183,28 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
   vehicle per reload. Load the map again to give it back.
 - A game that was not started in developer mode has no reload: its vehicles run the
   program they were loaded with to the end.
+
+### A scenery object's scripts
+
+With a scripted scenery object chosen (Objects page), the same **Reload** button compiles
+the scripts its `.sco` names again and puts them in place, by the same rules: at the start
+of the next frame, whole or not at all, refused for a new script error or for varlists
+that no longer name the same variables in the same order.
+
+- **Which objects.** Every loaded object of the same `.sco` file: the scripted objects and
+  the traffic lights' lamps alike. The object type takes the new program too, so an object
+  of a tile loaded afterwards runs it and its new `{init}`.
+- **What is kept.** Every object keeps its variables' values, the strings the map gave it
+  included; `{init}` does not run again.
+- **What stays as it was.** What the game worked out when the object was placed: whether
+  it needs updating every frame at all (an object without a `{frame}` that gets one needs
+  its tile loaded again), and whether it shows the buses due at its stop. An object on a
+  tile that is being loaded at the moment of the reload may come in with the old scripts;
+  the next reload gives it the new ones.
+- **What is not reloaded.** The `.sco` file itself (a changed script list in it needs the
+  map loaded again), the model and the sounds. An object that is only in the list for its
+  pages (`[htmltexture]`) has no scripts of its own to reload; the status line says so.
+- The `cmd` line of the run record is the same `{"reload":"scripts"}`.
 
 ## What is planned (not in this version)
 
@@ -196,8 +217,8 @@ In order, one change each (see #500):
    the macro/toggle status bar (the triggers: the Events page above; macros not yet).
 3. Physics view (done: the Physics page above) and editor, save to `.bus` with a backup of
    the original.
-4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
-   a vehicle's scripts" above; scenery objects not yet) and sounds.
+4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles and scenery
+   objects: "Reloading a vehicle's scripts" above) and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
    asks for them.
 8. The run record (done for script variables and triggers, below), then its other events and
