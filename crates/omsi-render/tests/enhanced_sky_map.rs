@@ -351,3 +351,89 @@ fn the_top_of_a_thin_slab_is_lit_like_an_open_one() {
         );
     }
 }
+
+/// The brightness of the ground at each metre across the strip under a canopy 6 m up (a tree's
+/// crown, two-sided, 7 m by 6 m) seen from a camera `height` metres over the ground, or
+/// (`canopy` false) of the open ground there, under an overcast sky.
+fn under_canopy(canopy: bool, height: f64) -> Vec<f32> {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let mut r = pollster::block_on(Renderer::new_with(
+        &instance,
+        None,
+        Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+        RenderOptions {
+            path: ShadingPath::Hdr,
+            msaa: 1,
+            ssao: false,
+            fxaa: false,
+            shadow_size: 1024,
+            render_scale: 1.0,
+            ..Default::default()
+        },
+    ))
+    .expect("test renderer");
+    let mut scene = r.new_scene();
+    let grey = r.add_material(
+        &mut scene,
+        None,
+        AlphaMode::Opaque,
+        [0.5, 0.5, 0.5, 1.0],
+        false,
+    );
+    let ground = r.add_mesh(&mut scene, &quad(Vec3::ZERO, Vec2::splat(30.0), false));
+    let i = r.add_instance(&mut scene, ground, DVec3::ZERO, Mat4::IDENTITY, vec![grey]);
+    scene.instances[i].render_phase = RenderPhase::Terrain;
+    if canopy {
+        let crown = quad(Vec3::new(2.5, 6.0, 6.0), Vec2::new(3.5, 3.0), false);
+        let m = r.add_mesh(&mut scene, &crown);
+        r.add_instance(&mut scene, m, DVec3::ZERO, Mat4::IDENTITY, vec![grey]);
+    }
+    let sky = Lighting {
+        path: ShadingPath::Hdr,
+        shadows: true,
+        fog_density: 0.0,
+        overcast: 1.0,
+        sun_intensity: 0.0,
+        ..Default::default()
+    };
+    // (the ground under the canopy seen past its near edge, from low and from high)
+    let cam = Camera {
+        position: DVec3::new(2.0, -8.0, height),
+        yaw: 0.0,
+        pitch: -(height / 14.0).atan().to_degrees() as f32,
+        roll: 0.0,
+        fov_deg: 60.0,
+        near: 0.1,
+        far: 200.0,
+    };
+    let img = r
+        .render_to_image(&mut scene, SIZE, SIZE, &cam, &sky)
+        .unwrap();
+    (0..6)
+        .map(|k| {
+            let at = Vec3::new(k as f32, 6.0, 0.0);
+            let clip = cam.view_proj(1.0, DVec3::ZERO) * at.extend(1.0);
+            let x = ((clip.x / clip.w * 0.5 + 0.5) * SIZE as f32) as u32;
+            let y = ((0.5 - clip.y / clip.w * 0.5) * SIZE as f32) as u32;
+            assert!(x < SIZE && y < SIZE, "a point off the picture");
+            img[((y * SIZE + x) * 4 + 1) as usize] as f32
+        })
+        .collect()
+}
+
+/// The shade under a canopy stays as the camera rises: the ground under it is as dark seen
+/// from 2 m as from 22 m over it (the sky grid's layers once went from 8 m under the camera
+/// up, and from higher the ground lay under them: its sky was read off the lowest layer, up
+/// beside the canopy, and the shade under a tree vanished as the camera rose).
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn the_shade_under_a_canopy_does_not_vanish_as_the_camera_rises() {
+    let open = under_canopy(false, 2.0);
+    let low = under_canopy(true, 2.0);
+    let high = under_canopy(true, 22.0);
+    for ((o, l), h) in open.iter().zip(&low).zip(&high) {
+        assert!(l < &(o - 10.0), "open {open:?}, from low {low:?}");
+        assert!((h - l).abs() <= 4.0, "from low {low:?}, from high {high:?}");
+    }
+}
