@@ -53,7 +53,7 @@ fn vehicle_type(def: omsi_vehicle::Vehicle, axle: Option<usize>) -> Arc<VehicleT
         }
     }
     Arc::new(VehicleType {
-        def,
+        def: def.into(),
         model: Model::default(),
         model_dir: PathBuf::new(),
         program: program.into(),

@@ -1,8 +1,9 @@
 //! The tools' state in a game started in developer mode, and what the overlay draws of
 //! them in a frame.
 
-use super::edit::{Edit, Outcome, Pending};
+use super::edit::{Edit, FileField, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
+use super::file_values::{FileBases, FileView};
 use super::history::{Graph, History};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::lines::InfoLine;
@@ -38,6 +39,29 @@ pub enum Tab {
     Objects,
     /// The run record's markers: which are written, and those of the record.
     Record,
+}
+
+/// What the Physics page shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PhysicsView {
+    /// The vehicle's motion as the physics left it, read only.
+    #[default]
+    Reading,
+    /// The values of the player's vehicle's own file, to change in the running game and
+    /// save to the file.
+    File,
+}
+
+impl PhysicsView {
+    pub const ALL: [PhysicsView; 2] = [PhysicsView::Reading, PhysicsView::File];
+    pub const LABELS: [&'static str; 2] = ["Reading", "File values"];
+
+    pub fn index(self) -> usize {
+        PhysicsView::ALL
+            .iter()
+            .position(|v| *v == self)
+            .unwrap_or(0)
+    }
 }
 
 impl Tab {
@@ -111,6 +135,18 @@ pub struct DevTools {
     /// The chosen vehicle's motion after the last frame, while the Physics page shows it
     /// (none: the page is not shown, or the object is no vehicle).
     pub physics: Option<PhysicsReading>,
+    /// What the Physics page shows: the reading or the file's values.
+    pub physics_view: PhysicsView,
+    /// The player's vehicle's file values, while the Physics page shows them.
+    pub file: Option<FileView>,
+    /// The vehicle files as they are on the disk, each from the first change of one of its
+    /// values on (what a revert goes back to, and a save compares with).
+    pub file_bases: FileBases,
+    /// Where the last save kept the file as it was.
+    pub save_note: Option<String>,
+    /// The keys of the player's vehicle's file that have a line of their own in it.
+    pub(in crate::devtools) file_given:
+        Option<(std::path::PathBuf, Vec<omsi_vehicle::edit::FileKey>)>,
     /// The world around the chosen object after the last frame, while the World page shows
     /// it.
     pub world: Option<WorldReading>,
@@ -170,6 +206,11 @@ impl Default for DevTools {
             pressed: false,
             sample: Sample::default(),
             physics: None,
+            physics_view: PhysicsView::default(),
+            file: None,
+            file_bases: FileBases::default(),
+            save_note: None,
+            file_given: None,
             world: None,
             perf: PerfMeter::default(),
             events: EventLog::default(),
@@ -264,6 +305,7 @@ impl DevTools {
                         name: name.clone(),
                         text: value_text(*v),
                         initial: value_text(*v),
+                        file: None,
                     });
                 }
             }
@@ -276,6 +318,7 @@ impl DevTools {
                         name: name.clone(),
                         text: text.clone(),
                         initial: text.clone(),
+                        file: None,
                     });
                 }
             }
@@ -299,6 +342,34 @@ impl DevTools {
             DevEvent::HardBrake(up) => self.markers.step_hard_brake(up),
             // (the marker is the game's to write: it has the frame and the record)
             DevEvent::Mark => self.mark_asked = self.recording.is_some(),
+            DevEvent::PhysicsView(i) => {
+                self.physics_view = PhysicsView::ALL.get(i).copied().unwrap_or_default();
+                self.edit = None;
+            }
+            DevEvent::EditFile(i) => {
+                if let (true, Some(FileView::Rows { rows, .. })) = (self.panel, self.file.as_ref())
+                {
+                    if let Some(row) = rows.get(i) {
+                        self.filter_focus = false;
+                        let text = omsi_vehicle::edit::value_text(row.value());
+                        self.edit = Some(Edit {
+                            text_var: false,
+                            index: i,
+                            name: row.key.name(),
+                            text: text.clone(),
+                            initial: text,
+                            file: Some(FileField {
+                                key: row.key,
+                                part: row.part,
+                                values: row.values.clone(),
+                            }),
+                        });
+                    }
+                }
+            }
+            DevEvent::RevertFile => self.ask_revert(),
+            // (writing the file is the game's: it reads the running vehicle's values)
+            DevEvent::SaveFile => {}
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
         }
@@ -392,8 +463,14 @@ impl DevTools {
         match edit.command() {
             Ok(command) => {
                 self.command_note = Some(CommandNote::Waiting(command.clone()));
+                // (a file value is the player's vehicle's: the page shows no other's)
+                let target = if edit.file.is_some() {
+                    Target::Player
+                } else {
+                    self.target
+                };
                 self.pending.push(Pending {
-                    target: self.target,
+                    target,
                     label: self.title().to_string(),
                     command,
                 });
@@ -417,6 +494,26 @@ impl DevTools {
         self.command_note = Some(CommandNote::Waiting(command.clone()));
         self.pending.push(Pending {
             target: self.target,
+            label: self.title().to_string(),
+            command,
+        });
+    }
+
+    /// The Revert button of the file's values: the player's vehicle takes its file's values
+    /// back at the start of the next frame. Nothing to do while none is changed.
+    pub fn ask_revert(&mut self) {
+        let changed = matches!(self.file, Some(FileView::Rows { changed, .. }) if changed > 0);
+        if !self.panel || !changed {
+            return;
+        }
+        let command = Command::RevertFileValues;
+        if self.pending.iter().any(|p| p.command == command) {
+            return;
+        }
+        self.edit = None;
+        self.command_note = Some(CommandNote::Waiting(command.clone()));
+        self.pending.push(Pending {
+            target: Target::Player,
             label: self.title().to_string(),
             command,
         });
@@ -644,6 +741,9 @@ impl DevTools {
                 graphed: self.graphed(),
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
+                physics_view: self.physics_view,
+                file: self.file.clone(),
+                file_note: self.save_note.clone(),
                 world: self.world.as_ref().map(world_lines),
                 perf: self.perf.lines(),
                 events: self.event_rows.clone(),
@@ -699,6 +799,14 @@ pub enum DevEvent {
     /// The Sounds button: the chosen object's sound configurations and sound files are read
     /// again.
     ReloadSounds,
+    /// The Physics page's view was chosen (its place in [`PhysicsView::ALL`]).
+    PhysicsView(usize),
+    /// A file value's line was clicked (its place in the rows): its number is typed.
+    EditFile(usize),
+    /// The Revert button: the player's vehicle takes its file's values back.
+    RevertFile,
+    /// The Save button: the changed values are written into the player's vehicle's file.
+    SaveFile,
 }
 
 /// A line of the objects' list.
@@ -743,6 +851,12 @@ pub struct PanelFrame {
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<InfoLine>>,
+    /// What the Physics page shows.
+    pub physics_view: PhysicsView,
+    /// The Physics page's file values, while it shows them.
+    pub file: Option<FileView>,
+    /// Where the last save kept the file as it was.
+    pub file_note: Option<String>,
     /// The World page's lines; none when the chosen object is not there.
     pub world: Option<Vec<InfoLine>>,
     /// The Perf page's lines; none until the first numbers are there.

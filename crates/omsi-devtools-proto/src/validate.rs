@@ -24,11 +24,15 @@ pub enum CommandError {
     NotFinite,
     #[error("file index {0} is not in the vehicle's list")]
     UnknownFile(u32),
+    #[error("a file value takes 1 to {0} numbers")]
+    FileValues(usize),
 }
 
 const MAX_NAME: usize = 128;
 /// Longest text a tool may write into a script variable.
 pub const MAX_TEXT: usize = 1024;
+/// Most numbers one file value has (`[boundingbox]`'s six, a camera's eight).
+pub const MAX_FILE_VALUES: usize = 8;
 /// Most variables one subscription may name.
 pub const MAX_SUBSCRIPTION: usize = 512;
 
@@ -82,6 +86,19 @@ pub fn validate_command(cmd: &Command, reload_files: u32) -> Result<(), CommandE
         Command::Reload { file_index } if *file_index >= reload_files => {
             Err(CommandError::UnknownFile(*file_index))
         }
-        Command::Reload { .. } | Command::ReloadScripts | Command::ReloadSounds => Ok(()),
+        Command::SetFileValue { key, values } => {
+            check_name(key)?;
+            if values.is_empty() || values.len() > MAX_FILE_VALUES {
+                return Err(CommandError::FileValues(MAX_FILE_VALUES));
+            }
+            if values.iter().any(|v| !v.is_finite()) {
+                return Err(CommandError::NotFinite);
+            }
+            Ok(())
+        }
+        Command::Reload { .. }
+        | Command::ReloadScripts
+        | Command::ReloadSounds
+        | Command::RevertFileValues => Ok(()),
     }
 }

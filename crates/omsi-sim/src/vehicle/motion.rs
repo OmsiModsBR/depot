@@ -174,6 +174,36 @@ impl VehicleInstance {
         self.dynamics = Dynamics::Rigid(rb);
     }
 
+    /// The rigid body made again from the type's definition as it is now (the developer
+    /// mode put changed file values in its place, `DefSlot::replace`), where it stands and
+    /// as it moves (see [`crate::physics::RigidBody::refit`]). True when the vehicle has no
+    /// rigid body (nothing to make again) or it was made again; false, with the body as it
+    /// was, when the definition gives it another number of wheels.
+    pub fn refit_rigid_body(&mut self) -> bool {
+        let ty = self.ty.clone();
+        match self.rigid_mut() {
+            Some(rb) => rb.refit(&ty.def),
+            None => true,
+        }
+    }
+
+    /// Every body of this vehicle that is of the type `ty` made again from its definition
+    /// as it is now ([`Self::refit_rigid_body`], and a coupled part's own body): what holds
+    /// a type whose definition was replaced. True when each was made again or none is of
+    /// the type; a body that cannot be is left as it was.
+    pub fn refit_bodies_of(&mut self, ty: &std::sync::Arc<super::VehicleType>) -> bool {
+        let mut ok = true;
+        if std::sync::Arc::ptr_eq(&self.ty, ty) {
+            ok &= self.refit_rigid_body();
+        }
+        for t in self.trailers.iter_mut() {
+            if std::sync::Arc::ptr_eq(&t.ty, ty) {
+                ok &= t.refit_rigid_body();
+            }
+        }
+        ok
+    }
+
     /// The axle that steers: the frontmost, as the rigid body takes it (the simple model
     /// took the first listed, which is not always the front one).
     fn steered_axle(&self) -> usize {

@@ -89,9 +89,25 @@ impl From<&VarLine> for VarValue {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum CmdLine {
-    Set { set: String, value: VarLine },
-    Subscribe { subscribe: Vec<String> },
-    Reload { reload: ReloadLine },
+    Set {
+        set: String,
+        value: VarLine,
+    },
+    Subscribe {
+        subscribe: Vec<String>,
+    },
+    Reload {
+        reload: ReloadLine,
+    },
+    /// A value of the vehicle's own file given other numbers: `{"file_value":<key>,"values":[..]}`.
+    FileValue {
+        file_value: String,
+        values: Vec<f32>,
+    },
+    /// The file's values put back: `{"revert":"file_values"}`.
+    Revert {
+        revert: String,
+    },
 }
 
 /// What a `reload` command reloads: a file of the vehicle's by its index, or what a name
@@ -122,6 +138,13 @@ impl From<&Command> for CmdLine {
             Command::ReloadSounds => CmdLine::Reload {
                 reload: ReloadLine::Named("sounds".into()),
             },
+            Command::SetFileValue { key, values } => CmdLine::FileValue {
+                file_value: key.clone(),
+                values: values.clone(),
+            },
+            Command::RevertFileValues => CmdLine::Revert {
+                revert: "file_values".into(),
+            },
         }
     }
 }
@@ -138,6 +161,12 @@ impl CmdLine {
             CmdLine::Subscribe { subscribe } => Command::Subscribe {
                 names: subscribe.clone(),
             },
+            CmdLine::FileValue { file_value, values } => Command::SetFileValue {
+                key: file_value.clone(),
+                values: values.clone(),
+            },
+            CmdLine::Revert { revert } if revert == "file_values" => Command::RevertFileValues,
+            CmdLine::Revert { .. } => return None,
             CmdLine::Reload {
                 reload: ReloadLine::File(file_index),
             } => Command::Reload {

@@ -4,9 +4,12 @@
 //! objects and readings.
 
 pub use super::super::domain::edit::{
-    command_text, parse_number, Edit, Outcome, Pending, NUMBER_MAX,
+    command_text, parse_number, Edit, FileField, Outcome, Pending, NUMBER_MAX,
 };
 pub use super::super::domain::events::{left_behind, EventLog, EventRow, ScriptEvent, EVENTS_KEPT};
+pub use super::super::domain::file_values::{
+    changes, file_rows, FileBase, FileBases, FileRow, FileView,
+};
 pub use super::super::domain::history::{
     Graph, GraphLine, History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S, HISTORY_STEP_S,
 };
@@ -33,7 +36,8 @@ pub use super::super::domain::text::{
     Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
 pub use super::super::domain::tools::{
-    DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, FILTER_MAX, PINS_MOST,
+    DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, PhysicsView, Tab, TargetRow, FILTER_MAX,
+    PINS_MOST,
 };
 pub use super::super::domain::world::{
     ahead_m, world_lines, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,
