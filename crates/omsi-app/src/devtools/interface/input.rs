@@ -35,7 +35,7 @@ pub use super::super::domain::performance::{
     PERF_STAGES_MOST,
 };
 pub use super::super::domain::physics::{
-    physics_lines, BodyModel, PhysicsReading, TyreReading, WheelReading,
+    physics_lines, BodyModel, PartReading, PhysicsReading, TyreReading, WheelReading,
 };
 pub use super::super::domain::record::{
     physics_snapshot, snapshot, RecordAt, Recording, PHYSICS_EVERY_MS,
