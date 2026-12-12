@@ -11,6 +11,7 @@ mod lane_permission;
 mod oncoming_curve;
 mod parked_lane;
 mod pass_player_at_red;
+mod player_signals;
 mod signal_entry;
 mod spawn_density;
 mod way_user;
