@@ -146,7 +146,7 @@ pub mod core {
 }
 pub mod devtools {
     pub use crate::devtools::implementation::drawings::{
-        body_masses, near_stretch, wait_point, way_along, wheel_forces,
+        body_masses, near_stretch, shape_of, still_collides, wait_point, way_along, wheel_forces,
     };
     pub use crate::devtools::implementation::file_values::{
         file_view, revert_file_values, revert_file_values_of_all, save_target, set_file_value,

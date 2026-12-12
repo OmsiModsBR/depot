@@ -3,8 +3,9 @@
 //! made only while one is on, and read only.
 
 use super::super::domain::drawings::{
-    sketch_lanes, sketch_masses, sketch_paths, sketch_wheels, spline_middle, AiPath, BodyMass,
-    Drawing, Drawings, LaneShape, Picture, Sketch, WheelForce, PATH_AHEAD_M,
+    sketch_lanes, sketch_masses, sketch_paths, sketch_shapes, sketch_wheels, spline_middle, AiPath,
+    BodyMass, Drawing, Drawings, LaneShape, Picture, Shape, ShapeKind, Sketch, WheelForce,
+    PATH_AHEAD_M,
 };
 use super::super::domain::inspect::Target;
 use super::super::interface::output::App;
@@ -38,6 +39,32 @@ const NO_AI: &str = "No AI vehicle is near the camera";
 /// nearest).
 const PATHS_REACH_M: f64 = 150.0;
 const PATHS_MOST: usize = 60;
+
+/// The Collision shapes drawing without a map.
+const NO_MAP: &str = "No map is loaded";
+/// The Collision shapes drawing with nothing to draw.
+const NO_SHAPE: &str = "No collision shape is near the camera";
+
+/// How far from the camera the collision boxes are drawn, m, and how many at most (the
+/// nearest).
+const SHAPES_REACH_M: f64 = 40.0;
+const SHAPES_MOST: usize = 800;
+
+/// A box of the collisions as the drawing shows it.
+/// Whether the collisions still test `b`: not one of the posts in `knocked` (the map ids
+/// of the posts the player's vehicle knocked over, which it no longer collides with).
+pub fn still_collides(b: &omsi_sim::collision::Obb, knocked: &[i64]) -> bool {
+    !(b.id >= 0 && knocked.contains(&b.id))
+}
+
+pub fn shape_of(b: &omsi_sim::collision::Obb, kind: ShapeKind) -> Shape {
+    Shape {
+        corners: b.corners(),
+        z0: b.z0,
+        z1: b.z1,
+        kind,
+    }
+}
 
 /// The way along `lanes` from `s` metres along lane `lane`, then along each of `then` in
 /// turn, `ahead` metres long at most: their points, the first where the way starts. Metres
@@ -273,6 +300,7 @@ impl App {
                 Drawing::Mass => self.dev_sketch_masses(target, &mut sketch),
                 Drawing::Lanes => self.dev_sketch_lanes(target, camera.position, &mut sketch),
                 Drawing::Paths => self.dev_sketch_paths(target, camera.position, &mut sketch),
+                Drawing::Collision => self.dev_sketch_shapes(camera.position, &mut sketch),
             };
             if let Err(why) = drawn {
                 none[d.index()] = Some(why);
@@ -421,6 +449,64 @@ impl App {
         // (the chosen vehicle's over the others)
         paths.sort_by_key(|p| p.chosen);
         sketch_paths(sketch, &paths);
+        Ok(())
+    }
+
+    /// The Collision shapes drawing: the boxes of the scenery's collisions, of the AI
+    /// vehicles and of the player's vehicle within reach of the camera, nearest first.
+    fn dev_sketch_shapes(&self, camera: DVec3, sketch: &mut Sketch) -> Result<(), &'static str> {
+        let world = self.world.as_ref().ok_or(NO_MAP)?;
+        let reach = omsi_sim::collision::Obb::point(camera, SHAPES_REACH_M);
+        let mut shapes: Vec<(f64, Shape)> = Vec::new();
+        let mut add = |b: &omsi_sim::collision::Obb, kind: ShapeKind| {
+            let d = (b.center - camera.truncate()).length() - b.radius();
+            if d <= SHAPES_REACH_M {
+                shapes.push((d.max(0.0), shape_of(b, kind)));
+            }
+        };
+        // posts the player's vehicle knocked over: it no longer collides with them, and the
+        // scene has laid them down
+        let knocked: &[i64] = self.player.as_ref().map_or(&[], |p| &p.vehicle.knocked[..]);
+        // (queried under the lock, which is let go before anything is drawn)
+        let near = world.collision.lock().obstacles_near(&reach);
+        for b in near {
+            if !still_collides(&b, knocked) {
+                continue;
+            }
+            let kind = if b.pole.is_some() {
+                ShapeKind::Pole
+            } else {
+                ShapeKind::Solid
+            };
+            add(&b, kind);
+        }
+        if let Some(t) = self.session.traffic.as_ref() {
+            for b in t.boxes(camera, SHAPES_REACH_M + 20.0) {
+                add(&b, ShapeKind::Vehicle);
+            }
+        }
+        // the player's vehicle: its body's box, and its coupled parts' that have a body
+        if let Some(p) = self.player.as_ref() {
+            let v = &p.vehicle;
+            if let (Some(rb), Some(bb)) = (v.rigid(), v.ty.def.bounding_box) {
+                add(&rb.body_box(bb), ShapeKind::Own);
+            }
+            for part in &v.trailers {
+                if let (Some(rb), Some(bb)) = (part.rigid(), part.ty.def.bounding_box) {
+                    add(&rb.body_box(bb), ShapeKind::Own);
+                }
+            }
+        }
+        if shapes.is_empty() {
+            return Err(NO_SHAPE);
+        }
+        // (the nearest first, so that the line cap leaves out the farthest)
+        if shapes.len() > SHAPES_MOST {
+            shapes.select_nth_unstable_by(SHAPES_MOST, |a, b| a.0.total_cmp(&b.0));
+            shapes.truncate(SHAPES_MOST);
+        }
+        shapes.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        sketch_shapes(sketch, shapes.iter().map(|(_, s)| s));
         Ok(())
     }
 }
