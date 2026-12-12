@@ -90,3 +90,28 @@ fn the_sun_is_at_the_real_place_with_its_offset() {
     assert!(p.dst.is_empty());
     assert_eq!(sun_place(53.55, 9.99, 3600).timezone, 1.0);
 }
+
+#[test]
+fn a_new_offset_keeps_the_maps_own_sun() {
+    let map = omsi_sim::daylight::SunPlace {
+        latitude: 52.5,
+        longitude: 13.4,
+        timezone: 1.0,
+        dst: vec![(20260329, 20261025, 2.0, 3.0, 1.0)],
+    };
+    // the real time starts: the map's sun is kept
+    let kept = map_sun_to_keep(&map, None, None);
+    assert_eq!(kept.as_ref(), Some(&map));
+    // the place's sun with the saved offset is in use when OpenWeather gives another one
+    let placed = sun_place(-23.55, -46.63, -3 * 3600);
+    assert_eq!(
+        map_sun_to_keep(&placed, Some(&placed), kept),
+        Some(map.clone())
+    );
+    // a world loaded later sets a map's sun again: that one is kept
+    let other = sun_place(48.1, 11.6, 3600);
+    assert_eq!(
+        map_sun_to_keep(&other, Some(&placed), Some(map)),
+        Some(other)
+    );
+}

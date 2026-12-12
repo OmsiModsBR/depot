@@ -99,6 +99,21 @@ pub fn sun_place(lat: f64, lon: f64, offset_s: i32) -> omsi_sim::daylight::SunPl
     }
 }
 
+/// The map's own sun place to keep, when the sun goes to the real place and `cur` is the one
+/// in use: `cur`, unless the real world put it there itself (`placed`) - then it is the real
+/// place's with an older offset, and the map's kept so far (`saved`) stays.
+pub fn map_sun_to_keep(
+    cur: &omsi_sim::daylight::SunPlace,
+    placed: Option<&omsi_sim::daylight::SunPlace>,
+    saved: Option<omsi_sim::daylight::SunPlace>,
+) -> Option<omsi_sim::daylight::SunPlace> {
+    if placed == Some(cur) {
+        saved
+    } else {
+        Some(cur.clone())
+    }
+}
+
 /// The real world of a session.
 pub(crate) struct RealWorld {
     /// The place, when the session was started with one.
@@ -127,6 +142,8 @@ pub(crate) struct RealWorld {
     pub(crate) step_secs: f32,
     /// The map's own sun place, to go back to when the real time is switched off.
     pub(crate) map_sun: Option<omsi_sim::daylight::SunPlace>,
+    /// The sun place the real world set (told apart from the map's when it changes).
+    pub(crate) placed_sun: Option<omsi_sim::daylight::SunPlace>,
 }
 
 impl Default for RealWorld {
@@ -147,6 +164,7 @@ impl Default for RealWorld {
             queue: VecDeque::new(),
             step_secs: 60.0,
             map_sun: None,
+            placed_sun: None,
         }
     }
 }

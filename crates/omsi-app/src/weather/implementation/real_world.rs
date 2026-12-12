@@ -79,7 +79,10 @@ impl RealWorld {
             || cur.timezone != want.timezone
             || !cur.dst.is_empty()
         {
-            self.map_sun = Some((*cur).clone());
+            // (a new offset moves the sun from the place's own: the map's stays as kept)
+            self.map_sun =
+                rules::map_sun_to_keep(&cur, self.placed_sun.as_ref(), self.map_sun.take());
+            self.placed_sun = Some(want.clone());
             omsi_sim::daylight::set_place(want);
         }
     }
@@ -134,6 +137,7 @@ impl App {
             }
             _ => {
                 crate::core::real_time::set_place_time(None);
+                rw.placed_sun = None;
                 if let Some(sun) = rw.map_sun.take() {
                     omsi_sim::daylight::set_place(sun);
                 }
