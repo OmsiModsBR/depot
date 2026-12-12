@@ -468,3 +468,37 @@ fn a_held_rear_section_keeps_its_pose() {
     assert!((v.trailers[0].position.y - at.y - 5.0).abs() < 1e-6);
     assert!(gap(&v) < 0.02, "{}", gap(&v));
 }
+
+/// A coupled bus whose body is made again from its file (the developer mode's file values)
+/// still has the joint carry its share of the rear section: the wheels' loads after the
+/// next step are the ones it stood on before, not those of the front section alone.
+#[test]
+fn a_body_made_again_keeps_the_load_the_joint_carries() {
+    let run = |v: &mut VehicleInstance| {
+        for _ in 0..12 {
+            v.step_physics(1.0 / 60.0);
+            v.update_visuals(1.0 / 60.0);
+        }
+    };
+    let loads = |v: &VehicleInstance| {
+        v.rigid()
+            .expect("body")
+            .wheels()
+            .iter()
+            .map(|w| w.rest_load())
+            .collect::<Vec<f32>>()
+    };
+    let (front, rear) = sections();
+    let mut v = VehicleInstance::new(front.clone(), VehicleHost::new(Default::default()));
+    v.contact = Some(flat());
+    v.attach_trailer(rear.clone());
+    v.enable_rigid_body();
+    run(&mut v);
+    let coupled = loads(&v);
+    assert!(v.refit_bodies_of(&front));
+    run(&mut v);
+    assert_eq!(loads(&v), coupled, "front section made again");
+    assert!(v.refit_bodies_of(&rear));
+    run(&mut v);
+    assert_eq!(loads(&v), coupled, "rear section made again");
+}
