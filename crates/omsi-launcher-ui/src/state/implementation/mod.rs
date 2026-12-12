@@ -7,6 +7,7 @@ pub(crate) mod disk;
 pub(crate) mod games;
 pub(crate) mod handle;
 pub(crate) mod original;
+pub(crate) mod real_world;
 pub(crate) mod run;
 pub(crate) mod settings;
 pub(crate) mod text;

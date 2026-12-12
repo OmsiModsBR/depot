@@ -6,7 +6,6 @@ use omsi_devtools_proto::{
     Command, Event, EventKind, Hello, Snapshot, ToLauncher, PROTOCOL_VERSION,
 };
 use std::path::Path;
-use std::sync::Arc;
 
 impl Recording {
     /// Start a record in the folder `dir` (the one `game.log` is in), of the game build
@@ -26,9 +25,10 @@ impl Recording {
         })
     }
 
-    /// Write the reading `sample` of the object `target` (shown as `label`), taken at `now`
+    /// Write the reading `sample` of the object `target` (shown as `label`), taken
     /// in the frame `frame`, `sim_s` seconds into the simulation: the object's line when it
-    /// is another one than before, with every value of it; otherwise what changed.
+    /// is another one than before ([`Recording::names_next`]; `label` is not read
+    /// otherwise), with every value of it; otherwise what changed.
     pub fn write(
         &mut self,
         target: Target,
@@ -36,54 +36,59 @@ impl Recording {
         sample: &Sample,
         frame: u64,
         sim_s: f64,
-        now: f64,
     ) -> std::io::Result<()> {
         self.name(target, label, frame)?;
         let first = !std::mem::replace(&mut self.whole, true);
-        self.record.message(&ToLauncher::Snapshot(snapshot(
-            sample, frame, sim_s, now, first,
-        )))
+        self.record
+            .message(&ToLauncher::Snapshot(snapshot(sample, frame, sim_s, first)))
+    }
+
+    /// Whether the next reading written of `target` begins with the object's line: only
+    /// then is the `label` given to [`Recording::write`] used.
+    pub fn names_next(&self, target: Target) -> bool {
+        self.target != Some(target)
     }
 
     /// Write the triggers of the object `target` (shown as `label`) that ran, as the game
     /// took them at the start of the frame `frame`, `sim_s` seconds into the simulation,
     /// each with the macros its block ran: an event each, in order (a trigger, then its
     /// macros), after the object's line when it is another one than before.
-    pub fn triggers(
+    pub fn triggers<'a, M: IntoIterator<Item = &'a str>>(
         &mut self,
         target: Target,
         label: &str,
         frame: u64,
         sim_s: f64,
-        ran: &[(String, Vec<Arc<str>>)],
+        ran: impl IntoIterator<Item = (&'a str, M)>,
     ) -> std::io::Result<()> {
-        if ran.is_empty() {
-            return Ok(());
-        }
-        self.name(target, label, frame)?;
         let event = |kind, name: &str| Event {
             frame,
             kind,
             name: name.to_string(),
         };
+        let events: Vec<Event> = ran
+            .into_iter()
+            .flat_map(|(name, macros)| {
+                std::iter::once(event(EventKind::Trigger, name))
+                    .chain(macros.into_iter().map(|m| event(EventKind::Macro, m)))
+            })
+            .collect();
+        if events.is_empty() {
+            return Ok(());
+        }
+        self.name(target, label, frame)?;
         self.record.message(&ToLauncher::Snapshot(Snapshot {
             frame,
             sim_time_s: sim_s,
             vars: Vec::new(),
-            events: ran
-                .iter()
-                .flat_map(|(name, macros)| {
-                    std::iter::once(event(EventKind::Trigger, name))
-                        .chain(macros.iter().map(|m| event(EventKind::Macro, m)))
-                })
-                .collect(),
+            events,
             physics: None,
         }))
     }
 
     /// The object's line, when the lines that follow are of another object than before.
     fn name(&mut self, target: Target, label: &str, frame: u64) -> std::io::Result<()> {
-        if self.target != Some(target) {
+        if self.names_next(target) {
             self.record.object(frame, label)?;
             self.target = Some(target);
             self.whole = false;

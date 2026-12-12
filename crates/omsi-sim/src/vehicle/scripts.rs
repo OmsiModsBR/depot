@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 /// A trigger asked of a vehicle, as a trace of them keeps it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TriggerAsked {
     /// The trigger's name as it was asked for.
     pub name: String,
@@ -74,19 +74,19 @@ impl VehicleInstance {
         self.trigger_trace.is_some()
     }
 
-    /// The triggers asked since the trace was last taken, in order; the trace starts empty
-    /// again. Empty when none is kept.
-    pub fn take_trigger_trace(&mut self) -> Vec<TriggerAsked> {
-        self.trigger_trace
-            .as_mut()
-            .map(std::mem::take)
-            .unwrap_or_default()
+    /// Move the triggers asked since the trace was last taken to the end of `into`, in
+    /// order; the trace starts empty again and keeps its room, so a trace taken every
+    /// frame asks for no memory. Nothing is added when no trace is kept.
+    pub fn take_trigger_trace(&mut self, into: &mut Vec<TriggerAsked>) {
+        if let Some(trace) = self.trigger_trace.as_mut() {
+            into.append(trace);
+        }
     }
 
     /// The macros the scripts' `{frame}` blocks ran since they were last taken (those a
     /// trigger ran went with the trigger). None when no trace is kept.
     pub fn take_frame_macros(&mut self) -> Option<FrameMacros> {
-        let p = self.ty.program.clone();
+        let p = self.ty.program.current();
         let (runs, lost, frames) = self.vm.traced_mut()?.take();
         let mut seen = hashbrown::HashSet::new();
         let names = runs
@@ -108,7 +108,7 @@ impl VehicleInstance {
     /// Note the trigger `name` that was asked (and `ran` or not), with the macros its block
     /// ran: those the machine noted since `from` (and those it could not keep, counted).
     fn trace_trigger(&mut self, name: &str, ran: bool, from: omsi_script::TraceMark) {
-        let p = self.ty.program.clone();
+        let p = self.ty.program.current();
         let Some(trace) = self.trigger_trace.as_mut() else {
             return;
         };
@@ -264,7 +264,7 @@ impl VehicleInstance {
     }
 
     pub fn trigger(&mut self, name: &str) -> bool {
-        let p = self.ty.program.clone();
+        let p = self.ty.program.current();
         let rear_target_was_open = self.var("doorTarget_23").is_some_and(|target| target > 0.0);
         let rear_force_close_was_active =
             self.var("bdoor_embtn_cls").is_some_and(|close| close > 0.5);
@@ -463,7 +463,7 @@ impl VehicleInstance {
     /// bus how long its repairs take this way (`malfunction_gettime`): every damaged system
     /// adds its minutes to the value passing through the chain of macros.
     pub fn trigger_value(&mut self, name: &str) -> Option<f32> {
-        let p = self.ty.program.clone();
+        let p = self.ty.program.current();
         self.vm.stacks = Default::default();
         let from = self.macros_noted();
         let ran = self

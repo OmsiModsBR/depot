@@ -46,10 +46,7 @@ pub const LOG_CHANNELS: &[(&str, &[&str])] = &[
             "openomsi_game::gameplay::implementation::traffic_link",
         ],
     ),
-    (
-        "network",
-        &["omsi_devtools_link", "omsi_net", "openomsi_game::steam"],
-    ),
+    ("network", &["omsi_devtools_link", "omsi_net"]),
     (
         "render",
         &[

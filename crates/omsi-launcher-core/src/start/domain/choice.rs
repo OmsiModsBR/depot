@@ -42,6 +42,13 @@ pub struct Choice {
     /// The kind of session the Maps page starts: "new", "saved" (a situation the game saved)
     /// or "without_bus" (on foot at the start point).
     pub session: String,
+    /// The real world (OpenWeather): the start follows the real weather and/or the real
+    /// time of its place.
+    pub real_weather: bool,
+    pub real_time: bool,
+    /// The place chosen for this start only (kept until the launcher closes, never saved).
+    #[serde(skip)]
+    pub real_place: Option<crate::realworld::Place>,
 }
 
 impl Default for Choice {
@@ -71,6 +78,9 @@ impl Default for Choice {
             lan_addr: String::new(),
             version: 3,
             session: "new".into(),
+            real_weather: false,
+            real_time: false,
+            real_place: None,
         }
     }
 }

@@ -3,6 +3,9 @@
 //! reading is a copy: the page never reads the vehicle while it is drawn, and nothing here
 //! writes to one.
 
+use super::lines::{yes_no, InfoLine};
+use omsi_sim::physics::Engine;
+
 /// What a wheel's tyre does on the ground. Only a vehicle on its rigid body knows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TyreReading {
@@ -19,6 +22,39 @@ pub struct TyreReading {
     pub surface: u8,
 }
 
+/// What moves a vehicle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BodyModel {
+    /// The rigid body on its tyres.
+    Rigid,
+    /// The simple model that follows its path.
+    #[default]
+    Kinematic,
+}
+
+impl BodyModel {
+    /// As the page writes it.
+    pub fn label(self) -> &'static str {
+        match self {
+            BodyModel::Rigid => "Rigid body",
+            BodyModel::Kinematic => "Kinematic model",
+        }
+    }
+}
+
+/// The physics mode `mode` as the settings name it.
+pub fn mode_label(mode: Engine) -> &'static str {
+    match mode {
+        Engine::Classic => "OMSI Classic",
+        Engine::Depot => "Project Depot Physics",
+    }
+}
+
+/// A whole turn folded into 0..360 degrees, as a compass reads.
+pub fn compass_deg(a: f64) -> f64 {
+    a.rem_euclid(360.0)
+}
+
 /// A wheel in a reading.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelReading {
@@ -32,14 +68,15 @@ pub struct WheelReading {
 /// A vehicle's motion after a frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PhysicsReading {
-    /// What moves the vehicle: "Rigid body" or "Kinematic model".
-    pub model: &'static str,
-    /// The physics mode it runs in, as the settings name it.
-    pub mode: &'static str,
+    /// What moves the vehicle.
+    pub model: BodyModel,
+    /// The physics mode it runs in.
+    pub mode: Engine,
     pub mass_kg: f32,
     /// The model origin in the world, m.
     pub position: [f64; 3],
-    /// Degrees, clockwise from north.
+    /// Degrees, clockwise from north, as the vehicle holds it (any number of turns; the
+    /// page writes it within 0..360).
     pub heading_deg: f64,
     pub pitch_deg: f32,
     pub bank_deg: f32,
@@ -62,116 +99,76 @@ pub struct PhysicsReading {
     pub joints_deg: Vec<f32>,
 }
 
-/// A line of the Physics page. One without a value heads a group.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PhysicsLine {
-    pub label: String,
-    pub value: String,
-}
-
-impl PhysicsLine {
-    fn head(label: impl Into<String>) -> PhysicsLine {
-        PhysicsLine {
-            label: label.into(),
-            value: String::new(),
-        }
-    }
-
-    fn of(label: impl Into<String>, value: impl Into<String>) -> PhysicsLine {
-        PhysicsLine {
-            label: label.into(),
-            value: value.into(),
-        }
-    }
-
-    /// Whether the line heads a group.
-    pub fn is_head(&self) -> bool {
-        self.value.is_empty()
-    }
-}
-
-fn yes_no(v: bool) -> &'static str {
-    if v {
-        "yes"
-    } else {
-        "no"
-    }
-}
-
-fn line(label: impl Into<String>, value: impl Into<String>) -> PhysicsLine {
-    PhysicsLine::of(label, value)
-}
-
 /// The lines the page writes of `r`, each value with its unit.
-pub fn physics_lines(r: &PhysicsReading) -> Vec<PhysicsLine> {
+pub fn physics_lines(r: &PhysicsReading) -> Vec<InfoLine> {
     let mut all = vec![
-        PhysicsLine::head("Body"),
-        line("Model", r.model),
-        line("Physics mode", r.mode),
-        line("Mass", format!("{:.0} kg", r.mass_kg)),
-        line(
+        InfoLine::head("Body"),
+        InfoLine::of("Model", r.model.label()),
+        InfoLine::of("Physics mode", mode_label(r.mode)),
+        InfoLine::of("Mass", format!("{:.0} kg", r.mass_kg)),
+        InfoLine::of(
             "Position",
             format!(
                 "{:.2}  {:.2}  {:.2} m",
                 r.position[0], r.position[1], r.position[2]
             ),
         ),
-        line("Heading", format!("{:.2}°", r.heading_deg)),
-        line("Pitch", format!("{:.2}°", r.pitch_deg)),
-        line("Bank", format!("{:.2}°", r.bank_deg)),
-        line(
+        InfoLine::of("Heading", format!("{:.2}°", compass_deg(r.heading_deg))),
+        InfoLine::of("Pitch", format!("{:.2}°", r.pitch_deg)),
+        InfoLine::of("Bank", format!("{:.2}°", r.bank_deg)),
+        InfoLine::of(
             "Speed",
             format!("{:.2} m/s  ({:.1} km/h)", r.speed_ms, r.speed_ms * 3.6),
         ),
-        line(
+        InfoLine::of(
             "Acceleration",
             format!(
                 "{:.2}  {:.2}  {:.2} m/s²",
                 r.accel[0], r.accel[1], r.accel[2]
             ),
         ),
-        line("Steering angle", format!("{:.2}°", r.steer_deg)),
+        InfoLine::of("Steering angle", format!("{:.2}°", r.steer_deg)),
     ];
     if let Some(grade) = r.road_grade {
-        all.push(line("Road grade", format!("{grade:.1} %")));
+        all.push(InfoLine::of("Road grade", format!("{grade:.1} %")));
     }
     if let Some(skidding) = r.skidding {
-        all.push(line("Skidding", yes_no(skidding)));
+        all.push(InfoLine::of("Skidding", yes_no(skidding)));
     }
-    all.push(PhysicsLine::head("Controls"));
+    all.push(InfoLine::head("Controls"));
     for (name, v) in ["Throttle", "Brake", "Clutch", "Steering"]
         .iter()
         .zip(r.controls)
     {
-        all.push(line(*name, format!("{v:.3}")));
+        all.push(InfoLine::of(*name, format!("{v:.3}")));
     }
     for (a, axle) in r.wheels.iter().enumerate() {
         for (side, w) in ["left", "right"].iter().zip(axle) {
             let driven = if w.driven { ", driven" } else { "" };
-            all.push(PhysicsLine::head(format!("Axle {} {side}{driven}", a + 1)));
-            all.push(line("Wheel speed", format!("{:.1} rpm", w.rpm)));
-            all.push(line(
+            all.push(InfoLine::head(format!("Axle {} {side}{driven}", a + 1)));
+            all.push(InfoLine::of("Wheel speed", format!("{:.1} rpm", w.rpm)));
+            all.push(InfoLine::of(
                 "Suspension travel",
                 format!("{:.1} mm", w.suspension_m * 1000.0),
             ));
             if let Some(t) = &w.tyre {
-                all.push(line("Load", format!("{:.0} N", t.load_n)));
-                all.push(line("On the ground", yes_no(t.on_ground)));
+                all.push(InfoLine::of("Load", format!("{:.0} N", t.load_n)));
+                all.push(InfoLine::of("On the ground", yes_no(t.on_ground)));
                 let state = match (t.locked, t.slipping) {
                     (true, _) => "locked",
                     (false, true) => "slipping",
                     (false, false) => "gripping",
                 };
-                all.push(line("Tyre", state));
-                all.push(line("Friction", format!("{:.2}", t.mu)));
-                all.push(line("Surface", t.surface.to_string()));
+                all.push(InfoLine::of("Tyre", state));
+                all.push(InfoLine::of("Friction", format!("{:.2}", t.mu)));
+                all.push(InfoLine::of("Surface", t.surface.to_string()));
             }
         }
     }
     if !r.joints_deg.is_empty() {
-        all.push(PhysicsLine::head("Coupled parts"));
+        all.push(InfoLine::head("Coupled parts"));
         for (i, angle) in r.joints_deg.iter().enumerate() {
-            all.push(line(
+            all.push(InfoLine::of(
                 format!("Joint {} angle", i + 1),
                 format!("{angle:.2}°"),
             ));

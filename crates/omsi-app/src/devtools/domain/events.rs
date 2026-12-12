@@ -4,35 +4,12 @@
 //! kept; the page shows them newest first.
 
 use super::inspect::Target;
+use omsi_sim::MacroCalled;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 /// The most events the page keeps; older ones leave as newer ones come.
 pub const EVENTS_KEPT: usize = 200;
-
-/// A trigger asked of the chosen vehicle, as the game takes it from the vehicle's trace.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Asked {
-    /// The trigger's name as it was asked for.
-    pub name: String,
-    /// The vehicle's scripts have a block for it, and it ran.
-    pub ran: bool,
-    /// The macros its block ran, in order, each with how deep it was called (1: by the
-    /// trigger's block itself). The names are the program's own, shared.
-    pub macros: Vec<(Arc<str>, u8)>,
-    /// How many more macros it ran than the trace kept.
-    pub more: u32,
-}
-
-impl From<(String, bool)> for Asked {
-    fn from((name, ran): (String, bool)) -> Asked {
-        Asked {
-            name,
-            ran,
-            ..Asked::default()
-        }
-    }
-}
 
 /// What happened, in an event of the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,7 +18,7 @@ pub enum EventKind {
     /// ran, with the macros it ran (and how many more than are kept).
     Trigger {
         ran: bool,
-        macros: Vec<(Arc<str>, u8)>,
+        macros: Vec<MacroCalled>,
         more: u32,
     },
     /// The `{frame}` blocks ran the macro in this frame and had not in the frame before
@@ -184,11 +161,11 @@ impl EventRow {
                     ran: *ran,
                     line: EventLine::Trigger,
                 }];
-                rows.extend(macros.iter().map(|(name, depth)| EventRow {
+                rows.extend(macros.iter().map(|m| EventRow {
                     when: String::new(),
-                    name: name.to_string(),
+                    name: m.name.to_string(),
                     ran: true,
-                    line: EventLine::Macro { depth: *depth },
+                    line: EventLine::Macro { depth: m.depth },
                 }));
                 if *more > 0 {
                     rows.push(EventRow {

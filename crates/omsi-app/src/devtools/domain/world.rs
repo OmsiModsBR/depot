@@ -2,7 +2,26 @@
 //! the game read it after a frame ([`WorldReading`]), and the lines the panel writes of it
 //! ([`world_lines`]). A reading is a copy; nothing here writes to the world.
 
-use super::physics::PhysicsLine;
+use super::lines::InfoLine;
+
+/// The traffic light at a lane's entry.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LightReading {
+    /// Its controller's number in the traffic's network.
+    pub controller: usize,
+    /// Its light of that controller.
+    pub light: usize,
+    /// What it shows now: the state (the phase value of its lamps) and the seconds it
+    /// keeps showing it. None when the controller does not say.
+    pub showing: Option<LightShowing>,
+}
+
+/// What a traffic light shows now.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LightShowing {
+    pub state: i32,
+    pub left_s: f32,
+}
 
 /// The street lane nearest to the object.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,9 +39,8 @@ pub struct LaneReading {
     pub limit_from_map: bool,
     /// How many lanes go on from this one's end.
     pub next: usize,
-    /// The traffic light at the lane's entry: its controller, its light there, the state it
-    /// shows (the phase value of its lamps) and the seconds it keeps showing it.
-    pub light: Option<(usize, usize, Option<(i32, f32)>)>,
+    /// The traffic light at the lane's entry.
+    pub light: Option<LightReading>,
 }
 
 /// The player's duty, when the chosen object is the player's vehicle on one.
@@ -59,42 +77,34 @@ pub struct WorldReading {
     pub duty: Option<DutyReading>,
 }
 
-fn line(label: &str, value: impl Into<String>) -> PhysicsLine {
-    PhysicsLine {
-        label: label.to_string(),
-        value: value.into(),
-    }
-}
-
-fn head(label: &str) -> PhysicsLine {
-    line(label, "")
-}
-
 /// The lines the page writes of `r`, each value with its unit.
-pub fn world_lines(r: &WorldReading) -> Vec<PhysicsLine> {
+pub fn world_lines(r: &WorldReading) -> Vec<InfoLine> {
     let mut all = vec![
-        head("Place"),
-        line(
+        InfoLine::head("Place"),
+        InfoLine::of(
             "Position",
             format!(
                 "{:.2}  {:.2}  {:.2} m",
                 r.position[0], r.position[1], r.position[2]
             ),
         ),
-        line("Tile", format!("{}  {}", r.tile.0, r.tile.1)),
-        head("Street lane"),
+        InfoLine::of("Tile", format!("{}  {}", r.tile.0, r.tile.1)),
+        InfoLine::head("Street lane"),
     ];
     match &r.lane {
-        None => all.push(line("Nearest", "none near")),
+        None => all.push(InfoLine::of("Nearest", "none near")),
         Some(l) => {
-            all.push(line("Lane", format!("#{}", l.lane)));
-            all.push(line(
+            all.push(InfoLine::of("Lane", format!("#{}", l.lane)));
+            all.push(InfoLine::of(
                 "Along it",
                 format!("{:.1} of {:.1} m", l.along_m, l.length_m),
             ));
-            all.push(line("Away from its line", format!("{:.2} m", l.away_m)));
-            all.push(line("Width", format!("{:.2} m", l.width_m)));
-            all.push(line(
+            all.push(InfoLine::of(
+                "Away from its line",
+                format!("{:.2} m", l.away_m),
+            ));
+            all.push(InfoLine::of("Width", format!("{:.2} m", l.width_m)));
+            all.push(InfoLine::of(
                 "Speed limit",
                 format!(
                     "{:.0} km/h ({})",
@@ -106,24 +116,31 @@ pub fn world_lines(r: &WorldReading) -> Vec<PhysicsLine> {
                     }
                 ),
             ));
-            all.push(line("Lanes after it", l.next.to_string()));
+            all.push(InfoLine::of("Lanes after it", l.next.to_string()));
             match l.light {
-                None => all.push(line("Traffic light", "none")),
-                Some((controller, light, state)) => {
-                    all.push(line(
+                None => all.push(InfoLine::of("Traffic light", "none")),
+                Some(LightReading {
+                    controller,
+                    light,
+                    showing,
+                }) => {
+                    all.push(InfoLine::of(
                         "Traffic light",
                         format!("controller {controller}, light {light}"),
                     ));
-                    if let Some((state, left)) = state {
-                        all.push(line("Light state", format!("{state}, {left:.1} s left")));
+                    if let Some(LightShowing { state, left_s }) = showing {
+                        all.push(InfoLine::of(
+                            "Light state",
+                            format!("{state}, {left_s:.1} s left"),
+                        ));
                     }
                 }
             }
         }
     }
-    all.push(head("Traffic"));
-    all.push(line("AI vehicles", r.ai_vehicles.to_string()));
-    all.push(line(
+    all.push(InfoLine::head("Traffic"));
+    all.push(InfoLine::of("AI vehicles", r.ai_vehicles.to_string()));
+    all.push(InfoLine::of(
         "Vehicle ahead",
         match &r.ahead {
             Some((name, far)) => format!("{name}, {far:.1} m"),
@@ -131,15 +148,15 @@ pub fn world_lines(r: &WorldReading) -> Vec<PhysicsLine> {
         },
     ));
     if let Some(n) = r.passengers {
-        all.push(head("Passengers"));
-        all.push(line("Aboard", n.to_string()));
+        all.push(InfoLine::head("Passengers"));
+        all.push(InfoLine::of("Aboard", n.to_string()));
     }
     if let Some(d) = &r.duty {
-        all.push(head("Duty"));
-        all.push(line("Line", d.line.clone()));
-        all.push(line("Tour", d.tour.clone()));
-        all.push(line("Trip", format!("{} of {}", d.trip, d.trips)));
-        all.push(line(
+        all.push(InfoLine::head("Duty"));
+        all.push(InfoLine::of("Line", d.line.clone()));
+        all.push(InfoLine::of("Tour", d.tour.clone()));
+        all.push(InfoLine::of("Trip", format!("{} of {}", d.trip, d.trips)));
+        all.push(InfoLine::of(
             "Next stop",
             match (&d.next_stop, d.next_stop_m) {
                 (Some(name), Some(far)) => format!("{name}, {far:.0} m"),
@@ -147,7 +164,10 @@ pub fn world_lines(r: &WorldReading) -> Vec<PhysicsLine> {
                 (None, _) => "none".to_string(),
             },
         ));
-        all.push(line("At the stop", if d.at_stop { "yes" } else { "no" }));
+        all.push(InfoLine::of(
+            "At the stop",
+            if d.at_stop { "yes" } else { "no" },
+        ));
     }
     all
 }
