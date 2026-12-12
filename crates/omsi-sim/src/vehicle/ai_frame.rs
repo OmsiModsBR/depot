@@ -186,7 +186,7 @@ impl VehicleInstance {
         // and the animations read them
         self.place_trailers(dt);
         self.step_trolley(dt);
-        let p = self.ty.program.clone();
+        let p = self.ty.program.current();
         if p.frame_ai.is_empty() {
             self.vm.run_frame(&p, &mut self.state, &mut self.host);
         } else {

@@ -262,6 +262,9 @@ impl Overlay {
             None => {}
         }
         self.ui.begin(size, scale, dt);
+        // (drawn over the game's picture without multisampling: the round shapes get a soft
+        // edge, as the launcher's multisampled window has them; off again once laid out)
+        omsi_ui::theme::set_soft_edges(true);
         self.ui.input.mouse = area.local(mouse) / scale;
         if let Some(l) = loading {
             for d in arrived.into_iter().take(crate::ui::MAX_SLIDES) {
@@ -359,13 +362,14 @@ impl Overlay {
         // (the developer tools stand over every screen of a run in developer mode)
         if let Some(dev) = dev {
             let e = dev.draw(&mut self.ui, size);
-            if !e.is_empty() {
-                if let Ok(mut s) = self.shared.lock() {
-                    s.dev_events.extend(e);
-                }
+            let badge_w = dev.badge_width(&self.ui);
+            if let Ok(mut s) = self.shared.lock() {
+                s.dev_events.extend(e);
+                s.dev_badge_w = badge_w;
             }
         }
         let (mut layers, verts, ranges) = self.ui.finish();
+        omsi_ui::theme::set_soft_edges(false);
         place_layers(&mut layers, area, scale, (w, h));
         let draws: Vec<Draw> = ranges
             .iter()
@@ -627,6 +631,12 @@ impl NewUi {
             Ok(mut s) => std::mem::take(&mut s.add_events),
             Err(_) => Vec::new(),
         }
+    }
+
+    /// The developer tools' badge's width as last drawn (0 before it was drawn), for the
+    /// game's hit tests to place the tools where they were drawn.
+    pub(crate) fn dev_badge_width(&self) -> f32 {
+        self.shared.lock().map_or(0.0, |s| s.dev_badge_w)
     }
 
     /// What clicks in the developer tools asked for since the last call.

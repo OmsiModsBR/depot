@@ -525,7 +525,12 @@ pub fn check_row(
         ui.icon("check", b.center(), 16.0, on_accent());
     } else {
         ui.p().rect(b, FIELD);
-        let edge = if hover && enabled { MUTED } else { LINE };
+        // (the box's outline is all that shows an empty one: it keeps 3:1 on the window)
+        let edge = if hover && enabled {
+            MUTED
+        } else {
+            MUTED.alpha(0.7 * a)
+        };
         ui.p().rounded_border(b, 0.0, 1.0, edge);
     }
     let lx = b.right() + 12.0;
@@ -624,6 +629,12 @@ pub fn text_field(
         LINE
     };
     ui.p().rounded_border(r, 0.0, 1.0, edge);
+    if !focused && !hover {
+        // (at rest a lighter line under it, as the dropdowns beside it have: the mark that
+        // says "a field", at 3:1 on the window)
+        ui.p()
+            .rect(Rect::new(r.x, r.bottom() - 1.0, r.w, 1.0), MUTED.alpha(0.6));
+    }
     let px = 15.0 * TS;
     let inner = Rect::new(r.x + 12.0, r.y, (r.w - 24.0).max(0.0), r.h);
     if value.is_empty() && !focused {
@@ -1399,7 +1410,7 @@ pub fn trip_report_rect(size: glam::Vec2) -> Rect {
 /// id `scroll`. Returns the area of the rows.
 pub fn stops_table(ui: &mut Ui, scroll: &str, area: Rect, rows: &[ReportRow]) -> Rect {
     let columns = [
-        ("Stop", 16.0),
+        ("Bus stop", 16.0),
         ("Scheduled", 0.44),
         ("Actual", 0.58),
         ("Deviation", 0.71),

@@ -4,8 +4,9 @@
 use omsi_devtools_proto::Command;
 use omsi_vehicle::Vehicle;
 use openomsi_game::testing::devtools::{
-    command_text, file_view, revert_file_values, save_target, set_file_value, write_file, DevEvent,
-    DevTools, FileBase, FileBases, FileView, Outcome, Pending, PhysicsView, Tab, Target,
+    command_text, file_view, revert_file_values, save_target, set_file_value, write_file,
+    CommandNote, DevEvent, DevTools, FileBase, FileBases, FileView, Outcome, Pending, PhysicsView,
+    Tab, Target,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -108,7 +109,7 @@ fn player_of(path: &Path) -> omsi_sim::VehicleInstance {
 
 /// The tools with the panel open on the Physics page's file values of `def`.
 fn tools_on_file(def: &Vehicle, base: Option<&FileBase>) -> DevTools {
-    let mut t = DevTools::for_run(openomsi_game::testing::devtools::Availability::On).unwrap();
+    let mut t = DevTools::for_run(true).unwrap();
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::Tab(Tab::Physics.index()));
     t.apply(DevEvent::PhysicsView(PhysicsView::File.index()));
@@ -196,8 +197,10 @@ fn a_file_number_is_typed_and_sent_for_the_player_s_vehicle() {
     assert!(t.pending.is_empty());
     assert!(t.edit.is_some());
     assert_eq!(
-        t.command_note.as_deref(),
-        Some("mass: out of range (0.01 to 1000)")
+        t.command_note,
+        Some(CommandNote::FileValue(
+            "mass: out of range (0.01 to 1000)".into()
+        ))
     );
 }
 

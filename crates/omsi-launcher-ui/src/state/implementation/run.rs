@@ -43,6 +43,8 @@ impl State {
             choice,
             choice_dirty: 0.0,
             last_sit: None,
+            real_place: None,
+            real_key: None,
             save_pick: 0,
             profiles: Vec::new(),
             profile: None,

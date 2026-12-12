@@ -4,6 +4,7 @@
 //! shape check before it waits; the game applies it, at one point of the frame.
 
 use super::inspect::Target;
+use super::text::CommandNote;
 use omsi_devtools_proto::{validate_command, Command, VarValue, MAX_TEXT};
 use omsi_vehicle::edit::FileKey;
 
@@ -57,29 +58,27 @@ impl Edit {
     /// characters, a string up to the protocol's limit).
     pub fn type_text(&mut self, text: &str) {
         let most = if self.text_var { MAX_TEXT } else { NUMBER_MAX };
-        for c in text.chars().filter(|c| !c.is_control()) {
-            if self.text.chars().count() < most {
-                self.text.push(c);
-            }
-        }
+        let room = most.saturating_sub(self.text.chars().count());
+        self.text
+            .extend(text.chars().filter(|c| !c.is_control()).take(room));
     }
 
     /// The command that sets the variable to what was typed, or why there is none.
-    pub fn command(&self) -> Result<Command, String> {
+    pub fn command(&self) -> Result<Command, CommandNote> {
         if let Some(field) = &self.file {
             let number = parse_number(&self.text)
-                .ok_or_else(|| format!("\"{}\" is not a number", self.text))?;
+                .ok_or_else(|| CommandNote::NotANumber(self.text.clone()))?;
             let mut values = field.values.clone();
             if let Some(slot) = values.get_mut(field.part) {
                 *slot = number;
             }
             // (the physics' own limits: a mass, a wheel of no size)
-            field.key.check(&values)?;
+            field.key.check(&values).map_err(CommandNote::FileValue)?;
             let command = Command::SetFileValue {
                 key: field.key.name(),
                 values,
             };
-            validate_command(&command, 0).map_err(|e| e.to_string())?;
+            validate_command(&command, 0).map_err(CommandNote::NotValid)?;
             return Ok(command);
         }
         let value = if self.text_var {
@@ -87,7 +86,7 @@ impl Edit {
         } else {
             VarValue::Float(
                 parse_number(&self.text)
-                    .ok_or_else(|| format!("\"{}\" is not a number", self.text))?,
+                    .ok_or_else(|| CommandNote::NotANumber(self.text.clone()))?,
             )
         };
         let command = Command::SetVariable {
@@ -95,7 +94,7 @@ impl Edit {
             value,
         };
         // (the protocol's shape check; no file is reloaded from here)
-        validate_command(&command, 0).map_err(|e| e.to_string())?;
+        validate_command(&command, 0).map_err(CommandNote::NotValid)?;
         Ok(command)
     }
 }
@@ -105,7 +104,7 @@ impl Edit {
 pub struct Pending {
     /// The object it is for.
     pub target: Target,
-    /// That object as the panel and the record name it.
+    /// That object as the panel, the log and the record name it.
     pub label: String,
     pub command: Command,
 }
