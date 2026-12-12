@@ -12,6 +12,9 @@ pub const USER_FOLDER: &str = "USER_FOLDER";
 pub const USER_NAME: &str = "USER_NAME";
 /// What stands for the computer's name in a path (`\\\\<name>\\share`).
 pub const COMPUTER_NAME: &str = "COMPUTER_NAME";
+/// What stands for the OMSI 2 folder in a text handed to someone else (a run record's
+/// export, see [`Redactor::with_folder`]).
+pub const GAME_FOLDER: &str = "GAME_FOLDER";
 
 /// The shortest name replaced on its own: a shorter one is a word of ordinary text more often
 /// than a name (the user's folder is replaced whatever its length).
@@ -32,13 +35,24 @@ enum Piece {
 pub struct Redactor {
     /// The user's folders, the longest first.
     folders: Vec<Vec<Piece>>,
+    /// Other folders, each with what stands for it, the longest first; looked for before
+    /// the user's folders (one of them may be inside one of those).
+    others: Vec<(Vec<Piece>, &'static str)>,
     /// For each user's folder, the folder it is in (with the separator after it) and its
     /// own name as Windows shortens one (see [`short_name_at`]).
     short: Vec<(Vec<Piece>, Vec<char>)>,
     /// The names replaced where they are a piece of a path, with what stands for each.
     names: Vec<(Vec<char>, &'static str)>,
+    /// The same names in lower case, for [`Redactor::holds_a_name`].
+    lower_names: Vec<String>,
     /// The first character of every folder and name, lower-cased where it is ASCII.
     firsts: Vec<char>,
+}
+
+/// Whether a folder of the pieces `pieces` can be someone's own: one of a single piece,
+/// `/` or `C:\`, is nobody's.
+fn own_folder(pieces: &[Piece]) -> bool {
+    pieces.iter().filter(|x| **x == Piece::Separators).count() >= 1 && pieces.len() > 3
 }
 
 impl Redactor {
@@ -48,8 +62,7 @@ impl Redactor {
         let mut pieces: Vec<Vec<Piece>> = folders
             .iter()
             .map(|f| folder_pieces(f))
-            // (a folder of one piece, `/` or `C:\`, is nobody's own)
-            .filter(|p| p.iter().filter(|x| **x == Piece::Separators).count() >= 1 && p.len() > 3)
+            .filter(|p| own_folder(p))
             .collect();
         pieces.sort_by_key(|p| std::cmp::Reverse(p.len()));
         pieces.dedup();
@@ -73,12 +86,43 @@ impl Redactor {
             .collect();
         firsts.sort_unstable();
         firsts.dedup();
+        let lower_names = names
+            .iter()
+            .map(|(n, _)| n.iter().collect::<String>().to_lowercase())
+            .collect();
         Self {
             folders: pieces,
+            others: Vec::new(),
             short,
             names,
+            lower_names,
             firsts,
         }
+    }
+
+    /// This redactor, which also replaces the folder `folder` (any slash style, any letter
+    /// case on Windows) by `stands`, the rest of a path kept: the OMSI 2 folder in a run
+    /// record handed to someone else, say. A folder of one piece (`/`, `C:\`) is nobody's
+    /// own and is not taken: the log says so, as it then stays as it is in the text.
+    pub fn with_folder(mut self, folder: &str, stands: &'static str) -> Self {
+        let pieces = folder_pieces(folder);
+        if !own_folder(&pieces) {
+            log::warn!(
+                "redaction: a folder of one piece is nobody's own; it is not replaced by {stands}"
+            );
+        } else {
+            match pieces.first() {
+                Some(Piece::Char(c)) => self.firsts.push(c.to_ascii_lowercase()),
+                _ => self.firsts.extend(['/', '\\']),
+            }
+            self.firsts.sort_unstable();
+            self.firsts.dedup();
+            if !self.others.iter().any(|(p, _)| *p == pieces) {
+                self.others.push((pieces, stands));
+                self.others.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
+            }
+        }
+        self
     }
 
     /// The redactor of this machine, from its environment: the home folder (`HOME`,
@@ -103,6 +147,19 @@ impl Redactor {
         })
     }
 
+    /// Whether `text` still holds the account's or the computer's name anywhere, in either
+    /// letter case: a text the redaction leaves as it is because the name is no piece of a
+    /// path there ("by <name>"), which someone should look at before it is handed out.
+    pub fn holds_a_name(&self, text: &str) -> bool {
+        if self.lower_names.is_empty() {
+            return false;
+        }
+        let lower = text.to_lowercase();
+        self.lower_names
+            .iter()
+            .any(|name| lower.contains(name.as_str()))
+    }
+
     /// `text` with the user's folder replaced by `USER_FOLDER` (the rest of a path stays),
     /// and the account's and the computer's names, where they are a piece of a path, by
     /// their placeholders. A text that holds none of them comes back as it is, with nothing
@@ -122,9 +179,14 @@ impl Redactor {
             }
             let here = &text[at..];
             let found = self
-                .folders
+                .others
                 .iter()
-                .find_map(|f| folder_at(here, f, before).map(|len| (len, USER_FOLDER)))
+                .find_map(|(f, stands)| folder_at(here, f, before).map(|len| (len, *stands)))
+                .or_else(|| {
+                    self.folders
+                        .iter()
+                        .find_map(|f| folder_at(here, f, before).map(|len| (len, USER_FOLDER)))
+                })
                 .or_else(|| {
                     self.short.iter().find_map(|(parent, name)| {
                         short_folder_at(here, parent, name, before).map(|len| (len, USER_FOLDER))

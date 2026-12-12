@@ -17,6 +17,8 @@ omsi-integrity = { path = "../omsi-integrity" }
 omsi-content = { path = "../omsi-content" }
 omsi-map = { path = "../omsi-map" }
 omsi-timetable = { path = "../omsi-timetable" }
+# the run records of developer mode: listed, copied for sharing, read by the viewer
+omsi-devtools-record = { path = "../omsi-devtools-record" }
 serde_json.workspace = true
 wgpu.workspace = true
 glam.workspace = true
