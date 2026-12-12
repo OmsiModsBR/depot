@@ -746,6 +746,12 @@ pub fn ink_color(ink: Ink) -> Color {
         Ink::Rolling => Color::hex(0xf3f4f6),
         Ink::Mass => Color::hex(0xd77cf2),
         Ink::MassEmpty => Color::hex(0x8fd3ff),
+        Ink::Street => Color::hex(0xc9ced6),
+        Ink::Pavement => Color::hex(0x7fd67a),
+        Ink::Rail => Color::hex(0xc8935a),
+        Ink::Flight => Color::hex(0x9fa8ff),
+        Ink::Spline => Color::hex(0xffffff).alpha(0.8),
+        Ink::ChosenLane => Color::hex(0xffd23f),
     }
 }
 
