@@ -265,6 +265,8 @@ impl Renderer {
             device,
             queue,
             adapter_name,
+            // (the opening sets it, from the adapter)
+            card_mb: None,
             pass,
             own_mode,
             reflection_pass,

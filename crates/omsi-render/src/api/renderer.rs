@@ -431,6 +431,13 @@ impl Renderer {
         self.rain_reflection = reflection;
     }
 
+    /// The discrete graphics card's own memory, in MiB as the system tells it (the "MB" of
+    /// a card's specification); none where the system does not tell it or the adapter is
+    /// no discrete card.
+    pub fn card_memory_mb(&self) -> Option<u64> {
+        self.card_mb
+    }
+
     /// Whether the GPU can time the passes of this renderer: the device has timestamp
     /// queries and timing was asked for (OMSI_GPU_TIMERS, or `RenderOptions::pass_timers`
     /// when the renderer opened).

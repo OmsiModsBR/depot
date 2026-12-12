@@ -250,6 +250,7 @@ impl Renderer {
         rebuilt.dynamic_scale.set(self.dynamic_scale.get());
         rebuilt.blend_by_origin = self.blend_by_origin;
         rebuilt.shadow_blobs = self.shadow_blobs;
+        rebuilt.card_mb = self.card_mb;
         // (the hooks the game set once go on: without the overlay hook the Esc menu, the Alt
         // bar and the other windows of the new interface were no longer drawn after a
         // fallback, and a second backend lost its asset mirror and frame plans)

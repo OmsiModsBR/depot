@@ -37,6 +37,26 @@ pub struct PerfReading {
     pub stages: Vec<(String, f32)>,
     /// The GPU's time per pass (none: not asked yet).
     pub gpu: Option<GpuTimes>,
+    /// What the scene keeps on the graphics card (none: not read yet).
+    pub memory: Option<MemoryReading>,
+}
+
+/// What the scene keeps on the graphics card, as the game counts it (the sizes it put up;
+/// the driver's own and the render targets are not in it), in bytes, and the card's own
+/// memory as the system tells it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MemoryReading {
+    pub textures: u64,
+    /// The meshes' buffers.
+    pub meshes: u64,
+    /// The per-draw, light and grid buffers.
+    pub draw_data: u64,
+    /// The textures' budget (the setting, or what the card is taken to hold; none: no
+    /// budget): past it the far scenery textures lose their finest level.
+    pub budget: Option<u64>,
+    /// The discrete graphics card's own memory, in MiB as the system tells it (the "MB" of
+    /// a card's specification); none where it is not told.
+    pub card_mib: Option<u64>,
 }
 
 /// What the graphics card's passes took, as the page shows it.
@@ -111,11 +131,22 @@ impl PerfMeter {
                 .map(|(name, ms)| (name.to_string(), ms as f32))
                 .collect(),
             gpu: None,
+            memory: None,
         });
         self.from = Some(totals.clone());
         self.frames = 0;
         self.since_s = now_s;
         true
+    }
+
+    /// What the scene keeps on the graphics card as a time to measure starts (`frame` said
+    /// so): the new numbers show it.
+    pub fn memory(&mut self, memory: MemoryReading) {
+        // (the page's lines are made again with it)
+        if let Some(mut shown) = self.shown.take() {
+            shown.memory = Some(memory);
+            self.show(shown);
+        }
     }
 
     /// The GPU's sums as a time to measure starts (`frame` said so): `totals` is none where
@@ -183,6 +214,17 @@ pub fn gpu_times(from: &BTreeMap<String, PassTotal>, to: &[PassTotal]) -> GpuTim
     GpuTimes::Passes { frames, passes }
 }
 
+/// Bytes as the page writes them: in MB of 10^6 bytes (the unit of the texture memory
+/// setting), one decimal below 10.
+pub fn mb(bytes: u64) -> String {
+    let v = bytes as f64 / 1e6;
+    if v < 10.0 {
+        format!("{v:.1} MB")
+    } else {
+        format!("{v:.0} MB")
+    }
+}
+
 /// The lines the page writes of `r`.
 pub fn perf_lines(r: &PerfReading) -> Vec<InfoLine> {
     let mut all = vec![
@@ -216,6 +258,26 @@ pub fn perf_lines(r: &PerfReading) -> Vec<InfoLine> {
             all.push(InfoLine::head("GPU"));
             all.push(InfoLine::of("Pass times", why));
         }
+    }
+    if let Some(m) = &r.memory {
+        all.push(InfoLine::head("Memory, as the game counts it"));
+        all.push(InfoLine::of(
+            "Textures",
+            match m.budget {
+                Some(b) => format!("{} of {}", mb(m.textures), mb(b)),
+                None => mb(m.textures),
+            },
+        ));
+        all.push(InfoLine::of("Meshes", mb(m.meshes)));
+        all.push(InfoLine::of("Draw data", mb(m.draw_data)));
+        // (the card's memory in the system's own unit: no conversion, the unit said)
+        all.push(InfoLine::of(
+            "Card's own memory",
+            m.card_mib
+                .map_or("not known for this card".to_string(), |c| {
+                    format!("{c} MiB")
+                }),
+        ));
     }
     all.push(InfoLine::head("Stages, per frame"));
     for (name, ms) in &r.stages {
