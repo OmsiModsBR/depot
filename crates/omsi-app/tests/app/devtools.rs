@@ -491,23 +491,28 @@ fn a_record_loses_nothing_over_a_pause_or_a_change_of_vehicle() {
         rec.names_next(Target::Player),
         "a new record names its object"
     );
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
-        .unwrap();
+    rec.write(Target::Player, player_s, &s, 100, 2.0).unwrap();
     assert!(!rec.names_next(Target::Player), "the same object: no title");
     // paused: `a` changes in a reading that is not written
     s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 2.0, none);
     rec.stood_still();
     // running again, nothing changes in this reading
     s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 3.0, none);
-    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1)
-        .unwrap();
+    // (the same object: its name is not asked for)
+    rec.write(
+        Target::Player,
+        || unreachable!("no title is due"),
+        &s,
+        101,
+        2.1,
+    )
+    .unwrap();
     // the player sits in another bus: the reading starts afresh
     let other = strings(&["x"]);
     s.take(&reading(2, &other, &[4.0], &[], &[]), 4.0, none);
     rec.another_object();
     assert!(rec.names_next(Target::Player), "another vehicle is named");
-    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2)
-        .unwrap();
+    rec.write(Target::Player, player_s, &s, 102, 2.2).unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
@@ -536,19 +541,16 @@ fn a_record_is_written_as_json_lines() {
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
-        .unwrap();
+    rec.write(Target::Player, player_s, &s, 100, 2.0).unwrap();
     s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 2.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 101, 2.1)
-        .unwrap();
+    rec.write(Target::Player, player_s, &s, 101, 2.1).unwrap();
     // (a frame in which nothing changed writes no line)
     s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 3.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.2)
-        .unwrap();
+    rec.write(Target::Player, player_s, &s, 102, 2.2).unwrap();
     let other = strings(&["x"]);
     s.clear();
     s.take(&reading(2, &other, &[9.0], &[], &[]), 4.0, |_| {
@@ -556,7 +558,7 @@ fn a_record_is_written_as_json_lines() {
     });
     rec.write(
         Target::Traffic(7),
-        "AI vehicle: Golf/golf.ovh",
+        || "AI vehicle: Golf/golf.ovh".to_string(),
         &s,
         103,
         2.3,
@@ -960,7 +962,7 @@ fn the_snapshot_after_a_command_holds_every_value() {
         });
     };
     read(&mut s, 0.0, 1.0);
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
+    rec.write(Target::Player, player_s, &s, 100, 2.0)
         .unwrap();
     // (paused: the command is applied and read back, and no snapshot is written)
     rec.command(Target::Player, "Player's vehicle", 101, &set("a", 0.5))
@@ -968,7 +970,7 @@ fn the_snapshot_after_a_command_holds_every_value() {
     read(&mut s, 0.5, 1.5);
     // (running again: nothing changed in this reading)
     read(&mut s, 0.5, 3.0);
-    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.1)
+    rec.write(Target::Player, player_s, &s, 102, 2.1)
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
@@ -995,7 +997,7 @@ fn an_applied_command_is_in_the_run_record() {
     s.take(&reading(1, &names, &[0.5, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
+    rec.write(Target::Player, player_s, &s, 100, 2.0)
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
@@ -1493,4 +1495,9 @@ fn the_tools_draw_over_the_game_s_picture() {
         },
     ];
     shoot("dev-4-objects", Some(t.frame(5.2)));
+}
+
+/// The name the record gives the player's vehicle in these tests.
+fn player_s() -> String {
+    "Player's vehicle".to_string()
 }
