@@ -213,9 +213,7 @@ fn command_error_text(e: &CommandError) -> String {
         CommandError::NotFinite => tr("The value is not a finite number").into_owned(),
         CommandError::TooManyNames(_)
         | CommandError::UnknownFile(_)
-        | CommandError::FileValues(_) => {
-            tr("The game does not take this command").into_owned()
-        }
+        | CommandError::FileValues(_) => tr("The game does not take this command").into_owned(),
     }
 }
 
