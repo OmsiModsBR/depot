@@ -118,7 +118,7 @@ impl AiState {
         let (a, b) = (self.accel.max(0.1), self.decel.max(0.5));
         let v = self.speed;
         let limit = |l: &Lane| {
-            let normal = (l.speed_limit_kmh * self.desire)
+            let normal = (l.speed_limit_kmh * self.desire * self.hurry)
                 .min(self.max_speed_kmh)
                 .max(3.0);
             // an emergency vehicle drives well above the limit, 75 km/h on a 50 road,
