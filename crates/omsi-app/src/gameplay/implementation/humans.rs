@@ -38,9 +38,9 @@
 //! neighbourhood changed and nobody uses it, a stop whose tile went takes its people with
 //! it, and nobody stands or walks where the ground is not loaded.
 
+use crate::core::situation::SavedRider;
 pub(crate) use crate::gameplay::domain::humans::*;
 use crate::gameplay::traffic::Traffic;
-use crate::core::situation::SavedRider;
 use crate::weather::ambience;
 use crate::world::scene::World;
 use glam::{DVec2, DVec3, Mat4, Vec3};
@@ -5218,7 +5218,10 @@ impl Humans {
                 Place::Bus(bus, _) => self.sky_records.get(&bus).and_then(|bodies| {
                     bodies
                         .iter()
-                        .min_by(|a, b| a.0.distance_squared(at).total_cmp(&b.0.distance_squared(at)))
+                        .min_by(|a, b| {
+                            a.0.distance_squared(at)
+                                .total_cmp(&b.0.distance_squared(at))
+                        })
                         .map(|b| b.1)
                 }),
                 Place::Ground => None,

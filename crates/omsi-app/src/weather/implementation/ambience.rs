@@ -8,8 +8,8 @@
 //! path link the passenger walks on (its `paths.cfg`). The wet-road hiss (`Sounds\WetLane_1.wav`, `WetLane_2.wav`) belongs to
 //! the vehicles and comes out of their own sound configurations once `StreetCond` is fed.
 
-use crate::weather::thunder_sound::{self, thunder_clip};
 use crate::weather::thunder::Thunder;
+use crate::weather::thunder_sound::{self, thunder_clip};
 use glam::DVec3;
 use omsi_audio::{AudioEngine, Clip, VoiceId, VoiceParams};
 use std::path::{Path, PathBuf};

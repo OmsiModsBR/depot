@@ -2,12 +2,13 @@
 
 use crate::core::cli::{parse_time, parse_triggers, Args};
 use crate::core::memory::texture_budget;
+use crate::core::services::{at_petrol_station, run_services};
+use crate::core::situation::{build_situation, start_clock};
 use crate::core::startup::graphics_instance;
-use crate::hud::describe;
-use crate::gameplay::diagnostics::{log_physics, standing_reasons};
 use crate::frame::quit;
 use crate::frame::session;
 use crate::gameplay::career;
+use crate::gameplay::diagnostics::{log_physics, standing_reasons};
 use crate::gameplay::humans;
 use crate::gameplay::player::Player;
 use crate::gameplay::schedule;
@@ -15,21 +16,20 @@ use crate::gameplay::spawn::spawn_player;
 use crate::gameplay::traffic;
 use crate::gameplay::traffic_link::{lay_down_poles, traffic_inputs};
 use crate::hud;
+use crate::hud::describe;
 use crate::hud::nav;
 use crate::input::actions::dump_display_textures;
-use crate::world::lights;
 use crate::output::{
     cursor_ray, follow_camera, follow_id, look_of, offscreen_orbit, pixel_angle, render_mirrors,
 };
-use crate::core::services::{at_petrol_station, run_services};
 use crate::settings;
-use crate::core::situation::{build_situation, start_clock};
 use crate::weather::puddles;
 use crate::weather::rain;
 use crate::weather::weather_setup::{
     apply_weather, cloud_drift_at, initial_wetness, load_weather, precip_here, setup_sky,
     weather_lighting,
 };
+use crate::world::lights;
 use crate::world::scene::{self, World};
 use crate::world::world_load::load_world;
 use anyhow::Result;

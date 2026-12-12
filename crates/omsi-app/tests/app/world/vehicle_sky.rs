@@ -154,7 +154,13 @@ fn a_damaged_cache_file_is_deleted_and_nothing_panics() {
 
 /// A mesh animated by `variable`: a turn about a vertical hinge at `hinge` (a door leaf), or
 /// a slide along y (a window), with an `[animparent]` when given.
-fn animated(variable: &str, kind: omsi_model::AnimKind, hinge: Vec3, parent: Option<&str>, ident: Option<&str>) -> omsi_model::MeshDef {
+fn animated(
+    variable: &str,
+    kind: omsi_model::AnimKind,
+    hinge: Vec3,
+    parent: Option<&str>,
+    ident: Option<&str>,
+) -> omsi_model::MeshDef {
     use omsi_model::{AnimOrigin, Animation};
     omsi_model::MeshDef {
         anim_parent: parent.map(str::to_string),
@@ -187,13 +193,31 @@ fn doors_and_windows_are_grouped_by_what_moves_them_and_their_opening_follows_th
         // 0 the body, 1-2 the two leaves of door 0, 3 a ticket printer on leaf 1,
         // 4 a window, 5 a static mesh
         omsi_model::MeshDef::default(),
-        animated("door_0", AnimKind::Rot, Vec3::new(1.25, 1.0, 0.4), None, Some("leaf")),
-        animated("door_0", AnimKind::Rot, Vec3::new(1.25, 2.0, 0.4), None, None),
+        animated(
+            "door_0",
+            AnimKind::Rot,
+            Vec3::new(1.25, 1.0, 0.4),
+            None,
+            Some("leaf"),
+        ),
+        animated(
+            "door_0",
+            AnimKind::Rot,
+            Vec3::new(1.25, 2.0, 0.4),
+            None,
+            None,
+        ),
         omsi_model::MeshDef {
             anim_parent: Some("leaf".into()),
             ..Default::default()
         },
-        animated("window_3", AnimKind::Trans, Vec3::new(-1.25, -2.0, 1.6), None, None),
+        animated(
+            "window_3",
+            AnimKind::Trans,
+            Vec3::new(-1.25, -2.0, 1.6),
+            None,
+            None,
+        ),
         omsi_model::MeshDef::default(),
     ];
     let vars = ["door_0", "window_3"];

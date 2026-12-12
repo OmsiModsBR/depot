@@ -878,7 +878,12 @@ pub(crate) fn run_move(app: &mut App, kind: &ListKind, action: &str, mv: Move) -
             None
         }
         ListKind::Others => {
-            if let Some(i) = arg.trim().parse::<usize>().ok().filter(|i| *i < app.placed.len()) {
+            if let Some(i) = arg
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .filter(|i| *i < app.placed.len())
+            {
                 app.take_placed(i);
             }
             None

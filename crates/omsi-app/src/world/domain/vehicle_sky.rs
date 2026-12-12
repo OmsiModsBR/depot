@@ -16,7 +16,10 @@ pub enum SkyLink {
     /// meanwhile.
     Waiting { key: u64, parts: Arc<MovingParts> },
     /// Tied to `record` of the renderer's store, with the body's moving parts.
-    Linked { record: u32, parts: Arc<MovingParts> },
+    Linked {
+        record: u32,
+        parts: Arc<MovingParts>,
+    },
     /// None: the bake failed, nothing casts a shadow, or the mode draws no volumes.
     Off,
 }

@@ -336,7 +336,10 @@ pub fn settings(f: &mut Frame, view: &mut SettingsView, area: Rect) -> Outside {
         view.place.open_with(
             "Choose the default place",
             "",
-            vec![super::super::domain::place::PlaceSource::Search, super::super::domain::place::PlaceSource::Coordinates],
+            vec![
+                super::super::domain::place::PlaceSource::Search,
+                super::super::domain::place::PlaceSource::Coordinates,
+            ],
             None,
         );
     }

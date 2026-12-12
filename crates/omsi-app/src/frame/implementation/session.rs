@@ -4,6 +4,7 @@
 //! the offscreen run's checks and log lines) stays with it.
 
 use crate::core::cli::{parse_time, Args};
+use crate::core::situation::{start_clock, ticket_key_name};
 use crate::gameplay::career::Career;
 use crate::gameplay::humans::Humans;
 use crate::gameplay::journey::Journey;
@@ -13,7 +14,6 @@ use crate::gameplay::schedule::{PlayerDuty, Schedule};
 use crate::gameplay::traffic::Traffic;
 use crate::gameplay::traffic_link::own_outlines;
 use crate::settings::Settings;
-use crate::core::situation::{start_clock, ticket_key_name};
 use crate::weather::weather_setup::precip_here;
 use crate::world::scene::World;
 use omsi_render::{Renderer, Scene};

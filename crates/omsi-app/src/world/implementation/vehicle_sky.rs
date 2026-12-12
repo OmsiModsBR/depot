@@ -3,9 +3,7 @@
 //! registered under the vehicle type and its textures, and one record per vehicle body.
 
 use crate::world::domain::scene::World;
-use crate::world::domain::vehicle_sky::{
-    MovingMesh, MovingPart, MovingParts, SkyBakes, SkyLink,
-};
+use crate::world::domain::vehicle_sky::{MovingMesh, MovingPart, MovingParts, SkyBakes, SkyLink};
 use glam::{DVec3, Mat4, Vec3};
 use omsi_render::{
     BlockingSet, BlockingSlot, CouplingFace, Renderer, Scene, ShadingPath, ShadowCaster, SkyImage,
@@ -167,8 +165,7 @@ impl BakeJob {
             return None;
         }
         let included: Vec<usize> = meshes.iter().map(|m| m.index).collect();
-        let (part_of, parts) =
-            moving_parts(body.animators, &body.ty.mesh_boxes, &included, &rest);
+        let (part_of, parts) = moving_parts(body.animators, &body.ty.mesh_boxes, &included, &rest);
         for m in &mut meshes {
             m.part = part_of.get(&m.index).copied().unwrap_or(0);
         }
@@ -485,8 +482,11 @@ pub fn moving_parts(
                 });
             }
             let size = hi - lo;
-            (size.is_finite() && !out.is_empty())
-                .then_some((vars, size, MovingPart { meshes: out }))
+            (size.is_finite() && !out.is_empty()).then_some((
+                vars,
+                size,
+                MovingPart { meshes: out },
+            ))
         })
         .collect();
     // the biggest first: the area of the box's two longest sides

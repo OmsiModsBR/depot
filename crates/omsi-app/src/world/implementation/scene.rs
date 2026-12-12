@@ -12175,7 +12175,12 @@ impl World {
 
     /// An AI vehicle has gone: its own instances, textures and materials go back to the free
     /// lists, and its set loses a user.
-    pub fn release_vehicle(&self, renderer: &Renderer, scene: &mut Scene, mut render: VehicleRender) {
+    pub fn release_vehicle(
+        &self,
+        renderer: &Renderer,
+        scene: &mut Scene,
+        mut render: VehicleRender,
+    ) {
         crate::world::implementation::vehicle_sky::unlink(renderer, scene, &mut render.sky);
         {
             let mut gpu = self.gpu.lock();

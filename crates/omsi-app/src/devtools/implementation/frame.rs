@@ -4,7 +4,7 @@
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
-use super::super::domain::record::Recording;
+use super::super::domain::record::{RecordAt, Recording};
 use super::super::domain::text::RecordNote;
 use super::super::domain::tools::{DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
@@ -241,6 +241,35 @@ impl App {
         if toggle_record {
             self.dev_toggle_record();
         }
+        self.dev_mark_by_hand();
+    }
+
+    /// The Mark button: a marker by hand, numbered, in the record being written at this
+    /// frame. A marker that cannot be written ends nothing: the next reading's write says
+    /// whether the record still takes lines.
+    fn dev_mark_by_hand(&mut self) {
+        let frame = u64::from(self.total_frames);
+        let sim_s = self.clock.run_time;
+        let Some(tools) = self.devtools.as_mut() else {
+            return;
+        };
+        if !std::mem::take(&mut tools.mark_asked) {
+            return;
+        }
+        let title = tools.title();
+        let Some(recording) = tools.recording.as_mut() else {
+            return;
+        };
+        let at = RecordAt {
+            target: tools.target,
+            label: &title.to_string(),
+            frame,
+            sim_s,
+        };
+        match recording.mark_by_hand(at) {
+            Ok(marker) => tools.marked(&[marker], frame, sim_s),
+            Err(e) => log::warn!("developer mode: the marker was not written: {e}"),
+        }
     }
 
     /// Take what was asked of the traced vehicle since it was last taken: to the Events
@@ -259,10 +288,16 @@ impl App {
                 _ => String::new(),
             };
             let ran = asked.iter().filter(|t| t.ran).map(|t| t.name.as_str());
-            let written = tools.recording.as_mut().is_none_or(|r| {
-                r.triggers(traced, &title, frame, self.clock.run_time, ran)
-                    .is_ok()
-            });
+            let at = RecordAt {
+                target: traced,
+                label: &title.to_string(),
+                frame,
+                sim_s: self.clock.run_time,
+            };
+            let written = tools
+                .recording
+                .as_mut()
+                .is_none_or(|r| r.triggers(at, ran).is_ok());
             if !written {
                 record_stopped(tools, false);
             }
@@ -320,6 +355,7 @@ impl App {
                     }
                 }
                 tools.record_note = None;
+                tools.marks.clear();
                 tools.recording = Some(recording);
             }
             Err(e) => {
@@ -463,19 +499,46 @@ impl App {
                 Some(recording) if recording.names_next(tools.target) => tools.title().to_string(),
                 _ => String::new(),
             };
+            let mut marked = Vec::new();
             if let Some(recording) = tools.recording.as_mut() {
-                let written = recording.write(
-                    tools.target,
-                    &title,
-                    &tools.sample,
-                    u64::from(self.total_frames),
-                    self.clock.run_time,
-                );
+                let sim_s = self.clock.run_time;
+                let frame = u64::from(self.total_frames);
+                // (the vehicle's physics, ten times a second: the Physics page's reading
+                // when it has one of this frame)
+                let physics = recording
+                    .physics_due(tools.target, sim_s)
+                    .then(|| {
+                        tools
+                            .physics
+                            .clone()
+                            .or_else(|| self.dev_read_physics(tools.target))
+                    })
+                    .flatten();
+                let at = RecordAt {
+                    target: tools.target,
+                    label: &title.to_string(),
+                    frame,
+                    sim_s,
+                };
+                let mut written = recording.write(at, &tools.sample, physics.as_ref());
+                // the markers: what the watch finds in this frame's reading
+                if written.is_ok() {
+                    recording.player_vehicle_is(self.player.as_ref().map(|p| p.uid));
+                    // (what the watch reads every frame: three numbers of the motion, the
+                    // doors and the stop, not the whole physics reading)
+                    if let Some(input) = self.dev_marker_input(tools.target) {
+                        match recording.watch(at, &input, &tools.markers) {
+                            Ok(found) => marked = found,
+                            Err(e) => written = Err(e),
+                        }
+                    }
+                }
                 let full = recording.full();
                 if written.is_err() || full {
                     record_stopped(&mut tools, full);
                 }
             }
+            tools.marked(&marked, u64::from(self.total_frames), self.clock.run_time);
         }
         self.devtools = Some(tools);
     }

@@ -7,10 +7,10 @@
 const LONG_WAIT_CLAIM: f32 = 10.0;
 /// Seconds a car held only by a full exit waits before it squeezes in (see `junction`).
 const GRIDLOCK_WAIT: f32 = 45.0;
-use crate::world::domain::vehicle_sky::SkyLink;
 use crate::gameplay::bus_service::{BusService, Phase};
 pub(crate) use crate::gameplay::domain::traffic::*;
 use crate::gameplay::traffic_density::{arrival_spot, ArrivalSpot};
+use crate::world::domain::vehicle_sky::SkyLink;
 use crate::world::scene::{VehicleRender, World};
 use anyhow::Result;
 use glam::{DVec2, DVec3};
@@ -8514,8 +8514,22 @@ fn link_car_sky(
         pose: (v.position, v.body_rotation()),
     };
     let all = || world.vehicle_texture_paths();
-    link_body(renderer, scene, &world.vehicle_sky, paths, all, &lead, &mut c.render.sky, false);
-    for (k, (t, r)) in v.trailers.iter().zip(c.trailer_renders.iter_mut()).enumerate() {
+    link_body(
+        renderer,
+        scene,
+        &world.vehicle_sky,
+        paths,
+        all,
+        &lead,
+        &mut c.render.sky,
+        false,
+    );
+    for (k, (t, r)) in v
+        .trailers
+        .iter()
+        .zip(c.trailer_renders.iter_mut())
+        .enumerate()
+    {
         let body = SkyBody {
             ty: &t.ty,
             mesh_transforms: &t.mesh_transforms,
@@ -8525,7 +8539,16 @@ fn link_car_sky(
             coupling: coupling_faces(&t.ty.def, k + 1, n),
             pose: (t.position, t.body_rotation()),
         };
-        link_body(renderer, scene, &world.vehicle_sky, paths, all, &body, &mut r.sky, false);
+        link_body(
+            renderer,
+            scene,
+            &world.vehicle_sky,
+            paths,
+            all,
+            &body,
+            &mut r.sky,
+            false,
+        );
     }
 }
 

@@ -15,6 +15,7 @@ pub use super::super::domain::pads::*;
 pub use super::super::domain::phone::*;
 pub use super::super::domain::place::*;
 pub use super::super::domain::profile::*;
+pub use super::super::domain::records::*;
 pub use super::super::domain::root::*;
 pub use super::super::domain::settings::*;
 pub use super::super::domain::setup::*;
@@ -48,9 +49,10 @@ pub use super::super::implementation::pads::{
 pub use super::super::implementation::phone::{
     foot as phone_foot, phone, status as phone_toast, PAGE_H,
 };
-pub use super::super::implementation::profile::*;
-pub use super::super::implementation::report::*;
 pub use super::super::implementation::place::place_dialog;
+pub use super::super::implementation::profile::*;
+pub use super::super::implementation::records::*;
+pub use super::super::implementation::report::*;
 pub use super::super::implementation::settings::{
     reset_dialog, section_body, settings, settings_place_dialog,
 };

@@ -3,9 +3,9 @@
 //! objects.
 
 pub(crate) mod describe;
-pub(crate) mod menu;
 pub(crate) mod info_bar;
 pub(crate) mod legacy;
 pub(crate) mod lists;
+pub(crate) mod menu;
 pub(crate) mod nav;
 pub(crate) mod tr_fill;

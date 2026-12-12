@@ -85,9 +85,8 @@ impl Instance {
 /// no launcher gives (theirs are digits and dashes): the id comes from the environment and
 /// becomes a file name.
 pub(crate) fn shown_file(dir: &Path, id: &str) -> Option<PathBuf> {
-    let ok = !id.is_empty()
-        && id.len() <= 64
-        && id.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    let ok =
+        !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_digit() || b == b'-');
     ok.then(|| dir.join(format!("{id}.shown")))
 }
 

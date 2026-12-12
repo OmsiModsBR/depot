@@ -7,4 +7,5 @@ description = "The run record of the developer tools: what the launcher receives
 
 [dependencies]
 omsi-devtools-proto = { path = "../omsi-devtools-proto" }
+serde.workspace = true
 serde_json.workspace = true

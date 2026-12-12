@@ -8,6 +8,7 @@
 //!   world whose width can be given in metres, in pixels, or the larger of the two;
 //! * [`gpu`]: the wgpu pipeline that draws such lists (MSAA, premultiplied alpha,
 //!   rounded clipping), into a window or a texture;
+//! * [`graph`]: a value over time thinned to the columns of a graph;
 //! * [`widgets`]: the immediate-mode widget kit (buttons, toggles, sliders, dropdowns, text
 //!   fields, scrolling lists) the launcher draws its pages with.
 
@@ -15,6 +16,7 @@ pub mod alt_bar;
 pub mod alt_windows;
 pub mod atlas;
 pub mod gpu;
+pub mod graph;
 pub mod i18n;
 pub mod icons;
 pub mod ingame;

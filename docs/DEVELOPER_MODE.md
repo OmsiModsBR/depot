@@ -44,7 +44,7 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has seven pages:
+click closes it. The panel has eight pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -92,6 +92,9 @@ click closes it. The panel has seven pages:
   waiting for the graphics card). The page times nothing itself: it reads the sums the game
   keeps of its stages anyway. GPU pass times, draw counts and texture memory are not on the
   page yet.
+- **Record**: the markers the run record gets (see "Markers" under the run record below):
+  a switch for each kind, the deceleration from which a braking is hard, the **Mark**
+  button while a record is written, and the markers of the record, newest first.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's
   vehicle, the vehicles placed in the world, the 60 nearest vehicles of the AI traffic and the
   60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to
@@ -200,9 +203,8 @@ In order, one change each (see #500):
    a vehicle's scripts" above; scenery objects not yet) and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
    asks for them.
-8. The run record (done for script variables and triggers, below), then its other events and
-   physics values,
-   and the recorded-session viewer.
+8. The run record (done for script variables, triggers, physics and markers, below, with a
+   copy to share and the recorded-session viewer in the launcher), then its other events.
 
 The tools drawn in the game need no connection to the launcher. A tool window in the
 launcher, if one is built later, gets its data over the launcher-owned local socket of step 1,
@@ -223,8 +225,36 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 - Recording only reads, as looking does: a recorded run in which no command was applied is
   still a 1:1 comparison run.
 - Today a record holds the script variables (numbers and strings) and, for a vehicle, the
-  triggers that ran as `ev` lines of kind `trigger`. `ev` lines of kind `macro` and `toggle`
-  and the `phys` part of a snapshot are in the format but not written yet.
+  triggers that ran as `ev` lines of kind `trigger` and its physics (the `phys` part of a
+  snapshot). `ev` lines of kind `macro` and `toggle` are in the format but not written yet.
+- **Physics ten times a second.** A vehicle's physics is in the first snapshot of the
+  object and then in one snapshot every 0.1 s of the simulation, whether the Physics page is
+  open or not: what the page shows of its motion, less what does not change while it runs
+  (what moves it, the physics mode, the mass). Ten times a second keeps an hour of driving
+  near 20 MB; a scenery object has none.
+- **Markers.** While a record is written, moments worth finding again are written as
+  `mark` lines. The kinds, each switched on or off on the Record page for the run (all on
+  by default):
+  - **Hard braking** (`hard_brake`): the vehicle slows down against its direction of
+    travel at least as hard as the set deceleration (3.0 m/s² by default, 1.5 to 8.0 in
+    steps of 0.5), above 3.6 km/h. Once when it starts; again after it eased to half the
+    value or the vehicle stopped. The note says the deceleration and the speed.
+  - **Skids** (`skid`): the tyres start to slide, spin or lock while the vehicle moves (a
+    vehicle on its rigid body, the player's).
+  - **Doors** (`doors`): the passenger doors open or close, as the passengers see them (the
+    `PAX_Entry/Exit*_Open` variables, or `door_*` for a vehicle without them).
+  - **Stops** (`stop`): the player's vehicle reaches the stop of its duty or leaves it,
+    with the stop's name.
+  - **By hand** (`manual`): the Mark button, numbered in the record.
+
+  The watch reads three numbers of the vehicle's motion every frame of the record (its
+  speed, its forward acceleration and whether it skids), not the whole physics reading,
+  which the file gets every 0.1 s; reading them changes nothing in the simulation. A switch to another vehicle of the same type starts the watch afresh.
+
+  A marker is written when something starts, not while it lasts, and the first reading of
+  a vehicle only sets where things stand (doors open when the record starts are no marker).
+  The watch reads only what the record reads already; the choices are not kept for the
+  next run.
 - One file per recording, next to `game.log`: `run-<date>-<time>.jsonl` (UTC), for instance
   `run-20261122-101500.jsonl`.
 - **JSON Lines**: one JSON object a line, its kind in `t`, which comes first.
@@ -235,20 +265,88 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
   have their own limit of 30 MB, see [LOGS](LOGS.md).)
 - Only a game in developer mode writes it, and only while Record is on. Nothing is sent
   anywhere. The names in it are the content's own (a vehicle's folder and file, its
-  variables); it holds no path of the computer.
+  variables); the game writes no path of the computer into it, but a string variable holds
+  whatever its script put there.
+- **Copy to share.** The launcher lists the records under Diagnostics → **Developer**, a
+  tab shown only while developer mode is on in the launcher (`depot --dev`, or the
+  setting). **Copy to share** writes a copy of a record to the `record-exports` folder next
+  to the records (`run-<date>-<time>-shared.jsonl`), each line with the computer's private
+  names replaced as in the logs: the user's folder by `USER_FOLDER`, the account's and the
+  computer's names (where they are a piece of a path) by `USER_NAME` and `COMPUTER_NAME`,
+  and the OMSI 2 folder by `GAME_FOLDER`; the rest of a path stays. Each text of a line
+  (keys too) is redacted as it reads, decoded, so a path after a `\n` or `\t` in a text is
+  found like any other; the line keeps its order. Lines that are not JSON or not UTF-8 are
+  left out. The record itself is not changed, and the copies are not counted among the
+  5 records kept. Buttons open the records' and the copies' folders.
+- **Viewing a record.** **Open** on a record of that list reads it (on a thread of its own;
+  a 50 MB record takes about half a second) and shows it in place of the list, one object at
+  a time (a list chooses another when the record holds several):
+  - *At cursor*: each value of the object at the cursor, the physics first (speed in km/h,
+    forward acceleration, throttle, brake, clutch, steering, steering angle, road grade),
+    then the script variables; a value holds until the record writes it again. A click on a
+    value graphs it, a second click takes the graph away.
+  - Up to three graphs over the whole record, with their lowest and highest value and the
+    cursor; a graph keeps its place and colour while others come and go, and a click or a
+    drag on a graph moves the cursor.
+  - *Markers and events*: the markers, the triggers that ran and the commands applied, by
+    time; the one at the cursor is highlighted, and a click moves the cursor to one.
+  - *Timeline*: the record from its start, its moments as dots (amber for hard braking and
+    skids, green for doors and stops, accent for those by hand, blue for triggers, red for
+    commands); dragging moves the cursor, and it goes to a dot when it comes near one.
+  - A note when the record is of a run the tools changed (no 1:1 comparison), was cut at the
+    size limit, has lines this build could not read (a record cut short by a crash, even
+    inside a character, is read up to its last whole line; a line over 1 MB is passed
+    over), or its simulation clock went back (a session loaded anew: the times shown run
+    on from where they were, so that they only grow).
+  - A file over 128 MB is not opened (the game stops its records at 50 MB). A graph breaks
+    its line where a value is none.
+  - Memory: the viewer keeps 16 bytes for each number the record wrote and, for each text,
+    the text and 32 bytes. For a record of the physics and variables with ordinary names
+    that is less than the file's size (a full record of 50 MB: under 50 MB); a record of
+    one-letter variables that change every frame can take three to five times its size.
+    A graph is thinned to its width once, and again only when its value or width changes.
+
+  The viewer only reads the record; **Copy to share** is also at its top.
+
+  What it does not catch: the account's and the computer's names are replaced only where
+  they are a piece of a path, so a text a script wrote ("made by <name>") is copied as it
+  is; the tab says so, and after a copy it counts the lines that still hold either name, in
+  any letter case, to look through. Names written percent-encoded (`%C3%A9`) or in another
+  Unicode normal form than the system's are not recognised either.
 
 | Line | Fields | Meaning |
 |---|---|---|
 | `{"t":"run",...}` | `protocol`, `build`, `started` | the first line: the protocol version and the build the game named in its hello, and when the record started (RFC 3339, UTC) |
 | `{"t":"changed",...}` | `frame`, `commands` | the record began in a run the tool had already changed: `commands` were applied by that frame, none of them a line of this record |
 | `{"t":"obj",...}` | `frame`, `name` | the object the snapshots after it are of, as the panel names it ("Player's vehicle: MAN_SD200/MAN_SD80.bus"); written when the record starts and when another object is chosen. The snapshot after it holds every variable of the object |
-| `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (`position`, `velocity`, `wheels` with `load_n`, `slip`, `suspension_travel_m`). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
+| `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (see below). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
 | `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired. For a `trigger`: one asked of the vehicle whose scripts have a block for it, with the frame at whose start the game took it (it ran between the start of the frame before and then); one the vehicle has no block for is not written |
+| `{"t":"mark",...}` | `frame`, `sim_s`, `kind`, `note` | a marker: `hard_brake`, `skid`, `doors`, `stop` or `manual`, at that frame and time, with what it says beyond its kind (`"3.4 m/s² at 42 km/h"`, `"open"`, `"reached: Marktplatz"`, `"#1"`) |
 | `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the vehicle's scripts compiled again), `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
 | `{"t":"truncated"}` | | the last line of a record that reached the limit |
 
 After a `cmd` line the next snapshot holds every variable of the object again, so a value
 changed while the game stood still is in it.
+
+The `phys` object of a snapshot, as the Physics page reads it (rounded to a millimetre, a
+hundredth of a degree, a thousandth of a m/s):
+
+| Field | Meaning |
+|---|---|
+| `position` | the model origin in the world, `[x, y, z]`, m |
+| `heading_deg`, `pitch_deg`, `bank_deg` | degrees; the heading clockwise from north |
+| `speed_ms` | forward speed, m/s |
+| `accel` | the body's acceleration without gravity, `[right, forward, up]`, m/s² |
+| `steer_deg` | the front wheels' steering angle, degrees, positive to the right |
+| `controls` | the driver's inputs: `[throttle, brake, clutch, steering]` |
+| `grade_pct`, `skidding` | the road's grade under the body (%) and whether the tyres slide; a vehicle on its rigid body only (`null` for another one) |
+| `wheels` | per axle from the front, a pair: its left wheel, then its right one. Each has `rpm`, `suspension_m` (the spring's travel, positive pushed up), and on a rigid body `load_n`, `on_ground` and `tyre` (`grip`, `slip` or `locked`; all three `null` for another vehicle) |
+| `joints_deg` | per coupled part, front to back, the angle of its joint with the part before it; empty for a vehicle of one part |
+
+The `phys` object is the protocol's `PhysicsSnapshot` as serde writes it: its field names and
+its rounding are on the struct, so the record and the protocol have one layout. A part only
+some vehicles have is `null` rather than left out, as the wire format (not self-describing)
+cannot leave a field out.
 
 A record with a `cmd` or a `changed` line is of a run the tool changed. Such a run is not a 1:1 comparison
 run. CSV for graphs is an export made from a record later; the record is the only source.

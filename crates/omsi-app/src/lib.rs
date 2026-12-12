@@ -28,7 +28,6 @@ mod input;
 mod offscreen;
 use crate::core::{admin, lan};
 
-
 /// The crate's insides for the tests in `tests/` (see `testing`).
 #[cfg(feature = "test-support")]
 pub mod testing;

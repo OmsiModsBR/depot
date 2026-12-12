@@ -2450,8 +2450,22 @@ impl Player {
             coupling: coupling_faces(&v.ty.def, 0, n),
             pose: (v.position, v.body_rotation()),
         };
-        link_body(renderer, scene, bakes, paths, Default::default, &lead, &mut self.render.sky, true);
-        for (k, (t, r)) in v.trailers.iter().zip(self.trailer_renders.iter_mut()).enumerate() {
+        link_body(
+            renderer,
+            scene,
+            bakes,
+            paths,
+            Default::default,
+            &lead,
+            &mut self.render.sky,
+            true,
+        );
+        for (k, (t, r)) in v
+            .trailers
+            .iter()
+            .zip(self.trailer_renders.iter_mut())
+            .enumerate()
+        {
             let body = SkyBody {
                 ty: &t.ty,
                 mesh_transforms: &t.mesh_transforms,
@@ -2461,7 +2475,16 @@ impl Player {
                 coupling: coupling_faces(&t.ty.def, k + 1, n),
                 pose: (t.position, t.body_rotation()),
             };
-            link_body(renderer, scene, bakes, paths, Default::default, &body, &mut r.sky, true);
+            link_body(
+                renderer,
+                scene,
+                bakes,
+                paths,
+                Default::default,
+                &body,
+                &mut r.sky,
+                true,
+            );
         }
     }
 

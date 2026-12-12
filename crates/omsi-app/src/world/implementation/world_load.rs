@@ -1,8 +1,8 @@
 //! Opening a map: the season, the world, the spawn point.
 
 use crate::core::cli::{parse_cam, Args};
-use crate::output::default_camera;
 use crate::core::situation::start_clock;
+use crate::output::default_camera;
 use crate::weather::weather_setup::weather_snow;
 use crate::world::scene::World;
 use anyhow::Result;

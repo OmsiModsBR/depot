@@ -4994,7 +4994,11 @@ pub struct Duty {
 /// its offset when known) and what follows it. Never the key: the game reads it from its file.
 pub fn real_world_args(d: &Duty) -> Vec<String> {
     let mut a = Vec::new();
-    let Some(p) = d.real_place.as_ref().filter(|_| d.real_weather || d.real_time) else {
+    let Some(p) = d
+        .real_place
+        .as_ref()
+        .filter(|_| d.real_weather || d.real_time)
+    else {
         return a;
     };
     if d.real_weather {
@@ -5409,7 +5413,11 @@ pub fn log_level_of(val: &str) -> omsi_cfg::logfile::LogLevel {
 pub fn log_level() -> omsi_cfg::logfile::LogLevel {
     get_settings()
         .ok()
-        .and_then(|v| v.get("log_level").and_then(|x| x.as_str()).map(log_level_of))
+        .and_then(|v| {
+            v.get("log_level")
+                .and_then(|x| x.as_str())
+                .map(log_level_of)
+        })
         .unwrap_or_default()
 }
 

@@ -129,16 +129,14 @@ impl Overlay {
                 let add_picture = s.add_picture.take();
                 let add_live = s.add_live.take();
                 let map_picture = s.map_picture.take();
-                let input = if s.add.is_some()
-                    || s.tool.is_some()
-                    || s.report.is_some()
-                    || s.dev.is_some()
-                {
-                    s.win_input.pop_front()
-                } else {
-                    s.win_input.clear();
-                    None
-                };
+                let input =
+                    if s.add.is_some() || s.tool.is_some() || s.report.is_some() || s.dev.is_some()
+                    {
+                        s.win_input.pop_front()
+                    } else {
+                        s.win_input.clear();
+                        None
+                    };
                 (
                     s.menu.clone(),
                     s.page.clone(),

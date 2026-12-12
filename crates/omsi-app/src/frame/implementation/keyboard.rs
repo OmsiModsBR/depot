@@ -19,7 +19,9 @@ impl App {
                 _ => None,
             };
             if let Some(text) = event.text.as_deref() {
-                if self.add_text(text, code) || self.tool_text(text, code) || self.dev_text(text, code)
+                if self.add_text(text, code)
+                    || self.tool_text(text, code)
+                    || self.dev_text(text, code)
                 {
                     return;
                 }
