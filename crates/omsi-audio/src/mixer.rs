@@ -622,6 +622,23 @@ fn muted() -> bool {
     omsi_cfg::flags::MUTE.is_set()
 }
 
+/// Whether two paths are spellings of one file as Windows takes them: letters in either
+/// case, `\` and `/` alike. (Byte by byte, without a copy.)
+fn one_file(a: &Path, b: &Path) -> bool {
+    let fold = |c: u8| {
+        if c == b'\\' {
+            b'/'
+        } else {
+            c.to_ascii_lowercase()
+        }
+    };
+    let (a, b) = (
+        a.as_os_str().as_encoded_bytes(),
+        b.as_os_str().as_encoded_bytes(),
+    );
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| fold(*x) == fold(*y))
+}
+
 /// Read and decode a clip (any thread).
 pub fn read_clip(path: &Path) -> Option<Arc<Clip>> {
     let bytes = omsi_cfg::vfs::read(path).ok()?;
@@ -867,10 +884,17 @@ impl AudioEngine {
         let now = std::time::Instant::now();
         // (a background reader still at one of these files would put its older reading over
         // this one: the file leaves its list, and the reader drops what it read)
+        // (another spelling of the same file, as Windows takes one - letters in another case,
+        // `\` for `/` - is the same file: its cached clip and its pending reading go too)
         let mut loading = self.loading.lock();
         let mut cache = self.clips.lock();
         for (path, clip) in clips {
-            loading.remove(&path);
+            loading.retain(|p| !one_file(p, &path));
+            for (p, held) in cache.iter_mut() {
+                if one_file(p, &path) {
+                    *held = (clip.clone(), now);
+                }
+            }
             cache.insert(path, (clip, now));
         }
     }

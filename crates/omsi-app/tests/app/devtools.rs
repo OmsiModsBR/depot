@@ -2405,6 +2405,28 @@ fn reloaded_clips_take_the_cache_s_place() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A clip cached under another spelling of the same file (a folder's letters in another
+/// case, `\` for `/`, as two vehicles on Windows may name it) takes the reloaded clip too.
+#[test]
+fn a_reload_replaces_a_clip_cached_under_another_spelling() {
+    let (dir, _cfg) = sound_folder("spelling");
+    let engine = omsi_audio::AudioEngine::silent();
+    std::fs::write(dir.join("old.wav"), wav_bytes(&[0; 4])).unwrap();
+    std::fs::write(dir.join("new.wav"), wav_bytes(&[0; 8])).unwrap();
+    let old = omsi_audio::mixer::read_clip(&dir.join("old.wav"));
+    let new = omsi_audio::mixer::read_clip(&dir.join("new.wav"));
+    let alias = std::path::PathBuf::from("Vehicles\\Bus\\Sound\\Engine.wav");
+    let real = std::path::PathBuf::from("vehicles/Bus/sound/engine.wav");
+    let other = std::path::PathBuf::from("vehicles/Bus/sound/horn.wav");
+    engine.put_clips(vec![(alias.clone(), old.clone()), (other.clone(), old)]);
+    engine.put_clips(vec![(real.clone(), new)]);
+    assert_eq!(engine.load_clip(&alias).unwrap().frames(), 8);
+    assert_eq!(engine.load_clip(&real).unwrap().frames(), 8);
+    // (another file is left as it was)
+    assert_eq!(engine.load_clip(&other).unwrap().frames(), 4);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A background reading of a file that was started before a reload does not put the
 /// older sound over the one the reload read.
 #[test]
