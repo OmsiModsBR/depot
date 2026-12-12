@@ -29,3 +29,18 @@ fn the_release_link_is_inside_the_repository() {
     assert!(RELEASES_URL.starts_with(REPO_URL));
     assert!(!current_version().is_empty());
 }
+
+#[test]
+fn the_openweather_key_page_opens_but_nothing_near_it_does() {
+    assert!(is_openable_url(OPENWEATHER_KEYS_URL));
+    assert!(is_openable_url(REPO_URL));
+    assert!(!is_openable_url(
+        "https://home.openweathermap.org/api_keys/x"
+    ));
+    assert!(!is_openable_url("http://home.openweathermap.org/api_keys"));
+    assert!(!is_openable_url("https://openweathermap.org/api_keys"));
+    assert!(!is_openable_url(
+        "https://home.openweathermap.org.evil.example/api_keys"
+    ));
+    assert!(!is_openable_url(""));
+}
