@@ -333,3 +333,16 @@ pub const LEAF_BETA: f32 = 0.010;
 /// The steel spring's share of the load of a mixed side at rest without `achse_steel_share`.
 /// *estimate*
 pub const MIXED_STEEL_SHARE: f32 = 0.5;
+
+// Project Depot Physics' beam axles (`D-11`, spec 010).
+
+/// The least spring track (m) an axle's `achse_spring_track` is kept at (up to its tyre track).
+/// *fallback*
+pub const SPRING_TRACK_MIN: f32 = 0.3;
+/// How far (m) under `[cog]` an axle's `achse_roll_centre` is kept at most (from the road up).
+/// *fallback*
+pub const ROLL_CENTRE_BELOW_COG: f32 = 0.1;
+/// The stiffest anti-roll bar (N m/rad) an axle's `achse_antiroll` is kept at. *fallback*
+pub const ANTIROLL_MAX: f32 = 1.0e7;
+/// The range an axle's `achse_rebound_share` is kept in. *fallback*
+pub const REBOUND_SHARE: (f32, f32) = (0.5, 0.95);
