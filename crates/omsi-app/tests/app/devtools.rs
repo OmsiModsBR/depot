@@ -2424,6 +2424,10 @@ fn a_reload_replaces_a_clip_cached_under_another_spelling() {
     assert_eq!(engine.load_clip(&real).unwrap().frames(), 8);
     // (another file is left as it was)
     assert_eq!(engine.load_clip(&other).unwrap().frames(), 4);
+    // (and a file read before under another spelling counts as read before: one that is
+    // unreadable now refuses the reload instead of silencing the other holder)
+    assert!(engine.has_clip(std::path::Path::new("VEHICLES/bus/SOUND/HORN.WAV")));
+    assert!(!engine.has_clip(std::path::Path::new("vehicles/Bus/sound/gone.wav")));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

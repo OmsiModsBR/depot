@@ -868,12 +868,18 @@ impl AudioEngine {
         clip
     }
 
-    /// Whether the clip of `path` is in the cache and was read (not known as missing).
+    /// Whether the clip of `path` is in the cache and was read (not known as missing), under
+    /// this spelling of the file or another one (see `put_clips`).
     pub fn has_clip(&self, path: &Path) -> bool {
-        self.clips
-            .lock()
-            .get(path)
-            .is_some_and(|(clip, _)| clip.is_some())
+        let cache = self.clips.lock();
+        if let Some((clip, _)) = cache.get(path) {
+            if clip.is_some() {
+                return true;
+            }
+        }
+        cache
+            .iter()
+            .any(|(p, (clip, _))| clip.is_some() && one_file(p, path))
     }
 
     /// Put clips read anew in the cache in place of what it held for their files (`None`:
