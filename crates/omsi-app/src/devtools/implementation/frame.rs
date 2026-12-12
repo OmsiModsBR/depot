@@ -274,11 +274,11 @@ impl App {
     fn dev_toggle_record(&mut self) {
         let frame = u64::from(self.total_frames);
         // (a record that ends: the triggers of the frame just run are still its own)
-        if self
+        let was_recording = self
             .devtools
             .as_ref()
-            .is_some_and(|t| t.recording.is_some())
-        {
+            .is_some_and(|t| t.recording.is_some());
+        if was_recording {
             let mut tools = self.devtools.take().expect("checked above");
             self.dev_take_events(&mut tools, frame);
             self.devtools = Some(tools);
@@ -286,6 +286,11 @@ impl App {
         let Some(tools) = self.devtools.as_mut() else {
             return;
         };
+        if was_recording && tools.recording.is_none() {
+            // (those triggers could not be written, which ended the record with its note:
+            // the click meant to stop it, so no new record begins)
+            return;
+        }
         if let Some(recording) = tools.recording.take() {
             tools.record_note = Some(RecordNote::Saved {
                 file: recording.file_name(),
