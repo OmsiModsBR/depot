@@ -376,8 +376,11 @@ pub(crate) fn driver_eye(p: &Player) -> DVec3 {
     let n = def.cameras_driver.len().max(1);
     match def
         .cameras_driver
-        .get((def.camera_std + p.cam_choice.0) % n)
-    {
+        .get(crate::gameplay::player::driver_camera_shown(
+            def.camera_std,
+            p.cam_choice.0,
+            n,
+        )) {
         Some(c) => {
             p.vehicle.camera_world(c).0
                 + p.vehicle

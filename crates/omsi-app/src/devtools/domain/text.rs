@@ -138,6 +138,8 @@ pub enum CommandNote {
     FileSaved { file: String },
     /// The file's changed values were not written, and why.
     FileNotSaved { why: String },
+    /// "Look through it" while the player walks: the walk keeps the camera.
+    NotOnFoot,
     /// The game took the command up at the start of frame `frame`.
     Done {
         command: Command,
@@ -157,6 +159,7 @@ impl fmt::Display for CommandNote {
             CommandNote::FileValue(why) => f.write_str(why),
             CommandNote::FileSaved { file } => write!(f, "Saved {file}"),
             CommandNote::FileNotSaved { why } => write!(f, "Not saved: {why}"),
+            CommandNote::NotOnFoot => f.write_str("Not on foot: back in the vehicle first"),
             CommandNote::Done {
                 command,
                 outcome,

@@ -1558,7 +1558,7 @@ impl Player {
         let n = def.cameras_driver.len().max(1);
         let eye = def
             .cameras_driver
-            .get((def.camera_std + self.cam_choice.0) % n)
+            .get(driver_camera_shown(def.camera_std, self.cam_choice.0, n))
             .map(|c| Vec3::new(c.pos[0], c.pos[1], c.pos[2]))
             .unwrap_or(Vec3::ZERO);
         // (1 unless a frame is longer than 1/15 s)
@@ -2510,7 +2510,7 @@ impl Player {
         let n = def.cameras_driver.len().max(1);
         let c = def
             .cameras_driver
-            .get((def.camera_std + self.cam_choice.0) % n)
+            .get(driver_camera_shown(def.camera_std, self.cam_choice.0, n))
             .or(def.cameras_driver.first())?;
         Some(omsi_vehicle::Camera {
             yaw: c.yaw + look.0 + self.steer_look,
@@ -2710,7 +2710,7 @@ impl Player {
                 }
                 let n = def.cameras_driver.len().max(1);
                 def.cameras_driver
-                    .get((def.camera_std + self.cam_choice.0) % n)
+                    .get(driver_camera_shown(def.camera_std, self.cam_choice.0, n))
                     .or(def.cameras_driver.first())
             }
             "pax" => {
