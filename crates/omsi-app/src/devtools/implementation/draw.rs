@@ -962,11 +962,27 @@ fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Vec<DevEvent>) {
     ui.p().rounded(field, 3.0, FIELD);
     ui.p().rounded_border(field, 3.0, 1.0, WARN);
     let inner = field.pad(5.0, 0.0);
-    ui.text_in_as_is(&edit.text, inner, 12.5, Weight::Medium, TEXT);
+    // (the text is drawn, the cursor placed and a press measured from one origin: a text
+    // wider than the field slides left so the cursor stays in view)
     let before: String = edit.text.chars().take(edit.cursor).collect();
-    let x = inner.x + ui.fonts.width_as_is(&before, 12.5, Weight::Medium);
-    ui.p()
-        .rounded(Rect::new(x, field.y + 3.0, 1.0, field.h - 6.0), 0.0, TEXT);
+    let caret = ui.fonts.width_as_is(&before, 12.5, Weight::Medium);
+    let slide = (caret - (inner.w - 2.0)).max(0.0);
+    let origin = inner.x - slide;
+    ui.push_clip(field, 3.0);
+    ui.text_as_is(
+        &edit.text,
+        Vec2::new(origin, field.center().y + 4.5),
+        12.5,
+        Weight::Medium,
+        TEXT,
+        Align::Left,
+    );
+    ui.pop_clip();
+    ui.p().rounded(
+        Rect::new(origin + caret, field.y + 3.0, 1.0, field.h - 6.0),
+        0.0,
+        TEXT,
+    );
     events.push(DevEvent::EditField([
         field.x as i32,
         field.y as i32,
@@ -975,7 +991,7 @@ fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Vec<DevEvent>) {
     ]));
     let (_, held, _) = ui.interact(id_of("dev-edit-field"), field);
     if held {
-        let mouse = ui.input.mouse.x - inner.x;
+        let mouse = ui.input.mouse.x - origin;
         let place = cursor_place(&edit.text, mouse, |s| {
             ui.fonts.width_as_is(s, 12.5, Weight::Medium)
         });
