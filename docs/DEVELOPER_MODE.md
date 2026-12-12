@@ -53,7 +53,23 @@ click closes it. The panel has seven pages:
   where it stays whatever the filter says; another click lets it go. Up to 32 can be pinned.
   The pins are names and last for the run: another object with a variable of a pinned name
   shows it at the top too.
-- **Text**: the object's string variables.
+  Between a variable's name and its value, small and faint, stands where a script last wrote
+  it: the script file's name and the line (`cockpit.osc:120`). It counts from the moment the
+  object's trace began (the page showing it, or before that the Events page or a record of
+  the same vehicle): a variable no script wrote since (one only `{init}` sets, or one only
+  the game itself writes) has none. The Aachen ibox script, whose lines the game
+  corrects when it loads it, can show lines shifted from its file after the place of the
+  correction. Only the scripts' own stores are counted (`(S.L.x)`,
+  `(S.$.x)`): when the game writes a variable too (an engine variable, a callback's result, a
+  value changed from this panel), the place shown is still the last script line that wrote
+  it. After the scripts are reloaded the places start anew. While the Variables or Text page
+  is shown, the chosen object's script machine keeps that trace, of the writers alone: a
+  vehicle's triggers and macros are noted only while the Events page is shown or a record
+  is written. The scripts never read it, so the object runs the same with it and without
+  (tested). To say where, the compiled scripts keep the line of each instruction: 8 bytes
+  per script line that gives instructions, once per vehicle or object type, in every game.
+- **Text**: the object's string variables, each with where a script last wrote it, as on
+  the Variables page.
 - **Physics**: the chosen vehicle's motion as the physics left it after the frame, read
   only: what moves it (its rigid body or the kinematic model), the physics mode, mass,
   position, heading, pitch, bank, speed, acceleration without gravity, steering angle and the

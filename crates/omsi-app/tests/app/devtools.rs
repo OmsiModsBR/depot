@@ -231,6 +231,10 @@ fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
+fn spot(block: u32, op: u32) -> omsi_script::Spot {
+    omsi_script::Spot { block, op }
+}
+
 fn shared(list: &[&str]) -> Vec<Arc<str>> {
     list.iter().map(|s| Arc::from(*s)).collect()
 }
@@ -922,14 +926,18 @@ fn a_traced_vehicle_runs_as_one_that_is_not() {
 
 /// A frame's start has nothing to do for the tools, and the game goes on at once, in a
 /// game without developer mode (it has no tools) and in one with the panel closed and no
-/// record; a command that waits, the Events page and a record give it work.
+/// record; a command that waits, the pages that trace (Variables, Text, Events) and a
+/// record give it work.
 #[test]
 fn a_frame_s_start_is_idle_without_a_command_a_trace_or_a_record() {
     assert!(DevTools::for_run(false).is_none());
     let mut t = tools();
     assert!(t.idle_at_frame_start());
-    // (the panel open on a page that needs no trace: still nothing to do)
+    // (the panel open on the Variables page: the writers are traced)
     t.apply(DevEvent::TogglePanel);
+    assert!(!t.idle_at_frame_start());
+    // (on a page that needs no trace: nothing to do)
+    t.apply(DevEvent::Tab(Tab::Objects.index()));
     assert!(t.idle_at_frame_start());
     t.apply(DevEvent::Tab(Tab::Events.index()));
     assert!(!t.idle_at_frame_start());
@@ -956,15 +964,16 @@ fn a_frame_s_start_is_idle_without_a_command_a_trace_or_a_record() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The Events page asks for a trace of the chosen vehicle only while the panel is open on
+/// The Events page asks for the chosen vehicle's events only while the panel is open on
 /// it, keeps the latest events and shows them newest first.
 #[test]
 fn the_events_page_keeps_the_latest_triggers_newest_first() {
     let mut t = tools();
     assert_eq!(t.wants_trace(), None);
     t.apply(DevEvent::TogglePanel);
-    assert_eq!(t.wants_trace(), None);
+    assert!(!t.wants_events());
     t.apply(DevEvent::Tab(Tab::Events.index()));
+    assert!(t.wants_events());
     assert_eq!(t.wants_trace(), Some(Target::Player));
     t.target = Target::Scenery(7);
     assert_eq!(t.wants_trace(), None);
@@ -1155,6 +1164,149 @@ fn the_events_page_shows_the_macros() {
         t.events.newest_first().next().unwrap().kind,
         EventKind::FrameMacro { started: true }
     );
+}
+
+/// The panel's Variables and Text pages ask for a trace of the chosen object, scenery too,
+/// for where each value was written; the other pages but Events do not, and nothing does
+/// with the panel closed.
+#[test]
+fn the_variables_pages_ask_for_a_trace_of_any_object() {
+    let mut t = tools();
+    assert_eq!(t.wants_trace(), None);
+    t.apply(DevEvent::TogglePanel);
+    // (the panel opens on the Variables page)
+    assert_eq!(t.wants_trace(), Some(Target::Player));
+    assert!(!t.wants_events());
+    t.target = Target::Scenery(7);
+    assert_eq!(t.wants_trace(), Some(Target::Scenery(7)));
+    t.apply(DevEvent::Tab(Tab::Text.index()));
+    assert_eq!(t.wants_trace(), Some(Target::Scenery(7)));
+    for tab in [Tab::Physics, Tab::World, Tab::Perf, Tab::Objects] {
+        t.apply(DevEvent::Tab(tab.index()));
+        assert_eq!(t.wants_trace(), None, "{tab:?}");
+    }
+    // (a scenery object has no events: the Events page wants no trace of it)
+    t.apply(DevEvent::Tab(Tab::Events.index()));
+    assert_eq!(t.wants_trace(), None);
+    t.target = Target::Traffic(2);
+    assert_eq!(t.wants_trace(), Some(Target::Traffic(2)));
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.wants_trace(), None);
+}
+
+/// The inspector says where a script last wrote each variable of a traced vehicle, as the
+/// file's name and the line, and nothing for a variable no script wrote since, or for a
+/// vehicle that is not traced. The texts follow the places, and go with a new program.
+#[test]
+fn the_inspector_says_where_a_value_was_written() {
+    let osc = "{frame}\n(M.L.count)\n\"92\" (S.$.label)\n{end}\n\
+               {macro:count}\n(L.L.speed) 1 +\n(S.L.speed)\n{end}\n\
+               {trigger:knock}\n5 (S.L.speed)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    let speed = v.ty.program.var("speed").unwrap() as usize;
+    let other = v.ty.program.var("other").unwrap() as usize;
+    let mut s = Sample::default();
+    v.update_scripts_only(0.0);
+    read_vehicle(&v, &mut s, 1.0);
+    assert!(s.written_at.iter().all(Option::is_none));
+    v.trace_triggers(true);
+    v.update_scripts_only(0.0);
+    read_vehicle(&v, &mut s, 2.0);
+    assert_eq!(s.written_at[speed].as_deref(), Some("ibis.osc:7"));
+    assert_eq!(s.written_at[other], None);
+    let label = s.strings.iter().position(|(n, _)| n == "label").unwrap();
+    assert_eq!(s.str_written_at[label].as_deref(), Some("ibis.osc:3"));
+    v.trigger("knock");
+    read_vehicle(&v, &mut s, 3.0);
+    assert_eq!(s.written_at[speed].as_deref(), Some("ibis.osc:10"));
+    // (forgotten, as after a reload: nothing is said until a script writes again)
+    v.vm.traced_mut().unwrap().forget_writers();
+    s.forget_writers();
+    read_vehicle(&v, &mut s, 4.0);
+    assert_eq!(s.written_at[speed], None);
+    v.update_scripts_only(0.0);
+    read_vehicle(&v, &mut s, 5.0);
+    assert_eq!(s.written_at[speed].as_deref(), Some("ibis.osc:7"));
+    // (the trace ends: nothing is known)
+    v.trace_triggers(false);
+    read_vehicle(&v, &mut s, 6.0);
+    assert!(s.written_at.iter().all(Option::is_none));
+    // the panel has the texts, value by value
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.sample = s;
+    t.sample.take_writers(
+        |i| (i == speed).then_some(spot(0, 1)),
+        |_| None,
+        |at| format!("x.osc:{}{}", at.block, at.op),
+    );
+    let panel = t.frame(0.0).panel.unwrap();
+    assert_eq!(panel.written_at[speed].as_deref(), Some("x.osc:01"));
+    assert_eq!(panel.written_at[other], None);
+}
+
+/// A reading of another program (the player sits in a vehicle of another kind) drops the
+/// places of the one before, even with as many variables and the same places.
+#[test]
+fn another_program_drops_the_places_of_the_one_before() {
+    let names = strings(&["a", "b"]);
+    let mut s = Sample::default();
+    s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
+        String::new()
+    });
+    s.take_writers(|_| Some(spot(0, 3)), |_| None, |_| "old.osc:4".to_string());
+    assert_eq!(s.written_at[0].as_deref(), Some("old.osc:4"));
+    s.take(&reading(2, &names, &[1.0, 2.0], &[], &[]), 2.0, |_| {
+        String::new()
+    });
+    s.take_writers(|_| Some(spot(0, 3)), |_| None, |_| "new.osc:9".to_string());
+    assert_eq!(s.written_at[0].as_deref(), Some("new.osc:9"));
+}
+
+/// A vehicle whose variables' writers are traced computes as one whose are not.
+#[test]
+fn a_vehicle_traced_for_its_writers_runs_as_one_that_is_not() {
+    let osc = "{frame}\n(M.L.step) 10 random (S.L.other) \"a\" (L.L.speed) $IntToStr $+ (S.$.label)\n{end}\n\
+               {macro:step}\n(L.L.speed) 0.5 + (S.L.speed)\n{end}\n";
+    let mut plain = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    let mut traced = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    plain.vm.seed(5);
+    traced.vm.seed(5);
+    traced.trace_triggers(true);
+    let mut s = Sample::default();
+    for i in 0..50 {
+        plain.update_scripts_only(0.016);
+        traced.update_scripts_only(0.016);
+        read_vehicle(&traced, &mut s, i as f64);
+    }
+    assert_eq!(plain.state.vars, traced.state.vars);
+    assert_eq!(plain.state.str_vars, traced.state.str_vars);
+    assert!(s.written_at.iter().flatten().count() >= 2);
+}
+
+/// A vehicle traced only for its writers (the Variables page) notes no trigger and no
+/// macro; the Events page wanted again, it notes them.
+#[test]
+fn a_vehicle_traced_for_its_writers_notes_no_trigger_or_macro() {
+    let osc = "{frame}\n(M.L.step)\n{end}\n{macro:step}\n(L.L.speed) 0.5 + (S.L.speed)\n{end}\n\
+               {trigger:knock}\n(M.L.step)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\n", "");
+    v.trace_scripts(true, false);
+    v.update_scripts_only(0.016);
+    v.trigger("knock");
+    assert!(taken(&mut v).is_empty());
+    let frame = v.take_frame_macros().unwrap();
+    assert!(frame.names.is_empty());
+    assert_eq!(frame.lost, 0);
+    let mut s = Sample::default();
+    read_vehicle(&v, &mut s, 1.0);
+    assert!(s.written_at.iter().flatten().count() >= 1);
+    // (the Events page wanted: triggers and macros are noted again)
+    v.trace_scripts(true, true);
+    v.update_scripts_only(0.016);
+    v.trigger("knock");
+    assert_eq!(taken(&mut v).len(), 1);
+    assert_eq!(v.take_frame_macros().unwrap().names, shared(&["step"]));
 }
 
 /// A reading of the world around the player's bus on a duty, on a lane with a light.
@@ -2595,6 +2747,15 @@ fn the_tools_draw_over_the_game_s_picture() {
         &reading(1, &names, &moved, &text_names, &texts),
         5.0,
         |_| String::new(),
+    );
+    // (where the scripts last wrote the values: most, not all)
+    t.sample.take_writers(
+        |i| (i % 5 != 4).then_some(spot(i as u32 % 3, 40 + 17 * i as u32)),
+        |i| Some(spot(0, 12 + i as u32)),
+        |at| {
+            let file = ["engine.osc", "cockpit.osc", "matrix_ibis.osc"][at.block as usize];
+            format!("{file}:{}", at.op)
+        },
     );
     let variables = shoot("dev-2-variables", Some(t.frame(5.2)));
     t.apply(DevEvent::PinVar(2));

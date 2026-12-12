@@ -2,6 +2,7 @@
 //! choose from ([`TargetInfo`]) and the chosen one's script variables as they stood after
 //! the scripts of the last frame ([`Sample`]).
 
+use omsi_script::Spot;
 use super::text::{Kind, Title};
 use std::sync::Arc;
 
@@ -108,6 +109,40 @@ pub struct Sample {
     changed_in: Vec<u64>,
     /// The reading each string last changed in, as `changed_in`.
     str_changed_in: Vec<u64>,
+    /// Per value: where a script last wrote it while the object is traced, as the panel
+    /// writes it (`cockpit.osc:120`); none when that is not known.
+    pub written_at: Vec<Option<Arc<str>>>,
+    /// Per string: the same.
+    pub str_written_at: Vec<Option<Arc<str>>>,
+    /// The places the texts above were made from (to make a text again only when its
+    /// place changed).
+    writer_spots: Vec<Option<Spot>>,
+    str_writer_spots: Vec<Option<Spot>>,
+}
+
+/// Keep `texts` (one per place of `spots`, `n` long) up to date with the places `spot(i)`
+/// says, making a text with `text` only for a place that changed.
+fn follow_writers(
+    spots: &mut Vec<Option<Spot>>,
+    texts: &mut Vec<Option<Arc<str>>>,
+    n: usize,
+    spot: impl Fn(usize) -> Option<Spot>,
+    text: &impl Fn(Spot) -> String,
+) {
+    if spots.len() != n || texts.len() != n {
+        *spots = vec![None; n];
+        *texts = vec![None; n];
+    }
+    for (i, (was, shown)) in spots.iter_mut().zip(texts.iter_mut()).enumerate() {
+        let now = spot(i);
+        if now != *was {
+            *was = now;
+            *shown = now
+                .map(|s| text(s))
+                .filter(|t| !t.is_empty())
+                .map(Arc::from);
+        }
+    }
 }
 
 impl Sample {
@@ -128,6 +163,8 @@ impl Sample {
             self.program = reading.program;
             self.changed_at = vec![-1.0; n];
             self.changed_in = vec![0; n];
+            // (a place of another program is no place of this one)
+            self.forget_writers();
             self.values = reading.values.to_vec();
         } else {
             for (i, (old, new)) in self.values.iter_mut().zip(reading.values).enumerate() {
@@ -161,6 +198,35 @@ impl Sample {
     /// Forget the object: the next reading starts afresh.
     pub fn clear(&mut self) {
         *self = Sample::default();
+    }
+
+    /// Where the scripts last wrote each value and each string of the last reading:
+    /// `spot(i)` and `str_spot(i)` say the place (a block and an instruction of the
+    /// object's program, none when not known), and `text` how the panel writes a place.
+    pub fn take_writers(
+        &mut self,
+        spot: impl Fn(usize) -> Option<Spot>,
+        str_spot: impl Fn(usize) -> Option<Spot>,
+        text: impl Fn(Spot) -> String,
+    ) {
+        let (n, m) = (self.values.len(), self.strings.len());
+        follow_writers(&mut self.writer_spots, &mut self.written_at, n, spot, &text);
+        follow_writers(
+            &mut self.str_writer_spots,
+            &mut self.str_written_at,
+            m,
+            str_spot,
+            &text,
+        );
+    }
+
+    /// Forget where the values were written: the object's program was exchanged, and a
+    /// place of the one before may be another line of this one.
+    pub fn forget_writers(&mut self) {
+        self.writer_spots.clear();
+        self.written_at.clear();
+        self.str_writer_spots.clear();
+        self.str_written_at.clear();
     }
 
     /// Whether value `i` changed in the reading taken last.

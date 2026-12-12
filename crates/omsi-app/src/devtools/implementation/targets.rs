@@ -69,6 +69,32 @@ pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64
             .map(str::to_string)
             .unwrap_or_else(|| format!("#{i}"))
     });
+    read_writers(&v.vm, program, sample);
+}
+
+/// Where the scripts last wrote each variable of `sample`, from the trace of the machine
+/// `vm` running `program` (none kept: nothing is known). Reads only.
+fn read_writers(vm: &omsi_script::Vm, program: &omsi_script::Program, sample: &mut Sample) {
+    let trace = vm.traced();
+    sample.take_writers(
+        |i| trace.and_then(|t| t.writer(i as u32)),
+        |i| trace.and_then(|t| t.str_writer(i as u32)),
+        |at| {
+            program
+                .place(at)
+                .map(|(file, line, _)| written_at(file, line))
+                .unwrap_or_default()
+        },
+    );
+}
+
+/// A place in a script as the panel writes it: the file's name and the line.
+pub fn written_at(file: &std::path::Path, line: usize) -> String {
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    format!("{name}:{line}")
 }
 
 /// A whole turn folded into -180..180 degrees.
@@ -311,16 +337,26 @@ impl App {
         })
     }
 
-    /// Keep a trace of the triggers of the vehicle `wanted` and of no other: the one of
-    /// `traced` ends when it is another. Which vehicle has the trace now (none when
-    /// `wanted` is not there).
+    /// The script machine of the scripted scenery object `key`, handed to `f` (none when
+    /// the object is not loaded).
+    fn dev_scenery_vm<R>(&self, key: u64, f: impl FnOnce(&mut omsi_script::Vm) -> R) -> Option<R> {
+        self.dev_scenery(key, |o| f(&mut o.inst.vm))
+    }
+
+    /// Keep a trace of the scripts of the object `wanted` and of no other: the one of
+    /// `traced` ends when it is another. A vehicle's trace holds its triggers, the macros
+    /// and who wrote its variables; a scenery object's, who wrote its variables. Which
+    /// object has the trace now (none when `wanted` is not there).
     pub(in crate::devtools) fn dev_trace(
         &mut self,
         traced: Option<Target>,
         wanted: Option<Target>,
+        events: bool,
     ) -> Option<Target> {
         if traced != wanted {
-            if let Some(v) = traced.and_then(|t| self.dev_vehicle_mut(t)) {
+            if let Some(Target::Scenery(key)) = traced {
+                self.dev_scenery_vm(key, |vm| vm.trace(false));
+            } else if let Some(v) = traced.and_then(|t| self.dev_vehicle_mut(t)) {
                 v.trace_triggers(false);
             } else if let (Some(Target::Placed(uid)), Some(p)) = (traced, self.player.as_mut()) {
                 // (the placed vehicle that was traced is the player's now)
@@ -329,10 +365,44 @@ impl App {
                 }
             }
         }
+        if let Some(Target::Scenery(key)) = wanted {
+            // (a scenery object is traced only for who wrote its variables: its macros are
+            // not noted)
+            let on = |vm: &mut omsi_script::Vm| {
+                vm.trace(true);
+                if let Some(t) = vm.traced_mut() {
+                    if t.notes_macros() {
+                        t.note_macros(false);
+                    }
+                }
+            };
+            return self.dev_scenery_vm(key, on).and(wanted);
+        }
         let v = self.dev_vehicle_mut(wanted?)?;
-        // (also when it was on: the player's vehicle may be another one by now)
-        v.trace_triggers(true);
+        // (also when it was on: the player's vehicle may be another one by now, and the
+        // triggers and macros are noted only while they are wanted)
+        v.trace_scripts(true, events);
         wanted
+    }
+
+    /// Forget who wrote the variables of the traced object `target` (its program was
+    /// exchanged: the places noted are of the one before).
+    pub(in crate::devtools) fn dev_forget_writers(&mut self, target: Target) {
+        let forget = |vm: &mut omsi_script::Vm| {
+            if let Some(t) = vm.traced_mut() {
+                t.forget_writers();
+            }
+        };
+        match target {
+            Target::Scenery(key) => {
+                self.dev_scenery_vm(key, forget);
+            }
+            _ => {
+                if let Some(v) = self.dev_vehicle_mut(target) {
+                    forget(&mut v.vm);
+                }
+            }
+        }
     }
 
     /// Move the triggers asked of the vehicle `target` since they were last taken, each with
@@ -597,6 +667,7 @@ impl App {
                         str_values: &o.inst.state.str_vars,
                     };
                     sample.take(&reading, now, |i| format!("#{i}"));
+                    read_writers(&o.inst.vm, program, sample);
                 });
                 if read.is_none() {
                     return false;

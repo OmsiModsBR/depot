@@ -251,6 +251,10 @@ impl App {
         let Some(traced) = tools.traced else {
             return;
         };
+        if let Target::Scenery(_) = traced {
+            // (a scenery object is traced for who wrote its variables only)
+            return;
+        }
         let mut asked = std::mem::take(&mut tools.asked);
         self.dev_take_triggers(traced, &mut asked);
         // (nothing ran, as in most frames: no title is made and nothing is written)
@@ -268,6 +272,14 @@ impl App {
             if !written {
                 record_stopped(tools, false);
             }
+        }
+        if !tools.wants_events() {
+            // (the vehicle is traced for who wrote its variables: it notes no trigger or
+            // macro, and the Events page starts empty when it opens)
+            asked.clear();
+            tools.asked = asked;
+            tools.forget_events();
+            return;
         }
         tools.triggers_taken(frame, self.clock.run_time, &mut asked);
         tools.asked = asked;
@@ -348,7 +360,7 @@ impl App {
         // trace, and what the page shows of it goes)
         let player_uid = self.player.as_ref().map(|p| p.uid);
         if let Some(left) = left_behind(tools.traced, tools.traced_uid, player_uid) {
-            self.dev_trace(Some(left), None);
+            self.dev_trace(Some(left), None, false);
             tools.forget_events();
             tools.traced = None;
         }
@@ -358,7 +370,7 @@ impl App {
             // (another object's events are dropped)
             tools.forget_events();
         }
-        tools.traced = self.dev_trace(tools.traced, wanted);
+        tools.traced = self.dev_trace(tools.traced, wanted, tools.wants_events());
         tools.traced_uid = player_uid.filter(|_| tools.traced == Some(Target::Player));
     }
 
@@ -382,12 +394,15 @@ impl App {
             return;
         }
         let mut refused = None;
+        let mut reloaded = false;
         tools.begin_frame(frame, |target, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
                 Ok(types) => {
                     log::info!(
                         "developer mode: scripts compiled again for {types} vehicle type(s)"
                     );
+                    // (the places of the scripts before are not those of the new ones)
+                    reloaded = true;
                     Outcome::Applied
                 }
                 Err(why) => {
@@ -400,6 +415,12 @@ impl App {
         });
         if let Some(why) = refused {
             tools.command_refused(&Command::ReloadScripts, &why);
+        }
+        if reloaded {
+            if let Some(traced) = tools.traced {
+                self.dev_forget_writers(traced);
+            }
+            tools.sample.forget_writers();
         }
         self.devtools = Some(tools);
     }

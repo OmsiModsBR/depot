@@ -38,6 +38,8 @@ const LINE: f32 = 22.0;
 const PIN_W: f32 = 18.0;
 /// The status line at the panel's foot.
 const STATUS_H: f32 = 16.0;
+/// The room for where a value was written (`cockpit.osc:1200`), before the value.
+const WRITER_W: f32 = 108.0;
 
 /// Where the tools stand in a picture: its size (in the interface's units), what they stand
 /// clear of (the navigator), and the badge's width (its text's, as last drawn). The drawing
@@ -487,7 +489,12 @@ impl PanelFrame {
                     events.push(DevEvent::EditVar(i));
                 }
                 let (value, name) = line.pad(4.0, 0.0).cut_right(110.0);
+                // (where a script last wrote it, small and faint between name and value)
+                let (writer, name) = name.cut_right(WRITER_W);
                 ui.text_in_as_is(&self.names[i], name, 12.5, Weight::Regular, TEXT_DIM);
+                if let Some(at) = self.written_at.get(i).and_then(Option::as_deref) {
+                    ui.text_in_as_is(at, writer, 10.5, Weight::Regular, TEXT_FAINT);
+                }
                 if let Some(edit) = self.edit.as_ref().filter(|e| !e.text_var && e.index == i) {
                     edit_field(ui, value, &edit.text);
                     continue;
@@ -528,8 +535,12 @@ impl PanelFrame {
                 if ui.row_id(id_nth(id_of("dev-text"), k), line, false) {
                     events.push(DevEvent::EditText(k));
                 }
-                let (name_r, text_r) = line.pad(4.0, 0.0).cut_left(line.w * 0.45);
+                let (name_r, text_r) = line.pad(4.0, 0.0).cut_left(line.w * 0.36);
+                let (writer, text_r) = text_r.cut_left(WRITER_W);
                 ui.text_in_as_is(name, name_r, 12.5, Weight::Regular, TEXT_DIM);
+                if let Some(at) = self.str_written_at.get(k).and_then(Option::as_deref) {
+                    ui.text_in_as_is(at, writer, 10.5, Weight::Regular, TEXT_FAINT);
+                }
                 if let Some(edit) = self.edit.as_ref().filter(|e| e.text_var && e.index == k) {
                     edit_field(ui, text_r, &edit.text);
                     continue;

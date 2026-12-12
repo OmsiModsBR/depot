@@ -283,18 +283,27 @@ impl DevTools {
     }
 
     /// Whether the start of a frame has nothing to do for the tools: no command waits and
-    /// no trace is kept or wanted. So it is in a run with the panel closed and no record,
-    /// and the game then goes on at once (a game without developer mode has no tools to
+    /// no trace is kept or wanted. So it is in a run with the panel closed (or on a page
+    /// that needs no trace) and no record, and the game then goes on at once (a game without developer mode has no tools to
     /// ask).
     pub fn idle_at_frame_start(&self) -> bool {
         self.pending.is_empty() && self.traced.is_none() && self.wants_trace().is_none()
     }
 
-    /// The vehicle whose triggers are wanted now: the chosen one, while the panel is open
-    /// on the Events page or a run record is written. None otherwise: no trace is kept.
+    /// Whether the chosen vehicle's triggers and macros are wanted: the panel is open on
+    /// the Events page, or a run record is written.
+    pub fn wants_events(&self) -> bool {
+        (self.panel && self.tab == Tab::Events) || self.recording.is_some()
+    }
+
+    /// The object whose scripts are wanted traced now: the chosen vehicle while its
+    /// triggers and macros are wanted ([`DevTools::wants_events`]), and the chosen object,
+    /// scenery too, while the panel shows its variables (where each was last written). None
+    /// otherwise: no trace is kept.
     pub fn wants_trace(&self) -> Option<Target> {
-        let wanted = (self.panel && self.tab == Tab::Events) || self.recording.is_some();
-        (wanted && !matches!(self.target, Target::Scenery(_))).then_some(self.target)
+        let vehicle = !matches!(self.target, Target::Scenery(_));
+        let writers = self.panel && matches!(self.tab, Tab::Variables | Tab::Text);
+        ((self.wants_events() && vehicle) || writers).then_some(self.target)
     }
 
     /// The game took `asked` (each trigger with whether its block ran and the macros it
@@ -606,6 +615,8 @@ impl DevTools {
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
                 strings: self.sample.strings.clone(),
+                written_at: self.sample.written_at.clone(),
+                str_written_at: self.sample.str_written_at.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
                 world: self.world.as_ref().map(world_lines),
                 perf: self.perf.lines(),
@@ -687,6 +698,10 @@ pub struct PanelFrame {
     /// Per value: its variable is pinned to the top of the list.
     pub pinned: Arc<Vec<bool>>,
     pub strings: Vec<(String, String)>,
+    /// Per value: where a script last wrote it (`cockpit.osc:120`), when that is known.
+    pub written_at: Vec<Option<Arc<str>>>,
+    /// Per string: the same.
+    pub str_written_at: Vec<Option<Arc<str>>>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<InfoLine>>,
     /// The World page's lines; none when the chosen object is not there.
