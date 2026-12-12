@@ -295,6 +295,8 @@ impl SkyMap {
     /// leading view moves the map; the others read it where it is.
     pub fn plan(&self, on: bool, camera: DVec3, ro: DVec3, lead: bool) -> Option<SkyMapPlan> {
         if !on || self.pipelines.is_none() {
+            // (switched back on, the map is drawn anew: the world may have changed meanwhile)
+            self.last.set(None);
             return None;
         }
         let hold = crate::gpu::debug().sky_map_hold;
