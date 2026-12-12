@@ -3,14 +3,38 @@
 
 use super::super::domain::real_time::Now;
 use omsi_sim::SimClock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The game was started on the real time (a duty must not move the clock then).
 static START_SYNCED: AtomicBool = AtomicBool::new(false);
 
+/// The real world's place time (OpenWeather): while on, "the real time" is the local time
+/// of that place, its offset from UTC in seconds; off, it is this device's own.
+static PLACE_ON: AtomicBool = AtomicBool::new(false);
+static PLACE_OFFSET: AtomicI32 = AtomicI32::new(0);
+
+/// Follow the local time of a place `offset_s` seconds east of UTC (None: this device's).
+pub(crate) fn set_place_time(offset_s: Option<i32>) {
+    PLACE_OFFSET.store(offset_s.unwrap_or(0), Ordering::Relaxed);
+    PLACE_ON.store(offset_s.is_some(), Ordering::Relaxed);
+}
+
 pub(crate) fn now() -> Option<Now> {
-    local(SystemTime::now().duration_since(UNIX_EPOCH).ok()?)
+    let d = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+    if PLACE_ON.load(Ordering::Relaxed) {
+        let n = omsi_launcher_lib::realworld::local_now(
+            d.as_secs_f64(),
+            PLACE_OFFSET.load(Ordering::Relaxed),
+        )?;
+        return Some(Now {
+            year: n.year,
+            month: n.month,
+            day: n.day,
+            secs: n.secs,
+        });
+    }
+    local(d)
 }
 
 #[cfg(unix)]

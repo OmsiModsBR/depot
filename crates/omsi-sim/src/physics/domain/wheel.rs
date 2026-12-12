@@ -142,9 +142,14 @@ impl RigidWheel {
         self.surface
     }
 
-    /// `Axle_SurfaceID`: the `[surface]` kind of the last road face the wheel stood on.
+    /// The `[surface]` kind of the last road face the wheel stood on.
+    pub fn surface_kind(&self) -> u8 {
+        self.surface & 0x1f
+    }
+
+    /// `Axle_SurfaceID`: [`RigidWheel::surface_kind`] as the scripts read it.
     pub fn surface_id(&self) -> f32 {
-        f32::from(self.surface & 0x1f)
+        f32::from(self.surface_kind())
     }
 
     /// The friction coefficient of the ground under the tyre.

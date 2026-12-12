@@ -1,8 +1,10 @@
 pub mod edit;
 pub mod events;
 pub mod inspect;
+pub mod lines;
 pub mod performance;
 pub mod physics;
 pub mod record;
+pub mod text;
 pub mod tools;
 pub mod world;

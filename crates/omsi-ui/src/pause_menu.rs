@@ -6,7 +6,7 @@
 use crate::paint::Align;
 use crate::theme::v5::{BAR, DANGER, FG, LINE, MUTED, SIDE, TS};
 use crate::theme::{accent, on_accent};
-use crate::widgets::{id_of, Ui};
+use crate::widgets::{id_of, ButtonKind, Ui};
 use crate::{Color, Rect, Weight};
 
 pub const COLUMN_W: f32 = 340.0;
@@ -56,6 +56,43 @@ pub struct View<'a> {
     pub state: &'a str,
     /// The item the keyboard is on: lit as under a mouse (the caller moves it with the keys).
     pub selected: Option<&'a str>,
+    /// A question over the menu before a step that cannot be taken back (ending the
+    /// session): while it shows, only its two buttons take a click.
+    pub ask: Option<Ask<'a>>,
+}
+
+/// A question with two answers, in a dialog over the menu, as Windows 11's ContentDialog.
+pub struct Ask<'a> {
+    pub title: &'a str,
+    pub text: &'a str,
+    /// The answer that goes on (`ASK_OK`), in the accent: Enter gives it.
+    pub ok: &'a str,
+    /// The answer that stays (`ASK_CANCEL`): Esc gives it.
+    pub cancel: &'a str,
+}
+
+/// What `hit` and `draw` return for the question's answers.
+pub const ASK_OK: &str = "ask:ok";
+pub const ASK_CANCEL: &str = "ask:cancel";
+
+/// The question's dialog in a window of `size` points, and its two buttons (the answer that
+/// goes on first, at the left, as Windows 11 places them).
+pub fn ask_rects(size: glam::Vec2) -> (Rect, Rect, Rect) {
+    let w = 460.0_f32.min(size.x - 40.0).max(240.0);
+    let h = 196.0;
+    let d = Rect::new(
+        ((size.x - w) * 0.5).round(),
+        ((size.y - h) * 0.5).round(),
+        w,
+        h,
+    );
+    let bw = (w - 24.0 * 2.0 - 8.0) * 0.5;
+    let y = d.bottom() - 24.0 - 36.0;
+    (
+        d,
+        Rect::new(d.x + 24.0, y, bw, 36.0),
+        Rect::new(d.x + 24.0 + bw + 8.0, y, bw, 36.0),
+    )
 }
 
 pub struct Output<'a> {
@@ -115,6 +152,16 @@ pub fn rows<'a>(view: &'a View<'a>, size: glam::Vec2) -> Vec<Row<'a>> {
 
 /// The item under `point` (in points) that can be clicked, if any.
 pub fn hit<'a>(view: &'a View<'a>, size: glam::Vec2, point: glam::Vec2) -> Option<&'a str> {
+    if view.ask.is_some() {
+        let (_, ok, cancel) = ask_rects(size);
+        return if ok.contains(point) {
+            Some(ASK_OK)
+        } else if cancel.contains(point) {
+            Some(ASK_CANCEL)
+        } else {
+            None
+        };
+    }
     rows(view, size)
         .into_iter()
         .find(|r| r.enabled && r.rect.contains(point))
@@ -141,7 +188,12 @@ pub fn draw<'a>(ui: &mut Ui, view: &'a View<'a>) -> Output<'a> {
         for item in &section.items {
             let r = Rect::new(10.0, top, COLUMN_W - 21.0, step);
             let id = id_of(&format!("pause:{}", item.id));
-            let (hover, _, click) = ui.interact(id, r);
+            // (under a question, the lines are only shown: its buttons take the mouse)
+            let (hover, _, click) = if view.ask.is_some() {
+                (false, false, false)
+            } else {
+                ui.interact(id, r)
+            };
             let enabled = item.disabled.is_none();
             match item.kind {
                 Kind::Primary => ui.p().rounded(r, ROW_R, accent()),
@@ -285,10 +337,60 @@ pub fn draw<'a>(ui: &mut Ui, view: &'a View<'a>) -> Output<'a> {
         ink,
         Align::Left,
     );
+    if let Some(ask) = &view.ask {
+        if let Some(answer) = draw_ask(ui, ask) {
+            clicked = Some(answer);
+        }
+    }
     Output {
         clicked,
         map: Rect::new(COLUMN_W, BAR_H, w - COLUMN_W, h - BAR_H),
     }
+}
+
+/// The question's dialog over a dimmed window; the answer clicked, if any.
+fn draw_ask(ui: &mut Ui, ask: &Ask) -> Option<&'static str> {
+    let size = ui.size;
+    ui.p().rect(
+        Rect::new(0.0, 0.0, size.x, size.y),
+        Color::BLACK.alpha(0.45),
+    );
+    let (d, ok, cancel) = ask_rects(size);
+    ui.solid(d);
+    ui.p()
+        .shadow(d, crate::theme::RADIUS, 24.0, Color::BLACK.alpha(0.4));
+    ui.panel(d);
+    text(
+        ui,
+        ask.title,
+        d.x + 24.0,
+        d.y + 36.0,
+        17.0,
+        Weight::Bold,
+        FG,
+    );
+    ui.paragraph(
+        ask.text,
+        glam::Vec2::new(d.x + 24.0, d.y + 72.0),
+        d.w - 48.0,
+        13.5 * TS,
+        Weight::Regular,
+        MUTED,
+    );
+    let mut answer = None;
+    if ui.button("pause:ask-ok", ok, ask.ok, None, ButtonKind::Primary) {
+        answer = Some(ASK_OK);
+    }
+    if ui.button(
+        "pause:ask-cancel",
+        cancel,
+        ask.cancel,
+        None,
+        ButtonKind::Normal,
+    ) {
+        answer = Some(ASK_CANCEL);
+    }
+    answer
 }
 
 /// Whether the state the bar shows is the game being paused (`menu open` is not: the game
@@ -335,6 +437,7 @@ mod tests {
             clock: "08:42",
             state: "paused",
             selected: None,
+            ask: None,
         };
         let run = |ui: &mut Ui| {
             ui.begin(Vec2::new(1672.0, 941.0), 1.0, 0.016);
@@ -385,6 +488,7 @@ mod tests {
             clock: "",
             state: "",
             selected: Some("skip"),
+            ask: None,
         };
         let mut ui = Ui::new();
         ui.begin(size, 1.0, 0.016);
@@ -419,6 +523,7 @@ mod tests {
             clock: "",
             state: "",
             selected: None,
+            ask: None,
         };
         assert!(row_height(&view, 941.0) <= 37.0);
         assert!(row_height(&view, 300.0) >= 26.0);
@@ -438,6 +543,7 @@ mod tests {
                 clock: "08:42",
                 state,
                 selected: None,
+                ask: None,
             };
             let mut ui = Ui::new();
             ui.begin(Vec2::new(1672.0, 941.0), 1.0, 0.016);

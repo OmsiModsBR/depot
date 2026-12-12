@@ -33,8 +33,16 @@ impl DiagView {
 
 /// The page in `area` (the sidebar is outside it).
 pub fn draw(l: &mut Launcher, area: Rect) {
-    // (a phone keeps its compact heading, as the other pages)
-    let body = l.page_title(area, omsi_launcher_ui::Page::Diagnostics);
+    // (a phone keeps its compact heading, as the other pages; the trail over the title names
+    // the tab that is open, as Settings names its section)
+    let page = omsi_launcher_ui::Page::Diagnostics;
+    let (place, title, line) = page.heading().unwrap_or((page.title(), page.title(), ""));
+    let place = match l.pages.diag.tab {
+        1 => "Integrity",
+        2 => "AI traffic",
+        _ => place,
+    };
+    let body = window::page_title_with(&mut l.ui, area, page.title(), (place, title, line));
     let bar = Rect::new(body.x, body.y, body.w, 36.0);
     let mut tab = l.pages.diag.tab;
     let tabs_r = Rect::new(bar.x, bar.y, 420.0f32.min(bar.w), bar.h);

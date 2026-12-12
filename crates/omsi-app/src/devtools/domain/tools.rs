@@ -1,37 +1,20 @@
 //! The tools' state in a game started in developer mode, and what the overlay draws of
 //! them in a frame.
 
-use super::edit::{command_text, Edit, Outcome, Pending};
-use super::events::{Asked, EventKind, EventLog, EventRow, ScriptEvent};
+use super::edit::{Edit, Outcome, Pending};
+use super::events::{EventKind, EventLog, EventRow, ScriptEvent};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
-use super::performance::{perf_lines, PerfMeter};
-use super::physics::{physics_lines, PhysicsLine, PhysicsReading};
+use super::lines::InfoLine;
+use super::performance::PerfMeter;
+use super::physics::{physics_lines, PhysicsReading};
 use super::record::Recording;
+use super::text::{Badge, CommandNote, RecordNote, Status, Title};
 use super::world::{world_lines, WorldReading};
 use omsi_devtools_proto::Command;
+use omsi_sim::TriggerAsked;
+use omsi_ui::Rect;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
-
-/// Why a game has its developer tools or not.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Availability {
-    /// The game was not started in developer mode: nothing of the tools exists.
-    Off,
-    On,
-}
-
-impl Availability {
-    /// `dev`: the game was started with the developer mode's parameter. Nothing else
-    /// counts: the tools are the same in every graphics mode, Vanilla's Direct3D 9
-    /// renderer included, which draws them as it draws the rest of the interface.
-    pub fn of(dev: bool) -> Availability {
-        if dev {
-            Availability::On
-        } else {
-            Availability::Off
-        }
-    }
-}
 
 /// The panel's pages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -91,6 +74,8 @@ pub struct DevTools {
     pub targets: Vec<TargetInfo>,
     /// Seconds until the list is made again (it is made while the panel shows it).
     pub(in crate::devtools) targets_due: f32,
+    /// Seconds until the Physics page reads the vehicle again.
+    pub(in crate::devtools) physics_due: f32,
     /// The chosen object as last listed (its name stays when it leaves the list's reach).
     pub chosen: Option<TargetInfo>,
     /// What the variables' names are filtered by.
@@ -98,7 +83,15 @@ pub struct DevTools {
     /// The names of the variables pinned to the top of the Variables page (lower case), in
     /// the order they were pinned. They stay for the run, whatever object is chosen: an
     /// object that has a variable of a pinned name shows it first, filter or not.
-    pub pinned: Vec<String>,
+    ///
+    /// The names are compared in lower case on purpose: OMSI's variable names do not tell
+    /// upper case from lower, so `Velocity` and `velocity` are one variable.
+    pinned: Vec<String>,
+    /// Per value of the reading: its variable is pinned. Made when a pin changes or the
+    /// reading turns to other names, not for every picture.
+    pin_mask: Arc<Vec<bool>>,
+    /// The names `pin_mask` was made for.
+    pin_mask_of: Arc<Vec<String>>,
     /// The filter's field has the keyboard.
     pub filter_focus: bool,
     /// Keys the field took: their release is its too.
@@ -118,6 +111,12 @@ pub struct DevTools {
     /// The triggers asked of the chosen vehicle and the macros its scripts ran, while the
     /// Events page shows them.
     pub events: EventLog,
+    /// The page's lines of `events`, newest first: made again when events come, not for
+    /// every picture.
+    pub(in crate::devtools) event_rows: Arc<Vec<EventRow>>,
+    /// The triggers taken from the traced vehicle on their way to `events` (kept for its
+    /// room).
+    pub(in crate::devtools) asked: Vec<TriggerAsked>,
     /// The vehicle the game keeps a trace of the triggers of, for the Events page.
     pub(in crate::devtools) traced: Option<Target>,
     /// The player's vehicle (`Player::uid`) when the trace was put on it: the player's
@@ -126,7 +125,7 @@ pub struct DevTools {
     /// The run record, while the Record button is on.
     pub recording: Option<Recording>,
     /// What the panel says of the record last ended or refused (its file, or why not).
-    pub record_note: Option<String>,
+    pub record_note: Option<RecordNote>,
     /// The value being typed into a line of the panel; it has the keyboard.
     pub edit: Option<Edit>,
     /// The commands that wait for the start of the next frame.
@@ -135,7 +134,7 @@ pub struct DevTools {
     /// comparison run.
     pub applied: u64,
     /// What the panel's status line says of the last command.
-    pub command_note: Option<String>,
+    pub command_note: Option<CommandNote>,
 }
 
 impl Default for DevTools {
@@ -146,9 +145,12 @@ impl Default for DevTools {
             target: Target::Player,
             targets: Vec::new(),
             targets_due: 0.0,
+            physics_due: 0.0,
             chosen: None,
             filter: String::new(),
             pinned: Vec::new(),
+            pin_mask: Arc::default(),
+            pin_mask_of: Arc::default(),
             filter_focus: false,
             taken: Default::default(),
             pressed: false,
@@ -157,6 +159,8 @@ impl Default for DevTools {
             world: None,
             perf: PerfMeter::default(),
             events: EventLog::default(),
+            event_rows: Arc::default(),
+            asked: Vec::new(),
             traced: None,
             traced_uid: None,
             recording: None,
@@ -185,9 +189,12 @@ pub enum KeyAnswer {
 }
 
 impl DevTools {
-    /// The tools of a run with that availability: none unless they are on.
-    pub fn for_run(availability: Availability) -> Option<DevTools> {
-        (availability == Availability::On).then(DevTools::default)
+    /// The tools of a run: none unless the game was started with the developer mode's
+    /// parameter (`dev`). Nothing else counts: the tools are the same in every graphics
+    /// mode, Vanilla's Direct3D 9 renderer included, which draws them as it draws the
+    /// rest of the interface.
+    pub fn for_run(dev: bool) -> Option<DevTools> {
+        dev.then(DevTools::default)
     }
 
     /// Apply what a click in the panel asked for.
@@ -266,12 +273,21 @@ impl DevTools {
                         None if self.pinned.len() < PINS_MOST => self.pinned.push(name),
                         None => {}
                     }
+                    self.make_pin_mask();
                 }
             }
             DevEvent::ReloadScripts => self.ask_reload(),
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
         }
+    }
+
+    /// Whether the start of a frame has nothing to do for the tools: no command waits and
+    /// no trace is kept or wanted. So it is in a run with the panel closed (or on a page
+    /// that needs no trace) and no record, and the game then goes on at once (a game without developer mode has no tools to
+    /// ask).
+    pub fn idle_at_frame_start(&self) -> bool {
+        self.pending.is_empty() && self.traced.is_none() && self.wants_trace().is_none()
     }
 
     /// Whether the chosen vehicle's triggers and macros are wanted: the panel is open on
@@ -292,27 +308,52 @@ impl DevTools {
 
     /// The game took `asked` (each trigger with whether its block ran and the macros it
     /// ran) from the traced vehicle at the start of frame `frame`, the simulation's time
-    /// being `time_s`.
-    pub fn triggers_taken<A: Into<Asked>>(
-        &mut self,
-        frame: u64,
-        time_s: f64,
-        asked: impl IntoIterator<Item = A>,
-    ) {
-        for a in asked {
-            let Asked {
-                name,
-                ran,
-                macros,
-                more,
-            } = a.into();
+    /// being `time_s`: they are the page's newest events, and `asked` is left empty with
+    /// its room.
+    pub fn triggers_taken(&mut self, frame: u64, time_s: f64, asked: &mut Vec<TriggerAsked>) {
+        if asked.is_empty() {
+            return;
+        }
+        for TriggerAsked {
+            name,
+            ran,
+            macros,
+            macros_more,
+        } in asked.drain(..)
+        {
             self.events.push(ScriptEvent {
                 frame,
                 time_s,
                 name,
-                kind: EventKind::Trigger { ran, macros, more },
+                kind: EventKind::Trigger {
+                    ran,
+                    macros,
+                    more: macros_more,
+                },
             });
         }
+        self.rows_again();
+    }
+
+    /// The macros the traced vehicle's `{frame}` blocks ran, taken at the start of frame
+    /// `frame` (see [`EventLog::frame_macros_taken`]).
+    pub fn frame_macros_taken(&mut self, frame: u64, time_s: f64, names: Vec<Arc<str>>, frames: u32) {
+        let seen = self.events.seen;
+        self.events.frame_macros_taken(frame, time_s, names, frames);
+        if self.events.seen != seen {
+            self.rows_again();
+        }
+    }
+
+    /// Make the page's lines again from its events.
+    fn rows_again(&mut self) {
+        self.event_rows = Arc::new(self.events.newest_first().flat_map(EventRow::of).collect());
+    }
+
+    /// Forget the page's events: they were another object's.
+    pub fn forget_events(&mut self) {
+        self.events.clear();
+        self.event_rows = Arc::default();
     }
 
     /// The reading started afresh (the player sits in another vehicle now): a value being
@@ -352,13 +393,10 @@ impl DevTools {
         }
         match edit.command() {
             Ok(command) => {
-                self.command_note = Some(format!(
-                    "{}: at the next frame's start",
-                    command_text(&command)
-                ));
+                self.command_note = Some(CommandNote::Waiting(command.clone()));
                 self.pending.push(Pending {
                     target: self.target,
-                    label: self.title(),
+                    label: self.title().to_string(),
                     command,
                 });
                 self.edit = None;
@@ -374,7 +412,7 @@ impl DevTools {
             return;
         }
         if matches!(self.target, Target::Scenery(_)) {
-            self.command_note = Some("reload scripts: only a vehicle's".to_string());
+            self.command_note = Some(CommandNote::OnlyVehicleReload);
             return;
         }
         let command = Command::ReloadScripts;
@@ -382,36 +420,32 @@ impl DevTools {
         if self.pending.iter().any(|p| p.command == command) {
             return;
         }
-        self.command_note = Some(format!(
-            "{}: at the next frame's start",
-            command_text(&command)
-        ));
+        self.command_note = Some(CommandNote::Waiting(command.clone()));
         self.pending.push(Pending {
             target: self.target,
-            label: self.title(),
+            label: self.title().to_string(),
             command,
         });
     }
 
     /// The game refused `command` and says `why`: the status line says it.
     pub fn command_refused(&mut self, command: &Command, why: &str) {
-        self.command_note = Some(format!("{}: {why}", command_text(command)));
+        self.command_note = Some(CommandNote::Refused {
+            command: command.clone(),
+            why: why.to_string(),
+        });
     }
 
     /// The game applied or refused `pending` at the frame `frame`: the count and the status
     /// line follow.
     pub fn command_done(&mut self, pending: &Pending, outcome: Outcome, frame: u64) {
-        let text = command_text(&pending.command);
-        self.command_note = Some(match outcome {
-            Outcome::Applied => {
-                self.applied += 1;
-                format!("{text} at frame {frame}")
-            }
-            Outcome::UnknownName => format!("{text}: no such variable"),
-            Outcome::Gone => format!("{text}: the object is gone"),
-            Outcome::Unsupported => format!("{text}: not done from here"),
-            Outcome::Invalid => format!("{text}: not a value a variable takes"),
-            Outcome::Refused => format!("{text}: refused"),
+        if outcome == Outcome::Applied {
+            self.applied += 1;
+        }
+        self.command_note = Some(CommandNote::Done {
+            command: pending.command.clone(),
+            outcome,
+            frame,
         });
     }
 
@@ -424,11 +458,9 @@ impl DevTools {
         if !(self.panel && self.filter_focus) {
             return false;
         }
-        for c in text.chars().filter(|c| !c.is_control()) {
-            if self.filter.chars().count() < FILTER_MAX {
-                self.filter.push(c);
-            }
-        }
+        let room = FILTER_MAX.saturating_sub(self.filter.chars().count());
+        self.filter
+            .extend(text.chars().filter(|c| !c.is_control()).take(room));
         true
     }
 
@@ -490,40 +522,88 @@ impl DevTools {
     }
 
     /// The chosen object as the panel and the record name it.
-    pub fn title(&self) -> String {
+    pub fn title(&self) -> Title {
         self.chosen
             .as_ref()
             .filter(|c| c.target == self.target)
-            .map(TargetInfo::label)
-            .unwrap_or_else(|| "Player's vehicle".to_string())
+            .map_or_else(Title::player, TargetInfo::title)
     }
 
     /// The panel's status line: the commands applied in this run and the last one's fate.
-    pub fn status(&self) -> String {
-        let note = self.command_note.as_deref().unwrap_or("");
-        match (self.applied, note.is_empty()) {
-            (0, true) => "Click a value to change it".to_string(),
-            (0, false) => note.to_string(),
-            (n, true) => format!("Commands applied: {n} · not a 1:1 run"),
-            (n, false) => format!("Commands applied: {n} · not a 1:1 run · {note}"),
+    pub fn status(&self) -> Status {
+        Status {
+            applied: self.applied,
+            note: self.command_note.clone(),
+        }
+    }
+
+    /// The badge: the run is in developer mode, and whether a command changed it and a
+    /// record is written.
+    pub fn badge(&self) -> Badge {
+        Badge {
+            changed: self.applied > 0,
+            recording: self.recording.is_some(),
+        }
+    }
+
+    /// The names of the pinned variables (lower case), in the order they were pinned.
+    pub fn pinned(&self) -> &[String] {
+        &self.pinned
+    }
+
+    /// Let every pinned variable go.
+    pub fn unpin_all(&mut self) {
+        self.pinned.clear();
+        self.make_pin_mask();
+    }
+
+    /// Which of the reading's names are pinned.
+    fn pin_mask_for(&self, names: &[String]) -> Vec<bool> {
+        if self.pinned.is_empty() {
+            return vec![false; names.len()];
+        }
+        names
+            .iter()
+            .map(|n| self.pinned.contains(&n.to_lowercase()))
+            .collect()
+    }
+
+    /// Make the pins' mask for the reading's names as they are now.
+    fn make_pin_mask(&mut self) {
+        self.pin_mask = Arc::new(self.pin_mask_for(&self.sample.names));
+        self.pin_mask_of = self.sample.names.clone();
+    }
+
+    /// The reading was taken: when it turned to other names (another object, or another
+    /// type of it), the pins' mask is made for them.
+    pub fn reading_taken(&mut self) {
+        if !Arc::ptr_eq(&self.pin_mask_of, &self.sample.names) {
+            self.make_pin_mask();
+        }
+    }
+
+    /// Per value of the reading: its variable is pinned. The kept mask where it is of
+    /// these names (in the game always: [`DevTools::reading_taken`] follows every reading).
+    fn pin_mask(&self) -> Arc<Vec<bool>> {
+        if Arc::ptr_eq(&self.pin_mask_of, &self.sample.names) {
+            self.pin_mask.clone()
+        } else {
+            Arc::new(self.pin_mask_for(&self.sample.names))
         }
     }
 
     /// What the overlay draws of the tools this frame, at the run's time `now`.
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
-            badge: match (self.recording.is_some(), self.applied > 0) {
-                (true, true) => BADGE_CHANGED_RECORDING.to_string(),
-                (true, false) => BADGE_RECORDING.to_string(),
-                (false, true) => BADGE_CHANGED.to_string(),
-                (false, false) => BADGE.to_string(),
-            },
+            badge: self.badge(),
             panel: self.panel.then(|| PanelFrame {
                 tab: self.tab,
                 title: self.title(),
                 recording: self.recording.is_some(),
                 record_note: match self.recording.as_ref() {
-                    Some(r) => Some(format!("Recording to {}", r.file_name())),
+                    Some(r) => Some(RecordNote::Recording {
+                        file: r.file_name(),
+                    }),
                     None => self.record_note.clone(),
                 },
                 edit: self.edit.clone(),
@@ -533,12 +613,7 @@ impl DevTools {
                 filter_focus: self.filter_focus,
                 names: self.sample.names.clone(),
                 values: self.sample.values.clone(),
-                pinned: self
-                    .sample
-                    .names
-                    .iter()
-                    .map(|n| self.pinned.contains(&n.to_lowercase()))
-                    .collect(),
+                pinned: self.pin_mask(),
                 recent: (0..self.sample.values.len())
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
@@ -547,32 +622,24 @@ impl DevTools {
                 str_written_at: self.sample.str_written_at.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
                 world: self.world.as_ref().map(world_lines),
-                perf: self.perf.shown.as_ref().map(perf_lines),
-                events: self.events.newest_first().flat_map(EventRow::of).collect(),
+                perf: self.perf.lines(),
+                events: self.event_rows.clone(),
                 events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
                 targets: self
                     .targets
                     .iter()
                     .map(|t| TargetRow {
                         target: t.target,
-                        label: t.label(),
+                        title: t.title(),
                         distance: format!("{:.0} m", t.distance_m),
                         chosen: t.target == self.target,
                     })
                     .collect(),
             }),
+            clear: None,
         }
     }
 }
-
-/// The badge's text: screenshots and reports of a run in developer mode show it.
-pub const BADGE: &str = "Developer mode";
-/// The badge's text once a command changed the simulation in this run.
-pub const BADGE_CHANGED: &str = "Developer mode · changed";
-/// The badge's text while a run record is written of a run a command changed.
-pub const BADGE_CHANGED_RECORDING: &str = "Developer mode · changed · REC";
-/// The badge's text while a run record is written.
-pub const BADGE_RECORDING: &str = "Developer mode · REC";
 
 /// What a click in the tools asks of the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -604,7 +671,7 @@ pub enum DevEvent {
 pub struct TargetRow {
     /// The object the line is of.
     pub target: Target,
-    pub label: String,
+    pub title: Title,
     pub distance: String,
     pub chosen: bool,
 }
@@ -614,15 +681,15 @@ pub struct TargetRow {
 pub struct PanelFrame {
     pub tab: Tab,
     /// The chosen object's name.
-    pub title: String,
+    pub title: Title,
     /// A run record is being written.
     pub recording: bool,
     /// The line under the title about the record: its file, or why there is none.
-    pub record_note: Option<String>,
+    pub record_note: Option<RecordNote>,
     /// The value being typed into a line.
     pub edit: Option<Edit>,
     /// The status line at the panel's foot.
-    pub status: String,
+    pub status: Status,
     /// A command changed the simulation in this run.
     pub changed: bool,
     pub filter: String,
@@ -632,20 +699,20 @@ pub struct PanelFrame {
     /// Per value: it changed a moment ago.
     pub recent: Vec<bool>,
     /// Per value: its variable is pinned to the top of the list.
-    pub pinned: Vec<bool>,
+    pub pinned: Arc<Vec<bool>>,
     pub strings: Vec<(String, String)>,
     /// Per value: where a script last wrote it (`cockpit.osc:120`), when that is known.
     pub written_at: Vec<Option<Arc<str>>>,
     /// Per string: the same.
     pub str_written_at: Vec<Option<Arc<str>>>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
-    pub physics: Option<Vec<PhysicsLine>>,
+    pub physics: Option<Vec<InfoLine>>,
     /// The World page's lines; none when the chosen object is not there.
-    pub world: Option<Vec<PhysicsLine>>,
+    pub world: Option<Vec<InfoLine>>,
     /// The Perf page's lines; none until the first numbers are there.
-    pub perf: Option<Vec<PhysicsLine>>,
+    pub perf: Option<Arc<Vec<InfoLine>>>,
     /// The Events page's lines, newest first.
-    pub events: Vec<EventRow>,
+    pub events: Arc<Vec<EventRow>>,
     /// The chosen object is a vehicle: only a vehicle's triggers are shown.
     pub events_of_vehicle: bool,
     pub targets: Vec<TargetRow>,
@@ -656,7 +723,10 @@ pub struct PanelFrame {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DevFrame {
     /// The badge that says the run is in developer mode.
-    pub badge: String,
+    pub badge: Badge,
     /// The inspector's panel, while it is open.
     pub panel: Option<PanelFrame>,
+    /// What the tools stand clear of, in the interface's units: the navigator, so that the
+    /// badge and the panel never lie over it.
+    pub clear: Option<Rect>,
 }
