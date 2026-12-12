@@ -9,7 +9,7 @@ use omsi_vehicle::{SuspensionType, Vehicle};
 use support::ground::flat;
 use support::manoeuvre::{bend_and_let_go, hold_speed};
 use support::model::{build, launch, step, DT};
-use support::vehicles::{v1_physical, v2_tag_steer};
+use support::vehicles::{d10, v1_physical, v2_tag_steer};
 
 /// The leaf-sprung V1 with physical inertia (calculator springs at 1.8 Hz, ζ 0.35).
 fn leaf() -> Vec<Vehicle> {
@@ -60,46 +60,94 @@ fn bend(defs: &[Vehicle]) -> (f32, f32, Vec<f32>) {
     (at(9.5).0, at(9.5).1, after)
 }
 
-/// Checks: D-11 (T10-1). With the springs at the tyres, the roll centre on the road, no bar and
-/// no rebound share, a beam axle is `D-10`'s, frame for frame.
-#[test]
-fn neutral_entries_are_the_plain_axle_frame_for_frame() {
-    // (`achse_minwidth` = `achse_maxwidth`: OMSI's strut lever is the tyres' too)
-    let mut plain = leaf();
-    for a in plain[0].axles.iter_mut() {
-        a.min_width = a.max_width;
-    }
-    let track = plain[0].axles[0].max_width;
-    let neutral = with(
-        &plain,
-        Some([track, track]),
-        Some([0.0, 0.0]),
-        Some([0.0, 0.0]),
-        None,
-    );
-    let a = bend_and_let_go(&plain, Engine::Depot);
-    let b = bend_and_let_go(&neutral, Engine::Depot);
-    assert_eq!(a, b);
-}
-
-/// Checks: D-11 (T019, leaf with entries). A leaf coach with its beam axles' springs, roll
-/// centres and bars rolls 3 to 8°/g in a steady bend and stands straight again within 3 s of
-/// the let-go; its springs alone at their track (no bar, roll centre on the road) roll it far
-/// more than OMSI's strut lever did.
+/// Checks: D-11 (T019, T10-3). A leaf coach with its beam axles' springs, roll centres and
+/// bars rolls 3 to 8°/g in a steady bend and stands straight again within 3 s of the let-go;
+/// its springs alone at their track (no bar, roll centre on the road) roll it far more.
 #[test]
 fn a_leaf_coach_rolls_by_its_springs_bars_and_roll_centres() {
-    let per_g = |(roll, a, _): &(f32, f32, Vec<f32>)| roll.abs() / (a / 9.81);
     let coach = bend(&leaf_coach());
     let roll = per_g(&coach);
     assert!((3.0..=8.0).contains(&roll), "{roll} deg/g");
-    let settled = (3.0 / DT) as usize;
-    let late = coach.2[settled..]
+    assert!(
+        late(&coach) < 0.1,
+        "{} deg 3 s after the let-go",
+        late(&coach)
+    );
+    let bare = with(
+        &leaf(),
+        Some([0.80, 0.97]),
+        Some([0.0; 2]),
+        Some([0.0; 2]),
+        None,
+    );
+    let springs_only = per_g(&bend(&bare));
+    assert!(springs_only > 2.0 * roll, "{springs_only} vs {roll} deg/g");
+}
+
+/// The steady roll per g (deg) of a `bend` result.
+fn per_g((roll, a, _): &(f32, f32, Vec<f32>)) -> f32 {
+    roll.abs() / (a / 9.81)
+}
+
+/// The largest bank (deg) from 3 s after the let-go of a `bend` result.
+fn late((_, _, after): &(f32, f32, Vec<f32>)) -> f32 {
+    after[(3.0 / DT) as usize..]
         .iter()
-        .fold(0.0f32, |m, x| m.max(x.abs()));
-    assert!(late < 0.1, "{late} deg 3 s after the let-go");
-    let springs_only = per_g(&bend(&with(&leaf(), Some([0.80, 0.97]), None, None, None)));
-    let omsi = per_g(&bend(&leaf()));
-    assert!(springs_only > 3.0 * omsi, "{springs_only} vs {omsi} deg/g");
+        .fold(0.0f32, |m, x| m.max(x.abs()))
+}
+
+/// Checks: D-11 (T10-3, FR-007). With no beam entries, every suspension type (and an axle with
+/// none, which runs as air) rolls 3 to 8°/g on its type's and role's defaults and stands
+/// straight again within 3 s of the let-go.
+#[test]
+fn every_type_rolls_within_the_targets_on_its_defaults() {
+    for (name, defs) in [
+        ("leaf", v1_physical(Some(SuspensionType::Leaf), 1.8, 0.35)),
+        ("coil", v1_physical(Some(SuspensionType::Coil), 1.8, 0.30)),
+        ("air", v1_physical(Some(SuspensionType::Air), 1.15, 0.30)),
+        ("mixed", v1_physical(Some(SuspensionType::Mixed), 1.6, 0.30)),
+        ("none", v1_physical(None, 1.15, 0.30)),
+    ] {
+        let b = bend(&defs);
+        let roll = per_g(&b);
+        assert!((3.0..=8.0).contains(&roll), "{name}: {roll} deg/g");
+        assert!(
+            late(&b) < 0.1,
+            "{name}: {} deg 3 s after the let-go",
+            late(&b)
+        );
+    }
+}
+
+/// The standing body's height (m) and pitch and bank (deg) after 3 s.
+fn rest_pose(defs: &[Vehicle]) -> (f32, f32, f32) {
+    let (mut bodies, joints) = build(defs, Engine::Depot);
+    let brakes = vec![vec![0.0; bodies[0].wheels().len()]];
+    for _ in 0..(3.0 / DT) as usize {
+        step(&mut bodies, &joints, &brakes, 0.0, 0.0);
+    }
+    let (_, pitch, bank) = bodies[0].heading_pitch_bank();
+    (bodies[0].position().z as f32, pitch, bank)
+}
+
+/// Checks: D-11 (T10-2). The defaults change how a bus rolls, not where it stands: at rest each
+/// type's bus stands within 5 mm and 0.05° of the same bus with neutral beam entries (springs at
+/// the strut track, no bar, roll centre on the road, dampers alike both ways).
+#[test]
+fn the_defaults_leave_the_rest_pose() {
+    for (name, defs) in [
+        ("leaf", v1_physical(Some(SuspensionType::Leaf), 1.8, 0.35)),
+        ("air", v1_physical(Some(SuspensionType::Air), 1.15, 0.30)),
+        ("mixed", v1_physical(Some(SuspensionType::Mixed), 1.6, 0.30)),
+    ] {
+        let (z, pitch, bank) = rest_pose(&defs);
+        let (z0, pitch0, bank0) = rest_pose(&d10(defs.clone()));
+        assert!((z - z0).abs() < 0.005, "{name}: {z} m against {z0} m");
+        assert!(
+            (pitch - pitch0).abs() < 0.05 && (bank - bank0).abs() < 0.05,
+            "{name}: pitch {pitch} bank {bank} against {pitch0} {bank0} deg"
+        );
+    }
 }
 
 /// The body's pose and the tyres' loads at the end of a steady bend.

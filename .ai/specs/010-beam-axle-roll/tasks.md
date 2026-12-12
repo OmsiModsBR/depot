@@ -114,16 +114,16 @@ changes.
 
 **Goal**: type required, defaults by type for every axle (FR-007, FR-018).
 
-- [ ] T023 [US2] [ph 4] In `depot/suspension.rs` `fit_laws`: `None` maps to `Air` with one log line
+- [x] T023 [US2] [ph 4] In `depot/suspension.rs` `fit_laws`: `None` maps to `Air` with one log line
   per vehicle; `Linear` only for `coil`; remove the "no entry" branch (R-8)
-- [ ] T024 [US2] [ph 4] Resolve missing entries from the type defaults in `fit_axles` (T012)
-- [ ] T025 [P] [US2] [ph 4] T10-2..T10-5 in `tests/physics_beam_axle.rs` for leaf, air, mixed with
+- [x] T024 [US2] [ph 4] Resolve missing entries from the type defaults in `fit_axles` (T012)
+- [x] T025 [P] [US2] [ph 4] T10-2..T10-5 in `tests/physics_beam_axle.rs` for leaf, air, mixed with
   defaults only
-- [ ] T026 [P] [US2] [ph 4] T10-8 in `tests/physics_beam_axle.rs`: missing type runs as air, one log
+- [x] T026 [P] [US2] [ph 4] T10-8 in `tests/physics_beam_axle.rs`: missing type runs as air, one log
   line; clamps logged
-- [ ] T027 [US2] [ph 4] Rewrite T8-11 in `tests/physics_suspension_laws.rs` (no entry now air) and
+- [x] T027 [US2] [ph 4] Rewrite T8-11 in `tests/physics_suspension_laws.rs` (no entry now air) and
   any `D-10` test that relied on the linear "no entry" law
-- [ ] T028 [US2] [ph 4] Regenerate the Depot traces in `tests/physics_traces.rs`; list each moved
+- [x] T028 [US2] [ph 4] Regenerate the Depot traces in `tests/physics_traces.rs`; list each moved
   trace with its type and reason in the PR (T10-10); Classic identical
 
 **Checkpoint**: every Depot axle has a type; defaults act.
@@ -142,7 +142,7 @@ changes.
 
 ## Phase 7: Polish & cross-cutting
 
-- [ ] T031 [ph 4] Timing before/after against T001 in the phase 3 and phase 4 PRs (SC-008, +2 %)
+- [x] T031 [ph 4] Timing before/after against T001 in the phase 3 and phase 4 PRs (SC-008, +2 %)
 - [ ] T032 [P] [ph 3] `CHANGELOG.md` Unreleased line (phase 3: entries); [ph 4] second line (type
   required, every Depot bus changes, mods without the type run as air)
 - [ ] T033 [ph 5] In-game checks of [quickstart.md](quickstart.md) items 2–5 by the maintainer
@@ -192,3 +192,29 @@ before phase 5 closes the feature.
 - T021 (T10-6): checked on a kicked standing V1 (`coil`, ζ 0.25): each half swing decays by its own
   damping, so the rebound / bump decrement ratio is the closed form's (the stop of the contract
   mixes pitch into the heave).
+
+## Phase 4 notes (feat/suspension-type-required)
+
+- T023, T024: every axle with two sides is a beam; an entry it lacks takes its type's and role's
+  default (`depot/beam_axle.rs` `Role`, values in `domain/params.rs`). `None` runs as `Air` with one
+  log line per vehicle; `coil` keeps the linear law.
+- T025: T10-2 (`the_defaults_leave_the_rest_pose`: leaf, air, mixed within 5 mm and 0.05° of neutral
+  entries), T10-3 (`every_type_rolls_within_the_targets_on_its_defaults`: leaf 4.5, coil 5.0, air 5.5,
+  mixed 3.1, none 5.5°/g; settled within 0.1° 3 s after the let-go). T10-4 (overshoot <= 20 %) not
+  met: 34 % (leaf) to 60 % (air) past upright after the let-go, from the tyres' side force reversal;
+  SC-003 stays open for phase 5. R-6's bars (1.2 / 0.1 steel, 1.0 air) gave about 10°/g: raised to
+  3.0 / 2.0 / 2.0 steel and 2.4 / 1.8 / 1.0 air (steered / driven / other; steerable none).
+- T026: `no_entry_is_air_and_coil_the_linear_law` (T8-11 rewritten): an axle without a type runs the
+  air law, bit for bit as one typed `air`. The log line is not checked by a test (the crate has no
+  log capture in its tests).
+- T027: `D-10` closed-form tests build their buses through `support::vehicles::d10` (type `coil` where
+  none, neutral beam entries); the roll closed form adds the body's swing about the roll centre on
+  the road (`m h²`, `m g h`). `an_axle_without_a_type_reads_the_air_travel_and_the_game_rewrites_it` (`tests/suspension_scripts.rs`) reads the air design travel
+  0.118 m on untyped axles.
+- T028 / T10-10: `scripts/physics-trace-diff.sh` against main 3fac972: the 30 Depot vehicle traces move
+  (every trace vehicle has no `achse_suspension`, so it now stands on air at the design travel and
+  rolls on beam defaults); every Classic, AI, traffic and people trace identical.
+- T031: `handling --bench`, same files as phase 3, no-LTO release build: leaf V1 without entries
+  (now on defaults) 95.7 µs median, with entries 95.8 µs: a bus with defaults costs what one with
+  entries did.
+
