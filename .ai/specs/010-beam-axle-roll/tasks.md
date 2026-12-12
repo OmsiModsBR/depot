@@ -132,10 +132,10 @@ changes.
 
 ## Phase 6: User Story 4 - The calculator writes the new values (Priority: P2)
 
-- [ ] T029 [US4] [ph 5] Calculator (`/mnt/project-files/depot-fisica-calculadora/`, outside the
+- [x] T029 [US4] [ph 5] Calculator (`/mnt/project-files/depot-fisica-calculadora/`, outside the
   repo): per-axle fields for the four entries prefilled by type, always write `achse_suspension`,
   show roll per g and roll/bounce ratio (R-12)
-- [ ] T030 [US4] [ph 5] Check the calculator's roll values against T025's engine values within 10 %
+- [x] T030 [US4] [ph 5] Check the calculator's roll values against T025's engine values within 10 %
   (SC-007)
 
 ---
@@ -143,11 +143,11 @@ changes.
 ## Phase 7: Polish & cross-cutting
 
 - [x] T031 [ph 4] Timing before/after against T001 in the phase 3 and phase 4 PRs (SC-008, +2 %)
-- [ ] T032 [P] [ph 3] `CHANGELOG.md` Unreleased line (phase 3: entries); [ph 4] second line (type
+- [x] T032 [P] [ph 3] `CHANGELOG.md` Unreleased line (phase 3: entries); [ph 4] second line (type
   required, every Depot bus changes, mods without the type run as air)
 - [ ] T033 [ph 5] In-game checks of [quickstart.md](quickstart.md) items 2–5 by the maintainer
   (SC-009); record them
-- [ ] T034 [ph 5] `docs/physics/depot-model.md` `D-11` status implemented, results and timing
+- [x] T034 [ph 5] `docs/physics/depot-model.md` `D-11` status implemented, results and timing
 
 ---
 
@@ -217,4 +217,27 @@ before phase 5 closes the feature.
 - T031: `handling --bench`, same files as phase 3, no-LTO release build: leaf V1 without entries
   (now on defaults) 95.7 µs median, with entries 95.8 µs: a bus with defaults costs what one with
   entries did.
+
+## Phase 5 notes (results, on feat/suspension-type-required)
+
+- T029: the physics calculator (project file, outside the repository) has a "beam axle roll" table
+  per section: tyre track (read from the file), spring track, roll centre, bar and rebound share,
+  each empty by default with the game's default shown; a filled field writes its entry. It always
+  writes `achse_suspension`, keeps `coil` and `leaf_coil` as read, adds the steered tag axle type
+  (no bar) and shows roll per g (empty bus), the free roll frequency in motion and its ratio to the
+  bounce frequency.
+- T030 / SC-007: five `.bus` files from the calculator's rigid 4x2 preset (12.5 t, 1.30 m cog), one
+  per type on defaults plus the air one with the K270 entries, run in the engine (bend of
+  `bend_and_let_go`, roll kick at 10 m/s). Roll per g, calculator against engine: air 6.90 / 7.53
+  (-8 %), leaf 4.59 / 4.39 (+5 %), mixed 3.75 / 3.97 (-6 %), coil 4.59 / 4.85 (-5 %), K270 entries
+  6.48 / 7.08 (-8 %). Free roll frequency: air 0.67 / 0.71 Hz, leaf 0.90 / 0.95, mixed 0.97 / 0.92,
+  coil 0.90 / 0.90, K270 0.68 / 0.71: all within 10 %. In the engine the free roll swings about the
+  ground (the tyres hold their contact points, which the body carries), not about the roll centre;
+  the calculator's closed form says so.
+- Roll against bounce: the same buses roll at 0.50 (steel) to 0.61 (mixed) of their bounce
+  frequency, below the 0.6 to 0.9 of the research (Kong et al. 2014: 0.83 for a leaf bus); with the
+  swing about the ground this is the model's, not the defaults'. SC-003 stays open with the let-go
+  overshoot (34 to 60 %).
+- T034: `D-11` status, results and timing in `docs/physics/depot-model.md`.
+- Open: T033 (SC-009), the maintainer's in-game checks of the quickstart items 2 to 5.
 

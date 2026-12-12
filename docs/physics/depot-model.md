@@ -855,6 +855,17 @@ real bus. With these, a V1 with physical inertia rolls 4.5°/g on leaf, 5.0 on c
 third to a half past upright: that comes from the tyres' side force reversing, not from the dampers
 (SC-003 stays open).
 
+**Results** (spec 010). Classic traces identical; every Depot vehicle trace moves (its axles now run
+on a type and on beam defaults). A steady bend rolls a bus 3 to 8°/g on every type's defaults; the
+rest pose is the same as with neutral entries within 5 mm and 0.05°; the dampers' rebound share
+splits the swing's decay as its closed form says within 10 %; any frame rate rolls alike. The
+physics calculator's closed form (springs and bar in series with the tyres, side forces at the roll
+centres, the body swinging free about the ground) agrees with the engine within 10 % in roll per g
+and roll frequency. Open: after a sudden let-go the body swings 34 to 60 % past upright (SC-003),
+and the free roll runs at 0.5 to 0.6 of the bounce frequency, below the 0.6 to 0.9 of real buses:
+the body swings about the ground, because the tyres' contact points move with it. Timing: a bus on
+defaults costs what one with entries does, +3 to 4 % of the physics step over `D-10` alone.
+
 The springs' roll stiffness is `2 · k · (t_s/2)²`. Out of range (spring track 0.3 m to `t_t`, roll
 centre 0 to the `[cog]` height less 0.1 m, bar 0 to 10 000 kN·m/rad, share 0.5 to 0.95): kept in
 range and reported once per vehicle.
