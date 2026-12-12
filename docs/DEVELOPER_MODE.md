@@ -109,6 +109,10 @@ What it does and does not do:
 - The names shown are the content's own (its `varlist` files and the game's built-in lists).
   The values are the Depot's; they carry no claim about OMSI 2's internals.
 - While the Esc menu is open the panel is not drawn (the badge stays) and takes no click.
+- The badge, the panel's heading, its tabs, its notes and its status line are in the
+  interface's language; a vehicle's, a variable's or a file's name is written as it is. The
+  badge is as wide as its text in that language. The log and the run record keep the English
+  of the same messages.
 
 ## Changing a variable
 
