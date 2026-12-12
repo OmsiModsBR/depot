@@ -8,7 +8,7 @@ pub struct HelloError {
     pub ours: u32,
 }
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Clone, Debug, thiserror::Error, PartialEq, Eq)]
 pub enum CommandError {
     #[error("name is empty or longer than {0} characters")]
     BadName(usize),

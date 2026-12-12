@@ -19,11 +19,15 @@ pub use super::super::domain::physics::{
     physics_lines, BodyModel, PhysicsReading, TyreReading, WheelReading,
 };
 pub use super::super::domain::record::{snapshot, Recording};
+pub use super::super::domain::text::{
+    Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
+};
 pub use super::super::domain::tools::{
-    DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, BADGE, BADGE_CHANGED,
-    BADGE_CHANGED_RECORDING, BADGE_RECORDING, FILTER_MAX, PINS_MOST,
+    DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, FILTER_MAX, PINS_MOST,
 };
 pub use super::super::domain::world::{
     ahead_m, world_lines, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,
 };
-pub use super::super::implementation::draw::{badge_rect, panel_rect};
+pub use super::super::implementation::draw::{
+    badge_text, command_note_text, record_note_text, status_text, title_text, Layout, BADGE_W_MIN,
+};
