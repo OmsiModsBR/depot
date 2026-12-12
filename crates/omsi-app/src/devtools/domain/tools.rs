@@ -14,6 +14,7 @@ use super::physics::{physics_lines, PhysicsReading};
 use super::record::Recording;
 use super::text::{Badge, CommandNote, RecordNote, Status, Title};
 use super::world::{world_lines, WorldReading};
+use glam::Vec2;
 use omsi_devtools_proto::Command;
 use omsi_sim::TriggerAsked;
 use omsi_ui::Rect;
@@ -207,6 +208,9 @@ pub struct DevTools {
     pub(in crate::devtools) mark_asked: bool,
     /// The value being typed into a line of the panel; it has the keyboard.
     pub edit: Option<Edit>,
+    /// Where the field of that value was drawn last (x, y, width, height in the interface's
+    /// units), for a click in it to move the cursor instead of ending the typing.
+    pub(in crate::devtools) edit_field: Option<[i32; 4]>,
     /// The commands that wait for the start of the next frame.
     pub pending: Vec<Pending>,
     /// How many commands the game applied in this run. With any, the run is no 1:1
@@ -259,6 +263,7 @@ impl Default for DevTools {
             marks: Default::default(),
             mark_asked: false,
             edit: None,
+            edit_field: None,
             pending: Vec::new(),
             applied: 0,
             command_note: None,
@@ -328,6 +333,12 @@ impl DevTools {
                     self.edit = None;
                 }
             }
+            DevEvent::EditField(rect) => self.edit_field = Some(rect),
+            DevEvent::EditCursor(place) => {
+                if let Some(edit) = self.edit.as_mut() {
+                    edit.set_cursor(place);
+                }
+            }
             DevEvent::EditVar(i) => {
                 if let (true, Some(name), Some(v)) = (
                     self.panel,
@@ -340,6 +351,7 @@ impl DevTools {
                         index: i,
                         name: name.clone(),
                         text: value_text(*v),
+                        cursor: value_text(*v).chars().count(),
                         initial: value_text(*v),
                         file: None,
                     });
@@ -353,6 +365,7 @@ impl DevTools {
                         index: i,
                         name: name.clone(),
                         text: text.clone(),
+                        cursor: text.chars().count(),
                         initial: text.clone(),
                         file: None,
                     });
@@ -393,6 +406,7 @@ impl DevTools {
                             index: i,
                             name: row.key.name(),
                             text: text.clone(),
+                            cursor: text.chars().count(),
                             initial: text,
                             file: Some(FileField {
                                 key: row.key,
@@ -524,12 +538,25 @@ impl DevTools {
     }
 
     /// A click outside the fields: they let go of the keyboard, and a value being typed is
-    /// dropped. (`keep_filter`: the click was in the filter's field.)
-    pub fn unfocus(&mut self, keep_filter: bool) {
+    /// dropped. (`keep_filter`: the click was in the filter's field; `keep_edit`: it was in
+    /// the field the value is typed in, which only moves the cursor.)
+    pub fn unfocus(&mut self, keep_filter: bool, keep_edit: bool) {
         if !keep_filter {
             self.filter_focus = false;
         }
-        self.edit = None;
+        if !keep_edit {
+            self.edit = None;
+        }
+    }
+
+    /// Whether `p` (the interface's units) is over the field a value is being typed in, as
+    /// the last frame drew it.
+    pub fn over_edit_field(&self, p: Vec2) -> bool {
+        self.panel
+            && self.edit.is_some()
+            && self.edit_field.is_some_and(|[x, y, w, h]| {
+                p.x >= x as f32 && p.x < (x + w) as f32 && p.y >= y as f32 && p.y < (y + h) as f32
+            })
     }
 
     /// Enter in a value's field: the typed value becomes a command that waits for the start
@@ -669,12 +696,19 @@ impl DevTools {
                 | KeyCode::AltRight => return KeyAnswer::Game,
                 KeyCode::Enter | KeyCode::NumpadEnter => self.commit_edit(),
                 KeyCode::Escape => self.edit = None,
-                KeyCode::Backspace | KeyCode::Delete => {
+                code => {
                     if let Some(edit) = self.edit.as_mut() {
-                        edit.text.pop();
+                        match code {
+                            KeyCode::Backspace => edit.backspace(),
+                            KeyCode::Delete => edit.delete_ahead(),
+                            KeyCode::ArrowLeft => edit.move_cursor(-1),
+                            KeyCode::ArrowRight => edit.move_cursor(1),
+                            KeyCode::Home => edit.set_cursor(0),
+                            KeyCode::End => edit.set_cursor(usize::MAX),
+                            _ => {}
+                        }
                     }
                 }
-                _ => {}
             }
             self.taken.insert(code);
             return KeyAnswer::Taken;
@@ -873,6 +907,11 @@ pub enum DevEvent {
     ToggleRecord,
     /// A numeric variable's line was clicked (its place in the values): its value is typed.
     EditVar(usize),
+    /// The field of the value being typed stands here now (x, y, width, height).
+    EditField([i32; 4]),
+    /// The field of the value being typed was clicked: the cursor goes to this place among
+    /// its characters.
+    EditCursor(usize),
     /// A string variable's line was clicked (its place in the strings).
     EditText(usize),
     /// The Scripts button: the chosen object's scripts are compiled again from their files.

@@ -2268,6 +2268,7 @@ fn a_typed_value_becomes_a_checked_command() {
         index: 0,
         name: "throttle_in".into(),
         text: String::new(),
+        cursor: 0,
         initial: String::new(),
         file: None,
     };
@@ -2286,6 +2287,7 @@ fn a_typed_value_becomes_a_checked_command() {
         index: 0,
         name: "ident".into(),
         text: "B-AB 1234".into(),
+        cursor: 0,
         initial: String::new(),
         file: None,
     };
@@ -2430,7 +2432,7 @@ fn a_value_is_typed_and_sent_with_enter() {
     t.apply(DevEvent::EditText(0));
     assert_eq!(t.edit.as_ref().unwrap().text, "B-AB 1234");
     assert!(t.edit.as_ref().unwrap().text_var);
-    t.unfocus(false);
+    t.unfocus(false, false);
     assert!(t.edit.is_none());
     assert_eq!(t.pending.len(), 1);
     // (a line the list does not have starts nothing)
@@ -4703,4 +4705,114 @@ mod shape_drawings {
         let inks: Vec<Ink> = sk.lines.chunks(12).map(|c| c[0].ink).collect();
         assert_eq!(inks, [Ink::Solid, Ink::Pole, Ink::Vehicle, Ink::Own]);
     }
+}
+
+/// A value being typed has a cursor: the arrow keys, Home and End move it, typing goes in
+/// at it, Backspace and Delete take the character before and after it, and a number or a
+/// text that is too long is cut at the limit wherever it goes in.
+#[test]
+fn a_value_being_typed_has_a_cursor() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["throttle_in"]);
+    t.sample
+        .take(&reading(1, &names, &[0.42], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::EditVar(0));
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 4);
+    for _ in 0..2 {
+        assert_eq!(t.key(KeyCode::ArrowLeft, true), KeyAnswer::Taken);
+    }
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 2);
+    assert!(t.type_text("9"));
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.942");
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 3);
+    t.key(KeyCode::Delete, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.92");
+    t.key(KeyCode::Backspace, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.2");
+    t.key(KeyCode::Home, true);
+    t.key(KeyCode::Backspace, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.2");
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 0);
+    t.key(KeyCode::ArrowLeft, true);
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 0);
+    t.key(KeyCode::End, true);
+    t.key(KeyCode::ArrowRight, true);
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 3);
+    // (a place past the end, or none at all, is the end)
+    t.apply(DevEvent::EditCursor(1));
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 1);
+    t.apply(DevEvent::EditCursor(99));
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 3);
+    // (the limit holds when typing goes in the middle)
+    t.apply(DevEvent::EditCursor(1));
+    t.type_text(&"7".repeat(100));
+    assert_eq!(t.edit.as_ref().unwrap().text.chars().count(), NUMBER_MAX);
+    // (characters of more than one byte)
+    t.apply(DevEvent::EditVar(0));
+    t.edit.as_mut().unwrap().text = "ação".into();
+    t.apply(DevEvent::EditCursor(2));
+    t.type_text("é");
+    t.key(KeyCode::Delete, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "açéo");
+    t.key(KeyCode::Backspace, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "aço");
+    // (Enter still sends the whole text, wherever the cursor stands)
+    t.edit.as_mut().unwrap().text = "0.8".into();
+    t.apply(DevEvent::EditCursor(1));
+    t.key(KeyCode::Enter, true);
+    assert_eq!(t.pending.len(), 1);
+}
+
+/// A click in the field a value is typed in moves the cursor and keeps the typing; a click
+/// anywhere else ends it. The field's place is the one the last frame drew.
+#[test]
+fn a_click_in_the_field_moves_the_cursor_and_keeps_the_typing() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["throttle_in"]);
+    t.sample
+        .take(&reading(1, &names, &[0.42], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::EditVar(0));
+    let (inside, outside) = (Vec2::new(30.0, 30.0), Vec2::new(500.0, 500.0));
+    // (the field was not drawn yet: nothing is inside it)
+    assert!(!t.over_edit_field(inside));
+    t.apply(DevEvent::EditField([20, 20, 100, 20]));
+    assert!(t.over_edit_field(inside));
+    assert!(!t.over_edit_field(outside));
+    t.unfocus(false, t.over_edit_field(inside));
+    assert!(t.edit.is_some());
+    t.unfocus(false, t.over_edit_field(outside));
+    assert!(t.edit.is_none());
+    assert!(!t.over_edit_field(inside));
+    // (a drawn field says where it stands and where a press in it puts the cursor)
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["throttle_in"]);
+    t.sample
+        .take(&reading(1, &names, &[0.42], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::EditVar(0));
+    let frame = t.frame(0.0);
+    // (where the field stands is told by the frame itself, away from any line)
+    let first = click(&frame, Vec2::new(0.0, 0.0));
+    let field = first.iter().find_map(|e| match e {
+        DevEvent::EditField(r) => Some(*r),
+        _ => None,
+    });
+    let field = field.expect("the field says where it stands");
+    assert!(field[2] > 0 && field[3] > 0);
+    let inside = Vec2::new(
+        (field[0] + field[2] - 4) as f32,
+        (field[1] + field[3] / 2) as f32,
+    );
+    let events = click(&frame, inside);
+    // (the press puts the cursor where it was, before the text's end or at it)
+    assert!(events.iter().any(|e| matches!(e, DevEvent::EditCursor(_))));
+    assert!(!events.iter().any(|e| matches!(e, DevEvent::EditVar(_))));
 }
