@@ -16,6 +16,34 @@ use hashbrown::HashMap;
 
 pub type Id = u64;
 
+/// How many widths of its box a cut text may be too long for it to slide (past that, its
+/// whole shows in a tooltip, quicker to read).
+const SLIDE_MOST: f32 = 1.5;
+
+/// How far left a cut text `over` points too wide has slid after the mouse rested on it for
+/// `t` seconds: still for a moment, then to its end at a reading pace, a rest there, and back
+/// twice as fast; again and again while the mouse stays.
+pub fn slide_offset(t: f32, over: f32) -> f32 {
+    const WAIT: f32 = 0.6;
+    const SPEED: f32 = 40.0;
+    const REST: f32 = 1.2;
+    if over <= 0.0 {
+        return 0.0;
+    }
+    let go = over / SPEED;
+    let back = go * 0.5;
+    let p = t.max(0.0) % (WAIT + go + REST + back);
+    if p < WAIT {
+        0.0
+    } else if p < WAIT + go {
+        (p - WAIT) * SPEED
+    } else if p < WAIT + go + REST {
+        over
+    } else {
+        (over - (p - WAIT - go - REST) * SPEED * 2.0).max(0.0)
+    }
+}
+
 pub fn id_of(s: &str) -> Id {
     // FNV-1a
     let mut h: u64 = 0xcbf29ce484222325;
@@ -826,13 +854,37 @@ impl Ui {
         align: Align,
     ) -> f32 {
         let cut = self.fonts.width_as_is(&crate::tr(text), px, weight) > r.w + 0.5;
-        let drawn = self.text_in(text, r, px, weight, c, align);
         if cut {
-            // (an interface label shows in the tooltip as it is cut in its box: translated)
+            // (an interface label slides as it is cut in its box: translated)
             let whole = crate::tr(text).into_owned();
+            if self.slide_cut(&whole, r, px, weight, c) {
+                return r.w;
+            }
             self.tooltip_whole(r, &whole);
         }
-        drawn
+        self.text_in(text, r, px, weight, c, align)
+    }
+
+    /// A cut text under the mouse slides to show the rest of it, as Windows 11's media and
+    /// file names do: it waits a moment, moves left to its end, rests there and comes back.
+    /// Drawn whole, clipped to `r`; false (nothing drawn) when the mouse is not on it, motion
+    /// is off, or the text is so much longer than its box that sliding would take too long to
+    /// read (more than `SLIDE_MOST` boxes): the caller cuts it with an ellipsis and a tooltip.
+    fn slide_cut(&mut self, whole: &str, r: Rect, px: f32, weight: Weight, c: Color) -> bool {
+        let over = (self.fonts.width_as_is(whole, px, weight) - r.w).max(0.0);
+        let on = crate::theme::motion() && over <= r.w * SLIDE_MOST && self.hover(r);
+        let id = id_of(&format!("slide:{whole}:{}:{}", r.x as i32, r.y as i32));
+        let t = self.hovered_for(id, on);
+        if !on {
+            return false;
+        }
+        let dx = slide_offset(t, over);
+        let base = r.center().y + self.fonts.cap_height(px, weight) * 0.5;
+        self.push_clip(r, 0.0);
+        self.text_as_is(whole, Vec2::new(r.x - dx, base), px, weight, c, Align::Left);
+        self.pop_clip();
+        self.moving = true;
+        true
     }
 
     /// A text that is not the interface's own, as it is, left in `r` and vertically centred,
@@ -840,6 +892,9 @@ impl Ui {
     pub fn text_in_as_is(&mut self, text: &str, r: Rect, px: f32, weight: Weight, c: Color) {
         let shown = self.cut_as_is(text, r.w, px, weight);
         if shown != text {
+            if self.slide_cut(text, r, px, weight, c) {
+                return;
+            }
             self.tooltip_whole(r, text);
         }
         let base = r.center().y + self.fonts.cap_height(px, weight) * 0.5;
@@ -1124,56 +1179,6 @@ impl Ui {
         self.fonts.width(text, px, weight)
     }
 
-    /// `text` translated, in capitals, its letters `spacing` points apart (the cards' and the
-    /// sections' titles of the new look), on its baseline at `at`. Returns its width.
-    pub fn caps_spaced(
-        &mut self,
-        text: &str,
-        at: Vec2,
-        px: f32,
-        weight: Weight,
-        c: Color,
-        spacing: f32,
-    ) -> f32 {
-        let caps = crate::tr(text).to_uppercase();
-        let mut x = at.x;
-        let mut buf = [0u8; 4];
-        for ch in caps.chars() {
-            let s = ch.encode_utf8(&mut buf);
-            if !ch.is_whitespace() {
-                let Ui {
-                    atlas,
-                    fonts,
-                    layers,
-                    ..
-                } = self;
-                layers.last_mut().unwrap().1.text_as_is(
-                    atlas,
-                    fonts,
-                    s,
-                    px,
-                    weight,
-                    Vec2::new(x, at.y),
-                    Align::Left,
-                    c,
-                );
-            }
-            x += self.fonts.width_as_is(s, px, weight) + spacing;
-        }
-        (x - at.x - spacing).max(0.0)
-    }
-
-    /// The width [`Ui::caps_spaced`] draws `text` in.
-    pub fn caps_spaced_width(&self, text: &str, px: f32, weight: Weight, spacing: f32) -> f32 {
-        let caps = crate::tr(text).to_uppercase();
-        let mut buf = [0u8; 4];
-        let w: f32 = caps
-            .chars()
-            .map(|ch| self.fonts.width_as_is(ch.encode_utf8(&mut buf), px, weight) + spacing)
-            .sum();
-        (w - spacing).max(0.0)
-    }
-
     // --- surfaces ------------------------------------------------------------------------
 
     /// A panel: flat, dark, a hairline edge.
@@ -1184,14 +1189,14 @@ impl Ui {
         p.rounded_border(r, RADIUS, 1.0, EDGE);
     }
 
-    /// A section heading inside a panel: the title in capitals, as the new look's cards
+    /// A section heading inside a panel: the title as it is written, as Windows 11's cards
     /// name themselves.
     pub fn heading(&mut self, r: Rect, title: &str, icon: Option<&str>) -> Rect {
         let _ = icon;
         self.text(
-            &crate::tr(title).to_uppercase(),
+            title,
             Vec2::new(r.x, r.y + 14.0),
-            12.5,
+            14.0,
             Weight::Bold,
             TEXT_SOFT,
             Align::Left,
@@ -1228,7 +1233,13 @@ impl Ui {
                 on_accent().alpha(1.0 - 0.2 * p),
                 Color::CLEAR,
             ),
-            ButtonKind::Danger => (FIELD.mix(HOVER, hover), DANGER, DANGER.alpha(0.4 + 0.3 * t)),
+            // (a destructive action is a quiet button that says it in red: the red edge
+            // comes with the mouse, so a rare action does not outweigh the page at rest)
+            ButtonKind::Danger => (
+                FIELD.mix(HOVER, hover),
+                DANGER,
+                EDGE.mix(DANGER.alpha(0.7), t),
+            ),
             ButtonKind::Normal => (FIELD.mix(HOVER, hover), TEXT.mix(TEXT_SOFT, p), EDGE),
             ButtonKind::Ghost => (
                 Color::WHITE.alpha(0.05 * hover),
@@ -1271,8 +1282,10 @@ impl Ui {
             text_c,
             Align::Left,
         );
-        // (a tooltip the caller gives after this one replaces it)
-        if self.auto_tips && !label.is_empty() {
+        // (the label in a tooltip only when the button is too narrow to show it whole: a
+        // tooltip that repeats what the button already says is noise; a tooltip the caller
+        // gives after this one replaces it)
+        if self.auto_tips && !label.is_empty() && tw + iw > rr.w - 8.0 {
             self.tooltip(r, label);
         }
         clicked
@@ -3115,14 +3128,14 @@ mod tests {
     #[test]
     fn a_launcher_button_names_itself_in_a_tooltip() {
         let r = Rect::new(10.0, 10.0, 80.0, 30.0);
-        let rest = |auto: bool, own: Option<&str>, secs: f32| {
+        let rest = |auto: bool, label: &str, own: Option<&str>, secs: f32| {
             let mut ui = Ui::new();
             ui.auto_tips = auto;
             let mut tip = None;
             for _ in 0..(secs / 0.05) as usize {
                 ui.begin(Vec2::new(400.0, 300.0), 1.0, 0.05);
                 ui.input.mouse = Vec2::new(40.0, 20.0);
-                ui.button("b", r, "Save", None, ButtonKind::Normal);
+                ui.button("b", r, label, None, ButtonKind::Normal);
                 if let Some(t) = own {
                     ui.tooltip(r, t);
                 }
@@ -3130,13 +3143,16 @@ mod tests {
             }
             tip
         };
-        assert_eq!(rest(true, None, 0.5), None);
-        assert_eq!(rest(true, None, 1.2).as_deref(), Some("Save"));
+        // (a label the button shows whole is not repeated in a tooltip; a cut one is)
+        let long = "Save every folder of the list";
+        assert_eq!(rest(true, "Save", None, 1.2), None);
+        assert_eq!(rest(true, long, None, 0.5), None);
+        assert_eq!(rest(true, long, None, 1.2).as_deref(), Some(long));
         assert_eq!(
-            rest(true, Some("Save the folders"), 1.2).as_deref(),
+            rest(true, "Save", Some("Save the folders"), 1.2).as_deref(),
             Some("Save the folders")
         );
-        assert_eq!(rest(false, None, 1.2), None);
+        assert_eq!(rest(false, long, None, 1.2), None);
     }
 
     /// A tooltip a caller gives waits the same second in the game, where buttons do not name

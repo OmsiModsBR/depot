@@ -1958,11 +1958,6 @@ impl ApplicationHandler for App {
                     let hint = self.on_foot_hint();
                     self.service_msg = Some((hint.into(), 8.0));
                 }
-                // Steam's callbacks (rich presence)
-                #[cfg(steam)]
-                if let Some(steam) = self.steam.as_ref() {
-                    steam.client.run_callbacks();
-                }
                 // the developer tools read the object they show, the frame's scripts done
                 // (nothing in a game that was not started in developer mode)
                 self.dev_sample(dt);
@@ -2354,6 +2349,8 @@ impl ApplicationHandler for App {
                 }
                 // (the METAR sync: the report's weather, in real time)
                 self.tick_metar(dt);
+                // (the real world, OpenWeather: its reports and its place's time, in real time)
+                self.tick_real_world(dt);
                 if !self.paused {
                     self.clock.advance(dt);
                     // (the real-time sync: the device's date and time)

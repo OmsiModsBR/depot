@@ -56,10 +56,6 @@ pub(crate) mod lan {
 pub(crate) mod admin {
     pub(crate) use super::super::super::domain::lan_off::admin::*;
 }
-#[cfg(steam)]
-pub(crate) mod steam {
-    pub(crate) use super::super::super::implementation::steam::*;
-}
 #[cfg(target_os = "android")]
 pub(crate) use super::super::implementation::android;
 pub(crate) use super::super::implementation::applog;
