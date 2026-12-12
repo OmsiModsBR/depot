@@ -70,7 +70,7 @@ impl Recording {
         frame: u64,
         command: &Command,
     ) -> std::io::Result<()> {
-        self.name(target, label, frame)?;
+        self.name(target, || label.to_string(), frame)?;
         // (the next snapshot holds every value: one changed while the game stands still
         // would otherwise be in no snapshot)
         self.whole = false;

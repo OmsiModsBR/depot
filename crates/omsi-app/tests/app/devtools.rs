@@ -962,7 +962,7 @@ fn the_snapshot_after_a_command_holds_every_value() {
         });
     };
     read(&mut s, 0.0, 1.0);
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
+    rec.write(Target::Player, player_s, &s, 100, 2.0)
         .unwrap();
     // (paused: the command is applied and read back, and no snapshot is written)
     rec.command(Target::Player, "Player's vehicle", 101, &set("a", 0.5))
@@ -970,7 +970,7 @@ fn the_snapshot_after_a_command_holds_every_value() {
     read(&mut s, 0.5, 1.5);
     // (running again: nothing changed in this reading)
     read(&mut s, 0.5, 3.0);
-    rec.write(Target::Player, "Player's vehicle", &s, 102, 2.1)
+    rec.write(Target::Player, player_s, &s, 102, 2.1)
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
@@ -997,7 +997,7 @@ fn an_applied_command_is_in_the_run_record() {
     s.take(&reading(1, &names, &[0.5, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, "Player's vehicle", &s, 100, 2.0)
+    rec.write(Target::Player, player_s, &s, 100, 2.0)
         .unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
