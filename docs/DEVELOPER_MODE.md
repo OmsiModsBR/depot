@@ -157,6 +157,13 @@ bus's body, and are left out while the Esc menu is open.
   wider and brighter. Metres are counted as the traffic counts them, along each lane (a
   gap between one lane's end and the next one's start costs none). The way is its plan as it
   stands after the frame: the vehicle may change it.
+- **Collision shapes**: the boxes the collisions are tested against within 40 m of the
+  camera (the 800 nearest), each its twelve edges: the scenery objects' boxes and the parts
+  of their collision meshes white, posts that break off when hit amber, the AI vehicles'
+  boxes blue, and the box of the player's vehicle (and of its coupled parts that have a body
+  of their own) green. A post the player's vehicle knocked over is left out, as the vehicle no
+  longer collides with it. A box is drawn upright from its foot to its top, turned as it lies on
+  the ground; a body's pitch and roll are not drawn. The drawing needs a map.
 
 What holds for every drawing:
 
@@ -260,8 +267,8 @@ In order, one change each (see #500):
    the original.
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
    a vehicle's scripts" above; scenery objects not yet) and sounds.
-7. In-game overlays (wheel forces, centre of gravity, lanes and splines, AI paths: done,
-   "Drawings over the world" above; bounding box, axles, pivots), drawn only when the tool
+7. In-game overlays (wheel forces, centre of gravity, lanes and splines, AI paths, collision
+   shapes: done, "Drawings over the world" above; axles, pivots), drawn only when the tool
    asks for them.
 8. The run record (done for script variables and triggers, below), then its other events and
    physics values,

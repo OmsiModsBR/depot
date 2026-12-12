@@ -756,6 +756,10 @@ pub fn ink_color(ink: Ink) -> Color {
         Ink::ChosenPath => Color::hex(0x7df9ff),
         Ink::Wait => Color::hex(0xff4d4d),
         Ink::Lead => Color::hex(0xffa64d),
+        Ink::Solid => Color::hex(0xe6e8ec).alpha(0.75),
+        Ink::Pole => Color::hex(0xf0b13c),
+        Ink::Vehicle => Color::hex(0x6aa8ff),
+        Ink::Own => Color::hex(0x5fd38a),
     }
 }
 
