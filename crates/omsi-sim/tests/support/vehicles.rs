@@ -190,6 +190,18 @@ pub fn v1_typed(
     defs
 }
 
+/// V1 with a physical inertia (`[130, 13, 128]` t m², as the physics calculator gives a 10 t
+/// bus), both axles of `kind` and calculator springs at `hz` with damping ratio `zeta` (spec
+/// 010).
+pub fn v1_physical(kind: Option<omsi_vehicle::SuspensionType>, hz: f32, zeta: f32) -> Vec<Vehicle> {
+    let mut defs = v1_tuned(hz, zeta);
+    defs[0].moment_of_inertia = [130.0, 13.0, 128.0];
+    for a in defs[0].axles.iter_mut() {
+        a.suspension = kind;
+    }
+    defs
+}
+
 /// V2: a 6x2 rigid bus, 15 m; steered front axle, driven middle axle, steered tag axle.
 pub fn v2_rigid_6x2() -> Vec<Vehicle> {
     vec![conformance_section(&Section {
