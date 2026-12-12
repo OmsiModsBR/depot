@@ -28,24 +28,36 @@ pub const SKY_MAP_HEIGHT: f32 = 60.0;
 /// Points a side of the sky grid (over the map's square: half a metre apart).
 pub const SKY_GRID: u32 = 128;
 
-/// The sky grid's layers, `SKY_GRID_DZ` apart from `SKY_GRID_Z0` below the map's centre
-/// (from 8 m below the camera to 16 m above it: a point above is under the open sky).
+/// The sky grid's layers, `SKY_GRID_DZ` apart from its floor: `SKY_GRID_Z0` below the map's
+/// centre (from 8 m below the camera to 16 m above it: a point above is under the open sky),
+/// or lower, to `SKY_FLOOR_MARGIN` under the lowest top within `SKY_FLOOR_REACH` of the
+/// centre, where the camera is high over the ground (`fs_sky_floor`).
 pub const SKY_GRID_LAYERS: u32 = 24;
 const SKY_GRID_Z0: f32 = -8.0;
 const SKY_GRID_DZ: f32 = 1.0;
+const SKY_FLOOR_MARGIN: f32 = 2.0;
+const SKY_FLOOR_REACH: i32 = 8;
 
 /// The layers one grid pass writes (its colour targets: four is what every adapter takes,
 /// 32 bytes a sample, an Rgba8Unorm target counting eight).
 const SKY_GRID_PASS: u32 = 4;
 
-/// The sky grid's constants for its WGSL (the grid pass and the AO pass that reads it).
+/// The sky grid's constants for its WGSL (the grid pass and the AO pass that reads it), and
+/// its floor (binding 5 of both: the height of its bottom under the map's centre, m).
 pub fn sky_grid_consts() -> String {
     format!(
         "const SKY_GRID: i32 = {SKY_GRID};\nconst SKY_GRID_LAYERS: i32 = {SKY_GRID_LAYERS};\n\
          const SKY_GRID_Z0: f32 = {SKY_GRID_Z0:?};\nconst SKY_GRID_DZ: f32 = {SKY_GRID_DZ:?};\n\
-         const SKY_GRID_PASS: i32 = {SKY_GRID_PASS};\n"
+         const SKY_GRID_PASS: i32 = {SKY_GRID_PASS};\n\
+         const SKY_FLOOR_MARGIN: f32 = {SKY_FLOOR_MARGIN:?};\n\
+         const SKY_FLOOR_REACH: i32 = {SKY_FLOOR_REACH};\n\
+         @group(0) @binding(5) var t_sky_floor: texture_2d<f32>;\n\
+         fn sky_grid_floor() -> f32 {{ return textureLoad(t_sky_floor, vec2<i32>(0), 0).x; }}\n"
     )
 }
+
+/// The format of the sky grid's floor (one texel).
+const SKY_FLOOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 
 /// The map is drawn again when the camera has left its centre by this much (m), or after
 /// `SKY_MAP_FRAMES` pictures (scenery that has come or changed its detail level).
@@ -147,11 +159,17 @@ struct SkyMapPipelines {
 
 /// The pass that works out the sky grid from the map, and its bind group.
 struct SkyGridPass {
+    /// The pass that finds the grid's floor, and its bind group (the map alone: the floor is
+    /// its target).
+    floor_pipeline: wgpu::RenderPipeline,
+    floor_group: wgpu::BindGroup,
     /// One pipeline for each pass, its first layer a constant of the pipeline.
     pipelines: Vec<wgpu::RenderPipeline>,
     bind_group: wgpu::BindGroup,
     /// Each layer of the grid, as a target.
     layers: Vec<wgpu::TextureView>,
+    /// The grid's floor, as a target.
+    floor: wgpu::TextureView,
 }
 
 /// The map, its sky grid, their pipelines (none outside Enhanced) and where the map was last
@@ -159,6 +177,8 @@ struct SkyGridPass {
 pub struct SkyMap {
     /// The sky grid as the AO pass reads it (a stand-in texel outside Enhanced).
     pub grid_view: wgpu::TextureView,
+    /// The grid's floor as the AO pass reads it (`sky_grid_consts`).
+    pub floor_view: wgpu::TextureView,
     map_view: wgpu::TextureView,
     map_texture: wgpu::Texture,
     /// The map's depths at its last dump (`OMSI_SKY_MAP_DUMP`).
@@ -225,6 +245,23 @@ impl SkyMap {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
+        let floor_view = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("sky grid floor"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: SKY_FLOOR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
         let pipelines = parts.map(|parts| {
             log::info!("renderer: compiling the sky occlusion map pipelines");
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -278,13 +315,17 @@ impl SkyMap {
                 top: (0..4).map(|c| make("vs_sky_map_top", c)).collect(),
                 under: (0..4).map(|c| make("vs_sky_map_under", c)).collect(),
             };
-            (map, SkyGridPass::new(device, &parts, params, &view, &grid))
+            (
+                map,
+                SkyGridPass::new(device, &parts, params, &view, &grid, &floor_view),
+            )
         });
         Self {
             map_view: view,
             map_texture,
             last_dump: Default::default(),
             grid_view,
+            floor_view,
             pipelines,
             last: std::cell::Cell::new(None),
         }
@@ -464,6 +505,7 @@ impl SkyGridPass {
         params: &wgpu::Buffer,
         map: &wgpu::TextureView,
         grid: &wgpu::Texture,
+        floor: &wgpu::TextureView,
     ) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sky grid"),
@@ -477,11 +519,67 @@ impl SkyGridPass {
                 .into(),
             ),
         });
+        let floor_entry = sky_floor_entry(5);
+        let (floor_pipeline, floor_group) = {
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("sky grid floor"),
+                entries: &[
+                    uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+                    depth_texture_entry(4),
+                ],
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sky grid floor"),
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: params.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(map),
+                    },
+                ],
+            });
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("sky grid floor"),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("sky grid floor"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_sky_grid"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_sky_floor"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: SKY_FLOOR_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+            (pipeline, group)
+        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sky grid"),
             entries: &[
                 uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
                 depth_texture_entry(4),
+                floor_entry,
             ],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -495,6 +593,10 @@ impl SkyGridPass {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(map),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(floor),
                 },
             ],
         });
@@ -549,19 +651,43 @@ impl SkyGridPass {
             })
             .collect();
         Self {
+            floor_pipeline,
+            floor_group,
+            floor: floor.clone(),
             pipelines,
             bind_group,
             layers,
         }
     }
 
-    /// Work out the grid: one pass for each `SKY_GRID_PASS` layers.
+    /// Work out the grid: its floor, then one pass for each `SKY_GRID_PASS` layers.
     fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         tset: &Option<wgpu::QuerySet>,
         timed: &mut Vec<&'static str>,
     ) {
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("sky grid floor"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.floor,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.floor_pipeline);
+            pass.set_bind_group(0, &self.floor_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
         for (k, chunk) in self.layers.chunks(SKY_GRID_PASS as usize).enumerate() {
             let attachments: Vec<_> = chunk
                 .iter()
@@ -593,5 +719,19 @@ impl SkyGridPass {
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
+    }
+}
+
+/// The layout entry of the sky grid's floor (`sky_grid_consts`), for the passes that read it.
+pub fn sky_floor_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
     }
 }
