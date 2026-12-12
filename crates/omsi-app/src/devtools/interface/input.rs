@@ -6,6 +6,7 @@
 pub use super::super::domain::edit::{
     command_text, parse_number, Edit, Outcome, Pending, NUMBER_MAX,
 };
+pub use super::super::domain::events::{left_behind, EventLog, EventRow, ScriptEvent, EVENTS_KEPT};
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, Reading, Sample, Target, TargetInfo, RECENT_S,
 };

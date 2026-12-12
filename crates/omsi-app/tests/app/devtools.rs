@@ -15,6 +15,7 @@ use openomsi_game::testing::devtools::{
     PhysicsReading, Reading, Recording, Sample, Tab, Target, TargetInfo, TyreReading, WheelReading,
     BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
+use openomsi_game::testing::devtools::{EventRow, EVENTS_KEPT};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
 
@@ -91,6 +92,23 @@ fn a_run_in_developer_mode_shows_the_badge() {
 }
 
 const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
+
+/// The triggers asked of `v` since its trace was last taken.
+fn taken(v: &mut omsi_sim::VehicleInstance) -> Vec<omsi_sim::TriggerAsked> {
+    let mut all = Vec::new();
+    v.take_trigger_trace(&mut all);
+    all
+}
+
+/// Triggers as a vehicle's trace gives them: name, and whether a block ran.
+fn asked(list: &[(&str, bool)]) -> Vec<omsi_sim::TriggerAsked> {
+    list.iter()
+        .map(|(name, ran)| omsi_sim::TriggerAsked {
+            name: name.to_string(),
+            ran: *ran,
+        })
+        .collect()
+}
 
 fn tools() -> DevTools {
     DevTools::for_run(true).unwrap()
@@ -588,6 +606,149 @@ fn the_physics_page_shows_a_vehicle_s_reading_only() {
     t.physics = Some(physics_reading());
     let lines = t.frame(0.0).panel.unwrap().physics.unwrap();
     assert_eq!(lines, physics_lines(&physics_reading()));
+}
+
+/// A vehicle keeps a trace of the triggers asked of it only while it is told to: each with
+/// its name and whether a block ran, in order, until the trace is taken.
+#[test]
+fn a_vehicle_traces_its_triggers_only_while_told_to() {
+    let osc = "{trigger:knock}\n(L.L.speed) 1 + (S.L.speed)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\n", "label\n");
+    assert!(!v.traces_triggers());
+    assert!(v.trigger("knock"));
+    assert!(taken(&mut v).is_empty());
+    v.trace_triggers(true);
+    assert!(v.trigger("knock"));
+    assert!(!v.trigger("no_such_trigger"));
+    let trace = taken(&mut v);
+    let got: Vec<(&str, bool)> = trace.iter().map(|t| (t.name.as_str(), t.ran)).collect();
+    assert_eq!(got, [("knock", true), ("no_such_trigger", false)]);
+    // (taken: the trace starts empty again, and goes on)
+    assert!(taken(&mut v).is_empty());
+    v.trigger("knock");
+    assert_eq!(taken(&mut v).len(), 1);
+    // a trace nobody takes stays small
+    for _ in 0..omsi_sim::TRIGGER_TRACE_MOST + 50 {
+        v.trigger("knock");
+    }
+    assert_eq!(taken(&mut v).len(), omsi_sim::TRIGGER_TRACE_MOST);
+    v.trigger("knock");
+    v.trace_triggers(false);
+    assert!(!v.traces_triggers());
+    assert!(taken(&mut v).is_empty());
+}
+
+/// A trial of triggers, which leaves the vehicle as it was, leaves its trace as it was too.
+#[test]
+fn a_trial_of_triggers_is_not_in_the_trace() {
+    let osc = "{trigger:knock}\n(L.L.speed) 1 + (S.L.speed)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\n", "label\n");
+    v.trace_triggers(true);
+    v.trigger("knock");
+    let speed = v.var("speed").unwrap();
+    v.trial_triggers(&["knock", "knock", "absent"]);
+    assert_eq!(v.var("speed").unwrap(), speed);
+    v.trigger("absent");
+    let trace = taken(&mut v);
+    let got: Vec<(&str, bool)> = trace.iter().map(|t| (t.name.as_str(), t.ran)).collect();
+    assert_eq!(got, [("knock", true), ("absent", false)]);
+    // (without a trace a trial keeps none either)
+    v.trace_triggers(false);
+    v.trial_triggers(&["knock"]);
+    assert!(!v.traces_triggers());
+}
+
+/// When the player's vehicle is traced and the player sits in another one, the one left
+/// (a placed vehicle now) is the one whose trace ends.
+#[test]
+fn the_vehicle_the_player_left_ends_its_trace() {
+    use openomsi_game::testing::devtools::left_behind;
+    let player = Some(Target::Player);
+    assert_eq!(left_behind(player, Some(4), Some(4)), None);
+    assert_eq!(
+        left_behind(player, Some(4), Some(9)),
+        Some(Target::Placed(4))
+    );
+    // (on foot with no vehicle: the one traced was left too)
+    assert_eq!(left_behind(player, Some(4), None), Some(Target::Placed(4)));
+    assert_eq!(left_behind(player, None, Some(9)), None);
+    assert_eq!(
+        left_behind(Some(Target::Traffic(4)), Some(4), Some(9)),
+        None
+    );
+    assert_eq!(left_behind(None, None, Some(9)), None);
+}
+
+/// A vehicle whose triggers are traced runs as one whose are not.
+#[test]
+fn a_traced_vehicle_runs_as_one_that_is_not() {
+    let osc = "{trigger:knock}\n(L.L.speed) 1 + (S.L.speed)\n{end}\n";
+    let mut plain = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    let mut traced = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    traced.trace_triggers(true);
+    for i in 0..40 {
+        for v in [&mut plain, &mut traced] {
+            let name = if i % 3 == 0 { "absent" } else { "knock" };
+            v.trigger(name);
+        }
+        if i % 7 == 0 {
+            taken(&mut traced);
+        }
+    }
+    assert_eq!(plain.state.vars, traced.state.vars);
+    assert_eq!(plain.state.str_vars, traced.state.str_vars);
+    assert!(plain.var("speed").unwrap() > 20.0);
+}
+
+/// The Events page asks for a trace of the chosen vehicle only while the panel is open on
+/// it, keeps the latest events and shows them newest first.
+#[test]
+fn the_events_page_keeps_the_latest_triggers_newest_first() {
+    let mut t = tools();
+    assert_eq!(t.wants_trace(), None);
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.wants_trace(), None);
+    t.apply(DevEvent::Tab(Tab::Events.index()));
+    assert_eq!(t.wants_trace(), Some(Target::Player));
+    t.target = Target::Scenery(7);
+    assert_eq!(t.wants_trace(), None);
+    assert!(!t.frame(0.0).panel.unwrap().events_of_vehicle);
+    t.target = Target::Traffic(3);
+    assert_eq!(t.wants_trace(), Some(Target::Traffic(3)));
+    t.triggers_taken(10, 1.5, &mut asked(&[("door_open", true), ("horn", false)]));
+    t.triggers_taken(11, 1.52, &mut asked(&[]));
+    t.triggers_taken(12, 1.54, &mut asked(&[("door_close", true)]));
+    let rows = t.frame(0.0).panel.unwrap().events;
+    assert_eq!(
+        *rows,
+        [
+            EventRow {
+                when: "1.54 s · f12".into(),
+                name: "door_close".into(),
+                ran: true
+            },
+            EventRow {
+                when: "1.50 s · f10".into(),
+                name: "horn".into(),
+                ran: false
+            },
+            EventRow {
+                when: "1.50 s · f10".into(),
+                name: "door_open".into(),
+                ran: true
+            },
+        ]
+    );
+    for i in 0..EVENTS_KEPT as u64 + 20 {
+        t.triggers_taken(100 + i, 2.0, &mut asked(&[(&format!("t{i}"), true)]));
+    }
+    assert_eq!(t.events.len(), EVENTS_KEPT);
+    assert_eq!(t.events.seen, EVENTS_KEPT as u64 + 23);
+    let newest = t.events.newest_first().next().unwrap();
+    assert_eq!(newest.name, format!("t{}", EVENTS_KEPT + 19));
+    // the panel closed: no trace is wanted
+    t.apply(DevEvent::TogglePanel);
+    assert_eq!(t.wants_trace(), None);
 }
 
 /// A snapshot of the record holds what changed in the reading it is made from, or all of
@@ -1635,6 +1796,14 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.apply(DevEvent::Tab(Tab::Physics.index()));
     t.physics = Some(physics_reading());
     shoot("dev-10-physics", Some(t.frame(5.2)));
+    t.apply(DevEvent::Tab(Tab::Events.index()));
+    t.triggers_taken(
+        5120,
+        85.33,
+        &mut asked(&[("bus_doorfront0", true), ("kw_m_enginestart", true)]),
+    );
+    t.triggers_taken(5200, 86.66, &mut asked(&[("cp_wiper_toggle", false)]));
+    shoot("dev-11-events", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Objects.index()));
     t.targets = vec![
         TargetInfo {

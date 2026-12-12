@@ -2,6 +2,7 @@
 //! ask for, and the reading of the chosen object after the frame's scripts.
 
 use super::super::domain::edit::{command_text, Outcome};
+use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{title_of, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
@@ -232,16 +233,53 @@ impl App {
         }
     }
 
+    /// The Events page's part of a frame's start: take what was asked of the traced vehicle
+    /// since the last frame's start, then keep the trace on the vehicle the page wants now
+    /// and on no other. A trace is a list beside the simulation: this changes nothing a
+    /// script or the physics reads.
+    fn dev_follow_trace(&mut self, tools: &mut DevTools, frame: u64) {
+        // (the player sits in another vehicle than the one traced: the one left ends its
+        // trace, and what the page shows of it goes)
+        let player_uid = self.player.as_ref().map(|p| p.uid);
+        if let Some(left) = left_behind(tools.traced, tools.traced_uid, player_uid) {
+            self.dev_trace(Some(left), None);
+            tools.forget_events();
+            tools.traced = None;
+        }
+        if let Some(traced) = tools.traced {
+            let mut asked = std::mem::take(&mut tools.asked);
+            self.dev_take_triggers(traced, &mut asked);
+            tools.triggers_taken(frame, self.clock.run_time, &mut asked);
+            tools.asked = asked;
+        }
+        let wanted = tools.wants_trace();
+        if tools.traced != wanted {
+            // (another object's events are dropped)
+            tools.forget_events();
+        }
+        tools.traced = self.dev_trace(tools.traced, wanted);
+        tools.traced_uid = player_uid.filter(|_| tools.traced == Some(Target::Player));
+    }
+
     /// At the start of a frame, before its input and its scripts: apply the commands the
     /// panel sent since the last one ([`DevTools::begin_frame`]). This is the only place the
     /// developer tools change the simulation, and a game that was not started in developer
     /// mode has no command.
     pub(crate) fn dev_begin_frame(&mut self) {
-        if self.devtools.as_ref().is_none_or(|t| t.pending.is_empty()) {
+        if self
+            .devtools
+            .as_ref()
+            .is_none_or(|t| t.pending.is_empty() && t.traced.is_none() && t.wants_trace().is_none())
+        {
             return;
         }
         let mut tools = self.devtools.take().expect("checked above");
         let frame = u64::from(self.total_frames);
+        self.dev_follow_trace(&mut tools, frame);
+        if tools.pending.is_empty() {
+            self.devtools = Some(tools);
+            return;
+        }
         let mut refused = None;
         tools.begin_frame(frame, |target, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
