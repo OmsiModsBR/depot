@@ -2,6 +2,7 @@
 
 use super::super::domain::inspect::{Sample, Target};
 use super::super::domain::record::{snapshot, Recording};
+use super::super::interface::output::start_record_in;
 use omsi_devtools_proto::{
     Command, Event, EventKind, Hello, Snapshot, ToLauncher, PROTOCOL_VERSION,
 };
@@ -15,8 +16,7 @@ impl Recording {
             protocol: PROTOCOL_VERSION,
             build: build.to_string(),
         };
-        let (record, path) =
-            omsi_devtools_record::start_in(dir, &hello, std::time::SystemTime::now())?;
+        let (record, path) = start_record_in(dir, &hello, std::time::SystemTime::now())?;
         Ok(Recording {
             record,
             path,
