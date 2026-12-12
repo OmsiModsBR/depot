@@ -6,8 +6,8 @@ use glam::Vec2;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
-    apply_to, parse_number, Edit, Outcome, Pending, BADGE_CHANGED, BADGE_CHANGED_RECORDING,
-    NUMBER_MAX,
+    apply_to, command_text, parse_number, reload_scripts, types_of_files, Edit, Outcome, Pending,
+    BADGE_CHANGED, BADGE_CHANGED_RECORDING, NUMBER_MAX,
 };
 use openomsi_game::testing::devtools::{
     badge_rect, order_targets, panel_rect, passes, read_vehicle, scenery_key, snapshot, value_text,
@@ -962,16 +962,14 @@ fn the_snapshot_after_a_command_holds_every_value() {
         });
     };
     read(&mut s, 0.0, 1.0);
-    rec.write(Target::Player, player_s, &s, 100, 2.0)
-        .unwrap();
+    rec.write(Target::Player, player_s, &s, 100, 2.0).unwrap();
     // (paused: the command is applied and read back, and no snapshot is written)
     rec.command(Target::Player, "Player's vehicle", 101, &set("a", 0.5))
         .unwrap();
     read(&mut s, 0.5, 1.5);
     // (running again: nothing changed in this reading)
     read(&mut s, 0.5, 3.0);
-    rec.write(Target::Player, player_s, &s, 102, 2.1)
-        .unwrap();
+    rec.write(Target::Player, player_s, &s, 102, 2.1).unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
@@ -997,8 +995,7 @@ fn an_applied_command_is_in_the_run_record() {
     s.take(&reading(1, &names, &[0.5, 2.0], &[], &[]), 1.0, |_| {
         String::new()
     });
-    rec.write(Target::Player, player_s, &s, 100, 2.0)
-        .unwrap();
+    rec.write(Target::Player, player_s, &s, 100, 2.0).unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
@@ -1019,6 +1016,336 @@ fn an_applied_command_is_in_the_run_record() {
     assert_eq!(
         lines[3],
         json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":0.5,"b":2.0}}"#)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A vehicle type whose scripts are files in a folder of their own, as a loaded vehicle's
+/// are: the script `osc` and the variables `varlist`. The folder comes with it.
+fn file_vehicle_type(
+    name: &str,
+    osc: &str,
+    varlist: &str,
+) -> (std::sync::Arc<omsi_sim::VehicleType>, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("depot_dev_reload_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.osc"), osc).unwrap();
+    std::fs::write(dir.join("vars.txt"), varlist).unwrap();
+    std::fs::write(dir.join("strings.txt"), "label\n").unwrap();
+    let def = omsi_vehicle::Vehicle {
+        path: dir.join("bus.bus"),
+        scripts: omsi_vehicle::vehicle::ScriptSet {
+            varlists: vec![dir.join("vars.txt")],
+            stringvarlists: vec![dir.join("strings.txt")],
+            scripts: vec![dir.join("main.osc")],
+            constfiles: Vec::new(),
+        },
+        ..Default::default()
+    };
+    let program = omsi_sim::VehicleType::compile_scripts(&dir, &def);
+    assert!(program.errors.is_empty(), "{:?}", program.errors);
+    let ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def,
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: program.into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    (ty, dir)
+}
+
+fn instance(ty: &std::sync::Arc<omsi_sim::VehicleType>) -> omsi_sim::VehicleInstance {
+    omsi_sim::VehicleInstance::new(ty.clone(), omsi_sim::VehicleHost::new(Default::default()))
+}
+
+const COUNT_BY_ONE: &str =
+    "{init}\n5 (S.L.start)\n{end}\n{frame}\n(L.L.count) 1 + (S.L.count)\n{end}\n";
+
+/// A reload puts the scripts as their files are now in the running program's place, for
+/// every vehicle of the type: the next frame runs the new script. The vehicles keep their
+/// variables' values, and no `{init}` runs again.
+#[test]
+fn a_reload_runs_the_changed_script_and_keeps_the_values() {
+    let (ty, dir) = file_vehicle_type("ok", COUNT_BY_ONE, "count\nstart\n");
+    let mut a = instance(&ty);
+    let mut b = instance(&ty);
+    for _ in 0..3 {
+        a.update(1.0 / 60.0);
+    }
+    b.update(1.0 / 60.0);
+    assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(5.0)));
+    a.set_var("start", 7.0);
+    std::fs::write(
+        dir.join("main.osc"),
+        "{init}\n99 (S.L.start)\n{end}\n{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    assert_eq!(reload_scripts(&[ty.clone()], &dir), Ok(1));
+    assert_eq!(ty.program.replaced(), 1);
+    // (nothing moved by the reload itself)
+    assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(7.0)));
+    a.update(1.0 / 60.0);
+    b.update(1.0 / 60.0);
+    assert_eq!((a.var("count"), a.var("start")), (Some(13.0), Some(7.0)));
+    assert_eq!((b.var("count"), b.var("start")), (Some(11.0), Some(5.0)));
+    // a vehicle made after the reload starts with the new script's `{init}`
+    assert_eq!(instance(&ty).var("start"), Some(99.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A script that does not compile is refused, with the error as the log writes it, and the
+/// running program stays: the vehicle goes on as before.
+#[test]
+fn a_reload_of_a_script_with_an_error_keeps_the_running_one() {
+    let (ty, dir) = file_vehicle_type("err", COUNT_BY_ONE, "count\nstart\n");
+    let mut v = instance(&ty);
+    v.update(1.0 / 60.0);
+    std::fs::write(
+        dir.join("main.osc"),
+        "{frame}\n(L.L.count) (L.L.not_declared) + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    let why = reload_scripts(&[ty.clone()], &dir).unwrap_err();
+    assert!(why.contains("main.osc"), "{why}");
+    assert_eq!(ty.program.replaced(), 0);
+    v.update(1.0 / 60.0);
+    assert_eq!(v.var("count"), Some(2.0));
+    // put right, it is taken
+    std::fs::write(dir.join("main.osc"), COUNT_BY_ONE).unwrap();
+    assert_eq!(reload_scripts(&[ty.clone()], &dir), Ok(1));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Other variables, or the same ones in another order, are refused: the running vehicles'
+/// values would not fit the new program.
+#[test]
+fn a_reload_with_other_variables_is_refused() {
+    let (ty, dir) = file_vehicle_type("vars", COUNT_BY_ONE, "count\nstart\n");
+    for varlist in ["start\ncount\n", "count\nstart\nextra\n", "count\n"] {
+        std::fs::write(dir.join("vars.txt"), varlist).unwrap();
+        std::fs::write(
+            dir.join("main.osc"),
+            "{frame}\n(L.L.count) 1 + (S.L.count)\n{end}\n",
+        )
+        .unwrap();
+        let why = reload_scripts(&[ty.clone()], &dir).unwrap_err();
+        assert!(why.contains("variable lists changed"), "{why}");
+        assert_eq!(ty.program.replaced(), 0);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A reload reaches every loaded type of the vehicle's file, also one no vehicle on the
+/// road is of (the timetable's copy before its bus is sent out): the bus that appears
+/// later runs the new scripts and their `{init}`. Types of other files are left alone.
+#[test]
+fn a_reload_reaches_a_type_of_the_file_that_has_no_vehicle_yet() {
+    let (player_ty, dir) = file_vehicle_type("held", COUNT_BY_ONE, "count\nstart\n");
+    // (the timetable's copy: another type of the same file)
+    let timetable_ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def: player_ty.def.clone(),
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: omsi_sim::VehicleType::compile_scripts(&dir, &player_ty.def).into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    let (other_ty, other_dir) = file_vehicle_type("other", COUNT_BY_ONE, "count\nstart\n");
+    let mut player = instance(&player_ty);
+    // (each holder names its type: the player's is met twice)
+    let loaded = [&player.ty, &timetable_ty, &other_ty, &player_ty];
+    let types = types_of_files(&[player_ty.def.path.clone()], loaded);
+    assert_eq!(types.len(), 2);
+    std::fs::write(
+        dir.join("main.osc"),
+        "{init}\n99 (S.L.start)\n{end}\n{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    assert_eq!(reload_scripts(&types, &dir), Ok(2));
+    assert_eq!(
+        (
+            player_ty.program.replaced(),
+            timetable_ty.program.replaced(),
+            other_ty.program.replaced()
+        ),
+        (1, 1, 0)
+    );
+    player.update(1.0 / 60.0);
+    assert_eq!(player.var("count"), Some(10.0));
+    // the bus the timetable sends out afterwards
+    let mut later = instance(&timetable_ty);
+    assert_eq!(later.var("start"), Some(99.0));
+    later.update(1.0 / 60.0);
+    assert_eq!(later.var("count"), Some(10.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&other_dir).unwrap();
+}
+
+/// One more error of a kind the vehicle already had is a new error: the reload is refused.
+#[test]
+fn a_reload_with_one_more_of_a_known_error_is_refused() {
+    let with_error = "{frame}\n(L.L.count) (L.L.nope) + (S.L.count)\n{end}\n";
+    let dir = std::env::temp_dir().join(format!("depot_dev_reload_known_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.osc"), with_error).unwrap();
+    std::fs::write(dir.join("vars.txt"), "count\n").unwrap();
+    let def = omsi_vehicle::Vehicle {
+        path: dir.join("bus.bus"),
+        scripts: omsi_vehicle::vehicle::ScriptSet {
+            varlists: vec![dir.join("vars.txt")],
+            stringvarlists: Vec::new(),
+            scripts: vec![dir.join("main.osc")],
+            constfiles: Vec::new(),
+        },
+        ..Default::default()
+    };
+    let program = omsi_sim::VehicleType::compile_scripts(&dir, &def);
+    let known = program.errors.len();
+    assert!(known > 0);
+    let ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def,
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: program.into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    // the known error on another line passes
+    std::fs::write(dir.join("main.osc"), format!("\n\n{with_error}")).unwrap();
+    assert_eq!(reload_scripts(&[ty.clone()], &dir), Ok(1));
+    // the same error once more does not
+    std::fs::write(
+        dir.join("main.osc"),
+        format!("{with_error}{{macro:again}}\n(L.L.nope)\n{{end}}\n"),
+    )
+    .unwrap();
+    assert!(reload_scripts(&[ty.clone()], &dir).is_err());
+    assert_eq!(ty.program.replaced(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Whole or not at all: when one of the types cannot take its new program, none gets one.
+#[test]
+fn a_reload_one_type_cannot_take_changes_none() {
+    let (good, dir) = file_vehicle_type("good", COUNT_BY_ONE, "count\nstart\n");
+    let (bad, bad_dir) = file_vehicle_type("bad", COUNT_BY_ONE, "count\nstart\n");
+    std::fs::write(dir.join("main.osc"), COUNT_BY_ONE.replace(" 1 +", " 2 +")).unwrap();
+    std::fs::write(bad_dir.join("vars.txt"), "start\ncount\n").unwrap();
+    assert!(reload_scripts(&[good.clone(), bad.clone()], &dir).is_err());
+    assert_eq!((good.program.replaced(), bad.program.replaced()), (0, 0));
+    let mut v = instance(&good);
+    v.update(1.0 / 60.0);
+    assert_eq!(v.var("count"), Some(1.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&bad_dir).unwrap();
+}
+
+/// A reload of files that did not change changes nothing in the run: a vehicle whose
+/// scripts were reloaded every few frames holds the values of one that was left alone.
+#[test]
+fn a_reload_of_unchanged_files_runs_as_no_reload() {
+    let script =
+        "{frame}\n(L.L.speed) 1.5 + (S.L.speed)\n(L.L.speed) (L.L.other) * (S.L.other)\n{end}\n";
+    let (plain_ty, plain_dir) = file_vehicle_type("plain", script, "speed\nother\n");
+    let (ty, dir) = file_vehicle_type("again", script, "speed\nother\n");
+    let mut plain = instance(&plain_ty);
+    let mut reloaded = instance(&ty);
+    plain.set_var("other", 1.0);
+    reloaded.set_var("other", 1.0);
+    for frame in 0..120 {
+        if frame % 7 == 0 {
+            assert_eq!(reload_scripts(&[ty.clone()], &dir), Ok(1));
+        }
+        plain.update(1.0 / 60.0);
+        reloaded.update(1.0 / 60.0);
+    }
+    for name in ["speed", "other"] {
+        assert_eq!(
+            plain.var(name).unwrap().to_bits(),
+            reloaded.var(name).unwrap().to_bits(),
+            "{name}"
+        );
+    }
+    assert!(ty.program.replaced() > 10);
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&plain_dir).unwrap();
+}
+
+/// The Reload button makes one command that waits for the start of the next frame, for a
+/// vehicle only; refused by the game, the status line says why and the run is not marked.
+#[test]
+fn the_reload_button_sends_one_command_for_a_vehicle() {
+    let mut t = tools();
+    t.apply(DevEvent::ReloadScripts);
+    assert!(t.pending.is_empty(), "the panel is closed");
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::ReloadScripts);
+    t.apply(DevEvent::ReloadScripts);
+    assert_eq!(t.pending.len(), 1);
+    let pending = t.pending.remove(0);
+    assert_eq!(pending.target, Target::Player);
+    assert_eq!(pending.command, omsi_devtools_proto::Command::ReloadScripts);
+    assert_eq!(command_text(&pending.command), "reload scripts");
+    t.command_done(&pending, Outcome::Refused, 10);
+    t.command_refused(&pending.command, "main.osc:2: unknown variable");
+    assert_eq!(t.applied, 0);
+    assert_eq!(t.frame(0.0).badge, BADGE);
+    assert!(t.status().contains("main.osc:2"), "{}", t.status());
+    t.command_done(&pending, Outcome::Applied, 11);
+    assert_eq!(t.applied, 1);
+    assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
+    // a scenery object's scripts are not reloaded
+    t.target = Target::Scenery(scenery_key(glam::DVec3::new(1.0, 2.0, 3.0)));
+    t.apply(DevEvent::ReloadScripts);
+    assert!(t.pending.is_empty());
+    assert!(t.status().contains("only a vehicle's"), "{}", t.status());
+}
+
+/// A reload is a line of the run record.
+#[test]
+fn a_reload_is_in_the_run_record() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_reload_rec_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    rec.command(
+        Target::Player,
+        "Player's vehicle",
+        42,
+        &omsi_devtools_proto::Command::ReloadScripts,
+    )
+    .unwrap();
+    assert_eq!(rec.commands(), 1);
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        last,
+        serde_json::from_str::<serde_json::Value>(
+            r#"{"t":"cmd","frame":42,"cmd":{"reload":"scripts"}}"#
+        )
+        .unwrap()
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }

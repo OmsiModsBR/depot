@@ -109,6 +109,12 @@ impl PanelFrame {
         let rest = ui.heading(inner, "Developer mode", None);
         // (the chosen object's name is the content's own text)
         let (button, title) = Rect::new(rest.x, rest.y, rest.w, 22.0).cut_right(72.0);
+        // the Reload button: the chosen vehicle's scripts, compiled again from their files
+        let (reload, title) = title.cut_right(78.0);
+        let reload = Rect::new(reload.x, reload.y, reload.w - 6.0, reload.h);
+        if ui.button("dev-reload", reload, "Reload", None, ButtonKind::Normal) {
+            events.push(DevEvent::ReloadScripts);
+        }
         ui.text_in_as_is(&self.title, title.pad(0.0, 0.0), 13.0, Weight::Medium, TEXT);
         // the Record button: a run record of the chosen object starts or ends
         let (label, kind) = if self.recording {

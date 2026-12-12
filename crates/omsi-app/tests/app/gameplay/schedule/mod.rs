@@ -528,7 +528,7 @@ fn timetable_test_vehicle_with_door(door: &str) -> omsi_sim::VehicleInstance {
         def: Default::default(),
         model: Default::default(),
         model_dir: dir.clone(),
-        program: Arc::new(program),
+        program: program.into(),
         meshes: Vec::new(),
         paint_schemes: Vec::new(),
         texchanges: Vec::new(),

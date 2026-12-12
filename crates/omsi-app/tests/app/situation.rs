@@ -248,7 +248,7 @@ fn with_script_textures(sizes: &[(i32, i32)]) -> omsi_sim::VehicleInstance {
         def: Default::default(),
         model,
         model_dir: PathBuf::new(),
-        program: Default::default(),
+        program: omsi_script::Program::default().into(),
         meshes: Vec::new(),
         paint_schemes: Vec::new(),
         texchanges: Vec::new(),

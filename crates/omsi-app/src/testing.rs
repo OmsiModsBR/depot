@@ -34,7 +34,7 @@ pub fn script_test_vehicle(
         def: Default::default(),
         model: Default::default(),
         model_dir: dir.clone(),
-        program: std::sync::Arc::new(program),
+        program: program.into(),
         meshes: Vec::new(),
         paint_schemes: Vec::new(),
         texchanges: Vec::new(),
@@ -104,7 +104,7 @@ pub mod core {
 pub mod devtools {
     pub use crate::devtools::*;
     pub use crate::devtools::implementation::targets::{
-        apply_to, read_vehicle,
+        apply_to, read_vehicle, reload_scripts, types_of_files,
     };
 }
 pub mod describe {

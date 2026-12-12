@@ -249,7 +249,26 @@ impl App {
         }
         let mut tools = self.devtools.take().expect("checked above");
         let frame = u64::from(self.total_frames);
-        tools.begin_frame(frame, |target, command| self.dev_apply(target, command));
+        let mut refused = None;
+        tools.begin_frame(frame, |target, command| match command {
+            Command::ReloadScripts => match self.dev_reload_scripts(target) {
+                Ok(types) => {
+                    log::info!(
+                        "developer mode: scripts compiled again for {types} vehicle type(s)"
+                    );
+                    Outcome::Applied
+                }
+                Err(why) => {
+                    log::warn!("developer mode: scripts not reloaded: {why}");
+                    refused = Some(why);
+                    Outcome::Refused
+                }
+            },
+            _ => self.dev_apply(target, command),
+        });
+        if let Some(why) = refused {
+            tools.command_refused(&Command::ReloadScripts, &why);
+        }
         self.devtools = Some(tools);
     }
 

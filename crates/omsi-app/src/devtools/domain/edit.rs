@@ -92,6 +92,8 @@ pub enum Outcome {
     /// The command does not pass the protocol's shape check (a number that is not finite,
     /// a text too long or with control characters, a name that is none).
     Invalid,
+    /// The game would not do it, and left everything as it was (the status line says why).
+    Refused,
 }
 
 /// A command as the panel's status line and the log write it.
@@ -102,6 +104,7 @@ pub fn command_text(command: &Command) -> String {
             VarValue::Text(t) => format!("{name} = \"{t}\""),
         },
         Command::Reload { file_index } => format!("reload file {file_index}"),
+        Command::ReloadScripts => "reload scripts".to_string(),
         Command::Subscribe { names } => format!("subscribe to {} names", names.len()),
     }
 }
