@@ -6,7 +6,7 @@ use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
 use super::super::domain::record::{RecordAt, Recording};
 use super::super::domain::text::RecordNote;
-use super::super::domain::tools::{DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
+use super::super::domain::tools::{title_of, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
     profile_window, records_dir, scale_for, App, Area, WinInput, BUILD,
 };
@@ -254,10 +254,8 @@ impl App {
         self.dev_take_triggers(traced, &mut asked);
         // (nothing ran, as in most frames: no title is made and nothing is written)
         if tools.recording.is_some() && asked.iter().any(|t| t.ran) {
-            let title = match tools.recording.as_ref() {
-                Some(recording) if recording.names_next(traced) => tools.title().to_string(),
-                _ => String::new(),
-            };
+            let (chosen, target) = (tools.chosen.as_ref(), tools.target);
+            let title = || title_of(chosen, target).to_string();
             let ran = asked.iter().filter(|t| t.ran).map(|t| t.name.as_str());
             let at = RecordAt {
                 target: traced,
@@ -282,11 +280,11 @@ impl App {
     fn dev_toggle_record(&mut self) {
         let frame = u64::from(self.total_frames);
         // (a record that ends: the triggers of the frame just run are still its own)
-        if self
+        let was_recording = self
             .devtools
             .as_ref()
-            .is_some_and(|t| t.recording.is_some())
-        {
+            .is_some_and(|t| t.recording.is_some());
+        if was_recording {
             let mut tools = self.devtools.take().expect("checked above");
             self.dev_take_events(&mut tools, frame);
             self.devtools = Some(tools);
@@ -294,6 +292,11 @@ impl App {
         let Some(tools) = self.devtools.as_mut() else {
             return;
         };
+        if was_recording && tools.recording.is_none() {
+            // (those triggers could not be written, which ended the record with its note:
+            // the click meant to stop it, so no new record begins)
+            return;
+        }
         if let Some(recording) = tools.recording.take() {
             tools.record_note = Some(RecordNote::Saved {
                 file: recording.file_name(),
@@ -464,27 +467,24 @@ impl App {
             tools.target_lost();
         } else if !self.paused {
             // the run record: this frame's reading (none while the game stands still)
-            // (the title is only written when the record's lines turn to another object)
-            let title = match tools.recording.as_ref() {
-                Some(recording) if recording.names_next(tools.target) => tools.title().to_string(),
-                _ => String::new(),
-            };
+            // (the record asks for the title only when its lines turn to another object)
+            let (chosen, target) = (tools.chosen.as_ref(), tools.target);
             if let Some(recording) = tools.recording.as_mut() {
                 let sim_s = self.clock.run_time;
                 // (the vehicle's physics, ten times a second: the Physics page's reading
                 // when it has one of this frame)
                 let physics = recording
-                    .physics_due(tools.target, sim_s)
+                    .physics_due(target, sim_s)
                     .then(|| {
                         tools
                             .physics
                             .clone()
-                            .or_else(|| self.dev_read_physics(tools.target))
+                            .or_else(|| self.dev_read_physics(target))
                     })
                     .flatten();
                 let at = RecordAt {
-                    target: tools.target,
-                    label: &title,
+                    target,
+                    label: &|| title_of(chosen, target).to_string(),
                     frame: u64::from(self.total_frames),
                     sim_s,
                 };

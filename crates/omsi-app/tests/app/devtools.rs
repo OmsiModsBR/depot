@@ -1443,7 +1443,16 @@ fn a_record_loses_nothing_over_a_pause_or_a_change_of_vehicle() {
     rec.stood_still();
     // running again, nothing changes in this reading
     s.take(&reading(1, &names, &[7.0, 2.0], &[], &[]), 3.0, none);
-    rec.write(at(101, 2.1), &s, None).unwrap();
+    // (the same object: its name is not asked for)
+    rec.write(
+        RecordAt {
+            label: &|| unreachable!("no title is due"),
+            ..at(101, 2.1)
+        },
+        &s,
+        None,
+    )
+    .unwrap();
     // the player sits in another bus: the reading starts afresh
     let other = strings(&["x"]);
     s.take(&reading(2, &other, &[4.0], &[], &[]), 4.0, none);
@@ -1496,7 +1505,7 @@ fn a_record_is_written_as_json_lines() {
     rec.write(
         RecordAt {
             target: Target::Traffic(7),
-            label: "AI vehicle: Golf/golf.ovh",
+            label: &|| "AI vehicle: Golf/golf.ovh".to_string(),
             frame: 103,
             sim_s: 2.3,
         },
@@ -1546,7 +1555,7 @@ fn a_record_is_written_as_json_lines() {
 fn at(frame: u64, sim_s: f64) -> RecordAt<'static> {
     RecordAt {
         target: Target::Player,
-        label: "Player's vehicle",
+        label: &player_s,
         frame,
         sim_s,
     }
@@ -2568,4 +2577,9 @@ fn the_tools_draw_over_the_game_s_picture() {
         },
     ];
     shoot("dev-4-objects", Some(t.frame(5.2)));
+}
+
+/// The name the record gives the player's vehicle in these tests.
+fn player_s() -> String {
+    "Player's vehicle".to_string()
 }

@@ -29,8 +29,8 @@ impl Recording {
 
     /// Write the reading `sample` of the object at `at`, with the vehicle's `physics` when
     /// it was read for this snapshot ([`Recording::physics_due`]): the object's line when it
-    /// is another one than before ([`Recording::names_next`]; the label is not read
-    /// otherwise), with every value of it; otherwise what changed.
+    /// is another one than before (only then is
+    /// `at.label` called), with every value of it; otherwise what changed.
     pub fn write(
         &mut self,
         at: RecordAt,
@@ -47,15 +47,14 @@ impl Recording {
         self.record.message(&ToLauncher::Snapshot(snap))
     }
 
-    /// Whether the next reading written of `target` begins with the object's line: only
-    /// then is the label given to [`Recording::write`] used.
+    /// Whether the next reading written of `target` begins with the object's line.
     pub fn names_next(&self, target: Target) -> bool {
         self.target != Some(target)
     }
 
     /// Write the triggers of the object at `at` that ran, as the game took them at the
     /// start of its frame: an event line each, after the object's line when it is another
-    /// one than before.
+    /// one than before (only then is `at.label` called).
     pub fn triggers<'a>(
         &mut self,
         at: RecordAt,
@@ -85,9 +84,14 @@ impl Recording {
     }
 
     /// The object's line, when the lines that follow are of another object than before.
-    fn name(&mut self, target: Target, label: &str, frame: u64) -> std::io::Result<()> {
+    fn name(
+        &mut self,
+        target: Target,
+        label: impl FnOnce() -> String,
+        frame: u64,
+    ) -> std::io::Result<()> {
         if self.names_next(target) {
-            self.record.object(frame, label)?;
+            self.record.object(frame, &label())?;
             self.target = Some(target);
             self.whole = false;
             self.physics_at = None;
@@ -104,7 +108,7 @@ impl Recording {
         frame: u64,
         command: &Command,
     ) -> std::io::Result<()> {
-        self.name(target, label, frame)?;
+        self.name(target, || label.to_string(), frame)?;
         // (the next snapshot holds every value: one changed while the game stands still
         // would otherwise be in no snapshot)
         self.whole = false;
