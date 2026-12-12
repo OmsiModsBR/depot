@@ -48,6 +48,42 @@ pub struct Axle {
     /// 0 to 1 (clamped and logged). `None` without it, and on an axle that is not mixed
     /// (logged).
     pub steel_share: Option<f32>,
+    /// The beam axle's roll entries under Project Depot Physics (spec 010, `D-11`).
+    pub roll: AxleRoll,
+}
+
+/// The optional roll entries of a beam axle (spec 010, `D-11`), as the file gives them. `None`
+/// without the entry, and for a value line that is not a number (logged). Their ranges depend on
+/// the vehicle (tyre track, `[cog]` height), so the physics keeps them in range.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AxleRoll {
+    /// `achse_spring_track`: metres between the axle's two springs and dampers.
+    pub spring_track: Option<f32>,
+    /// `achse_roll_centre`: metres over the road at which the tyres' side forces reach the body.
+    pub roll_centre: Option<f32>,
+    /// `achse_antiroll`: the anti-roll bar's roll stiffness, kN·m/rad.
+    pub antiroll: Option<f32>,
+    /// `achse_rebound_share`: the share of the damping that acts in rebound.
+    pub rebound_share: Option<f32>,
+}
+
+impl AxleRoll {
+    pub const KEYS: [&'static str; 4] = [
+        "achse_spring_track",
+        "achse_roll_centre",
+        "achse_antiroll",
+        "achse_rebound_share",
+    ];
+
+    fn slot(&mut self, key: &str) -> Option<&mut Option<f32>> {
+        match key {
+            "achse_spring_track" => Some(&mut self.spring_track),
+            "achse_roll_centre" => Some(&mut self.roll_centre),
+            "achse_antiroll" => Some(&mut self.antiroll),
+            "achse_rebound_share" => Some(&mut self.rebound_share),
+            _ => None,
+        }
+    }
 }
 
 /// An axle's suspension type, as `achse_suspension` names it.
@@ -179,6 +215,7 @@ impl Default for Axle {
             steer: None,
             suspension: None,
             steel_share: None,
+            roll: AxleRoll::default(),
         }
     }
 }
@@ -392,6 +429,7 @@ fn parse_axle(r: &mut omsi_cfg::CfgReader) -> Axle {
     let mut steer_centring: Option<&str> = None;
     let mut suspension: Option<&str> = None;
     let mut steel_share: Option<&str> = None;
+    let mut roll_words: [Option<&str>; 4] = [None; 4];
     loop {
         let save = r.pos();
         let l = r.str();
@@ -444,6 +482,18 @@ fn parse_axle(r: &mut omsi_cfg::CfgReader) -> Axle {
                     *slot = Some(value);
                 }
             }
+            key if AxleRoll::KEYS.contains(&key) => {
+                let i = AxleRoll::KEYS.iter().position(|k| *k == key).unwrap_or(0);
+                let value = r.word();
+                if roll_words[i].is_some() {
+                    log::info!(
+                        "{}: [newachse] at line {line}: {key} is given twice, the second is ignored",
+                        r.path().display()
+                    );
+                } else {
+                    roll_words[i] = Some(value);
+                }
+            }
             _ => {
                 if omsi_cfg::keyword_of(l).is_some() || r.at_end() {
                     r.seek(save);
@@ -471,6 +521,20 @@ fn parse_axle(r: &mut omsi_cfg::CfgReader) -> Axle {
         }
         t
     });
+    for (key, word) in AxleRoll::KEYS.iter().zip(roll_words) {
+        let Some(text) = word else { continue };
+        let value = strict_number(text);
+        if value.is_none() {
+            log::info!(
+                "{}: [newachse] at line {line}: {key} is not a number: {:?}: the default is used",
+                r.path().display(),
+                text.trim()
+            );
+        }
+        if let Some(slot) = a.roll.slot(key) {
+            *slot = value;
+        }
+    }
     a.steel_share = steel_share.and_then(|text| {
         let name = SuspensionType::SHARE_KEY;
         if a.suspension != Some(SuspensionType::Mixed) {
