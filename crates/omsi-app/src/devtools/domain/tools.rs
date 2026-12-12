@@ -514,10 +514,7 @@ impl DevTools {
 
     /// The chosen object as the panel and the record name it.
     pub fn title(&self) -> Title {
-        self.chosen
-            .as_ref()
-            .filter(|c| c.target == self.target)
-            .map_or_else(Title::player, TargetInfo::title)
+        title_of(self.chosen.as_ref(), self.target)
     }
 
     /// The panel's status line: the commands applied in this run and the last one's fate.
@@ -714,4 +711,13 @@ pub struct DevFrame {
     /// What the tools stand clear of, in the interface's units: the navigator, so that the
     /// badge and the panel never lie over it.
     pub clear: Option<Rect>,
+}
+
+/// The object `target` as the panel and the record name it, `chosen` being what the list
+/// last told of the choice. (A function of the two fields, so that the record can ask for
+/// the name while it is itself borrowed from the tools.)
+pub fn title_of(chosen: Option<&TargetInfo>, target: Target) -> Title {
+    chosen
+        .filter(|c| c.target == target)
+        .map_or_else(Title::player, TargetInfo::title)
 }

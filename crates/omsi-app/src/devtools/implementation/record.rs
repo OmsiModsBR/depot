@@ -25,14 +25,14 @@ impl Recording {
         })
     }
 
-    /// Write the reading `sample` of the object `target` (shown as `label`), taken
-    /// in the frame `frame`, `sim_s` seconds into the simulation: the object's line when it
-    /// is another one than before ([`Recording::names_next`]; `label` is not read
-    /// otherwise), with every value of it; otherwise what changed.
+    /// Write the reading `sample` of the object `target`, taken in the frame `frame`,
+    /// `sim_s` seconds into the simulation: the object's line when it is another one than
+    /// before, with every value of it; otherwise what changed. `label` gives the name the
+    /// object's line shows, and is only called when that line is written.
     pub fn write(
         &mut self,
         target: Target,
-        label: &str,
+        label: impl FnOnce() -> String,
         sample: &Sample,
         frame: u64,
         sim_s: f64,
@@ -43,20 +43,20 @@ impl Recording {
             .message(&ToLauncher::Snapshot(snapshot(sample, frame, sim_s, first)))
     }
 
-    /// Whether the next reading written of `target` begins with the object's line: only
-    /// then is the `label` given to [`Recording::write`] used.
+    /// Whether the next reading written of `target` begins with the object's line.
     pub fn names_next(&self, target: Target) -> bool {
         self.target != Some(target)
     }
 
-    /// Write the triggers of the object `target` (shown as `label`) that ran, as the game
-    /// took them at the start of the frame `frame`, `sim_s` seconds into the simulation,
-    /// each with the macros its block ran: an event each, in order (a trigger, then its
-    /// macros), after the object's line when it is another one than before.
+    /// Write the triggers of the object `target` that ran, as the game took them at the
+    /// start of the frame `frame`, `sim_s` seconds into the simulation, each with the macros
+    /// its block ran: an event each, in order (a trigger, then its macros), after the
+    /// object's line when it is another one than before (only then is `label`, the name that
+    /// line shows, called).
     pub fn triggers<'a, M: IntoIterator<Item = &'a str>>(
         &mut self,
         target: Target,
-        label: &str,
+        label: impl FnOnce() -> String,
         frame: u64,
         sim_s: f64,
         ran: impl IntoIterator<Item = (&'a str, M)>,
@@ -87,9 +87,14 @@ impl Recording {
     }
 
     /// The object's line, when the lines that follow are of another object than before.
-    fn name(&mut self, target: Target, label: &str, frame: u64) -> std::io::Result<()> {
+    fn name(
+        &mut self,
+        target: Target,
+        label: impl FnOnce() -> String,
+        frame: u64,
+    ) -> std::io::Result<()> {
         if self.names_next(target) {
-            self.record.object(frame, label)?;
+            self.record.object(frame, &label())?;
             self.target = Some(target);
             self.whole = false;
         }
@@ -105,7 +110,7 @@ impl Recording {
         frame: u64,
         command: &Command,
     ) -> std::io::Result<()> {
-        self.name(target, label, frame)?;
+        self.name(target, || label.to_string(), frame)?;
         // (the next snapshot holds every value: one changed while the game stands still
         // would otherwise be in no snapshot)
         self.whole = false;

@@ -6,7 +6,7 @@ use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
 use super::super::domain::text::RecordNote;
-use super::super::domain::tools::{DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
+use super::super::domain::tools::{title_of, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
     profile_window, records_dir, scale_for, App, Area, WinInput, BUILD,
 };
@@ -255,16 +255,14 @@ impl App {
         self.dev_take_triggers(traced, &mut asked);
         // (nothing ran, as in most frames: no title is made and nothing is written)
         if tools.recording.is_some() && asked.iter().any(|t| t.ran) {
-            let title = match tools.recording.as_ref() {
-                Some(recording) if recording.names_next(traced) => tools.title().to_string(),
-                _ => String::new(),
-            };
+            let (chosen, target) = (tools.chosen.as_ref(), tools.target);
+            let title = || title_of(chosen, target).to_string();
             let ran = asked
                 .iter()
                 .filter(|t| t.ran)
                 .map(|t| (t.name.as_str(), t.macros.iter().map(|m| &*m.name)));
             let written = tools.recording.as_mut().is_none_or(|r| {
-                r.triggers(traced, &title, frame, self.clock.run_time, ran)
+                r.triggers(traced, title, frame, self.clock.run_time, ran)
                     .is_ok()
             });
             if !written {
@@ -283,11 +281,11 @@ impl App {
     fn dev_toggle_record(&mut self) {
         let frame = u64::from(self.total_frames);
         // (a record that ends: the triggers of the frame just run are still its own)
-        if self
+        let was_recording = self
             .devtools
             .as_ref()
-            .is_some_and(|t| t.recording.is_some())
-        {
+            .is_some_and(|t| t.recording.is_some());
+        if was_recording {
             let mut tools = self.devtools.take().expect("checked above");
             self.dev_take_events(&mut tools, frame);
             self.devtools = Some(tools);
@@ -295,6 +293,11 @@ impl App {
         let Some(tools) = self.devtools.as_mut() else {
             return;
         };
+        if was_recording && tools.recording.is_none() {
+            // (those triggers could not be written, which ended the record with its note:
+            // the click meant to stop it, so no new record begins)
+            return;
+        }
         if let Some(recording) = tools.recording.take() {
             tools.record_note = Some(RecordNote::Saved {
                 file: recording.file_name(),
@@ -465,15 +468,12 @@ impl App {
             tools.target_lost();
         } else if !self.paused {
             // the run record: this frame's reading (none while the game stands still)
-            // (the title is only written when the record's lines turn to another object)
-            let title = match tools.recording.as_ref() {
-                Some(recording) if recording.names_next(tools.target) => tools.title().to_string(),
-                _ => String::new(),
-            };
+            // (the record asks for the title only when its lines turn to another object)
+            let (chosen, target) = (tools.chosen.as_ref(), tools.target);
             if let Some(recording) = tools.recording.as_mut() {
                 let written = recording.write(
-                    tools.target,
-                    &title,
+                    target,
+                    || title_of(chosen, target).to_string(),
                     &tools.sample,
                     u64::from(self.total_frames),
                     self.clock.run_time,
