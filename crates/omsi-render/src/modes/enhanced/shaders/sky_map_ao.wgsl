@@ -31,7 +31,7 @@ fn sky_map_open(wp: vec3<f32>, wn: vec3<f32>) -> f32 {
     let g = vec3<f32>(
         (at.x * 0.5 + 0.5) * n - 0.5,
         (0.5 - at.y * 0.5) * n - 0.5,
-        (q.z - p.sky.y - SKY_GRID_Z0) / SKY_GRID_DZ - 0.5,
+        (q.z - p.sky.y - sky_grid_floor()) / SKY_GRID_DZ - 0.5,
     );
     // above the grid: the open sky, faded in over its top layer
     let above = clamp(g.z - (layers - 1.0), 0.0, 1.0);

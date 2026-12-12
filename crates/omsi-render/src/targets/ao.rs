@@ -22,7 +22,8 @@ impl TargetCache {
     /// The ambient-occlusion textures for a target of this size (rebuilt on resize).
     /// `ssao`: the SSAO passes' layout and parameters; `fog_lamps`: the lamps-in-the-fog
     /// pass's, when it has its pipelines; `puddles`: the puddles' reflections are on (they
-    /// copy the prepass depth); `sky_map`: Enhanced's sky occlusion map (`passes::sky_map`).
+    /// copy the prepass depth); `sky_map`, `sky_floor`: Enhanced's sky grid and its floor
+    /// (`passes::sky_map`).
     #[allow(clippy::too_many_arguments)]
     pub fn ensure_ao(
         &mut self,
@@ -31,6 +32,7 @@ impl TargetCache {
         fog_lamps: Option<GroupParts>,
         puddles: bool,
         sky_map: &wgpu::TextureView,
+        sky_floor: &wgpu::TextureView,
         w: u32,
         h: u32,
     ) -> bool {
@@ -96,6 +98,10 @@ impl TargetCache {
                     wgpu::BindGroupEntry {
                         binding: 3,
                         resource: wgpu::BindingResource::TextureView(sky_map),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(sky_floor),
                     },
                 ],
             })
