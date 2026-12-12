@@ -179,14 +179,19 @@ impl App {
             && self.dev_layout().zip(self.devtools.as_ref()).is_some_and(
                 |((layout, at), tools)| layout.over_filter(tools.panel.then_some(tools.tab), at),
             );
+        let over_edit = self
+            .dev_units()
+            .zip(self.devtools.as_ref())
+            .is_some_and(|((_, at), tools)| over && tools.over_edit_field(at));
         let Some(tools) = self.devtools.as_mut() else {
             return false;
         };
         if pressed {
             tools.pressed = over;
             // (a click anywhere but in the filter's field lets go of the keyboard, and a
-            // value being typed is dropped: a click on a line starts typing its value)
-            tools.unfocus(over_filter);
+            // value being typed is dropped: a click on a line starts typing its value; a click in the field being typed in
+            // only moves its cursor)
+            tools.unfocus(over_filter, over_edit);
             if !over {
                 return false;
             }

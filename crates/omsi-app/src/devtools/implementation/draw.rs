@@ -1,7 +1,7 @@
 //! The tools' drawing, with the interface's own widgets, over the game's picture: the badge
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
-use super::super::domain::edit::{command_text, Outcome};
+use super::super::domain::edit::{command_text, Edit, Outcome};
 use super::super::domain::file_values::{FileView, RowGroup};
 use super::super::domain::inspect::{value_text, variable_rows};
 use super::super::domain::lines::InfoLine;
@@ -498,7 +498,7 @@ impl PanelFrame {
                 let (value, name) = line.pad(4.0, 0.0).cut_right(110.0);
                 ui.text_in_as_is(&self.names[i], name, 12.5, Weight::Regular, TEXT_DIM);
                 if let Some(edit) = self.edit.as_ref().filter(|e| !e.text_var && e.index == i) {
-                    edit_field(ui, value, &edit.text);
+                    edit_field(ui, value, edit, events);
                     continue;
                 }
                 let recent = self.recent.get(i).copied().unwrap_or(false);
@@ -540,7 +540,7 @@ impl PanelFrame {
                 let (name_r, text_r) = line.pad(4.0, 0.0).cut_left(line.w * 0.45);
                 ui.text_in_as_is(name, name_r, 12.5, Weight::Regular, TEXT_DIM);
                 if let Some(edit) = self.edit.as_ref().filter(|e| e.text_var && e.index == k) {
-                    edit_field(ui, text_r, &edit.text);
+                    edit_field(ui, text_r, edit, events);
                     continue;
                 }
                 ui.text_in_as_is(text, text_r, 12.5, Weight::Medium, TEXT);
@@ -845,7 +845,7 @@ impl PanelFrame {
                     .as_ref()
                     .filter(|e| e.file.is_some() && e.index == i)
                 {
-                    edit_field(ui, value, &edit.text);
+                    edit_field(ui, value, edit, events);
                     continue;
                 }
                 ui.text_as_is(
@@ -955,16 +955,45 @@ fn value_short(v: f32) -> String {
     omsi_vehicle::edit::value_text(v)
 }
 
-/// The field a value is typed into, in place of the value on its line.
-fn edit_field(ui: &mut Ui, r: Rect, text: &str) {
+/// The field a value is typed into, in place of the value on its line. A press in it puts
+/// the cursor where it was (and holding the button moves it along).
+fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Vec<DevEvent>) {
     let field = Rect::new(r.x, r.y + 1.0, r.w, r.h - 2.0);
     ui.p().rounded(field, 3.0, FIELD);
     ui.p().rounded_border(field, 3.0, 1.0, WARN);
-    ui.text_in_as_is(
-        &format!("{text}|"),
-        field.pad(5.0, 0.0),
-        12.5,
-        Weight::Medium,
-        TEXT,
-    );
+    let inner = field.pad(5.0, 0.0);
+    ui.text_in_as_is(&edit.text, inner, 12.5, Weight::Medium, TEXT);
+    let before: String = edit.text.chars().take(edit.cursor).collect();
+    let x = inner.x + ui.fonts.width_as_is(&before, 12.5, Weight::Medium);
+    ui.p()
+        .rounded(Rect::new(x, field.y + 3.0, 1.0, field.h - 6.0), 0.0, TEXT);
+    events.push(DevEvent::EditField([
+        field.x as i32,
+        field.y as i32,
+        field.w as i32,
+        field.h as i32,
+    ]));
+    let (_, held, _) = ui.interact(id_of("dev-edit-field"), field);
+    if held {
+        let mouse = ui.input.mouse.x - inner.x;
+        let place = cursor_place(&edit.text, mouse, |s| {
+            ui.fonts.width_as_is(s, 12.5, Weight::Medium)
+        });
+        events.push(DevEvent::EditCursor(place));
+    }
+}
+
+/// The place among `text`'s characters nearest to `x` pixels from the text's start, with
+/// `width` measuring a piece of it.
+pub fn cursor_place(text: &str, x: f32, width: impl Fn(&str) -> f32) -> usize {
+    let mut best = (0, x.abs());
+    let mut taken = String::new();
+    for (i, c) in text.chars().enumerate() {
+        taken.push(c);
+        let d = (width(&taken) - x).abs();
+        if d < best.1 {
+            best = (i + 1, d);
+        }
+    }
+    best.0
 }
