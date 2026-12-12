@@ -1,3 +1,4 @@
+pub mod drawings;
 pub mod edit;
 pub mod events;
 pub mod inspect;

@@ -44,7 +44,7 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has seven pages:
+click closes it. The panel has eight pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -97,6 +97,8 @@ click closes it. The panel has seven pages:
   60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to
   its variables. When the chosen object leaves the world (its tile is unloaded, the AI vehicle
   is removed), the inspector goes back to the player's vehicle.
+- **3D**: drawings over the world, each switched on by itself (see "Drawings over the
+  world" below).
 
 What it does and does not do:
 
@@ -113,6 +115,41 @@ What it does and does not do:
   interface's language; a vehicle's, a variable's or a file's name is written as it is. The
   badge is as wide as its text in that language. The log and the run record keep the English
   of the same messages.
+
+## Drawings over the world
+
+The **3D** page has a switch for each drawing. A drawing that is on stays on with the panel
+closed, for the rest of the run; none is on when a run starts. They are drawn over the
+game's picture with the interface's own drawing, so every graphics mode draws them alike
+(Vanilla's DirectX 9 not yet checked in the game). They are drawn through walls and the
+bus's body, and are left out while the Esc menu is open.
+
+- **Wheel forces**: for the chosen vehicle, per wheel a dot where the tyre stands and a
+  short white line the way the wheel rolls (its steering); while it stands on the ground an
+  arrow up along the body, 1 m for 25 kN of load, with the load written at its tip. Green: the
+  tyre grips; amber: it spins or skids; red: a brake locked it; grey: the wheel is off the
+  ground. Only a vehicle on its rigid body (the player's, and the coupled parts that have a
+  body of their own) has tyre forces; for any other the page says so. The load is the
+  vertical force the ground carries; the tyres' forces along and across the road are not
+  drawn yet.
+
+What holds for every drawing:
+
+- **Reading only.** Once a frame, while a drawing is on, what it shows is copied from what
+  the simulation left after the frame and laid onto the picture by the camera's matrix.
+  Nothing is written back; a run with drawings on is still a 1:1 comparison run.
+- **No drawing, no work.** With every switch off nothing is copied or drawn.
+- **One window only.** With three screens or a headset the drawings are not made, and the
+  page says so.
+- **Bounded.** The drawings together hold at most 12 000 lines, 2 000 dots and 64 texts
+  a frame, in the order of the page's switches; a drawing cut short by that says so under
+  its switch. A line is drawn only as far as it shows (cut at the camera and a little past
+  the picture's sides), and a value that is not a number (a vehicle whose physics blew up)
+  is not drawn at all.
+- **Some cost while on.** The drawings are laid onto the picture on the CPU: each line
+  becomes two flat bands of the interface's drawing (its dark edge and its colour), so a
+  picture near the 12 000-line cap adds work to the frame (the Perf page shows it under the
+  interface). With every switch off there is none.
 
 ## Changing a variable
 
@@ -198,8 +235,8 @@ In order, one change each (see #500):
    the original.
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
    a vehicle's scripts" above; scenery objects not yet) and sounds.
-7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
-   asks for them.
+7. In-game overlays (wheel forces: done, "Drawings over the world" above; bounding box,
+   axles, centre of gravity, pivots), drawn only when the tool asks for them.
 8. The run record (done for script variables and triggers, below), then its other events and
    physics values,
    and the recorded-session viewer.

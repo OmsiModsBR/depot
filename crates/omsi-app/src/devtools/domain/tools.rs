@@ -1,6 +1,7 @@
 //! The tools' state in a game started in developer mode, and what the overlay draws of
 //! them in a frame.
 
+use super::drawings::{Drawing, Drawings, Picture};
 use super::edit::{Edit, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
@@ -34,10 +35,12 @@ pub enum Tab {
     Perf,
     /// The objects there are to choose from.
     Objects,
+    /// The drawings over the world, switched on and off.
+    Draw,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [
+    pub const ALL: [Tab; 8] = [
         Tab::Variables,
         Tab::Text,
         Tab::Physics,
@@ -45,8 +48,9 @@ impl Tab {
         Tab::Events,
         Tab::Perf,
         Tab::Objects,
+        Tab::Draw,
     ];
-    pub const LABELS: [&'static str; 7] = [
+    pub const LABELS: [&'static str; 8] = [
         "Variables",
         "Text",
         "Physics",
@@ -54,6 +58,7 @@ impl Tab {
         "Events",
         "Perf",
         "Objects",
+        "3D",
     ];
 
     pub fn index(self) -> usize {
@@ -134,6 +139,9 @@ pub struct DevTools {
     pub applied: u64,
     /// What the panel's status line says of the last command.
     pub command_note: Option<CommandNote>,
+    /// The drawings over the world that are on (the 3D page). They stay on with the panel
+    /// closed.
+    pub drawings: Drawings,
 }
 
 impl Default for DevTools {
@@ -168,6 +176,7 @@ impl Default for DevTools {
             pending: Vec::new(),
             applied: 0,
             command_note: None,
+            drawings: Drawings::default(),
         }
     }
 }
@@ -276,6 +285,11 @@ impl DevTools {
                 }
             }
             DevEvent::ReloadScripts => self.ask_reload(),
+            DevEvent::Draw(drawing) => {
+                if self.panel {
+                    self.drawings.flip(drawing);
+                }
+            }
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
         }
@@ -556,9 +570,11 @@ impl DevTools {
         }
     }
 
-    /// What the overlay draws of the tools this frame, at the run's time `now`.
+    /// What the overlay draws of the tools this frame, at the run's time `now` (without the
+    /// drawings over the world, which the game lays in: [`DevFrame::world`]).
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
+            world: None,
             badge: self.badge(),
             panel: self.panel.then(|| PanelFrame {
                 tab: self.tab,
@@ -587,6 +603,8 @@ impl DevTools {
                 perf: self.perf.lines(),
                 events: self.event_rows.clone(),
                 events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
+                drawings: self.drawings,
+                drawn_none: vec![None; Drawing::ALL.len()],
                 targets: self
                     .targets
                     .iter()
@@ -626,6 +644,8 @@ pub enum DevEvent {
     EditText(usize),
     /// The Reload button: the chosen vehicle's scripts are compiled again from their files.
     ReloadScripts,
+    /// A switch of the 3D page: the drawing goes on, or off.
+    Draw(Drawing),
 }
 
 /// A line of the objects' list.
@@ -673,6 +693,10 @@ pub struct PanelFrame {
     pub events: Arc<Vec<EventRow>>,
     /// The chosen object is a vehicle: only a vehicle's triggers are shown.
     pub events_of_vehicle: bool,
+    /// The drawings over the world that are on.
+    pub drawings: Drawings,
+    /// Per drawing (its place in [`Drawing::ALL`]), while it is on and shows nothing: why.
+    pub drawn_none: Vec<Option<&'static str>>,
     pub targets: Vec<TargetRow>,
 }
 
@@ -680,6 +704,9 @@ pub struct PanelFrame {
 /// renderer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DevFrame {
+    /// The drawings over the world that are on, on the picture (under the badge and the
+    /// panel).
+    pub world: Option<Picture>,
     /// The badge that says the run is in developer mode.
     pub badge: Badge,
     /// The inspector's panel, while it is open.

@@ -3,6 +3,10 @@
 //! of them (`DevFrame`) and what its clicks ask for (`DevEvent`), and the inspector's
 //! objects and readings.
 
+pub use super::super::domain::drawings::{
+    clip_segment, load_arrow_m, sketch_wheels, wheel_ink, Drawing, Drawings, Ink, Label2, Label3,
+    Line2, Line3, Mark2, Mark3, Picture, Sketch, WheelForce, LABELS_MOST, LINES_MOST, LOAD_N_PER_M,
+};
 pub use super::super::domain::edit::{
     command_text, parse_number, Edit, Outcome, Pending, NUMBER_MAX,
 };

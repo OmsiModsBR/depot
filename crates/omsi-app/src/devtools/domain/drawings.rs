@@ -1,0 +1,407 @@
+//! The 3D page: drawings over the world, in the picture. Each is switched on by itself
+//! ([`Drawings`]); once a frame the game copies what the simulation left of the objects
+//! they show into a [`Sketch`] (world space, around the camera), which the camera's matrix
+//! lays onto the picture ([`Sketch::project`]). Nothing here reads or writes the
+//! simulation: the game hands over copies.
+
+use glam::{DVec2, DVec3, Mat4, Vec2, Vec3, Vec4};
+
+/// A drawing the 3D page switches on or off. Its variants are in the order of
+/// [`Drawing::ALL`], so that its number is its place there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+pub enum Drawing {
+    /// The load on each tyre of the chosen vehicle, as an arrow up from where it stands.
+    Forces,
+}
+
+impl Drawing {
+    pub const ALL: [Drawing; 1] = [Drawing::Forces];
+
+    /// Its place in [`Drawing::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The switch's text.
+    pub fn label(self) -> &'static str {
+        match self {
+            Drawing::Forces => "Wheel forces",
+        }
+    }
+
+    /// The line under the switch: what is drawn.
+    pub fn note(self) -> &'static str {
+        match self {
+            Drawing::Forces => {
+                "The load on each tyre, an arrow up from where it stands: green grips, amber slips, red is locked"
+            }
+        }
+    }
+}
+
+/// Which drawings are on. None at the start of a run; they stay as they are set for the
+/// run, the panel open or closed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Drawings {
+    on: [bool; Drawing::ALL.len()],
+}
+
+impl Drawings {
+    pub fn is_on(self, d: Drawing) -> bool {
+        self.on[d.index()]
+    }
+
+    /// Switch `d` on when it is off, and off when it is on.
+    pub fn flip(&mut self, d: Drawing) {
+        let i = d.index();
+        self.on[i] = !self.on[i];
+    }
+
+    /// Whether any drawing is on: with none, nothing is copied and nothing is drawn.
+    pub fn any(self) -> bool {
+        self.on.iter().any(|on| *on)
+    }
+}
+
+/// What a mark of a drawing stands for, which gives its colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ink {
+    /// A tyre that grips.
+    Grip,
+    /// A tyre that spins or skids.
+    Slip,
+    /// A tyre a brake stopped.
+    Locked,
+    /// A wheel off the ground.
+    Air,
+    /// The way a wheel rolls (its steering).
+    Rolling,
+}
+
+/// A line in the world, relative to the sketch's origin (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line3 {
+    pub a: Vec3,
+    pub b: Vec3,
+    pub ink: Ink,
+    /// Pixels (the interface's units).
+    pub width: f32,
+}
+
+/// A dot in the world, relative to the sketch's origin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark3 {
+    pub at: Vec3,
+    pub ink: Ink,
+    /// Its radius, in pixels.
+    pub radius: f32,
+}
+
+/// A short text at a point of the world, relative to the sketch's origin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Label3 {
+    pub at: Vec3,
+    pub text: String,
+    pub ink: Ink,
+}
+
+/// The most lines a sketch takes: what lies beyond is left out (the drawings are made
+/// nearest first).
+pub const LINES_MOST: usize = 12_000;
+/// The most labels a sketch takes.
+pub const LABELS_MOST: usize = 64;
+/// The most dots a sketch takes.
+pub const MARKS_MOST: usize = 2_000;
+
+/// The drawings of a frame in the world, around `origin` (the camera), in f32 metres from
+/// it: small numbers, as the renderer keeps them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sketch {
+    pub origin: DVec3,
+    pub lines: Vec<Line3>,
+    pub marks: Vec<Mark3>,
+    pub labels: Vec<Label3>,
+}
+
+impl Sketch {
+    pub fn new(origin: DVec3) -> Sketch {
+        Sketch {
+            origin,
+            ..Default::default()
+        }
+    }
+
+    fn rel(&self, p: DVec3) -> Vec3 {
+        (p - self.origin).as_vec3()
+    }
+
+    /// Whether the sketch takes no more lines.
+    pub fn is_full(&self) -> bool {
+        self.lines.len() >= LINES_MOST
+    }
+
+    pub fn line(&mut self, a: DVec3, b: DVec3, ink: Ink, width: f32) {
+        if self.is_full() {
+            return;
+        }
+        let (a, b) = (self.rel(a), self.rel(b));
+        self.lines.push(Line3 { a, b, ink, width });
+    }
+
+    /// The lines between the points `pts` in turn.
+    pub fn polyline(&mut self, pts: &[DVec3], ink: Ink, width: f32) {
+        for w in pts.windows(2) {
+            self.line(w[0], w[1], ink, width);
+        }
+    }
+
+    /// An arrow from `from` to `to`, its head two strokes back from the tip.
+    pub fn arrow(&mut self, from: DVec3, to: DVec3, ink: Ink, width: f32) {
+        let d = to - from;
+        let length = d.length();
+        if length < 1e-3 {
+            return;
+        }
+        let dir = d / length;
+        // (the head across the shaft, level where it can be: an arrow straight up spreads
+        // its head along x)
+        let side = dir.cross(DVec3::Z);
+        let side = if side.length_squared() < 1e-6 {
+            DVec3::X
+        } else {
+            side.normalize()
+        };
+        let head = (length * 0.25).min(0.35);
+        self.line(from, to, ink, width);
+        for s in [-1.0, 1.0] {
+            self.line(to, to - dir * head + side * (head * 0.6 * s), ink, width);
+        }
+    }
+
+    pub fn mark(&mut self, at: DVec3, ink: Ink, radius: f32) {
+        if self.marks.len() >= MARKS_MOST {
+            return;
+        }
+        let at = self.rel(at);
+        self.marks.push(Mark3 { at, ink, radius });
+    }
+
+    pub fn label(&mut self, at: DVec3, text: String, ink: Ink) {
+        if self.labels.len() >= LABELS_MOST {
+            return;
+        }
+        let at = self.rel(at);
+        self.labels.push(Label3 { at, text, ink });
+    }
+
+    /// The twelve edges of an upright box: its four corners in plan and the heights of its
+    /// floor and top.
+    pub fn upright_box(&mut self, corners: [DVec2; 4], z0: f64, z1: f64, ink: Ink, width: f32) {
+        for k in 0..4 {
+            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            for z in [z0, z1] {
+                self.line(a.extend(z), b.extend(z), ink, width);
+            }
+            self.line(a.extend(z0), a.extend(z1), ink, width);
+        }
+    }
+
+    /// The sketch on the picture of a camera whose view and projection are `view_proj`,
+    /// relative to the sketch's origin (`Camera::view_proj(aspect, origin)`): in normalized
+    /// device coordinates (x right, y up, -1..1 across the picture). What lies behind the
+    /// camera is cut off; what lies wholly beside the picture is left out. The sketch is
+    /// used up: its texts move into the picture (a sketch is made anew each frame).
+    pub fn project(self, view_proj: Mat4) -> Picture {
+        let clip = |p: Vec3| view_proj * p.extend(1.0);
+        let mut lines = Vec::with_capacity(self.lines.len());
+        for l in &self.lines {
+            let Some((a, b)) = clip_segment(clip(l.a), clip(l.b)) else {
+                continue;
+            };
+            lines.push(Line2 {
+                a: ndc(a),
+                b: ndc(b),
+                ink: l.ink,
+                width: l.width,
+            });
+        }
+        let point = |p: Vec3| {
+            let c = clip(p);
+            (c.is_finite() && c.w > NEAR_W && c.x.abs() <= c.w * 1.05 && c.y.abs() <= c.w * 1.05)
+                .then(|| ndc(c))
+        };
+        Picture {
+            lines,
+            marks: self
+                .marks
+                .iter()
+                .filter_map(|m| {
+                    point(m.at).map(|at| Mark2 {
+                        at,
+                        ink: m.ink,
+                        radius: m.radius,
+                    })
+                })
+                .collect(),
+            labels: self
+                .labels
+                .into_iter()
+                .filter_map(|l| {
+                    point(l.at).map(|at| Label2 {
+                        at,
+                        text: l.text,
+                        ink: l.ink,
+                    })
+                })
+                .collect(),
+        }
+    }
+}
+
+/// How far in front of the camera a point must be to be drawn (m along the view).
+const NEAR_W: f32 = 0.05;
+
+fn ndc(c: Vec4) -> Vec2 {
+    Vec2::new(c.x / c.w, c.y / c.w)
+}
+
+/// How far beside the picture a line is still drawn, in picture widths from its middle
+/// (1 is its edge): a little past it, so that a line's end is never seen.
+const SIDE_MARGIN: f32 = 1.1;
+
+/// The part of the segment between the clip-space points `a` and `b` that shows: in front
+/// of the camera and within the picture (with a small margin), or none when no part of it
+/// does. A point with a value that is not a number or infinite (a vehicle whose physics
+/// blew up) gives none.
+pub fn clip_segment(a: Vec4, b: Vec4) -> Option<(Vec4, Vec4)> {
+    if !(a.is_finite() && b.is_finite()) {
+        return None;
+    }
+    // (cut against the near plane and the four sides, each `f(p) >= 0` inside and `f`
+    // linear in clip space, so the cut is the line's own point there)
+    let planes: [fn(Vec4) -> f32; 5] = [
+        |p| p.w - NEAR_W,
+        |p| SIDE_MARGIN * p.w - p.x,
+        |p| SIDE_MARGIN * p.w + p.x,
+        |p| SIDE_MARGIN * p.w - p.y,
+        |p| SIDE_MARGIN * p.w + p.y,
+    ];
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for f in planes {
+        let (fa, fb) = (f(a), f(b));
+        if fa < 0.0 && fb < 0.0 {
+            return None;
+        }
+        if fa < 0.0 {
+            t0 = t0.max(fa / (fa - fb));
+        } else if fb < 0.0 {
+            t1 = t1.min(fa / (fa - fb));
+        }
+        if t0 > t1 {
+            return None;
+        }
+    }
+    Some((a + (b - a) * t0, a + (b - a) * t1))
+}
+
+/// A line on the picture, in normalized device coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line2 {
+    pub a: Vec2,
+    pub b: Vec2,
+    pub ink: Ink,
+    pub width: f32,
+}
+
+/// A dot on the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark2 {
+    pub at: Vec2,
+    pub ink: Ink,
+    pub radius: f32,
+}
+
+/// A text on the picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Label2 {
+    pub at: Vec2,
+    pub text: String,
+    pub ink: Ink,
+}
+
+/// The drawings of a frame on the picture, owned so that they can cross to the renderer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Picture {
+    pub lines: Vec<Line2>,
+    pub marks: Vec<Mark2>,
+    pub labels: Vec<Label2>,
+}
+
+/// A wheel of a vehicle on its rigid body as the Forces drawing shows it, copied from the
+/// physics after a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelForce {
+    /// Where the tyre stands (the hub a radius down, along the body's up), world.
+    pub contact: DVec3,
+    /// The body's up, world.
+    pub up: DVec3,
+    /// The way the wheel rolls (the body's forward turned by its steering), world.
+    pub rolling: DVec3,
+    /// The force the ground carries of the wheel, N.
+    pub load_n: f32,
+    pub on_ground: bool,
+    pub slipping: bool,
+    pub locked: bool,
+}
+
+/// Newtons per metre of an arrow: a bus's wheel carries 20 to 60 kN, an arrow of 0.8 to
+/// 2.4 m.
+pub const LOAD_N_PER_M: f32 = 25_000.0;
+
+/// How long the arrow of a load of `load_n` is, m (none: no load).
+pub fn load_arrow_m(load_n: f32) -> f32 {
+    if load_n.is_finite() {
+        (load_n / LOAD_N_PER_M).clamp(0.0, 6.0)
+    } else {
+        0.0
+    }
+}
+
+/// The colour of a wheel's marks.
+pub fn wheel_ink(w: &WheelForce) -> Ink {
+    if !w.on_ground {
+        Ink::Air
+    } else if w.locked {
+        Ink::Locked
+    } else if w.slipping {
+        Ink::Slip
+    } else {
+        Ink::Grip
+    }
+}
+
+/// The Forces drawing of `wheels`: per wheel a dot where it stands, the way it rolls, and
+/// while it stands on the ground an arrow up as long as its load, with the load written at
+/// its tip.
+pub fn sketch_wheels(sketch: &mut Sketch, wheels: &[WheelForce]) {
+    for w in wheels {
+        let ink = wheel_ink(w);
+        sketch.mark(w.contact, ink, 3.5);
+        sketch.line(w.contact, w.contact + w.rolling * 0.8, Ink::Rolling, 1.5);
+        if !w.on_ground {
+            continue;
+        }
+        let length = load_arrow_m(w.load_n) as f64;
+        if length <= 0.0 {
+            continue;
+        }
+        let tip = w.contact + w.up * length;
+        sketch.arrow(w.contact, tip, ink, 2.5);
+        sketch.label(
+            tip + w.up * 0.15,
+            format!("{:.1} kN", w.load_n / 1000.0),
+            ink,
+        );
+    }
+}

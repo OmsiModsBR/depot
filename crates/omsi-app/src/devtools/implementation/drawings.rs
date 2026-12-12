@@ -1,0 +1,123 @@
+//! The drawings over the world: what the simulation left after the frame, copied into a
+//! sketch around the camera and laid onto the picture by the camera's own matrix. They are
+//! made only while one is on, and read only.
+
+use super::super::domain::drawings::{
+    sketch_wheels, Drawing, Drawings, Picture, Sketch, WheelForce,
+};
+use super::super::domain::inspect::Target;
+use super::super::interface::output::App;
+use glam::{DVec3, Mat4, Vec3};
+
+/// A drawing cut short: the sketch holds no more lines.
+const CUT: &str = "Not all drawn: too many lines; switch another drawing off";
+/// Why a drawing that is on shows nothing: the picture is not one window's.
+const NOT_THIS_VIEW: &str = "Not drawn with three screens or a headset";
+
+/// The Forces drawing of a vehicle: none when it does not run on a rigid body.
+const NO_RIGID_BODY: &str = "Only a vehicle on its rigid body (the player's) has tyre forces";
+
+/// A point of a body's frame (x right, y forward, z up, from its model origin) in the
+/// world, the body standing at `origin` turned by `rotation`.
+fn body_point(origin: DVec3, rotation: &Mat4, p: Vec3) -> DVec3 {
+    origin + rotation.transform_vector3(p).as_dvec3()
+}
+
+/// The wheels of a body for the Forces drawing.
+fn body_wheels(
+    rb: &omsi_sim::physics::RigidBody,
+    origin: DVec3,
+    rotation: Mat4,
+    out: &mut Vec<WheelForce>,
+) {
+    let up = rotation
+        .transform_vector3(Vec3::Z)
+        .normalize_or_zero()
+        .as_dvec3();
+    for w in rb.wheels() {
+        // (where the tyre stands: the hub, which the spring pushed up into the body, a
+        // radius down; a wheel in the air hangs no further than its droop)
+        let z = w.compression().max(-omsi_sim::physics::DROOP) - w.radius();
+        let contact = body_point(origin, &rotation, w.attach() + Vec3::Z * z);
+        let (s, c) = w.steer().sin_cos();
+        let rolling = rotation
+            .transform_vector3(Vec3::new(s, c, 0.0))
+            .normalize_or_zero()
+            .as_dvec3();
+        out.push(WheelForce {
+            contact,
+            up,
+            rolling,
+            load_n: w.load(),
+            on_ground: w.on_ground(),
+            slipping: w.slipping(),
+            locked: w.locked(),
+        });
+    }
+}
+
+/// The wheels of a vehicle and of its coupled parts that run on a body of their own, as
+/// the physics left them; none when the vehicle has no rigid body.
+pub fn wheel_forces(v: &omsi_sim::VehicleInstance) -> Option<Vec<WheelForce>> {
+    let rb = v.rigid()?;
+    let mut out = Vec::new();
+    body_wheels(rb, v.position, v.body_rotation(), &mut out);
+    for part in &v.trailers {
+        if let Some(rb) = part.rigid() {
+            body_wheels(rb, part.position, part.body_rotation(), &mut out);
+        }
+    }
+    Some(out)
+}
+
+impl App {
+    /// The drawings that are on of this frame, on the picture, and per drawing why it shows
+    /// nothing when it does. The chosen object (`target`) is the one the vehicle's drawings
+    /// are of. Reads only.
+    pub(in crate::devtools) fn dev_drawings(
+        &self,
+        drawings: Drawings,
+        target: Target,
+    ) -> (Option<Picture>, Vec<Option<&'static str>>) {
+        let mut none = vec![None; Drawing::ALL.len()];
+        let on: Vec<Drawing> = Drawing::ALL
+            .into_iter()
+            .filter(|d| drawings.is_on(*d))
+            .collect();
+        // (the tools are drawn on the centre screen of three; its camera is not the
+        // window's, nor a headset's eyes)
+        let view = self
+            .camera
+            .as_ref()
+            .zip(self.dev_units())
+            .filter(|_| !self.settings.triple_screen() && !self.settings.vr_requested());
+        let Some((camera, (size, _))) = view else {
+            for d in on {
+                none[d.index()] = Some(NOT_THIS_VIEW);
+            }
+            return (None, none);
+        };
+        let mut sketch = Sketch::new(camera.position);
+        for d in on {
+            let drawn = match d {
+                Drawing::Forces => self.dev_sketch_forces(target, &mut sketch),
+            };
+            if let Err(why) = drawn {
+                none[d.index()] = Some(why);
+            } else if sketch.is_full() {
+                none[d.index()] = Some(CUT);
+            }
+        }
+        let aspect = size.x / size.y.max(1.0);
+        let picture = sketch.project(camera.view_proj(aspect, camera.position));
+        (Some(picture), none)
+    }
+
+    /// The Forces drawing of the chosen vehicle.
+    fn dev_sketch_forces(&self, target: Target, sketch: &mut Sketch) -> Result<(), &'static str> {
+        let v = self.dev_vehicle(target).ok_or(NO_RIGID_BODY)?;
+        let wheels = wheel_forces(v).ok_or(NO_RIGID_BODY)?;
+        sketch_wheels(sketch, &wheels);
+        Ok(())
+    }
+}
