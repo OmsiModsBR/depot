@@ -111,6 +111,28 @@ pub fn ladder(
     lighting: &Lighting,
     roof: bool,
 ) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+    ladder_drawn(bus, points, shares, lighting, roof, false)
+}
+
+/// The same, drawn as a mirror is (into a texture, with the plain shading).
+#[allow(dead_code)]
+pub fn ladder_in_mirror(
+    bus: &BoxBus,
+    points: &[Vec3],
+    shares: &[f32],
+    lighting: &Lighting,
+) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+    ladder_drawn(bus, points, shares, lighting, true, true)
+}
+
+fn ladder_drawn(
+    bus: &BoxBus,
+    points: &[Vec3],
+    shares: &[f32],
+    lighting: &Lighting,
+    roof: bool,
+    mirror: bool,
+) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
     let mut r = renderer();
     let mut scene: Scene = r.new_scene();
     let volume = Arc::new(bake_vehicle_sky(&bus.blocking_set()).expect("bake"));
@@ -148,9 +170,15 @@ pub fn ladder(
         let mesh = r.add_mesh(&mut scene, &plate(Vec3::ZERO, HALF));
         r.add_instance(&mut scene, mesh, at.as_dvec3(), Mat4::IDENTITY, vec![m]);
     }
-    let img = r
-        .render_to_image(&mut scene, SIZE, SIZE, &camera(), lighting)
-        .unwrap();
+    let img = if mirror {
+        let tex = r.add_render_texture(&mut scene, SIZE, SIZE);
+        r.render_to_texture(&mut scene, tex, &camera(), lighting, 1.0);
+        r.read_texture(&scene.textures[tex].texture, wgpu::TextureAspect::All)
+            .unwrap()
+    } else {
+        r.render_to_image(&mut scene, SIZE, SIZE, &camera(), lighting)
+            .unwrap()
+    };
     let at = |offset: DVec3| -> Vec<f32> {
         points
             .iter()

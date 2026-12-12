@@ -44,6 +44,9 @@ struct Camera {
     // Sunlight through glass (Enhanced): x 1 when the transmission map beside the close
     // cascade is drawn, y its size in texels a side
     glass: vec4<f32>,
+    // The sky occlusion map (Enhanced, spec 009 US3): render-origin relative world to the
+    // map's top-down orthographic box around the camera
+    sky_map_view_proj: mat4x4<f32>,
     // A lightning flash's light on the scene (Vanilla+): xyz towards it, w what a surface
     // facing it gets on the scale of the sun at noon (0: none)
     flash: vec4<f32>,

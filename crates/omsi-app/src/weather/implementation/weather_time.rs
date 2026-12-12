@@ -12,11 +12,8 @@ impl App {
             self.service_msg = Some(("In a LAN session the host sets the weather".into(), 3.0));
             return;
         }
-        if self.metar_locked() {
-            self.service_msg = Some((
-                "The weather cannot be changed while the METAR sync is on".into(),
-                3.0,
-            ));
+        if self.weather_locked() {
+            self.service_msg = Some((self.weather_lock_message(), 3.0));
             return;
         }
         let mut w = self.weather.clone().unwrap_or_default();
@@ -44,11 +41,8 @@ impl App {
             self.service_msg = Some(("In a LAN session the host sets the weather".into(), 3.0));
             return;
         }
-        if self.metar_locked() {
-            self.service_msg = Some((
-                "The weather cannot be changed while the METAR sync is on".into(),
-                3.0,
-            ));
+        if self.weather_locked() {
+            self.service_msg = Some((self.weather_lock_message(), 3.0));
             return;
         }
         custom.normalize();
@@ -132,11 +126,8 @@ impl App {
     /// The player's own choice comes at once, as in OMSI (the weather dialog loads the
     /// .owt and applies it straight away); the cycle blends it in.
     pub(crate) fn change_weather(&mut self, file: Option<String>, share: bool, secs: f32) {
-        if self.metar_locked() {
-            self.service_msg = Some((
-                "The weather cannot be changed while the METAR sync is on".into(),
-                3.0,
-            ));
+        if self.weather_locked() {
+            self.service_msg = Some((self.weather_lock_message(), 3.0));
             return;
         }
         self.metar_rx = None;
@@ -249,8 +240,9 @@ impl App {
 
     /// The weather follows the METAR report and cannot be changed (the `metar_sync` setting).
     /// In a LAN session as a client the host's weather counts: the host syncs, not us.
+    /// With the real weather on (`real_world`), the METAR sync rests: one sync at a time.
     pub(crate) fn metar_locked(&self) -> bool {
-        self.settings.metar_sync && !self.is_lan_client()
+        self.settings.metar_sync && !self.real_world.weather_on && !self.is_lan_client()
     }
 
     /// A session is starting: the METAR sync runs only when it starts with the real weather,
@@ -326,6 +318,13 @@ impl App {
 
     /// Freeze the weather currently in force into an editable custom state.
     pub(crate) fn current_weather_as_custom(&mut self) {
+        if self.real_weather_locked() {
+            self.service_msg = Some((
+                "Turn the real weather off before editing its current weather".into(),
+                3.0,
+            ));
+            return;
+        }
         if self.metar_locked() {
             self.service_msg = Some((
                 "Turn METAR sync off before editing its current weather".into(),
@@ -428,10 +427,14 @@ impl App {
         ));
     }
 
-    /// The clock follows the real time and cannot be changed (the `time_sync` setting). In a
-    /// LAN session as a client the host's clock counts: the host or the server syncs, not us.
+    /// The clock follows the real time and cannot be changed (the `time_sync` setting, or the
+    /// real world's place time). In a LAN session as a client the host's clock counts: the
+    /// host or the server syncs, not us.
     pub(crate) fn real_time_locked(&self) -> bool {
-        self.settings.time_sync && !self.is_lan_client()
+        // (the real time of a place locks the clock once the place's offset is known: until
+        // then the session keeps the start's time, never this device's)
+        (self.settings.time_sync || (self.real_world.time_on && self.real_world.offset_s.is_some()))
+            && !self.is_lan_client()
     }
 
     /// With the real-time sync on: hold the clock to this device's date and time (a second
@@ -455,6 +458,14 @@ impl App {
         }
         if let Some(p) = self.player.as_mut() {
             p.vehicle.host.clock = self.clock.clone();
+        }
+        // (a long pause: the clock jumped to the real time, so the timetable's buses are put
+        // out again for it, as for a clock set by hand)
+        if crate::core::real_time::jump_restarts_timetable(gap) {
+            self.clock_jump += gap;
+            if self.clock_hold == 0.0 {
+                self.timetable_after_clock_jump();
+            }
         }
     }
 
@@ -503,11 +514,11 @@ impl App {
         }
     }
 
-    /// After the clock was set by more than two minutes: the timetable's buses put out again
+    /// After the clock was set by two minutes or more: the timetable's buses put out again
     /// for the new time (`Schedule::restart`).
     pub(crate) fn timetable_after_clock_jump(&mut self) {
         let jump = std::mem::take(&mut self.clock_jump);
-        if jump.abs() < 120.0 {
+        if !crate::core::real_time::jump_restarts_timetable(jump) {
             return;
         }
         if let (Some(s), Some(w), Some(t), Some(r), Some(scene)) = (

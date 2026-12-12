@@ -159,6 +159,17 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
     {
         crate::core::real_time::start_at_now(&mut args);
     }
+    // the real world's time: the game starts at the local date and time of its place
+    let real_world = crate::weather::RealWorld::from_args(&args);
+    if real_world.time_on
+        && real_world.offset_s.is_some()
+        && args.lan_join.is_none()
+        && args.server.is_none()
+        && args.offscreen.is_none()
+    {
+        crate::core::real_time::set_place_time(real_world.offset_s);
+        crate::core::real_time::start_at_now(&mut args);
+    }
     if args.export_glb.is_none() && args.lan_join.is_none() {
         place_on_duty(&mut args);
     }
@@ -312,8 +323,6 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         pad_voice_radio: false,
         arrow_glance: false,
         teleport_pick: false,
-        #[cfg(steam)]
-        steam: None,
         headtrack: None,
         headtrack_failed: None,
         headtrack_scale_last: None,
@@ -400,6 +409,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         metar_rx: None,
         metar_once: false,
         metar_next: 0.0,
+        real_world,
         cursor_kind: 0,
         settings,
         graphics,
@@ -410,11 +420,13 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         governor_wait_prev: 0.0,
         hidden_frames: 0,
         exiting: false,
+        quit_ask: false,
         stand_in: None,
         cpu_mark: None,
         touch: touch::Touch::new(),
     };
     app.metar_sync_for_start();
+    app.start_real_world();
     // mouse steering as the player left it (the wheel eases to the cursor for a second)
     if app.settings.mouse_steering {
         app.mouse_drive = true;
