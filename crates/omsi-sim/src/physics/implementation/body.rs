@@ -88,6 +88,7 @@ impl RigidBody {
                     point_v_up: 0.0,
                     law: SuspensionLaw::Linear,
                     leaf_friction: 0.0,
+                    beam: None,
                 });
                 wheel_axle.push(ai);
             }
@@ -148,6 +149,7 @@ impl RigidBody {
             last_orientation: Quat::IDENTITY,
             axle_mass: 0.0,
             axle_inertia: Vec3::ZERO,
+            beams: Vec::new(),
         };
         engine.fit_axles(&mut body, def);
         body
@@ -192,6 +194,9 @@ impl RigidBody {
             w.touch = None;
             w.point_v_up = 0.0;
             w.leaf_friction = 0.0;
+        }
+        for beam in self.beams.iter_mut() {
+            beam.lateral = 0.0;
         }
         // standing: the ground holds the body up against gravity
         self.accel_body = Vec3::new(0.0, 0.0, GRAVITY);
@@ -257,6 +262,7 @@ impl RigidBody {
             unstepped,
             axle_mass: _,
             axle_inertia: _,
+            beams,
             last_position,
             last_orientation,
         } = old;
@@ -303,6 +309,13 @@ impl RigidBody {
         self.coupled = coupled;
         for (new, old) in self.wheels.iter_mut().zip(wheels) {
             new.carry_motion(old);
+        }
+        // (a beam axle the file still has on the same sides keeps the side force of the
+        // substep before; what it is made of is the file's)
+        for beam in self.beams.iter_mut() {
+            if let Some(old) = beams.iter().find(|b| b.sides == beam.sides) {
+                beam.lateral = old.lateral;
+            }
         }
         // (a steering axle the file still has keeps its angle and mode)
         for (axle, state) in self.steer_axles.iter_mut() {
