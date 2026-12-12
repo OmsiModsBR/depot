@@ -1627,6 +1627,7 @@ fn a_typed_value_becomes_a_checked_command() {
         name: "throttle_in".into(),
         text: String::new(),
         initial: String::new(),
+        file: None,
     };
     e.type_text("0,8\n\u{7}");
     assert_eq!(e.text, "0,8");
@@ -1644,6 +1645,7 @@ fn a_typed_value_becomes_a_checked_command() {
         name: "ident".into(),
         text: "B-AB 1234".into(),
         initial: String::new(),
+        file: None,
     };
     assert_eq!(
         t.command(),
@@ -2001,7 +2003,7 @@ fn file_vehicle_type(
     let program = omsi_sim::VehicleType::compile_scripts(&dir, &def);
     assert!(program.errors.is_empty(), "{:?}", program.errors);
     let ty = std::sync::Arc::new(omsi_sim::VehicleType {
-        def,
+        def: def.into(),
         model: Default::default(),
         model_dir: dir.clone(),
         program: program.into(),
@@ -2106,7 +2108,7 @@ fn a_reload_reaches_a_type_of_the_file_that_has_no_vehicle_yet() {
     let (player_ty, dir) = file_vehicle_type("held", COUNT_BY_ONE, "count\nstart\n");
     // (the timetable's copy: another type of the same file)
     let timetable_ty = std::sync::Arc::new(omsi_sim::VehicleType {
-        def: player_ty.def.clone(),
+        def: player_ty.def.clone().into(),
         model: Default::default(),
         model_dir: dir.clone(),
         program: omsi_sim::VehicleType::compile_scripts(&dir, &player_ty.def).into(),
@@ -2173,7 +2175,7 @@ fn a_reload_with_one_more_of_a_known_error_is_refused() {
     let known = program.errors.len();
     assert!(known > 0);
     let ty = std::sync::Arc::new(omsi_sim::VehicleType {
-        def,
+        def: def.into(),
         model: Default::default(),
         model_dir: dir.clone(),
         program: program.into(),
@@ -2440,6 +2442,38 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.apply(DevEvent::Tab(Tab::Physics.index()));
     t.physics = Some(physics_reading());
     shoot("dev-10-physics", Some(t.frame(5.2)));
+    // the Physics page's file values: two changed, one being typed
+    let bus = "[mass]\n11.2\n[momentofintertia]\n14\n61\n58\n[cog]\n0\n-1\n0.92\n\
+        [newachse]\nachse_long\n2.75\nachse_maxwidth\n2.5\nachse_minwidth\n1.8\n\
+        achse_raddurchmesser\n1\nachse_feder\n300000\nachse_maxforce\n100000\n\
+        achse_daempfer\n30000\n[newachse]\nachse_long\n-3.25\nachse_feder\n400000\n";
+    let file_def =
+        omsi_vehicle::Vehicle::parse(&omsi_cfg::CfgFile::from_str("MAN_SD200/MAN_SD200.bus", bus));
+    let mut changed = file_def.clone();
+    changed.mass = 11.45;
+    changed.axles[1].spring = 420000.0;
+    let base = openomsi_game::testing::devtools::FileBase {
+        path: file_def.path.clone(),
+        def: file_def,
+    };
+    t.apply(DevEvent::PhysicsView(1));
+    let given = omsi_vehicle::edit::keys_in_file(
+        &omsi_cfg::CfgFile::from_str("MAN_SD200/MAN_SD200.bus", bus),
+        &omsi_vehicle::edit::physics_keys(&changed),
+    );
+    t.file = Some(openomsi_game::testing::devtools::file_view(
+        &changed,
+        Some(&base),
+        Some(&given),
+    ));
+    shoot("dev-15-physics-file", Some(t.frame(5.2)));
+    t.apply(DevEvent::EditFile(5));
+    t.edit.as_mut().unwrap().text = "-0.5".into();
+    t.save_note = Some("~/.depot/backups/vehicles/MAN_SD200/2026-12-10_16-05/MAN_SD200.bus".into());
+    shoot("dev-16-physics-file-editing", Some(t.frame(5.2)));
+    t.edit = None;
+    t.save_note = None;
+    t.apply(DevEvent::PhysicsView(0));
     t.apply(DevEvent::Tab(Tab::Perf.index()));
     t.perf.show(perf_reading());
     shoot("dev-13-perf", Some(t.frame(5.2)));

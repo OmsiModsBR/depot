@@ -63,6 +63,8 @@ click closes it. The panel has seven pages:
   slips or is locked, the ground's friction and its surface kind. Engine, gearbox and brake
   values are the vehicle's script variables and are on the Variables page. The values are
   copied once a frame while the page is shown; a scenery object has no physics to show.
+  Its **File values** view lists the physics numbers of the player's vehicle's file and
+  lets them be changed (see "Changing the vehicle's file values" below).
 - **World**: where the chosen object stands and what is around it, read only: its position
   and tile; the nearest street lane of the traffic's network within 50 m (its number, how far
   along it and away from its line the object is, its width, its speed limit and whether the
@@ -185,6 +187,60 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
 - A game that was not started in developer mode has no reload: its vehicles run the
   program they were loaded with to the end.
 
+## Changing the vehicle's file values
+
+The Physics page has two views: **Reading** (the motion, above) and **File values**: the
+physics numbers of the player's vehicle's `.bus` or `.ovh` file, in the file's order, with
+the value the vehicle runs with now. They are the body's (`[mass]`, `[momentofintertia]`,
+`[boundingbox]`, `[cog]`, `[schwerpunkt]`, `[rollwiderstand]`, `[rot_pnt_long]`,
+`[inv_min_turnradius]`) and, per axle of `[newachse]`, its position, widths, wheel
+diameter, spring, maximum force and damper.
+
+- **A click on a line** puts the value in a field, as on the Variables page. Enter sends it;
+  the number is checked against the key's range first, which is wide enough for any bus,
+  tram or car and refuses a slip of the keyboard (a mass from 0.01 to 1000 t, a wheel
+  diameter from 0.05 to 10 m, a spring from 0 to 10⁹, and so on; the status line names the
+  range). What does not pass is not sent.
+- **It reaches the running vehicle at once**: at the start of the next frame, the one point
+  where the tools change the simulation, the vehicle type's description gets the new value
+  and the vehicle's rigid body is built again from it, keeping where the vehicle is, how it
+  moves, its wheels' state, its steering axles' state and its load. A body the physics could
+  not step (a number that is not finite once the body is built) is refused and the vehicle
+  stays as it was. The run is marked as changed, as by a changed variable, and a run record
+  being written gets a `cmd` line `{"file_value":<key>,"values":[...]}`.
+- **The player's vehicle's file, for every vehicle of its type.** The values are changed
+  from the player's vehicle only, but they are the vehicle type's: every vehicle the game
+  holds of the very same type (a placed vehicle, an AI vehicle, a coupled part of one)
+  reads them from that frame on, and its rigid body, if it has one, is built again too. A
+  vehicle of the same file loaded as a type of its own keeps the values it was loaded with,
+  and so does an articulated bus's rear section, whose file is another one. A change that
+  would give the body another number of wheels is refused.
+- **Each file keeps its own.** A vehicle left with changes (the player took another one)
+  keeps them, and its Revert and Save, for when the player comes back to it.
+- **Every change is kept until the run ends**: the descriptions a vehicle type had stay in
+  memory (one each), so that nothing still reading one is cut off.
+- **Revert** puts every changed value back to what the vehicle was loaded with (or last
+  saved), at the start of the next frame (`{"revert":"file_values"}` in the record). The
+  line of a changed value says what it was.
+- **Save to file** writes the changed numbers into the vehicle's file, which the panel names
+  beside the button before it is clicked (from the game's `Vehicles` folder on). Only the number on
+  each changed line is replaced; every other byte of the file stays as it was (comments,
+  spacing, line ends, the text encoding). Before the file is written:
+  - the file on the disk must still read as the vehicle was loaded from it; a file changed
+    since is not written, and the status line says so;
+  - a copy of the file as it was is kept in
+    `~/.depot/backups/vehicles/<vehicle folder>/<date>-<time>/`, never in the vehicle's
+    folder, and the panel shows where; the copy is of the very bytes the new text is made
+    from;
+  - the file written must read back as exactly the values wanted, or nothing is written;
+  - right before it is replaced, the file must still hold those bytes: a file another
+    program wrote meanwhile is not written over.
+  A file inside an archive or a read-only folder is not written. A value that comes from the
+  game's default (a key the file does not have, drawn faint as "default") can be changed
+  for the run but not saved, because there is no line to put it on.
+- A game that was not started in developer mode has none of this; its vehicles keep the
+  values they were loaded with.
+
 ## What is planned (not in this version)
 
 In order, one change each (see #500):
@@ -194,8 +250,8 @@ In order, one change each (see #500):
    launcher needs it; the tools drawn in the game do not.
 2. Variable viewer with editing (done: the inspector and "Changing a variable" above), then
    the macro/toggle status bar (the triggers: the Events page above; macros not yet).
-3. Physics view (done: the Physics page above) and editor, save to `.bus` with a backup of
-   the original.
+3. Physics view and editor, save to `.bus` with a backup of the original (done: the
+   Physics page and "Changing the vehicle's file values" above).
 4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
    a vehicle's scripts" above; scenery objects not yet) and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
@@ -244,7 +300,7 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 | `{"t":"obj",...}` | `frame`, `name` | the object the snapshots after it are of, as the panel names it ("Player's vehicle: MAN_SD200/MAN_SD80.bus"); written when the record starts and when another object is chosen. The snapshot after it holds every variable of the object |
 | `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (`position`, `velocity`, `wheels` with `load_n`, `slip`, `suspension_travel_m`). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
 | `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired. For a `trigger`: one asked of the vehicle whose scripts have a block for it, with the frame at whose start the game took it (it ran between the start of the frame before and then); one the vehicle has no block for is not written |
-| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the vehicle's scripts compiled again), `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
+| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the vehicle's scripts compiled again), `{"file_value":<key>,"values":[<numbers>]}`, `{"revert":"file_values"}`, `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
 | `{"t":"truncated"}` | | the last line of a record that reached the limit |
 
 After a `cmd` line the next snapshot holds every variable of the object again, so a value

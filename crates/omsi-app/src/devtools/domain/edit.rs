@@ -6,12 +6,13 @@
 use super::inspect::Target;
 use super::text::CommandNote;
 use omsi_devtools_proto::{validate_command, Command, VarValue, MAX_TEXT};
+use omsi_vehicle::edit::FileKey;
 
 /// The longest number the field takes.
 pub const NUMBER_MAX: usize = 32;
 
 /// A value being typed into a line of the panel.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Edit {
     /// A string variable's text (else a numeric variable's value).
     pub text_var: bool,
@@ -22,6 +23,18 @@ pub struct Edit {
     pub text: String,
     /// What the field held when it opened (the value as the panel writes it).
     pub initial: String,
+    /// A number of the player's vehicle's file (else a variable's value).
+    pub file: Option<FileField>,
+}
+
+/// The number of a file value being typed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileField {
+    pub key: FileKey,
+    /// Its place among the key's numbers.
+    pub part: usize,
+    /// The key's numbers when the field opened: the others are sent as they are.
+    pub values: Vec<f32>,
 }
 
 /// The number `text` stands for: decimal point or comma, spaces around it left out. None
@@ -52,6 +65,22 @@ impl Edit {
 
     /// The command that sets the variable to what was typed, or why there is none.
     pub fn command(&self) -> Result<Command, CommandNote> {
+        if let Some(field) = &self.file {
+            let number = parse_number(&self.text)
+                .ok_or_else(|| CommandNote::NotANumber(self.text.clone()))?;
+            let mut values = field.values.clone();
+            if let Some(slot) = values.get_mut(field.part) {
+                *slot = number;
+            }
+            // (the physics' own limits: a mass, a wheel of no size)
+            field.key.check(&values).map_err(CommandNote::FileValue)?;
+            let command = Command::SetFileValue {
+                key: field.key.name(),
+                values,
+            };
+            validate_command(&command, 0).map_err(CommandNote::NotValid)?;
+            return Ok(command);
+        }
         let value = if self.text_var {
             VarValue::Text(self.text.clone())
         } else {
@@ -106,6 +135,14 @@ pub fn command_text(command: &Command) -> String {
         },
         Command::Reload { file_index } => format!("reload file {file_index}"),
         Command::ReloadScripts => "reload scripts".to_string(),
+        Command::SetFileValue { key, values } => {
+            let numbers: Vec<String> = values
+                .iter()
+                .map(|v| omsi_vehicle::edit::value_text(*v))
+                .collect();
+            format!("{key} = {}", numbers.join(" "))
+        }
+        Command::RevertFileValues => "file values put back".to_string(),
         Command::Subscribe { names } => format!("subscribe to {} names", names.len()),
     }
 }

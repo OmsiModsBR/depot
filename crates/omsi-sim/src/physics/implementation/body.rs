@@ -206,6 +206,156 @@ impl RigidBody {
         }
     }
 
+    /// The body made again from `def` (the developer mode gave a value of its file another
+    /// one) where it stands and as it moves. What the file gives is the new file's: mass,
+    /// inertia, centre of gravity, the axles' places, springs, dampers and wheels, the
+    /// turning line. The motion is the body's own: the model origin stays where it is, with
+    /// the heading, tilt and speeds, and each wheel keeps its spin, spring travel and ground.
+    /// The payload's mass stays on (where it sits is the next `set_payload`'s, a frame on).
+    /// False, with the body untouched, when `def` gives it another number of wheels or a
+    /// body the physics cannot step (a mass, inertia, centre, wheel place or radius that is
+    /// not a finite number, or whose inverse is not).
+    pub fn refit(&mut self, def: &Vehicle) -> bool {
+        let fresh = RigidBody::for_engine(def, &[], self.engine());
+        if fresh.wheels.len() != self.wheels.len() || !fresh.can_step() {
+            return false;
+        }
+        let old = std::mem::replace(self, fresh);
+        // Every field of the old body is named here, without `..`: one added to the body
+        // later does not build until it is said here whether it is the file's (the new
+        // body's, `_`) or the motion's (carried over).
+        let RigidBody {
+            rules,
+            mass: _,
+            empty_mass: _,
+            payload,
+            inertia: _,
+            empty_inertia: _,
+            cog,
+            empty_cog: _,
+            position,
+            orientation,
+            velocity,
+            omega,
+            wheels,
+            wheel_axle: _,
+            steer_deg,
+            steer_axles,
+            leading,
+            file_turn_line: _,
+            kappa,
+            max_steer_deg: _,
+            rot_pnt_long: _,
+            inv_min_turn_radius: _,
+            body_freq: _,
+            empty_body_freq: _,
+            holding,
+            joint_across,
+            rolling_resistance: _,
+            accel_body,
+            friction,
+            road,
+            wheel_impacts,
+            coupled,
+            spawned_inside,
+            wheel_walls,
+            unstepped,
+            axle_mass: _,
+            axle_inertia: _,
+            beams,
+            last_position,
+            last_orientation,
+        } = old;
+        if leading {
+            self.lead();
+        }
+        // (the engine's own state: Project Depot Physics' yaw lag, and each tyre's rolling;
+        // a tyre's count and steering are the file's)
+        if let (
+            EngineState::Depot { yaw, tyres },
+            EngineState::Depot {
+                yaw: new_yaw,
+                tyres: new_tyres,
+            },
+        ) = (rules, &mut self.rules)
+        {
+            *new_yaw = yaw;
+            for (new, old) in new_tyres.iter_mut().zip(tyres) {
+                new.contact = old.contact;
+            }
+        }
+        // (the motion as it is, then the centre moved to the new `[cog]`: the new centre is
+        // where the body's point at it is, moving as that point moves)
+        let new_cog = self.cog;
+        self.cog = cog;
+        self.position = position;
+        self.orientation = orientation;
+        self.velocity = velocity;
+        self.omega = omega;
+        self.last_position = last_position;
+        self.last_orientation = last_orientation;
+        self.move_cog(new_cog);
+        self.unstepped = unstepped;
+        self.steer_deg = steer_deg;
+        self.kappa = kappa;
+        self.holding = holding;
+        self.joint_across = joint_across;
+        self.accel_body = accel_body;
+        self.friction = friction;
+        self.road = road;
+        self.wheel_walls = wheel_walls;
+        self.spawned_inside = spawned_inside;
+        self.wheel_impacts = wheel_impacts;
+        self.coupled = coupled;
+        for (new, old) in self.wheels.iter_mut().zip(wheels) {
+            new.carry_motion(old);
+        }
+        // (a beam axle the file still has on the same sides keeps the side force of the
+        // substep before; what it is made of is the file's)
+        for beam in self.beams.iter_mut() {
+            if let Some(old) = beams.iter().find(|b| b.sides == beam.sides) {
+                beam.lateral = old.lateral;
+            }
+        }
+        // (a steering axle the file still has keeps its angle and mode)
+        for (axle, state) in self.steer_axles.iter_mut() {
+            if let Some((_, old)) = steer_axles.iter().find(|(a, _)| a.axle == axle.axle) {
+                *state = *old;
+            }
+        }
+        if payload > 0.0 {
+            let centre = self.empty_cog;
+            self.set_payload(Payload {
+                kg: payload,
+                centre,
+                spread: Vec3::ZERO,
+            });
+        }
+        true
+    }
+
+    /// The body's numbers are ones the physics can step: finite, with finite inverses.
+    fn can_step(&self) -> bool {
+        let finite = |v: f32| v.is_finite() && (1.0 / v).is_finite();
+        let vec = |v: Vec3| v.is_finite();
+        finite(self.mass)
+            && finite(self.inertia.x)
+            && finite(self.inertia.y)
+            && finite(self.inertia.z)
+            && vec(self.cog)
+            && self.rot_pnt_long.is_finite()
+            && self.inv_min_turn_radius.is_finite()
+            && self.wheels.iter().all(|w| {
+                finite(w.radius)
+                    && vec(w.attach)
+                    && w.lever.is_finite()
+                    && w.spring.is_finite()
+                    && w.damper.is_finite()
+                    && w.max_force.is_finite()
+                    && w.rest_load.is_finite()
+            })
+    }
+
     /// Each tyre's grip from the ground it last stood on and the road's weather `road` (`C-5`,
     /// [`surface_grip`]); the body's own value, for the parts coupled behind it, is the mean of
     /// its tyres'.
