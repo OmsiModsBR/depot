@@ -346,3 +346,24 @@ pub const ROLL_CENTRE_BELOW_COG: f32 = 0.1;
 pub const ANTIROLL_MAX: f32 = 1.0e7;
 /// The range an axle's `achse_rebound_share` is kept in. *fallback*
 pub const REBOUND_SHARE: (f32, f32) = (0.5, 0.95);
+
+// The defaults of an axle without its `D-11` entries (spec 010 research R-4 to R-7, revised by the
+// phase 3 checks: with the springs alone at their track and the first bars, a leaf V1 rolled
+// 10°/g and an air one 9°/g, above the 3 to 8°/g of a real bus). *estimated*
+
+/// A steel spring's track (m): the steered axle's and the others' (the generic steer and drive
+/// suspension track widths of the Main Roads WA SRT Calculator).
+pub const STEEL_SPRING_TRACK: (f32, f32) = (0.80, 0.97);
+/// How far inboard (m) of the tyre track air bellows stand: by a tyre's width and, behind twin
+/// tyres, by their pair's (a bellows between the frame and the inner tyre).
+pub const AIR_SPRING_INSET: (f32, f32) = (0.75, 0.80);
+/// How far over the hub (m) the roll centre of an axle other than the steered one stands (its
+/// links or V-rod over the axle; the steered axle's at the hub).
+pub const ROLL_CENTRE_OVER_HUB: f32 = 0.20;
+/// The anti-roll bar as a share of the axle's springs' own roll stiffness, steel and air: the
+/// steered axle, a driven one, another rigid one (a steerable axle has none). Set so that a 4x2
+/// and a 6x2 bus with calculator springs roll about 5°/g.
+pub const STEEL_BAR: (f32, f32, f32) = (3.0, 2.0, 2.0);
+pub const AIR_BAR: (f32, f32, f32) = (2.4, 1.8, 1.0);
+/// The share of the damping in rebound (Dixon: rebound 2 to 3 times bump).
+pub const REBOUND_SHARE_DEFAULT: f32 = 0.75;
