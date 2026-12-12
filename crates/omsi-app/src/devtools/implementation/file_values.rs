@@ -465,54 +465,74 @@ impl App {
     /// The status line and the log say what was written, and where the copy is, or why
     /// nothing was.
     pub(in crate::devtools) fn dev_save_file(&mut self) {
-        let result = (|| {
-            let tools = self.devtools.as_ref().ok_or("no tools")?;
-            let p = self.player.as_ref().ok_or("no vehicle")?;
-            // (the vehicle's own file, and each of its coupled parts' with changed values)
-            let mut written = Vec::new();
-            for ty in file_types(&p.vehicle) {
-                if !changed_in(&ty, &tools.file_bases) {
-                    continue;
-                }
-                let def = &ty.def;
+        // (each file is written, and its base moved on, before the next: one that cannot be
+        // written leaves the files saved before it saved, and the rest changed)
+        let types = match self.player.as_ref() {
+            Some(p) => file_types(&p.vehicle),
+            None => Vec::new(),
+        };
+        let mut names = Vec::new();
+        let mut copies = Vec::new();
+        let mut failed: Option<String> = None;
+        for ty in types {
+            let Some(tools) = self.devtools.as_mut() else {
+                return;
+            };
+            if !changed_in(&ty, &tools.file_bases) {
+                continue;
+            }
+            let def = &ty.def;
+            let one = (|| {
                 let base = tools
                     .file_bases
                     .of(&def.path)
                     .ok_or("no value is changed")?;
                 let store = store_of(def.dir()).ok_or("no folder for the copy")?;
-                let (n, copy) = write_file(def, base, &store, &backup_stamp())?;
-                written.push((def.path.clone(), (**def).clone(), n, copy));
+                write_file(def, base, &store, &backup_stamp())
+            })();
+            match one {
+                Ok((n, copy)) => {
+                    log::info!(
+                        "developer mode: {n} value(s) written to {}; the file as it was is kept as {}",
+                        def.path.display(),
+                        copy.display()
+                    );
+                    names.push(short_name(&def.path));
+                    copies.push(copy.to_string_lossy().into_owned());
+                    // (the file holds the running vehicle's values now: nothing is changed)
+                    tools.file_bases.saved(&def.path, (**def).clone());
+                }
+                Err(why) => {
+                    failed = Some(why);
+                    break;
+                }
             }
-            if written.is_empty() {
-                return Err("no value is changed".to_string());
-            }
-            Ok::<_, String>(written)
-        })();
+        }
         let Some(tools) = self.devtools.as_mut() else {
             return;
         };
-        match result {
-            Ok(written) => {
-                let mut names = Vec::new();
-                let mut copies = Vec::new();
-                for (file, saved, n, copy) in written {
-                    log::info!(
-                        "developer mode: {n} value(s) written to {}; the file as it was is kept as {}",
-                        file.display(),
-                        copy.display()
-                    );
-                    names.push(short_name(&file));
-                    copies.push(copy.to_string_lossy().into_owned());
-                    // (the file holds the running vehicle's values now: nothing is changed)
-                    tools.file_bases.saved(&file, saved);
-                }
+        if !copies.is_empty() {
+            tools.save_note = Some(copies.join("  "));
+        }
+        match failed {
+            None if names.is_empty() => {
+                let why = "no value is changed".to_string();
+                log::warn!("developer mode: the file was not written: {why}");
+                tools.command_note = Some(CommandNote::FileNotSaved { why });
+            }
+            None => {
                 tools.command_note = Some(CommandNote::FileSaved {
                     file: names.join(", "),
                 });
-                tools.save_note = Some(copies.join("  "));
             }
-            Err(why) => {
+            Some(why) => {
                 log::warn!("developer mode: the file was not written: {why}");
+                // (what was written before it stays written, and is said)
+                let why = if names.is_empty() {
+                    why
+                } else {
+                    format!("{why} (saved before: {})", names.join(", "))
+                };
                 tools.command_note = Some(CommandNote::FileNotSaved { why });
             }
         }
