@@ -42,14 +42,25 @@ pub fn sim_ms(sim_s: f64) -> i64 {
     (sim_s * 1000.0).round() as i64
 }
 
-/// Where the lines of a record stand: of which object (`target`, shown as `label`), in
-/// which frame and how many seconds into the simulation.
-#[derive(Debug, Clone, Copy)]
+/// Where the lines of a record stand: of which object (`target`), in which frame and how
+/// many seconds into the simulation. `label` gives the name the object's line shows; it is
+/// only called when that line is written (the record turns to another object).
+#[derive(Clone, Copy)]
 pub struct RecordAt<'a> {
     pub target: Target,
-    pub label: &'a str,
+    pub label: &'a dyn Fn() -> String,
     pub frame: u64,
     pub sim_s: f64,
+}
+
+impl std::fmt::Debug for RecordAt<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecordAt")
+            .field("target", &self.target)
+            .field("frame", &self.frame)
+            .field("sim_s", &self.sim_s)
+            .finish()
+    }
 }
 
 impl std::fmt::Debug for Recording {
