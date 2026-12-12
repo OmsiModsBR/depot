@@ -19,7 +19,7 @@ pub use super::super::domain::performance::{
     perf_lines, PerfMeter, PerfReading, PERF_EVERY_S, PERF_STAGES_MOST,
 };
 pub use super::super::domain::physics::{
-    physics_lines, BodyModel, PhysicsReading, TyreReading, WheelReading,
+    physics_lines, BodyModel, PartReading, PhysicsReading, TyreReading, WheelReading,
 };
 pub use super::super::domain::record::{snapshot, Recording};
 pub use super::super::domain::text::{
