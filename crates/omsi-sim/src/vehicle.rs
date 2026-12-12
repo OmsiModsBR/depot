@@ -19,7 +19,7 @@ mod pose;
 pub(crate) mod props;
 pub(crate) mod radio;
 pub(crate) mod scripts;
-pub use scripts::{TriggerAsked, TRIGGER_TRACE_MOST};
+pub use scripts::{FrameMacros, MacroCalled, TriggerAsked, MACROS_PER_TRIGGER, TRIGGER_TRACE_MOST};
 mod skin;
 pub(crate) mod trolley;
 #[cfg(feature = "test-support")]

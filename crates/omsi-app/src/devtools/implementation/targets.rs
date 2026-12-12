@@ -381,8 +381,8 @@ impl App {
         wanted
     }
 
-    /// Move the triggers asked of the vehicle `target` since they were last taken to the
-    /// end of `into`.
+    /// Move the triggers asked of the vehicle `target` since they were last taken, each with
+    /// the macros its block ran, to the end of `into`.
     pub(in crate::devtools) fn dev_take_triggers(
         &mut self,
         target: Target,
@@ -405,6 +405,20 @@ impl App {
             .iter_mut()
             .find(|o| scenery_key(o.pos) == key)
             .map(f)
+    }
+
+    /// The macros the `{frame}` blocks of the vehicle `target` ran since they were last
+    /// taken, and how many times the blocks ran (none: no trace is kept, or the vehicle is
+    /// gone).
+    pub(in crate::devtools) fn dev_take_frame_macros(
+        &mut self,
+        target: Target,
+    ) -> Option<(Vec<Arc<str>>, u32)> {
+        // (when the trace was full some runs were not kept: the list may lack a macro that
+        // ran, so it is taken as of no frame and says nothing of what started or stopped)
+        self.dev_vehicle_mut(target)
+            .and_then(|v| v.take_frame_macros())
+            .map(|m| (m.names, if m.lost > 0 { 0 } else { m.frames }))
     }
 
     /// Where `target` stands: its place and, for a vehicle, its heading.

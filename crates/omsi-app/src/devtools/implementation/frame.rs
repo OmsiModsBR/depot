@@ -310,9 +310,10 @@ impl App {
         }
     }
 
-    /// Take what was asked of the traced vehicle since it was last taken: to the Events
-    /// page's log and, for those that ran, to the run record being written. A write that
-    /// fails ends the record, with a note in the panel and the log, as a reading's does.
+    /// Take what was asked of the traced vehicle since it was last taken, and the macros
+    /// its scripts ran: to the Events page's log and, for the triggers that ran (with their
+    /// macros), to the run record being written. A write that fails ends the record, with
+    /// a note in the panel and the log, as a reading's does.
     fn dev_take_events(&mut self, tools: &mut DevTools, frame: u64) {
         let Some(traced) = tools.traced else {
             return;
@@ -325,10 +326,13 @@ impl App {
                 Some(recording) if recording.names_next(traced) => tools.title().to_string(),
                 _ => String::new(),
             };
-            let ran = asked.iter().filter(|t| t.ran).map(|t| t.name.as_str());
+            let ran = asked
+                .iter()
+                .filter(|t| t.ran)
+                .map(|t| (t.name.as_str(), t.macros.iter().map(|m| &*m.name)));
             let at = RecordAt {
                 target: traced,
-                label: &title.to_string(),
+                label: &title,
                 frame,
                 sim_s: self.clock.run_time,
             };
@@ -342,6 +346,9 @@ impl App {
         }
         tools.triggers_taken(frame, self.clock.run_time, &mut asked);
         tools.asked = asked;
+        if let Some((names, frames)) = self.dev_take_frame_macros(traced) {
+            tools.frame_macros_taken(frame, self.clock.run_time, names, frames);
+        }
     }
 
     /// The Record button: end the record being written, or start one in the folder the
