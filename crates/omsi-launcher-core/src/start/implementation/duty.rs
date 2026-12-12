@@ -47,6 +47,11 @@ impl Choice {
             tutorial: None,
             situation: None,
             monitor_at: None,
+            real_weather: c.real_weather,
+            real_time: c.real_time,
+            // (the launcher puts the place the start follows here: see `realworld::start_place`)
+            real_place: c.real_place.clone(),
+            real_place_offset: None,
         }
     }
 

@@ -39,6 +39,8 @@ pub enum ListKind {
     Hofs,
     /// The map's entry points (the launcher's "Start at"), to put the bus at.
     Spots,
+    /// The other vehicles standing in the world, to take the wheel of one.
+    Others,
     /// Placing a vehicle: its manufacturer, then its type (the manufacturer's key), its
     /// livery, then its depot file (bus file; bus file and livery).
     PlaceMaker,

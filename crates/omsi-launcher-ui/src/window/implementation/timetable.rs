@@ -456,7 +456,7 @@ fn lines_card(f: &mut Frame, tv: &mut TimetableView, left: Rect) -> bool {
                 new_r,
                 &mut tv.new_line,
                 "New line (name)",
-                Some("add"),
+                Some("o-plus"),
             );
             let add_line = ui.button(
                 "tt-add-line",
@@ -475,7 +475,7 @@ fn lines_card(f: &mut Frame, tv: &mut TimetableView, left: Rect) -> bool {
                 } else {
                     "Restore the map's original timetable"
                 },
-                Some("restart_alt"),
+                Some("o-reset"),
                 ButtonKind::Normal,
             ) {
                 if tv.reset_armed {
@@ -861,7 +861,7 @@ fn map_tab(f: &mut Frame, tv: &mut TimetableView, mv: &mut dyn Map, r: Rect) {
         find,
         &mut tv.find,
         "Find a stop or street...",
-        Some("search"),
+        Some("o-search"),
     );
     if tv.find != before {
         tv.find_open = !tv.find.trim().is_empty();
@@ -891,7 +891,7 @@ fn map_tab(f: &mut Frame, tv: &mut TimetableView, mv: &mut dyn Map, r: Rect) {
     for (i, (icon, tip)) in [
         ("add", "Zoom in"),
         ("remove", "Zoom out"),
-        ("restart_alt", "Show the whole map"),
+        ("o-reset", "Show the whole map"),
     ]
     .iter()
     .enumerate()
@@ -1094,7 +1094,7 @@ fn stop_card(f: &mut Frame, tv: &mut TimetableView, r: Rect) {
     let inner = card_title(
         f.ui,
         Rect::new(r.x + 18.0, r.y + 14.0, r.w - 36.0, r.h - 28.0),
-        "Stop",
+        "Bus stop",
     );
     crate::kit::right(
         f.ui,
@@ -1477,7 +1477,7 @@ fn schematic_tab(f: &mut Frame, tv: &mut TimetableView, r: Rect) {
     part_title(ui, Rect::new(inner.x, y, inner.w, 28.0), "Interchanges");
     y += 34.0;
     for (at, t) in [
-        (0.0, "Stop"),
+        (0.0, "Bus stop"),
         (0.4, "Change to"),
         (0.62, "Next departures of those lines"),
     ] {
@@ -1707,7 +1707,7 @@ fn trips_card(f: &mut Frame, tv: &mut TimetableView, right: Rect) {
     let icon_at =
         |k: usize| glam::Vec2::new(tools.x + k as f32 * (bw + 6.0) + bw * 0.5, tools.center().y);
     let off = tv.offset.trim().parse::<f32>().ok();
-    if ui.icon_button("tt-new-tour", icon_at(0), 15.0, "add", "New tour") {
+    if ui.icon_button("tt-new-tour", icon_at(0), 15.0, "o-plus", "New tour") {
         // (the last tour's group, else the map's first depot group, else the usual name)
         let ai_group = line
             .tours
@@ -1765,7 +1765,7 @@ fn trips_card(f: &mut Frame, tv: &mut TimetableView, right: Rect) {
         "tt-del-tour",
         icon_at(2),
         15.0,
-        "delete",
+        "o-trash",
         "Delete this tour",
     ) && tv.tour < line.tours.len()
     {
@@ -1793,7 +1793,7 @@ fn trips_card(f: &mut Frame, tv: &mut TimetableView, right: Rect) {
             "tt-save",
             Rect::new(inner.right() - 170.0, foot_y, 170.0, ROW),
             &save_label,
-            Some("save"),
+            Some("o-save"),
             if tv.dirty.is_empty() {
                 ButtonKind::Normal
             } else {
@@ -1939,7 +1939,7 @@ fn trips_card(f: &mut Frame, tv: &mut TimetableView, right: Rect) {
                 &format!("tt-x-{key}-{i}"),
                 glam::Vec2::new(v.right() - 22.0, y + (ROW - 4.0) * 0.5),
                 13.0,
-                "delete",
+                "o-trash",
                 "Remove this trip",
             ) {
                 remove = Some(i);
@@ -1959,7 +1959,7 @@ fn trips_card(f: &mut Frame, tv: &mut TimetableView, right: Rect) {
         "tt-add-trip",
         Rect::new(x, foot_y, bw, ROW),
         "Add trip",
-        Some("add"),
+        Some("o-plus"),
         ButtonKind::Normal,
     ) {
         // the next of the alternation (there and back), as far after as the last gap
@@ -2083,7 +2083,7 @@ fn trips_card(f: &mut Frame, tv: &mut TimetableView, right: Rect) {
         "tt-save",
         save_r,
         &save_label,
-        Some("save"),
+        Some("o-save"),
         if n > 0 {
             ButtonKind::Primary
         } else {

@@ -368,11 +368,10 @@ pub(in crate::hud) fn vehicle_pages(app: &App) -> Vec<Page> {
         ));
     }
     if has || !app.placed.is_empty() {
-        fleet.push(button(
-            "Drive the next vehicle",
-            "Switch",
-            "Take the wheel of another vehicle standing in the world",
-            "switch",
+        fleet.push(opens(
+            "Switch vehicle",
+            "Choose another vehicle standing in the world and take its wheel",
+            "others",
         ));
     }
     // (the Alt bar's "Add vehicle" does this where the bar can be shown; a headset and a
@@ -485,12 +484,83 @@ pub(in crate::hud) fn world_pages(app: &App) -> Vec<Page> {
             ((t / 3600.0) as i64).rem_euclid(24),
             ((t / 60.0) as i64) % 60
         );
-        time.extend(switch_row(
-            app,
-            "time_sync",
-            "Real-time sync",
-            "The game follows your device's date and time",
-        ));
+        // the real world (OpenWeather), when the launcher started the session with it
+        let rw = &app.real_world;
+        if rw.time_offered || rw.weather_offered {
+            let place = rw.place_name();
+            let row_place = (
+                row(
+                    "Real place",
+                    'i',
+                    &place,
+                    "Chosen in the launcher for this session",
+                    None,
+                ),
+                "noop".to_string(),
+            );
+            if rw.time_offered {
+                time.push(row_place.clone());
+            }
+            if rw.weather_offered {
+                weather.push(row_place);
+            }
+        }
+        if rw.time_offered {
+            time.extend(switch_row(
+                app,
+                "real_time",
+                "Real time",
+                "The clock follows the local date and time of the real place. Off, it can be set by hand",
+            ));
+        }
+        if rw.weather_offered {
+            weather.extend(switch_row(
+                app,
+                "real_weather",
+                "Real weather",
+                "The weather follows the real place's weather. Off, it can be changed by hand",
+            ));
+            if let Some(r) = rw.last.as_ref().filter(|_| rw.weather_on) {
+                let now = format!(
+                    "{:.0} °C · {:.0} % · {:.0} m/s",
+                    r.temp_c, r.clouds_pct, r.wind_ms
+                );
+                weather.push((
+                    row(
+                        "Now there",
+                        'i',
+                        &now,
+                        "Temperature, cloud cover and wind of the last report",
+                        None,
+                    ),
+                    "noop".to_string(),
+                ));
+            }
+            if let Some(p) = rw.problem.filter(|_| rw.weather_on) {
+                weather.push((
+                    row("Real weather", 'i', "Not updated", p, None),
+                    "noop".to_string(),
+                ));
+            }
+            weather.push((
+                row(
+                    "Weather data",
+                    'i',
+                    "© OpenWeather",
+                    "openweathermap.org",
+                    None,
+                ),
+                "noop".to_string(),
+            ));
+        }
+        if !app.real_world.time_on {
+            time.extend(switch_row(
+                app,
+                "time_sync",
+                "Real-time sync",
+                "The game follows your device's date and time",
+            ));
+        }
         if app.real_time_locked() {
             let (d, m) = app.clock.day_month();
             let text = format!(
@@ -586,6 +656,7 @@ pub(in crate::hud) fn world_pages(app: &App) -> Vec<Page> {
                 }
             }
         }
+        let real_weather = app.real_weather_locked();
         weather.extend(switch_row(
             app,
             "metar_sync",
@@ -795,6 +866,11 @@ pub(in crate::hud) fn world_pages(app: &App) -> Vec<Page> {
             "The direction of the wind in degrees (0 is north).",
             &|v| format!("{}°", v as i64),
         ));
+        // the real weather on: only the real world's rows stay (the weather is the real one)
+        if real_weather {
+            weather.retain(|r| r.1 == "real_weather" || r.1 == "noop");
+            climate.clear();
+        }
         // the METAR sync on: only its own rows stay (the weather is the report's)
         if app.metar_locked() {
             weather.retain(|r| {
