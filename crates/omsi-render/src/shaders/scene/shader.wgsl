@@ -171,43 +171,33 @@ override TERRAIN_PAINT: bool = false;
 @group(0) @binding(8) var t_ao: texture_2d<f32>;
 @group(0) @binding(9) var s_ao: sampler;
 
-// The ambient occlusion at a pixel of the full picture. It is worked out at half size, and
-// a plain bilinear lookup blended the occlusion of the ground behind an edge with that of
-// the object in front: every wheel, pole and kerb stood in a pale outline on the shaded
-// ground under the bus. Of the four half-size texels around the pixel only those at the
-// pixel's own depth count (a depth-aware upsample); none of them: the closest in depth.
-fn ao_at(frag: vec2<f32>, world: vec3<f32>) -> f32 {
+// The AO texel at this pixel, or the one of its four neighbours, whose depth is closest
+// to `z` (an edge pixel of a multisampled picture shades the surface its samples hit, which
+// need not be the one at the pixel's centre the depth prepass saw). x the occlusion, y how
+// far its depth is from `z`.
+fn ao_match(frag: vec2<f32>, z: f32) -> vec2<f32> {
     let size = vec2<i32>(textureDimensions(t_ao));
-    let z = (camera.view_proj * vec4<f32>(world, 1.0)).w;
-    let f = frag * 0.5 - vec2<f32>(0.5);
-    let base = vec2<i32>(floor(f));
-    let fr = f - floor(f);
-    let tol = 0.04 + 0.015 * z;
-    var sum = 0.0;
-    var wsum = 0.0;
-    var best = 1.0;
-    var best_d = 1e9;
-    for (var j = 0; j < 2; j = j + 1) {
-        for (var i = 0; i < 2; i = i + 1) {
-            let c = clamp(base + vec2<i32>(i, j), vec2<i32>(0), size - vec2<i32>(1));
-            let s = textureLoad(t_ao, c, 0);
-            let bw = select(1.0 - fr.x, fr.x, i == 1) * select(1.0 - fr.y, fr.y, j == 1);
-            let dz = abs(s.g - z);
-            let w = bw * (1.0 - smoothstep(0.0, tol, dz)) + 1e-4 * bw;
-            sum = sum + s.r * w;
-            wsum = wsum + w;
-            if (dz < best_d) {
-                best_d = dz;
-                best = s.r;
-            }
+    let px = vec2<i32>(frag);
+    var best = vec2<f32>(1.0, 1e9);
+    let offs = array<vec2<i32>, 5>(vec2<i32>(0, 0), vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1));
+    for (var i = 0; i < 5; i = i + 1) {
+        let c = clamp(px + offs[i], vec2<i32>(0), size - vec2<i32>(1));
+        let s = textureLoad(t_ao, c, 0);
+        let d = abs(s.g - z);
+        if (d < best.y) {
+            best = vec2<f32>(s.r, d);
         }
     }
+    return best;
+}
+
+// The ambient occlusion at a pixel of the picture (worked out at the picture's own size).
+fn ao_at(frag: vec2<f32>, world: vec3<f32>) -> f32 {
+    let z = (camera.view_proj * vec4<f32>(world, 1.0)).w;
+    let m = ao_match(frag, z);
     // no AO sample at this surface's depth: the surface is not in the depth prepass (a
     // door or panel drawn in front of what the AO saw) - the AO behind it must not show
-    if (best_d > tol * 1.5) {
-        return 1.0;
-    }
-    return select(best, sum / wsum, wsum > 0.02);
+    return select(1.0, m.x, m.y <= 0.06 + 0.02 * z);
 }
 
 // The ambient occlusion under a blended layer that lies on an opaque surface: a decal - a
@@ -218,24 +208,8 @@ fn ao_at(frag: vec2<f32>, world: vec3<f32>) -> f32 {
 // none, as before (the shade of what stands behind it must not show on it).
 fn ao_on_decal(frag: vec2<f32>, world: vec3<f32>) -> f32 {
     let z = (camera.view_proj * vec4<f32>(world, 1.0)).w;
-    let tol = 0.01 + 0.004 * z;
-    let size = vec2<i32>(textureDimensions(t_ao));
-    let f = frag * 0.5 - vec2<f32>(0.5);
-    let base = vec2<i32>(floor(f));
-    var best = 1.0;
-    var best_d = tol;
-    for (var j = 0; j < 2; j = j + 1) {
-        for (var i = 0; i < 2; i = i + 1) {
-            let c = clamp(base + vec2<i32>(i, j), vec2<i32>(0), size - vec2<i32>(1));
-            let s = textureLoad(t_ao, c, 0);
-            let d = abs(s.g - z);
-            if (d < best_d) {
-                best_d = d;
-                best = s.r;
-            }
-        }
-    }
-    return best;
+    let m = ao_match(frag, z);
+    return select(1.0, m.x, m.y < 0.01 + 0.004 * z);
 }
 // the tile light maps (`.map.LM.bmp`) of the 5x5 tiles around the camera, north up, and where
 // they lie: x, y the south-west corner (render-origin relative), z the side, w 1 when set
@@ -793,6 +767,13 @@ fn fs_puddle_glass_depth(in: FsIn) {
 
 @fragment
 fn fs_shadow_test(in: FsIn) {
+    if (shadow_cut_out(in)) {
+        discard;
+    }
+}
+
+// A cutout caster's texel is a hole (see `fs_shadow_test`).
+fn shadow_cut_out(in: FsIn) -> bool {
     var duv = tex_address(in.uv);
     if (material.extra.x > 0.5) {
         duv = in.uv * material.extra.z;
@@ -810,9 +791,7 @@ fn fs_shadow_test(in: FsIn) {
         let tm = sample_transmap(tex_address(in.uv - in.params.zw));
         a = select(1.0, tm.a, material.params.w > 0.5);
     }
-    if (a < ALPHA_REF) {
-        discard;
-    }
+    return a < ALPHA_REF;
 }
 
 // A pane seen from the sun, drawn into the transmission map beside the close shadow cascade
@@ -1707,6 +1686,8 @@ fn shade_vanilla(in: FsIn, puddle_weight: ptr<function, f32>, eye: vec3<f32>) ->
         // (a blended layer printed on an opaque surface takes that surface's - not glass)
         ao = ao_on_decal(in.clip.xy, in.world);
     }
+    // (the mode's share of the sky the surface sees: inside a vehicle, what its glass lets in)
+    ao = ao * mode_sky_share(in.world, n, in.entry);
     var diffuse = camera.sun_color.rgb * camera.sun_dir.w * ndl * shadow + (camera.sky_color.rgb * from_above * (0.6 + 0.4 * shadow) + camera.ambient.xyz) * ao;
     // a lightning flash: white, from where it is, unshadowed (it is brief and far)
     diffuse += vec3<f32>(camera.flash.w * max(dot(n, camera.flash.xyz), 0.0));

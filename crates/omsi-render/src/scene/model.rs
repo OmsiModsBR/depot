@@ -122,6 +122,9 @@ pub struct Instance {
     /// A person (a pedestrian, a passenger, a driver): left out of the rain reflections when
     /// the picture asks for it ([`crate::Lighting::humans_hidden`]).
     pub human: bool,
+    /// Part of a vehicle (any, the player's or the traffic's): it moves, so it is left out of
+    /// what is drawn now and then and kept for many pictures (Enhanced's sky occlusion map).
+    pub vehicle: bool,
     /// The model marks the mesh `[shadow]`: one OMSI casts a shadow from (with the
     /// option `omsi_shadow_casters` only these do).
     pub omsi_caster: bool,

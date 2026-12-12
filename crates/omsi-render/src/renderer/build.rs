@@ -171,7 +171,21 @@ impl Renderer {
         let sky_shader = &builders.sky.module;
         let presenter = Presenter::new(&device, format, msaa);
         let gl = GL_BACKEND.load(std::sync::atomic::Ordering::Relaxed);
-        let ssao = ao_pipelines(&device, gl);
+        // (Enhanced's own: the contact occlusion with the sky occlusion map, spec 009 US3)
+        let ssao = ao_pipelines(
+            &device,
+            gl,
+            (path == ShadingPath::Hdr).then(|| crate::passes::SkyMapAo {
+                text: crate::modes::enhanced::sky_map_ao_text(),
+                sky_map: crate::passes::SkyMapParts {
+                    grid_text: crate::modes::enhanced::sky_grid_text(),
+                    shader: &shader,
+                    shadow_layout: &shadows.shadow_layout,
+                    material_layout: &layouts.material_layout,
+                    vertex_layout: &vertex_layout,
+                },
+            }),
+        );
         let prepass = prepass_pipelines(
             &device,
             &layouts.camera_layout,

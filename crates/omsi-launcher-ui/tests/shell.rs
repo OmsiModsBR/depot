@@ -192,3 +192,34 @@ fn use_this_bus_reports_the_bus_and_what_the_card_holds() {
     assert_ne!(used.file, file);
     assert_eq!((used.hof, used.plate.as_str()), (None, ""));
 }
+
+/// A page subtitle cut by a narrow window keeps its whole under the mouse: it slides (or,
+/// without motion, shows in a tooltip), so what only the subtitle says is not lost.
+#[test]
+fn a_cut_page_subtitle_shows_its_whole_under_the_mouse() {
+    let line = "Pick a section on the left or search every option. A dot marks what you changed. Changes take effect at the game's next start; the few that apply at once say so.";
+    let run = |mouse: Vec2| {
+        omsi_ui::theme::set_motion(true);
+        let mut ui = Ui::new();
+        let mut moving = false;
+        for _ in 0..60 {
+            ui.input.mouse = mouse;
+            ui.begin(Vec2::new(1200.0, 800.0), 1.0, 0.05);
+            omsi_launcher_ui::shell::heading_beside(
+                &mut ui,
+                "Settings",
+                ("Settings", "Configure the game", line),
+                20.0,
+                0.0,
+                700.0,
+                f32::INFINITY,
+            );
+            moving = ui.moving();
+            ui.finish();
+        }
+        moving
+    };
+    // (on the subtitle's line, at its left: it slides; away from it, nothing moves)
+    assert!(run(Vec2::new(60.0, 98.0)));
+    assert!(!run(Vec2::new(600.0, 600.0)));
+}

@@ -3,7 +3,7 @@
 
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::inspect::{value_text, variable_rows};
-use super::super::domain::physics::PhysicsLine;
+use super::super::domain::lines::InfoLine;
 use super::super::domain::text::{
     Badge, CommandNote, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
@@ -12,7 +12,7 @@ use glam::Vec2;
 use omsi_devtools_proto::{Command, CommandError};
 use omsi_ui::paint::Align;
 use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
-use omsi_ui::widgets::{id_of, ButtonKind, Ui};
+use omsi_ui::widgets::{id_nth, id_of, ButtonKind, Ui};
 use omsi_ui::{tr, Rect, Weight};
 
 /// How far the tools stand from the picture's edges.
@@ -393,7 +393,7 @@ impl PanelFrame {
                 ui,
                 body,
                 "dev-perf",
-                self.perf.as_deref(),
+                self.perf.as_ref().map(|lines| lines.as_slice()),
                 "Measuring the first half second",
             ),
             Tab::Events => self.draw_events(ui, body),
@@ -478,11 +478,11 @@ impl PanelFrame {
                 } else {
                     ui.p().rounded_border(dot, 4.0, 1.0, TEXT_FAINT);
                 }
-                if ui.interact(id_of(&format!("dev-pin-{i}")), pin).2 {
+                if ui.interact(id_nth(id_of("dev-pin"), i), pin).2 {
                     events.push(DevEvent::PinVar(i));
                 }
                 // (a click on the line: its value is typed, and sent with Enter)
-                if ui.row(&format!("dev-var-{i}"), line, false) {
+                if ui.row_id(id_nth(id_of("dev-var"), i), line, false) {
                     events.push(DevEvent::EditVar(i));
                 }
                 let (value, name) = line.pad(4.0, 0.0).cut_right(110.0);
@@ -524,7 +524,7 @@ impl PanelFrame {
                 if !ui.rect_visible(line) {
                     continue;
                 }
-                if ui.row(&format!("dev-text-{k}"), line, false) {
+                if ui.row_id(id_nth(id_of("dev-text"), k), line, false) {
                     events.push(DevEvent::EditText(k));
                 }
                 let (name_r, text_r) = line.pad(4.0, 0.0).cut_left(line.w * 0.45);
@@ -616,7 +616,7 @@ impl PanelFrame {
                 if !ui.rect_visible(line) {
                     continue;
                 }
-                if ui.row(&format!("dev-object-{k}"), line, t.chosen) {
+                if ui.row_id(id_nth(id_of("dev-object"), k), line, t.chosen) {
                     events.push(DevEvent::Select(t.target));
                 }
                 let (distance, label) = line.pad(8.0, 0.0).cut_right(60.0);
@@ -638,7 +638,7 @@ impl PanelFrame {
 
 /// A page of lines, a label and its value each, the groups' heads in bold; `none` in their
 /// place when there are no lines.
-fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[PhysicsLine]>, none: &str) {
+fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[InfoLine]>, none: &str) {
     let Some(lines) = lines else {
         ui.text_in(
             none,

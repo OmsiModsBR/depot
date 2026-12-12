@@ -108,7 +108,7 @@ impl Page {
             Page::Settings => Some((
                 "Graphics, sound & driving",
                 "Set up the game",
-                "Pick a section on the left or search every option. A dot marks what you changed; the line under each option says when a change takes effect.",
+                "Pick a section on the left or search every option. A dot marks what you changed. Changes take effect at the game's next start; the few that apply at once say so.",
             )),
             Page::Setup => Some((
                 "Folders",

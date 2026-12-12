@@ -95,7 +95,7 @@ crates/omsi-render/src/shaders/scene/shader.wgsl              # binding + per-in
 crates/omsi-render/src/scene/model.rs                          # Instance::sky_record
 crates/omsi-app/src/world/implementation/scene.rs              # upload_vehicle hands meshes to the bake
 crates/omsi-app/src/gameplay/...                               # riders take their vehicle's record
-crates/omsi-render/src/shaders/post/ (US3)                     # gtao.wgsl, Enhanced only
+crates/omsi-render/src/shaders/post/ (US3)                     # ssao.wgsl split (contact AO); Enhanced's sky_map_ao.wgsl, sky_grid.wgsl
 crates/omsi-render/tests/vehicle_sky_*.rs                      # CPU + GPU tests
 ```
 
@@ -106,7 +106,7 @@ crates/omsi-render/tests/vehicle_sky_*.rs                      # CPU + GPU tests
 | P1 | `feat/enhanced-vehicle-sky` | Bake (R-1..R-6, glass and cut-out alpha read per hit point), storage buffer with per-entry record table, shader lookup, bounce term, cab rule removed, player's vehicle (all sections, driver and passengers) baked at load. Tests: CPU bake (closed box, box with glass, tinted side windows with a lighter windscreen, open roof, articulated joint), GPU overcast ratio (SC-001), sun patch unchanged (SC-003), Vanilla+ golden unchanged (SC-007). | US1 (MVP) |
 | P2 | `feat/enhanced-vehicle-sky-all` | Every vehicle type baked on the worker pool, shared per type and texture set, riders take the record; no stall (SC-005), fps again (SC-006). | US2 |
 | P3 | `feat/vehicle-sky-cache` | Disk cache of baked volumes for every type (FR-014): a type met before costs a file read, no bake while the game runs. | US1/US2 |
-| P4 | `feat/enhanced-gtao` | GTAO with bent normals replaces Enhanced's use of SSAO, radius up to 4 m; Vanilla+ keeps SSAO. | US3 |
+| P4 | `feat/enhanced-gtao` | Sky occlusion map from above and a sky grid worked out from it give Enhanced's large-scale sky shade, times the contact SSAO; Vanilla+ keeps SSAO (R-13). | US3 |
 | P5 | `docs/vehicle-sky-results` | In-game quickstart results, SC ticks, CHANGELOG check. | all |
 
 P1 is shippable alone. P4 depends only on P1's bent-normal lookup.
@@ -128,3 +128,22 @@ P1 is shippable alone. P4 depends only on P1's bent-normal lookup.
 ## Complexity Tracking
 
 No constitution violations to justify.
+
+## In-game results (P5)
+
+Checked by the maintainer in game on Windows (Enhanced) on 2026-12-09, against `main` with
+phases P1 to P4 merged (#971). The items below passed; the maintainer reported no defect on them.
+
+| Quickstart | Covers | Result |
+|------------|--------|--------|
+| Q1 | US1, SC-001, SC-009 | passed |
+| Q2 | SC-002 | passed |
+| Q3 | US1 sc. 3-4, SC-003, SC-004 | passed |
+| Q4 | US1 sc. 5 | passed |
+| Q6 | SC-005, SC-006 | passed (no figures recorded) |
+| Q9 | SC-007 (Vanilla+, Vanilla unchanged) | passed |
+| Q11 | FR-014 (disk cache) | passed |
+
+Still to check in game: Q5 (articulated bus through the joint), Q7 (AI bus of the same type, US2),
+Q8 (bus shelter, US3, SC-008; the sky-map flicker on Direct3D 12 was already checked fixed during
+P4) and Q10 (tinted side windows, FR-015, SC-010). T023 stays open until they are done.
