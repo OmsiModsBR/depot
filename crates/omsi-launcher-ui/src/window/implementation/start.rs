@@ -965,6 +965,11 @@ fn now_there(f: &mut Frame, sv: &mut StartView, place: Option<&core::realworld::
             omsi_ui::tr("Now there:"),
             omsi_ui::tr("OpenWeather refused the key. A new key can take up to two hours to work.")
         ),
+        (core::realworld::Outcome::DayLimit, _) => format!(
+            "{} {}",
+            omsi_ui::tr("Now there:"),
+            omsi_ui::tr("Today's limit of OpenWeather questions is reached. It starts again at midnight UTC.")
+        ),
         _ => format!(
             "{} {}",
             omsi_ui::tr("Now there:"),
