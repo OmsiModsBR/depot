@@ -726,13 +726,13 @@ impl Settings {
         resolution_of(&text)
     }
 
-    /// The accent the settings choose, for every menu drawn from now on; the game's menus keep
-    /// their rounded corners (on Android the launcher, square or not, ran in this same process).
+    /// The accent and the corners the settings choose, for every menu drawn from now on: the
+    /// game's menus look as the launcher does (its Interface > Corners), rounded or square.
     pub fn apply_accent(&self) {
         omsi_ui::theme::set_accent(
             omsi_ui::theme::Accent::named(&self.ui_accent).unwrap_or_default(),
         );
-        omsi_ui::theme::set_square(false);
+        omsi_ui::theme::set_square(self.ui_corners == "square");
     }
 
     pub fn load() -> Settings {

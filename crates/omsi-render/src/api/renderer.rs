@@ -376,7 +376,10 @@ impl Renderer {
             size,
             1,
             self.gpu.format,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            // (and read back: what a mirror shows can be checked, `read_texture`)
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
         );
         let view = texture.create_view(&Default::default());
         // (its depth buffer is the pass's own, see `msaa_targets`)

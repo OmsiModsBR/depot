@@ -15,9 +15,12 @@ pub mod index;
 pub mod install;
 pub mod instances;
 pub mod original_engine;
+pub mod realworld;
 pub mod screenshots;
 pub mod settings;
 pub mod start;
+#[cfg(feature = "test-support")]
+pub mod testing;
 pub mod timetable;
 pub mod weather;
 
@@ -4974,6 +4977,41 @@ pub struct Duty {
     /// the monitor that holds it (`--monitor-at`).
     #[serde(default)]
     pub monitor_at: Option<(i32, i32)>,
+    /// The real world (OpenWeather): the weather and/or the local date and time of
+    /// `real_place` (nothing without a place).
+    #[serde(default)]
+    pub real_weather: bool,
+    #[serde(default)]
+    pub real_time: bool,
+    #[serde(default)]
+    pub real_place: Option<realworld::Place>,
+    /// The place's offset from UTC in seconds, when it is known already.
+    #[serde(default)]
+    pub real_place_offset: Option<i32>,
+}
+
+/// The real world's arguments of a duty: the place (coordinates rounded to 0.01°, its name,
+/// its offset when known) and what follows it. Never the key: the game reads it from its file.
+pub fn real_world_args(d: &Duty) -> Vec<String> {
+    let mut a = Vec::new();
+    let Some(p) = d.real_place.as_ref().filter(|_| d.real_weather || d.real_time) else {
+        return a;
+    };
+    if d.real_weather {
+        a.push("--real-weather".into());
+    }
+    if d.real_time {
+        a.push("--real-time".into());
+    }
+    let (lat, lon) = p.rounded();
+    a.extend(["--real-place".into(), format!("{lat:.2},{lon:.2}")]);
+    if !p.name.trim().is_empty() {
+        a.extend(["--real-place-name".into(), p.name.trim().to_string()]);
+    }
+    if let Some(o) = d.real_place_offset {
+        a.extend(["--real-place-offset".into(), o.to_string()]);
+    }
+    a
 }
 
 /// The situation the game left on `map` last (`laststn.osn` in the map's folder: the
@@ -5099,6 +5137,46 @@ pub fn duty_args(d: &Duty) -> Result<Vec<String>> {
     duty_args_for_root(d, &root)
 }
 
+/// A start of the game on a saved situation (`.osn`): what `situation_args` needs.
+pub struct SituationStart<'a> {
+    pub root: &'a Path,
+    /// The situation file (the launcher's are whole paths).
+    pub situation: &'a str,
+    /// The driver's personnel file, as the game's `--driver` takes it (`Drivers/<name>.odr`).
+    pub driver: Option<&'a str>,
+    /// AI vehicles kept around the camera.
+    pub traffic: usize,
+    /// People at the stops and in the buses.
+    pub passengers: bool,
+}
+
+/// The command line that starts the game on a saved situation. The one place it is built:
+/// the launcher's "continue" and the game's own restarts (the pause menu's "Load the
+/// quicksave", the restart after a lost graphics device) both use it, so a situation comes
+/// back the same whichever way it is loaded.
+pub fn situation_args(s: &SituationStart) -> Vec<String> {
+    let mut a = vec![
+        "--root".into(),
+        s.root.to_string_lossy().to_string(),
+        "--no-menu".into(),
+        "--situation".into(),
+        s.situation.to_string(),
+    ];
+    if let Some(d) = s.driver.map(str::trim).filter(|d| !d.is_empty()) {
+        a.extend(["--driver".into(), d.to_string()]);
+    }
+    // the traffic and the people as for any other start: a situation file keeps the
+    // vehicles the player placed, not how busy the streets are (OMSI takes that from its
+    // options), and without these a continued session had the timetable buses alone -
+    // no cars, nobody at the stops (#136) - and the passengers the bus carried were not
+    // seated again
+    a.extend(["--traffic".into(), s.traffic.to_string()]);
+    if s.passengers {
+        a.push("--passengers".into());
+    }
+    a
+}
+
 // The installation is validated by duty_args; argument tests supply their own path.
 fn duty_args_for_root(d: &Duty, root: &Path) -> Result<Vec<String>> {
     let mut a = duty_args_without_monitor(d, root)?;
@@ -5119,25 +5197,18 @@ fn duty_args_without_monitor(d: &Duty, root: &Path) -> Result<Vec<String>> {
         ]);
     }
     if let Some(sit) = d.situation.as_deref().filter(|s| !s.trim().is_empty()) {
-        let mut a = vec![
-            "--root".into(),
-            root.to_string_lossy().to_string(),
-            "--no-menu".into(),
-            "--situation".into(),
-            sit.to_string(),
-        ];
-        if let Some(p) = d.profile.as_deref().filter(|p| !p.trim().is_empty()) {
-            a.extend(["--driver".into(), format!("Drivers/{}.odr", p.trim())]);
-        }
-        // the traffic and the people as for any other start: a situation file keeps the
-        // vehicles the player placed, not how busy the streets are (OMSI takes that from its
-        // options), and without these a continued session had the timetable buses alone -
-        // no cars, nobody at the stops (#136)
-        a.extend(["--traffic".into(), d.traffic.unwrap_or(30).to_string()]);
-        if d.passengers.unwrap_or(true) {
-            a.push("--passengers".into());
-        }
-        return Ok(a);
+        let driver = d
+            .profile
+            .as_deref()
+            .filter(|p| !p.trim().is_empty())
+            .map(|p| format!("Drivers/{}.odr", p.trim()));
+        return Ok(situation_args(&SituationStart {
+            root,
+            situation: sit,
+            driver: driver.as_deref(),
+            traffic: d.traffic.unwrap_or(30) as usize,
+            passengers: d.passengers.unwrap_or(true),
+        }));
     }
     let mut a: Vec<String> = vec![
         "--root".into(),
@@ -5234,6 +5305,12 @@ fn duty_args_without_monitor(d: &Duty, root: &Path) -> Result<Vec<String>> {
     if let Some(w) = d.weather.as_deref().filter(|x| !x.trim().is_empty()) {
         a.extend(["--weather".into(), w.trim().to_string()]);
     }
+    let real = real_world_args(d);
+    // (the real time: a duty picked for later starts now, as with the real time of Settings)
+    if real.iter().any(|x| x == "--real-time") && !a.iter().any(|x| x == "--keep-time") {
+        a.push("--keep-time".into());
+    }
+    a.extend(real);
     a.extend(["--traffic".into(), d.traffic.unwrap_or(30).to_string()]);
     if d.passengers.unwrap_or(true) {
         a.push("--passengers".into());
@@ -5538,7 +5615,10 @@ pub fn take_in_process_launch() -> Option<Vec<String>> {
 /// Whether games run inside the launcher's own process (a phone).
 pub const IN_PROCESS_GAMES: bool = cfg!(target_os = "android");
 
-pub use instances::{list as list_instances, log_tail, stop as stop_instance, Instance};
+pub use instances::{
+    list as list_instances, log_tail, mark_window_shown as mark_game_window_shown,
+    stop as stop_instance, Instance,
+};
 
 /// Terminal access to the same functions: `--cli lines '{"map":"maps/Grundorf/global.cfg"}'`.
 pub fn cli(cmd: &str, arg: &str) -> Result<Value> {

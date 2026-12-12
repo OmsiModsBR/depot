@@ -613,6 +613,17 @@ impl App {
         }
     }
 
+    /// The answer to the Esc menu's question whether to end the session: yes ends it (the
+    /// session is finished as it always was), no leaves the menu as it was.
+    pub(crate) fn answer_quit(&mut self, event_loop: &ActiveEventLoop, yes: bool) {
+        self.quit_ask = false;
+        if yes {
+            self.game_menu = None;
+            self.finish_session();
+            crate::core::platform::exit(event_loop);
+        }
+    }
+
     /// Do what line `k` of the game menu says.
     pub(crate) fn menu_choose(&mut self, event_loop: &ActiveEventLoop, k: usize) {
         // (a click in an open list keeps the scroll where it is: no jump to the line)
@@ -688,11 +699,8 @@ impl App {
                     crate::core::platform::exit(event_loop);
                 }
             }
-            "quit" => {
-                self.game_menu = None;
-                self.finish_session();
-                crate::core::platform::exit(event_loop);
-            }
+            // (ending the session cannot be taken back: the menu asks first)
+            "quit" => self.quit_ask = true,
             // (the rest are the lines of the vehicle and world pages)
             other => {
                 self.page_action(other);
@@ -839,6 +847,7 @@ impl App {
             "dest" => self.open_list(crate::hud::lists::ListKind::Destinations),
             "hof" => self.open_list(crate::hud::lists::ListKind::Hofs),
             "tplist" => self.open_list(crate::hud::lists::ListKind::Spots),
+            "others" => self.open_list(crate::hud::lists::ListKind::Others),
             "editor" => {
                 self.close_game_menu();
                 self.toggle_editor();
@@ -922,6 +931,20 @@ impl App {
         self.service_msg = Some((format!("Now driving: {}", name.trim()), 4.0));
     }
 
+    /// This game started again on the situation `file`, not yet run: the launcher's command
+    /// line for a saved situation with this session's values (`situation::reload_args`).
+    /// None when the game's own file cannot be found.
+    fn restart_command(&self, file: &Path) -> Option<std::process::Command> {
+        let exe = std::env::current_exe().ok()?;
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(crate::core::situation::reload_args(
+            &self.args,
+            file,
+            self.player.as_ref().is_some_and(|p| p.duty_typed),
+        ));
+        Some(cmd)
+    }
+
     /// Start the game again on the quicksave (`Situations/quicksave.osn` of the content
     /// folder): a fresh process, as OMSI loads a situation into a fresh world. False when
     /// there is none.
@@ -943,19 +966,9 @@ impl App {
             self.service_msg = Some(("No quicksave yet (Ctrl+S saves one)".into(), 4.0));
             return false;
         }
-        let Ok(exe) = std::env::current_exe() else {
+        let Some(mut cmd) = self.restart_command(&file) else {
             return false;
         };
-        let mut cmd = std::process::Command::new(exe);
-        cmd.arg("--root")
-            .arg(&self.args.root)
-            .arg("--no-menu")
-            .arg("--situation")
-            .arg(&file);
-        // (the duty typed by itself goes on being typed: `--autostart` with a situation)
-        if self.player.as_ref().is_some_and(|p| p.duty_typed) {
-            cmd.arg("--autostart");
-        }
         match cmd.spawn() {
             Ok(_) => {
                 log::info!("loading {} in a new game", file.display());
@@ -1045,6 +1058,8 @@ impl App {
     /// One of the depot services of the game menu: "refuel", "wash" or "repair".
     pub(crate) fn run_service(&mut self, kind: &str) {
         let Some(w) = self.world.clone() else { return };
+        // (the clock follows the real time - Settings' or a place's: the repair takes none)
+        let locked = self.real_time_locked();
         let Some(p) = self.player.as_mut() else {
             return;
         };
@@ -1104,7 +1119,7 @@ impl App {
             clock.day_of_year = clock.day_of_year % omsi_sim::clock::days_in_year(clock.year) + 1;
         }
         let client = false;
-        if !self.settings.time_sync || client {
+        if !locked || client {
             self.clock = clock;
         }
         p.vehicle.host.clock = self.clock.clone();
@@ -1675,19 +1690,9 @@ impl App {
         let Some(file) = self.save_last_situation() else {
             return false;
         };
-        let Ok(exe) = std::env::current_exe() else {
+        let Some(mut cmd) = self.restart_command(&file) else {
             return false;
         };
-        let mut cmd = std::process::Command::new(exe);
-        cmd.arg("--root")
-            .arg(&self.args.root)
-            .arg("--no-menu")
-            .arg("--situation")
-            .arg(&file);
-        // (the duty typed by itself goes on being typed: `--autostart` with a situation)
-        if self.player.as_ref().is_some_and(|p| p.duty_typed) {
-            cmd.arg("--autostart");
-        }
         cmd.env(omsi_cfg::flags::SAFE_GPU.name, (n + 1).to_string());
         // (on Windows the other interface: DirectX 12 after Vulkan, Vulkan after DirectX 12 -
         // an AMD Radeon's DX12 driver lost the device where its Vulkan one did not, #274)

@@ -105,17 +105,32 @@ Renderer `crates/omsi-render/src/`, its tests `crates/omsi-render/tests/`; app
 - [ ] T019a [ph 3] Measure the second session's load and the frame times while traffic appears
   (SC-005): no bake runs for types already cached.
 
+## Phase 5a: Moving parts (FR-016)
+
+- [x] T019b [ph 3a] Bake with every moving part shut; per cell what `v` gains with each part out of
+  the way (rays go on past a part's opaque faces to the fixed body), top four parts kept;
+  `CELL_WORDS` 3, `BAKE_VERSION` 3; tests in `tests/vehicle_sky_bake.rs` (SC-011 doorway).
+- [x] T019c [ph 3a] Record word 19 (open fraction per kept part), shader adds the gains; GPU test
+  `tests/vehicle_sky_doors.rs` (SC-011).
+- [x] T019d [ph 3a] `omsi-app`: parts from the animations grouped by driving variables, bake at
+  rest (`omsi_sim::anim::rest_transforms`), opening per frame; test in
+  `tests/app/world/vehicle_sky.rs`.
+- [ ] T019e [ph 3a] In game: doors at a stop light the floor by them (with Zane).
+
 ## Phase 6: User Story 3 - Scenery soft shade (P3)
 
-- [ ] T020 [US3] [ph 4] GTAO with bent normals at half resolution, radius up to 4 m, for Enhanced
-  only; Vanilla+ keeps SSAO (R-11).
-- [ ] T021 [US3] [ph 4] Enhanced ambient uses the GTAO bent normal the way the vehicle volume's is
-  used; GPU test of a shelter (SC-008).
+- [x] T020 [US3] [ph 4] Sky occlusion map round the camera (tops and undersides drawn from
+  above) and a sky grid worked out from it on each redraw; Enhanced only, Vanilla+ keeps SSAO
+  (R-11, R-13). GTAO was tried and dropped by the maintainer (R-13 outcome).
+- [x] T021 [US3] [ph 4] Enhanced AO = contact SSAO (the `ssao` setting) times the grid's open
+  sky (follows the shadows setting); AO at full resolution; GPU tests of a shelter (SC-008),
+  with SSAO off, and a cost bench.
 - [ ] T022 [US3] [ph 4] Performance measured and justified (principle VII); quickstart Q8; PR.
 
 ## Phase 7: Polish
 
 - [ ] T023 [ph 5] In-game quickstart Q1-Q11 with the maintainer; results in plan.md; SC ticks.
+  Done 2026-12-09: Q1, Q2, Q3, Q4, Q6, Q9, Q11 (plan.md, In-game results). Left: Q5, Q7, Q8, Q10.
 - [ ] T024 [ph 5] Remove any code left unused by the removal of the cab rule (principle X);
   documentation in `docs/` of the Enhanced lighting updated.
 

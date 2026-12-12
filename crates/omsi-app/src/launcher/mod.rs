@@ -204,6 +204,9 @@ pub struct Launcher {
     /// game: its process and when it started (a later process with the same number is
     /// another), and the minute the tray's menu last showed.
     tucked: Option<(u32, u64, u64)>,
+    /// When the game started from here was last asked whether its window is on the screen
+    /// (a look into its folder, a few times a second while the launcher waits for it).
+    shown_asked: Instant,
     /// The window is minimized while the original OMSI 2 runs (OmsiLaunch has its own tray
     /// icon; the Depot adds none); it comes back when that game ends.
     original_away: bool,
@@ -243,6 +246,9 @@ pub fn run(instance: wgpu::Instance) -> anyhow::Result<()> {
     event_loop.run_app(&mut app)?;
     Ok(())
 }
+
+/// How often the launcher that waits for its game's window asks whether it is there.
+const SHOWN_ASK_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
 
 impl Launcher {
     /// The launcher, not yet in a window (that comes with `resumed`).
@@ -308,6 +314,7 @@ impl Launcher {
             focused: true,
             occluded: false,
             tucked: None,
+            shown_asked: Instant::now(),
             original_away: false,
             tray: None,
             awake_in_game: false,
@@ -960,14 +967,28 @@ impl Launcher {
             }
         }
         if self.tucked.is_none() {
-            let mine = self.state.started_here.and_then(|pid| {
-                self.state
-                    .instances
-                    .iter()
-                    .find(|i| i.running && i.pid == pid)
-                    .cloned()
+            // (the launcher stays until the game's window is there with its loading screen:
+            // leaving at once left the desktop, then the game's unpainted window, in between)
+            let started_here = self.state.started_here;
+            let mine = self
+                .state
+                .instances
+                .iter_mut()
+                .find(|i| i.running && Some(i.pid) == started_here);
+            let mine = mine.and_then(|i| {
+                if !i.window_shown && self.shown_asked.elapsed() >= SHOWN_ASK_EVERY {
+                    self.shown_asked = Instant::now();
+                    i.window_shown = core::instances::window_is_shown(&i.id);
+                }
+                i.launcher_may_leave(now_secs()).then(|| i.clone())
             });
             if let Some(i) = mine {
+                if !i.window_shown {
+                    core::log_to_file(&format!(
+                        "game {}: no window within the wait, the launcher leaves the screen anyway",
+                        i.pid
+                    ));
+                }
                 self.state.started_here = None;
                 self.tray =
                     tray::Tray::new(&omsi_ui::tr("Project Depot: a game is running"), &head(&i));
@@ -1658,6 +1679,8 @@ impl Launcher {
         let engine = !mobile && !matches!(self.state.original.flow, state::Flow::Idle);
         // (and the integrity report's export over Diagnostics)
         let diag = !mobile && self.page == Page::Diagnostics && self.pages.diag.dialog_open();
+        // (and the real world's place window over Settings)
+        let place = !mobile && self.page == Page::Settings && self.pages.set.place.open;
         if self.browser.is_some() || crash || reset || disconnected {
             self.pages.cancel_feedback_test();
         }
@@ -1669,7 +1692,8 @@ impl Launcher {
             || drive
             || keys
             || engine
-            || diag)
+            || diag
+            || place)
             .then(|| {
                 let i = self.ui.input.clone();
                 self.ui.input.mouse = Vec2::new(-1e4, -1e4);
@@ -1790,6 +1814,8 @@ impl Launcher {
                 "drive"
             } else if self.browser.is_none() && keys {
                 "keys"
+            } else if self.browser.is_none() && place {
+                "place"
             } else {
                 "browser"
             };
@@ -1824,6 +1850,8 @@ impl Launcher {
                 }
             } else if self.browser.is_none() && diag {
                 diagnostics::dialog(self);
+            } else if self.browser.is_none() && place {
+                window::settings_place_dialog(frame!(self), &mut self.pages.set);
             } else {
                 window::browser(frame!(self), &mut self.browser, &mut self.pages.setup);
             }

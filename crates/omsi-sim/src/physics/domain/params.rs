@@ -324,10 +324,12 @@ pub const INERTIA_FLOOR_SHARE: f32 = 0.3;
 /// OMSI stood. *reference look*
 pub const DESIGN_TRAVEL_REF: f32 = 0.118;
 /// The leaves' friction at breakaway as a share of the side's strut load at rest, and the travel
-/// (m) over which it turns round (Fancher et al., SAE 800905, 1980; Hryciów et al. 2018).
-/// *estimate*
-pub const LEAF_FRICTION_SHARE: f32 = 0.10;
-pub const LEAF_BETA: f32 = 0.002;
+/// (m) over which it turns round (Fancher et al., SAE 800905, 1980; Hryciów et al. 2018). The
+/// values are a bus's few-leaf (parabolic) pack: with a multi-leaf lorry pack's 0.10 over 2 mm the
+/// leaves stuck through a bus's whole pitch and roll, which ran at about twice the springs' own
+/// frequency and stopped in one swing. *estimate*
+pub const LEAF_FRICTION_SHARE: f32 = 0.05;
+pub const LEAF_BETA: f32 = 0.010;
 /// The steel spring's share of the load of a mixed side at rest without `achse_steel_share`.
 /// *estimate*
 pub const MIXED_STEEL_SHARE: f32 = 0.5;

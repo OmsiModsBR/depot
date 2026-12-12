@@ -262,6 +262,9 @@ impl Overlay {
             None => {}
         }
         self.ui.begin(size, scale, dt);
+        // (drawn over the game's picture without multisampling: the round shapes get a soft
+        // edge, as the launcher's multisampled window has them; off again once laid out)
+        omsi_ui::theme::set_soft_edges(true);
         self.ui.input.mouse = area.local(mouse) / scale;
         if let Some(l) = loading {
             for d in arrived.into_iter().take(crate::ui::MAX_SLIDES) {
@@ -366,6 +369,7 @@ impl Overlay {
             }
         }
         let (mut layers, verts, ranges) = self.ui.finish();
+        omsi_ui::theme::set_soft_edges(false);
         place_layers(&mut layers, area, scale, (w, h));
         let draws: Vec<Draw> = ranges
             .iter()
