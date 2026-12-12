@@ -763,20 +763,21 @@ pub fn way_user_on(
 /// if it were ahead in its own lane. Before, the car only saw the bus once its box was in
 /// the car's way, and pulled out in front of it.
 pub fn merging_lead(net: &Network, me: &AiState, users: &[WayUser]) -> Option<Lead> {
-    merging_lead_of(net, me, users, |_| true)
+    let [others, own] = merging_leads(net, me, users);
+    match (others, own) {
+        (Some(a), Some(b)) => Some(if b.gap < a.gap { b } else { a }),
+        (a, b) => a.or(b),
+    }
 }
 
-/// `merging_lead` among the `users` that `counts` is true for.
-pub fn merging_lead_of(
-    net: &Network,
-    me: &AiState,
-    users: &[WayUser],
-    counts: impl Fn(&WayUser) -> bool,
-) -> Option<Lead> {
+/// `merging_lead` in one pass, apart for the vehicles of other players and for the player's
+/// own (`WayUser::player`): `[the others', the player's own]`. A car that keeps behind the
+/// player's own vehicle there is one its flash can wave on.
+pub fn merging_leads(net: &Network, me: &AiState, users: &[WayUser]) -> [Option<Lead>; 2] {
+    let mut best: [Option<Lead>; 2] = [None, None];
     if users.is_empty() || me.change.is_some() {
-        return None;
+        return best;
     }
-    let mut best: Option<Lead> = None;
     let mut before = net.lanes[me.lane].length() - me.s;
     let mut from = me.lane;
     for next in me.upcoming().take(2) {
@@ -793,7 +794,7 @@ pub fn merging_lead_of(
             if f == from || net.crossings[from].iter().any(|c| c.other == f && c.merge) {
                 continue;
             }
-            for u in users.iter().filter(|u| counts(u)) {
+            for u in users {
                 let (Some(&(_, df)), true) = (
                     u.lanes.iter().find(|x| x.0 == f),
                     u.lanes.iter().any(|x| x.0 == next),
@@ -830,8 +831,9 @@ pub fn merging_lead_of(
                         acc: 0.0,
                     }
                 };
+                let best = &mut best[u.player as usize];
                 if best.map(|b| l.gap < b.gap).unwrap_or(true) {
-                    best = Some(l);
+                    *best = Some(l);
                 }
             }
         }
@@ -6202,19 +6204,15 @@ impl Traffic {
             // (waved on, it does not wait for the player there)
             // (the player's own vehicle apart: a car that keeps behind it there is one its
             // flash can wave on)
-            for own in [false, true] {
-                let counts = |u: &WayUser| u.player == own;
-                let Some(l) =
-                    merging_lead_of(&self.net, &self.cars[i].state, &self.way_users, counts)
-                else {
-                    continue;
-                };
-                if own {
-                    self.signals.holding.insert(self.cars[i].id);
-                    if waved && self.player.is_some_and(|p| p.4 < WAVE_MAX_SPEED) {
-                        continue;
-                    }
+            let [others_lead, mut own_lead] =
+                merging_leads(&self.net, &self.cars[i].state, &self.way_users);
+            if own_lead.is_some() {
+                self.signals.holding.insert(self.cars[i].id);
+                if waved && self.player.is_some_and(|p| p.4.abs() < WAVE_MAX_SPEED) {
+                    own_lead = None;
                 }
+            }
+            for l in [others_lead, own_lead].into_iter().flatten() {
                 if lead.map(|x| l.gap < x.0.gap).unwrap_or(true) {
                     lead = Some((l, Some(usize::MAX)));
                 }

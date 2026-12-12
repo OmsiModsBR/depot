@@ -16,7 +16,7 @@
 //! - **Flash at a driver who waits for the player** (at a junction, at a merge, behind the
 //!   room it left for a lane change): the driver takes it as "go ahead" and goes, while the
 //!   player stands or creeps. Only drivers who hold back for the player when it flashes are
-//!   meant ([`PlayerSignals::holding`]), ahead of it and within [`WAVE_REACH`] m.
+//!   meant ([`PlayerSignals::held`]), ahead of it and within [`WAVE_REACH`] m.
 
 use super::traffic::{Meeting, WayUser};
 use hashbrown::{HashMap, HashSet};
@@ -189,10 +189,12 @@ pub struct PlayerSignals {
     pub asks_way: bool,
     /// A driver held back for the indicator in this tick: for a lane change, at a junction.
     pub used: bool,
-    /// The cars that hold back for the player's own vehicle, as of the tick before: at a
-    /// junction, at a merge, behind the room for its lane change, for its bus leaving a
-    /// stop. A flash waves these on, and nobody else.
+    /// The cars that hold back for the player's own vehicle: at a junction, at a merge,
+    /// behind the room for its lane change, for its bus leaving a stop. `holding` fills
+    /// while the cars plan in this tick; `held` is the tick before, whole. A flash waves
+    /// those on, and nobody else. (Two sets swapped each tick: neither is built anew.)
     pub holding: HashSet<u64>,
+    pub held: HashSet<u64>,
     /// The drivers a flash was meant for, by car id.
     pub cars: HashMap<u64, Flashed>,
 }

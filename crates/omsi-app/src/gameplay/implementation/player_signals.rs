@@ -4,7 +4,7 @@
 
 use crate::gameplay::domain::player_signals::*;
 use crate::gameplay::implementation::traffic::*;
-use hashbrown::{HashMap, HashSet};
+use hashbrown::HashMap;
 use omsi_geometry::util::wrap_deg;
 use omsi_sim::traffic::{LaneKind, Lead, Network};
 
@@ -55,7 +55,8 @@ impl Traffic {
             signal.step(shown == Some(side), used, dt);
         }
         // (who held back for the player in the tick before; the cars plan anew after this)
-        let holding = std::mem::take(&mut self.signals.holding);
+        std::mem::swap(&mut self.signals.holding, &mut self.signals.held);
+        self.signals.holding.clear();
         self.signals.lane_wish = None;
         self.signals.asks_way = false;
         let lit = self.signals.high_beam && player.is_some();
@@ -76,14 +77,14 @@ impl Traffic {
         }
         if flash {
             self.signals.flashes += 1;
-            self.flash_seen(p, by_lane, &holding);
+            self.flash_seen(p, by_lane);
         }
     }
 
     /// The player flashed: the driver ahead on its lane (up to `FLASH_REACH` m) is asked to
     /// let it by, and the drivers ahead within `WAVE_REACH` m who hold back for it
-    /// (`holding`) are told not to wait for it.
-    fn flash_seen(&mut self, p: &PlayerBox, by_lane: &ByLane, holding: &HashSet<u64>) {
+    /// (`PlayerSignals::held`) are told not to wait for it.
+    fn flash_seen(&mut self, p: &PlayerBox, by_lane: &ByLane) {
         let now = self.time;
         let (centre, heading, half_len, _, _) = *p;
         if let Some(j) = self.car_ahead_of(p, by_lane) {
@@ -108,7 +109,11 @@ impl Traffic {
         }
         let h = heading.to_radians();
         let fwd = glam::DVec2::new(h.sin(), h.cos());
-        for car in self.cars.iter().filter(|c| holding.contains(&c.id)) {
+        for car in self
+            .cars
+            .iter()
+            .filter(|c| self.signals.held.contains(&c.id))
+        {
             let rel = (car.vehicle.position - centre).truncate();
             if rel.length() <= WAVE_REACH + half_len as f64 && rel.dot(fwd) > 0.0 {
                 self.signals.cars.entry(car.id).or_default().waved_until = now + WAVE_SECS;
