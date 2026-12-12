@@ -6,9 +6,9 @@ use omsi_vehicle::edit::CameraList;
 use omsi_vehicle::Vehicle;
 use openomsi_game::testing::devtools::{
     camera_view_index, command_text, file_view, revert_file_values, revert_file_values_of_all,
-    save_target, set_file_value, set_file_value_of_all, write_file, CommandNote, DevEvent,
-    DevTools, FileBase, FileBases, FileSet, FileView, Outcome, Pending, PhysicsView, RowGroup, Tab,
-    Target,
+    save_target, set_file_value, set_file_value_of_all, set_part_file_value, write_file,
+    CommandNote, DevEvent, DevTools, FileBase, FileBases, FileSet, FileView, Outcome, Pending,
+    PhysicsView, RowGroup, Tab, Target,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -382,6 +382,7 @@ fn revert_is_sent_while_a_value_is_changed() {
     assert_eq!(t.pending[0].command, Command::RevertFileValues);
     assert_eq!(t.pending[0].target, Target::Player);
     let pending = Pending {
+        part: 0,
         target: Target::Player,
         label: "Player's vehicle".into(),
         command: Command::RevertFileValues,
@@ -762,4 +763,57 @@ fn the_choice_made_for_a_driver_s_camera_shows_it() {
             }
         }
     }
+}
+
+/// A vehicle with coupled parts lists the cameras of the part chosen on the Cameras page
+/// (the driver's and the passengers'; the game uses the front part's mirrors only), a value
+/// typed there is sent for that part, and the Physics page and a revert stay the front's.
+#[test]
+fn the_cameras_page_chooses_the_part_whose_cameras_it_lists() {
+    let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
+    let mut t = tools_on_cameras(&def, CameraList::Pax);
+    // (a vehicle of three parts: an articulated bus's two, and a biarticulated one's third)
+    assert_eq!(t.part_in_use(), 0);
+    t.file_parts = 3;
+    t.apply(DevEvent::FilePart(2));
+    assert_eq!(t.part_in_use(), 2);
+    assert_eq!(t.frame(0.0).panel.unwrap().file_part, 2);
+    // (a part past the last is the last)
+    t.apply(DevEvent::FilePart(9));
+    assert_eq!(t.part_in_use(), 2);
+    t.apply(DevEvent::FilePart(1));
+    t.edit = None;
+    t.apply(DevEvent::EditFile(4));
+    t.edit.as_mut().unwrap().text = "75".into();
+    t.key(KeyCode::Enter, true);
+    assert_eq!(t.pending[0].part, 1);
+    assert_eq!(t.pending[0].target, Target::Player);
+    // (the mirrors and the other pages are the front part's)
+    t.apply(DevEvent::CameraView(camera_view_index(CameraList::Mirror)));
+    assert_eq!(t.part_in_use(), 0);
+    t.apply(DevEvent::CameraView(camera_view_index(CameraList::Driver)));
+    assert_eq!(t.part_in_use(), 1);
+    t.apply(DevEvent::Tab(Tab::Physics.index()));
+    assert_eq!(t.part_in_use(), 0);
+    // (a vehicle of one part has no choice)
+    let mut one = tools_on_cameras(&def, CameraList::Driver);
+    one.file_parts = 1;
+    one.apply(DevEvent::FilePart(1));
+    assert_eq!(one.part_in_use(), 0);
+}
+
+/// A coupled part's camera changes in the part's own type, which every holder reads and
+/// whose file keeps its own base; the front's physics values are not changed from there.
+#[test]
+fn a_coupled_part_s_camera_is_changed_in_its_own_type() {
+    let (dir, path) = bus_folder("part_camera");
+    let part = player_of(&path);
+    let mut bases = FileBases::default();
+    set_part_file_value(&part.ty, "camera_pax 1 fov", &[75.0], &mut bases).unwrap();
+    assert_eq!(part.ty.def.cameras_pax[0].fov, 75.0);
+    assert!(bases.of(&path).is_some());
+    assert_eq!(bases.of(&path).unwrap().def.cameras_pax[0].fov, 70.0);
+    assert!(set_part_file_value(&part.ty, "mass", &[9.0], &mut bases).is_err());
+    assert!(set_part_file_value(&part.ty, "no such key", &[1.0], &mut bases).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
 }

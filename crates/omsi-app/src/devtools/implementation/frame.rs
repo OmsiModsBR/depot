@@ -64,10 +64,14 @@ impl DevTools {
     /// and handed to `apply`, which writes it to its object and says what became of it. A
     /// command that does not pass is not handed on. A run in which one was applied is no
     /// 1:1 comparison run: the badge, the log and the run record say so.
-    pub fn begin_frame(&mut self, frame: u64, mut apply: impl FnMut(Target, &Command) -> Outcome) {
+    pub fn begin_frame(
+        &mut self,
+        frame: u64,
+        mut apply: impl FnMut(Target, usize, &Command) -> Outcome,
+    ) {
         for pending in std::mem::take(&mut self.pending) {
             let outcome = match validate_command(&pending.command, 0) {
-                Ok(()) => apply(pending.target, &pending.command),
+                Ok(()) => apply(pending.target, pending.part, &pending.command),
                 Err(_) => Outcome::Invalid,
             };
             let text = command_text(&pending.command);
@@ -399,7 +403,7 @@ impl App {
         let mut refused: Vec<(Command, String)> = Vec::new();
         // (the file as it is on the disk: kept by the first change, gone back to by a revert)
         let mut bases = std::mem::take(&mut tools.file_bases);
-        tools.begin_frame(frame, |target, command| match command {
+        tools.begin_frame(frame, |target, part, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
                 Ok(types) => {
                     log::info!(
@@ -414,7 +418,7 @@ impl App {
                 }
             },
             Command::SetFileValue { key, values } => {
-                match self.dev_set_file_value(target, key, values, &mut bases) {
+                match self.dev_set_file_value(target, part, key, values, &mut bases) {
                     Ok(()) => Outcome::Applied,
                     Err(why) => {
                         refused.push((command.clone(), why));
@@ -486,6 +490,10 @@ impl App {
         } else {
             tools.physics = None;
         }
+        tools.file_parts = self
+            .player
+            .as_ref()
+            .map_or(0, |p| p.vehicle.trailers.len() + 1);
         // (the file's values, read while the page shows them)
         let file_set = if physics_page && tools.physics_view == PhysicsView::File {
             Some(FileSet::Physics)
@@ -495,7 +503,13 @@ impl App {
         };
         tools.file = file_set.map(|set| {
             let mut given = tools.file_given.take();
-            let view = self.dev_file_view(tools.target, &tools.file_bases, &mut given, set);
+            let view = self.dev_file_view(
+                tools.target,
+                &tools.file_bases,
+                &mut given,
+                set,
+                tools.part_in_use(),
+            );
             tools.file_given = given;
             view
         });
