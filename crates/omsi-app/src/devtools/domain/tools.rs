@@ -1,8 +1,10 @@
 //! The tools' state in a game started in developer mode, and what the overlay draws of
 //! them in a frame.
 
-use super::inspect::{Sample, Target, TargetInfo};
+use super::edit::{command_text, Edit, Outcome, Pending};
+use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::record::Recording;
+use std::borrow::Cow;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
@@ -79,6 +81,15 @@ pub struct DevTools {
     pub recording: Option<Recording>,
     /// What the panel says of the record last ended or refused (its file, or why not).
     pub record_note: Option<String>,
+    /// The value being typed into a line of the panel; it has the keyboard.
+    pub edit: Option<Edit>,
+    /// The commands that wait for the start of the next frame.
+    pub pending: Vec<Pending>,
+    /// How many commands the game applied in this run. With any, the run is no 1:1
+    /// comparison run.
+    pub applied: u64,
+    /// What the panel's status line says of the last command.
+    pub command_note: Option<String>,
 }
 
 impl Default for DevTools {
@@ -97,6 +108,10 @@ impl Default for DevTools {
             sample: Sample::default(),
             recording: None,
             record_note: None,
+            edit: None,
+            pending: Vec::new(),
+            applied: 0,
+            command_note: None,
         }
     }
 }
@@ -125,6 +140,7 @@ impl DevTools {
             DevEvent::TogglePanel => {
                 self.panel = !self.panel;
                 self.filter_focus = false;
+                self.edit = None;
                 self.targets_due = 0.0;
                 // (a record goes on with the panel closed, and needs the readings)
                 if !self.panel && self.recording.is_none() {
@@ -134,6 +150,7 @@ impl DevTools {
             DevEvent::Tab(i) => {
                 self.tab = Tab::ALL.get(i).copied().unwrap_or_default();
                 self.filter_focus = false;
+                self.edit = None;
                 self.targets_due = 0.0;
             }
             DevEvent::Select(target) => {
@@ -143,13 +160,53 @@ impl DevTools {
                     self.chosen = Some(t.clone());
                     self.sample.clear();
                     self.tab = Tab::Variables;
+                    self.edit = None;
                 }
             }
-            DevEvent::FocusFilter(on) => self.filter_focus = on && self.panel,
+            DevEvent::FocusFilter(on) => {
+                self.filter_focus = on && self.panel;
+                if self.filter_focus {
+                    self.edit = None;
+                }
+            }
+            DevEvent::EditVar(i) => {
+                if let (true, Some(name), Some(v)) = (
+                    self.panel,
+                    self.sample.names.get(i),
+                    self.sample.values.get(i),
+                ) {
+                    self.filter_focus = false;
+                    self.edit = Some(Edit {
+                        text_var: false,
+                        index: i,
+                        name: name.clone(),
+                        text: value_text(*v),
+                        initial: value_text(*v),
+                    });
+                }
+            }
+            DevEvent::EditText(i) => {
+                if let (true, Some((name, text))) = (self.panel, self.sample.strings.get(i)) {
+                    self.filter_focus = false;
+                    self.edit = Some(Edit {
+                        text_var: true,
+                        index: i,
+                        name: name.clone(),
+                        text: text.clone(),
+                        initial: text.clone(),
+                    });
+                }
+            }
             DevEvent::ClearFilter => self.filter.clear(),
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
         }
+    }
+
+    /// The reading started afresh (the player sits in another vehicle now): a value being
+    /// typed was of a variable of the one before, and is dropped.
+    pub fn reading_afresh(&mut self) {
+        self.edit = None;
     }
 
     /// The chosen object is gone (its vehicle was removed, its tile unloaded): the
@@ -158,18 +215,74 @@ impl DevTools {
         self.target = Target::Player;
         self.chosen = None;
         self.sample.clear();
+        self.edit = None;
     }
 
-    /// Text typed while the filter's field has the keyboard. True when the field took it.
+    /// A click outside the fields: they let go of the keyboard, and a value being typed is
+    /// dropped. (`keep_filter`: the click was in the filter's field.)
+    pub fn unfocus(&mut self, keep_filter: bool) {
+        if !keep_filter {
+            self.filter_focus = false;
+        }
+        self.edit = None;
+    }
+
+    /// Enter in a value's field: the typed value becomes a command that waits for the start
+    /// of the next frame, or the status line says why it is none and the field stays.
+    pub fn commit_edit(&mut self) {
+        let Some(edit) = self.edit.as_ref() else {
+            return;
+        };
+        // (Enter on a value nobody typed over changes nothing and marks nothing)
+        if edit.untouched() {
+            self.edit = None;
+            return;
+        }
+        match edit.command() {
+            Ok(command) => {
+                self.command_note = Some(format!(
+                    "{}: at the next frame's start",
+                    command_text(&command)
+                ));
+                self.pending.push(Pending {
+                    target: self.target,
+                    label: self.title(),
+                    command,
+                });
+                self.edit = None;
+            }
+            Err(why) => self.command_note = Some(why),
+        }
+    }
+
+    /// The game applied or refused `pending` at the frame `frame`: the count and the status
+    /// line follow.
+    pub fn command_done(&mut self, pending: &Pending, outcome: Outcome, frame: u64) {
+        let text = command_text(&pending.command);
+        self.command_note = Some(match outcome {
+            Outcome::Applied => {
+                self.applied += 1;
+                format!("{text} at frame {frame}")
+            }
+            Outcome::UnknownName => format!("{text}: no such variable"),
+            Outcome::Gone => format!("{text}: the object is gone"),
+            Outcome::Unsupported => format!("{text}: not done from here"),
+            Outcome::Invalid => format!("{text}: not a value a variable takes"),
+        });
+    }
+
+    /// Text typed while a field has the keyboard. True when the field took it.
     pub fn type_text(&mut self, text: &str) -> bool {
+        if let (true, Some(edit)) = (self.panel, self.edit.as_mut()) {
+            edit.type_text(text);
+            return true;
+        }
         if !(self.panel && self.filter_focus) {
             return false;
         }
-        for c in text.chars().filter(|c| !c.is_control()) {
-            if self.filter.chars().count() < FILTER_MAX {
-                self.filter.push(c);
-            }
-        }
+        let room = FILTER_MAX.saturating_sub(self.filter.chars().count());
+        self.filter
+            .extend(text.chars().filter(|c| !c.is_control()).take(room));
         true
     }
 
@@ -183,6 +296,27 @@ impl DevTools {
             } else {
                 KeyAnswer::Game
             };
+        }
+        if self.panel && self.edit.is_some() {
+            // a value's field has the keyboard: Enter sends it, Escape drops it
+            match code {
+                KeyCode::ShiftLeft
+                | KeyCode::ShiftRight
+                | KeyCode::ControlLeft
+                | KeyCode::ControlRight
+                | KeyCode::AltLeft
+                | KeyCode::AltRight => return KeyAnswer::Game,
+                KeyCode::Enter | KeyCode::NumpadEnter => self.commit_edit(),
+                KeyCode::Escape => self.edit = None,
+                KeyCode::Backspace | KeyCode::Delete => {
+                    if let Some(edit) = self.edit.as_mut() {
+                        edit.text.pop();
+                    }
+                }
+                _ => {}
+            }
+            self.taken.insert(code);
+            return KeyAnswer::Taken;
         }
         if !(self.panel && self.filter_focus) {
             return KeyAnswer::Game;
@@ -214,15 +348,28 @@ impl DevTools {
         title_of(self.chosen.as_ref(), self.target)
     }
 
+    /// The panel's status line: the commands applied in this run and the last one's fate.
+    pub fn status(&self) -> Cow<'static, str> {
+        let note = self.command_note.as_deref().unwrap_or("");
+        match (self.applied, note.is_empty()) {
+            (0, true) => Cow::Borrowed("Click a value to change it"),
+            (0, false) => Cow::Owned(note.to_string()),
+            (n, true) => Cow::Owned(format!("Commands applied: {n} · not a 1:1 run")),
+            (n, false) => Cow::Owned(format!("Commands applied: {n} · not a 1:1 run · {note}")),
+        }
+    }
+
     /// What the overlay draws of the tools this frame, at the run's time `now`.
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
-            badge: if self.recording.is_some() {
-                BADGE_RECORDING.to_string()
-            } else {
-                BADGE.to_string()
+            badge: match (self.recording.is_some(), self.applied > 0) {
+                (true, true) => BADGE_CHANGED_RECORDING,
+                (true, false) => BADGE_RECORDING,
+                (false, true) => BADGE_CHANGED,
+                (false, false) => BADGE,
             },
             recording: self.recording.is_some(),
+            changed: self.applied > 0,
             panel: self.panel.then(|| PanelFrame {
                 tab: self.tab,
                 title: self.title(),
@@ -231,6 +378,9 @@ impl DevTools {
                     Some(r) => Some(format!("Recording to {}", r.file_name())),
                     None => self.record_note.clone(),
                 },
+                edit: self.edit.clone(),
+                status: self.status(),
+                changed: self.applied > 0,
                 filter: self.filter.clone(),
                 filter_focus: self.filter_focus,
                 names: self.sample.names.clone(),
@@ -256,6 +406,10 @@ impl DevTools {
 
 /// The badge's text: screenshots and reports of a run in developer mode show it.
 pub const BADGE: &str = "Developer mode";
+/// The badge's text once a command changed the simulation in this run.
+pub const BADGE_CHANGED: &str = "Developer mode · changed";
+/// The badge's text while a run record is written of a run a command changed.
+pub const BADGE_CHANGED_RECORDING: &str = "Developer mode · changed · REC";
 /// The badge's text while a run record is written.
 pub const BADGE_RECORDING: &str = "Developer mode · REC";
 
@@ -273,6 +427,10 @@ pub enum DevEvent {
     ClearFilter,
     /// The Record button: a run record starts, or the one being written ends.
     ToggleRecord,
+    /// A numeric variable's line was clicked (its place in the values): its value is typed.
+    EditVar(usize),
+    /// A string variable's line was clicked (its place in the strings).
+    EditText(usize),
 }
 
 /// A line of the objects' list.
@@ -295,6 +453,12 @@ pub struct PanelFrame {
     pub recording: bool,
     /// The line under the title about the record: its file, or why there is none.
     pub record_note: Option<String>,
+    /// The value being typed into a line.
+    pub edit: Option<Edit>,
+    /// The status line at the panel's foot.
+    pub status: Cow<'static, str>,
+    /// A command changed the simulation in this run.
+    pub changed: bool,
     pub filter: String,
     pub filter_focus: bool,
     pub names: Arc<Vec<String>>,
@@ -310,9 +474,11 @@ pub struct PanelFrame {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DevFrame {
     /// The badge that says the run is in developer mode.
-    pub badge: String,
+    pub badge: &'static str,
     /// A record is being written: the badge says so and is wider.
     pub recording: bool,
+    /// A command changed the simulation in this run: the badge says so and is wider.
+    pub changed: bool,
     /// The inspector's panel, while it is open.
     pub panel: Option<PanelFrame>,
 }

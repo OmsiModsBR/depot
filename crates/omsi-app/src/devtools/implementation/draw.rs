@@ -6,24 +6,28 @@ use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
 use glam::Vec2;
 use omsi_ui::paint::Align;
 use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
-use omsi_ui::widgets::{id_of, ButtonKind, Ui};
+use omsi_ui::widgets::{id_nth, id_of, ButtonKind, Ui};
 use omsi_ui::{Rect, Weight};
 
 /// How far the tools stand from the picture's edges.
 const MARGIN: f32 = 12.0;
 const BADGE_H: f32 = 18.0;
 const BADGE_W: f32 = 104.0;
-/// (room for the badge's longer text while a record is written)
+/// (room for the badge's longer texts: while a record is written, of a changed run, both)
 const BADGE_W_RECORDING: f32 = 136.0;
+const BADGE_W_CHANGED: f32 = 152.0;
+const BADGE_W_CHANGED_RECORDING: f32 = 180.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
 const PANEL_W: f32 = 380.0;
 const PAD: f32 = 12.0;
 /// A line of a list.
 const LINE: f32 = 22.0;
+/// The status line at the panel's foot.
+const STATUS_H: f32 = 16.0;
 
 /// Where the badge stands in a picture of `size` (the interface's units): bottom left.
-/// While a record is written it is wider ([`DevFrame::badge_rect`]).
+/// With a longer text it is wider ([`DevFrame::badge_rect`]).
 pub fn badge_rect(size: Vec2) -> Rect {
     Rect::new(MARGIN, size.y - MARGIN - BADGE_H, BADGE_W, BADGE_H)
 }
@@ -38,12 +42,15 @@ pub fn panel_rect(size: Vec2) -> Rect {
 
 impl DevFrame {
     /// Where this frame's badge stands: as wide as its text, which is longer while a
-    /// record is written.
+    /// record is written and once a command changed the run.
     pub fn badge_rect(&self, size: Vec2) -> Rect {
         let mut rect = badge_rect(size);
-        if self.recording {
-            rect.w = BADGE_W_RECORDING;
-        }
+        rect.w = match (self.recording, self.changed) {
+            (true, true) => BADGE_W_CHANGED_RECORDING,
+            (true, false) => BADGE_W_RECORDING,
+            (false, true) => BADGE_W_CHANGED,
+            (false, false) => BADGE_W,
+        };
         rect
     }
 
@@ -68,7 +75,7 @@ impl DevFrame {
         // (a dark plate under it: the badge is read over any picture, a bright sky included)
         ui.p().rounded(badge, 4.0, PANEL.alpha(0.9));
         ui.p().rounded_border(badge, 4.0, 1.0, WARN.alpha(0.6));
-        ui.text_in(&self.badge, badge, 10.0, Weight::Bold, WARN, Align::Center);
+        ui.text_in(self.badge, badge, 10.0, Weight::Bold, WARN, Align::Center);
         if ui.interact(id_of("dev-badge"), badge).2 {
             events.push(DevEvent::TogglePanel);
         }
@@ -128,15 +135,24 @@ impl PanelFrame {
         if ui.segmented("dev-tabs", tabs, &mut tab, &Tab::LABELS) {
             events.push(DevEvent::Tab(tab));
         }
+        // the status line at the panel's foot: the commands applied and the last one's fate
+        let status = Rect::new(inner.x, inner.bottom() - STATUS_H, inner.w, STATUS_H);
+        ui.text_in_as_is(
+            &self.status,
+            status,
+            11.0,
+            Weight::Regular,
+            if self.changed { WARN } else { TEXT_DIM },
+        );
         let body = Rect::new(
             rest.x,
             tabs.bottom() + 8.0,
             rest.w,
-            (inner.bottom() - tabs.bottom() - 8.0).max(0.0),
+            (status.y - 6.0 - tabs.bottom() - 8.0).max(0.0),
         );
         match self.tab {
             Tab::Variables => self.draw_variables(ui, body, filter, events),
-            Tab::Text => self.draw_strings(ui, body),
+            Tab::Text => self.draw_strings(ui, body, events),
             Tab::Objects => self.draw_targets(ui, body, events),
         }
     }
@@ -210,8 +226,16 @@ impl PanelFrame {
                 if !ui.rect_visible(line) {
                     continue;
                 }
-                let (value, name) = line.cut_right(110.0);
+                // (a click on the line: its value is typed, and sent with Enter)
+                if ui.row_id(id_nth(id_of("dev-var"), i), line, false) {
+                    events.push(DevEvent::EditVar(i));
+                }
+                let (value, name) = line.pad(4.0, 0.0).cut_right(110.0);
                 ui.text_in_as_is(&self.names[i], name, 12.5, Weight::Regular, TEXT_DIM);
+                if let Some(edit) = self.edit.as_ref().filter(|e| !e.text_var && e.index == i) {
+                    edit_field(ui, value, &edit.text);
+                    continue;
+                }
                 let recent = self.recent.get(i).copied().unwrap_or(false);
                 let base = value.center().y + 4.5;
                 ui.text_as_is(
@@ -227,7 +251,7 @@ impl PanelFrame {
         });
     }
 
-    fn draw_strings(&self, ui: &mut Ui, body: Rect) {
+    fn draw_strings(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
         if self.strings.is_empty() {
             ui.text_in(
                 "This object has no string variables",
@@ -245,8 +269,15 @@ impl PanelFrame {
                 if !ui.rect_visible(line) {
                     continue;
                 }
-                let (name_r, text_r) = line.cut_left(line.w * 0.45);
+                if ui.row_id(id_nth(id_of("dev-text"), k), line, false) {
+                    events.push(DevEvent::EditText(k));
+                }
+                let (name_r, text_r) = line.pad(4.0, 0.0).cut_left(line.w * 0.45);
                 ui.text_in_as_is(name, name_r, 12.5, Weight::Regular, TEXT_DIM);
+                if let Some(edit) = self.edit.as_ref().filter(|e| e.text_var && e.index == k) {
+                    edit_field(ui, text_r, &edit.text);
+                    continue;
+                }
                 ui.text_in_as_is(text, text_r, 12.5, Weight::Medium, TEXT);
             }
             self.strings.len() as f32 * LINE
@@ -260,7 +291,7 @@ impl PanelFrame {
                 if !ui.rect_visible(line) {
                     continue;
                 }
-                if ui.row(&format!("dev-object-{k}"), line, t.chosen) {
+                if ui.row_id(id_nth(id_of("dev-object"), k), line, t.chosen) {
                     events.push(DevEvent::Select(t.target));
                 }
                 let (distance, label) = line.pad(8.0, 0.0).cut_right(60.0);
@@ -278,4 +309,18 @@ impl PanelFrame {
             self.targets.len() as f32 * 28.0
         });
     }
+}
+
+/// The field a value is typed into, in place of the value on its line.
+fn edit_field(ui: &mut Ui, r: Rect, text: &str) {
+    let field = Rect::new(r.x, r.y + 1.0, r.w, r.h - 2.0);
+    ui.p().rounded(field, 3.0, FIELD);
+    ui.p().rounded_border(field, 3.0, 1.0, WARN);
+    ui.text_in_as_is(
+        &format!("{text}|"),
+        field.pad(5.0, 0.0),
+        12.5,
+        Weight::Medium,
+        TEXT,
+    );
 }

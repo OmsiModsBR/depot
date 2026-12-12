@@ -3,12 +3,15 @@
 //! of them (`DevFrame`) and what its clicks ask for (`DevEvent`), and the inspector's
 //! objects and readings.
 
+pub use super::super::domain::edit::{
+    command_text, parse_number, Edit, Outcome, Pending, NUMBER_MAX,
+};
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, Reading, Sample, Target, TargetInfo, RECENT_S,
 };
 pub use super::super::domain::record::{snapshot, Recording};
 pub use super::super::domain::tools::{
     Availability, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, BADGE,
-    BADGE_RECORDING, FILTER_MAX,
+    BADGE_CHANGED, BADGE_CHANGED_RECORDING, BADGE_RECORDING, FILTER_MAX,
 };
 pub use super::super::implementation::draw::{badge_rect, panel_rect};

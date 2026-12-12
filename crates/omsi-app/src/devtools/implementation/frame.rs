@@ -1,6 +1,8 @@
 //! The tools' side of the game's frame: the mouse and the keys they take, what their clicks
 //! ask for, and the reading of the chosen object after the frame's scripts.
 
+use super::super::domain::edit::{command_text, Outcome};
+use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{
     title_of, Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Tab,
@@ -9,6 +11,7 @@ use super::super::interface::output::{
     records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
 };
 use glam::Vec2;
+use omsi_devtools_proto::{validate_command, Command};
 use winit::keyboard::KeyCode;
 
 /// How often the list of objects is made again while the panel shows it, in seconds.
@@ -27,6 +30,46 @@ impl DevTools {
             Availability::On => log::info!("developer mode: on for this run"),
         }
         DevTools::for_run(availability)
+    }
+}
+
+impl DevTools {
+    /// The start of the frame `frame`: every command that waits is checked again (the
+    /// protocol's shape check, here where the write happens, whoever queued the command)
+    /// and handed to `apply`, which writes it to its object and says what became of it. A
+    /// command that does not pass is not handed on. A run in which one was applied is no
+    /// 1:1 comparison run: the badge, the log and the run record say so.
+    pub fn begin_frame(&mut self, frame: u64, mut apply: impl FnMut(Target, &Command) -> Outcome) {
+        for pending in std::mem::take(&mut self.pending) {
+            let outcome = match validate_command(&pending.command, 0) {
+                Ok(()) => apply(pending.target, &pending.command),
+                Err(_) => Outcome::Invalid,
+            };
+            let text = command_text(&pending.command);
+            if outcome == Outcome::Applied {
+                if self.applied == 0 {
+                    log::warn!(
+                        "developer mode: a command changed the simulation; this run is no 1:1 comparison run"
+                    );
+                }
+                log::info!("developer mode: {}: {text} at frame {frame}", pending.label);
+                if let Some(recording) = self.recording.as_mut() {
+                    if let Err(e) =
+                        recording.command(pending.target, &pending.label, frame, &pending.command)
+                    {
+                        log::warn!(
+                            "developer mode: the command was not written to the run record: {e}"
+                        );
+                    }
+                }
+            } else {
+                log::info!(
+                    "developer mode: {}: {text} not applied ({outcome:?})",
+                    pending.label
+                );
+            }
+            self.command_done(&pending, outcome, frame);
+        }
     }
 }
 
@@ -88,10 +131,9 @@ impl App {
         };
         if pressed {
             tools.pressed = over;
-            // (a click anywhere but in the filter's field lets go of the keyboard)
-            if !over_filter {
-                tools.filter_focus = false;
-            }
+            // (a click anywhere but in the filter's field lets go of the keyboard, and a
+            // value being typed is dropped: a click on a line starts typing its value)
+            tools.unfocus(over_filter);
             if !over {
                 return false;
             }
@@ -121,7 +163,8 @@ impl App {
             .is_some_and(|t| t.key(code, pressed) == KeyAnswer::Taken)
     }
 
-    /// Text typed while the filter's field has the keyboard. True when it took it.
+    /// Text typed while a field of the panel (the filter's, or a value's) has the keyboard.
+    /// True when the field took it.
     pub(crate) fn dev_text(&mut self, text: &str, code: Option<KeyCode>) -> bool {
         let Some(tools) = self.devtools.as_mut() else {
             return false;
@@ -153,6 +196,7 @@ impl App {
     /// The Record button: end the record being written, or start one in the folder the
     /// game's log is in. A record that cannot be started says why in the panel and the log.
     fn dev_toggle_record(&mut self) {
+        let frame = u64::from(self.total_frames);
         let Some(tools) = self.devtools.as_mut() else {
             return;
         };
@@ -178,6 +222,13 @@ impl App {
                     "developer mode: run record started, {}",
                     recording.path.display()
                 );
+                let mut recording = recording;
+                if tools.applied > 0 {
+                    // (its commands are no lines of this record: the record says so itself)
+                    if let Err(e) = recording.changed_before(frame, tools.applied) {
+                        log::warn!("developer mode: the run record's mark was not written: {e}");
+                    }
+                }
                 tools.record_note = None;
                 tools.recording = Some(recording);
             }
@@ -186,6 +237,20 @@ impl App {
                 log::warn!("developer mode: the run record could not be started: {e}");
             }
         }
+    }
+
+    /// At the start of a frame, before its input and its scripts: apply the commands the
+    /// panel sent since the last one ([`DevTools::begin_frame`]). This is the only place the
+    /// developer tools change the simulation, and a game that was not started in developer
+    /// mode has no command.
+    pub(crate) fn dev_begin_frame(&mut self) {
+        if self.devtools.as_ref().is_none_or(|t| t.pending.is_empty()) {
+            return;
+        }
+        let mut tools = self.devtools.take().expect("checked above");
+        let frame = u64::from(self.total_frames);
+        tools.begin_frame(frame, |target, command| self.dev_apply(target, command));
+        self.devtools = Some(tools);
     }
 
     /// After the frame's scripts ran: read the chosen object for the panel, and list the
@@ -211,6 +276,10 @@ impl App {
         // (the reading started afresh: the player sits in another vehicle, or in one now)
         let afresh = !std::sync::Arc::ptr_eq(&names, &tools.sample.names)
             && !(names.is_empty() && tools.sample.names.is_empty());
+        if afresh && !names.is_empty() {
+            // (the lines are another vehicle's variables now)
+            tools.reading_afresh();
+        }
         if let Some(recording) = tools.recording.as_mut() {
             if afresh {
                 recording.another_object();

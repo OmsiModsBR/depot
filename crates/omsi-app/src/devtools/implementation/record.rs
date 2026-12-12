@@ -3,7 +3,7 @@
 use super::super::domain::inspect::{Sample, Target};
 use super::super::domain::record::{snapshot, Recording};
 use super::super::interface::output::start_record_in;
-use omsi_devtools_proto::{Hello, ToLauncher, PROTOCOL_VERSION};
+use omsi_devtools_proto::{Command, Hello, ToLauncher, PROTOCOL_VERSION};
 use std::path::Path;
 
 impl Recording {
@@ -59,6 +59,36 @@ impl Recording {
             self.whole = false;
         }
         Ok(())
+    }
+
+    /// Write the command the game applied to `target` (shown as `label`) at the start of
+    /// the frame `frame`. A record with such a line is of a run that was changed.
+    pub fn command(
+        &mut self,
+        target: Target,
+        label: &str,
+        frame: u64,
+        command: &Command,
+    ) -> std::io::Result<()> {
+        self.name(target, || label.to_string(), frame)?;
+        // (the next snapshot holds every value: one changed while the game stands still
+        // would otherwise be in no snapshot)
+        self.whole = false;
+        self.record.message(&ToLauncher::Applied {
+            frame,
+            command: command.clone(),
+        })
+    }
+
+    /// Mark the record as one of a run that `commands` commands had changed by the frame
+    /// `frame`, before the record began.
+    pub fn changed_before(&mut self, frame: u64, commands: u64) -> std::io::Result<()> {
+        self.record.changed_before(frame, commands)
+    }
+
+    /// How many applied commands the record holds.
+    pub fn commands(&self) -> u64 {
+        self.record.commands()
     }
 
     /// The lines that follow are of another object although the inspector's choice is the

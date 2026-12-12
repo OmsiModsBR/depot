@@ -103,7 +103,9 @@ pub mod core {
 }
 pub mod devtools {
     pub use crate::devtools::*;
-    pub use crate::devtools::implementation::targets::read_vehicle;
+    pub use crate::devtools::implementation::targets::{
+        apply_to, read_vehicle,
+    };
 }
 pub mod describe {
     pub use crate::hud::domain::describe::*;
