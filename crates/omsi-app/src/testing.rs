@@ -144,7 +144,7 @@ pub mod core {
     }
 }
 pub mod devtools {
-    pub use crate::devtools::implementation::drawings::wheel_forces;
+    pub use crate::devtools::implementation::drawings::{body_masses, wheel_forces};
     pub use crate::devtools::implementation::targets::{
         apply_to, read_physics, read_vehicle, reload_scripts, types_of_files,
     };

@@ -744,6 +744,8 @@ pub fn ink_color(ink: Ink) -> Color {
         Ink::Locked => Color::hex(0xf0584a),
         Ink::Air => Color::hex(0x9aa0aa),
         Ink::Rolling => Color::hex(0xf3f4f6),
+        Ink::Mass => Color::hex(0xd77cf2),
+        Ink::MassEmpty => Color::hex(0x8fd3ff),
     }
 }
 
@@ -769,6 +771,10 @@ fn draw_picture(ui: &mut Ui, picture: &Picture, size: Vec2) {
         let p = at(m.at);
         ui.p().circle(p, m.radius + 1.0, shade);
         ui.p().circle(p, m.radius, ink_color(m.ink));
+        // (the empty body's centre of gravity: a ring)
+        if m.ink == Ink::MassEmpty {
+            ui.p().circle(p, m.radius * 0.5, shade);
+        }
     }
     for l in &picture.labels {
         let p = at(l.at);
