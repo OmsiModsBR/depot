@@ -149,9 +149,9 @@ value; **Enter** sends it, **Escape** or a click elsewhere drops it.
 
 ## Reloading a vehicle's scripts
 
-The **Reload** button of the panel compiles the chosen vehicle's scripts again from their
+The **Scripts** button of the panel compiles the chosen vehicle's scripts again from their
 files as they are now and puts the result in the running program's place, without loading
-the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next frame runs it.
+the vehicle again. Edit a `.osc` or a constfile, press Scripts, and the next frame runs it.
 
 - **One point of the frame, whole or not at all.** The reload waits for the start of the
   next frame, as a changed variable does. Every program is compiled and checked before any
@@ -186,7 +186,7 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
 
 ### A scenery object's scripts
 
-With a scripted scenery object chosen (Objects page), the same **Reload** button compiles
+With a scripted scenery object chosen (Objects page), the same **Scripts** button compiles
 the scripts its `.sco` names again and puts them in place, by the same rules: at the start
 of the next frame, whole or not at all, refused for a new script error or for varlists
 that no longer name the same variables in the same order.
@@ -206,6 +206,40 @@ that no longer name the same variables in the same order.
   pages (`[htmltexture]`) has no scripts of its own to reload; the status line says so.
 - The `cmd` line of the run record is the same `{"reload":"scripts"}`.
 
+## Reloading sounds
+
+The **Sounds** button of the panel reads the chosen object's sound configurations and the
+sound files they name again, and makes its sounds anew from them, without loading the
+vehicle or the map again. Edit a `sound.cfg` or replace a `.wav`, press Sounds, and the
+next sounds are the new ones.
+
+- **Which files.** For a vehicle: the `[sound]` and `[sound_ai]` configurations of its
+  vehicle file and of its coupled parts' files. For a scenery object: its `.sco`'s
+  `[sound]`. The `.bus` and `.sco` files themselves are not read again (a configuration
+  named anew in them needs the vehicle or the map loaded again).
+- **One point of the frame, whole or not at all.** At the start of the next frame, as a
+  script reload. Everything is read first; nothing is changed when a configuration cannot
+  be read or when a sound file that the game had read cannot be read any more (a broken
+  `.wav`). The status line and `game.log` say why. A file that is not there (missing
+  before, or named anew) does not stand in the way: the game plays on without it, as when
+  it loads the sounds, and the status line says how many are missing and names the first.
+- **Which sounds.** Every loaded holder of one of the configurations: the player's vehicle
+  at once (its sounds stop and start again from the new files), the traffic's vehicles and
+  the scenery objects (scripted objects and traffic light lamps) of the same files the next
+  time they are within earshot, which for those near is the next frame. A sound that is
+  playing stops; a looping one starts again when its conditions hold.
+- **What is not reloaded.** The trolleybus wire sounds and the sounds the game itself plays
+  (the radio, the people). The scripts are not touched, and nothing of the simulation
+  depends on the sounds; the run is still marked as changed, as by every command (the
+  badge, the status line, `game.log`, a `cmd` line `{"reload":"sounds"}` in a run record
+  being written).
+- **The frame waits for the reading.** The configurations and every sound file they name
+  are read on the game's own thread at the start of that frame, so a bus with tens of MB
+  of `.wav` files holds the picture for as long as reading them takes. It is a developer
+  button, pressed by hand; the sounds the game loads in normal play are still read in the
+  background.
+- A game that was not started in developer mode has no sound reload.
+
 ## What is planned (not in this version)
 
 In order, one change each (see #500):
@@ -217,8 +251,8 @@ In order, one change each (see #500):
    the macro/toggle status bar (the triggers: the Events page above; macros not yet).
 3. Physics view (done: the Physics page above) and editor, save to `.bus` with a backup of
    the original.
-4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles and scenery
-   objects: "Reloading a vehicle's scripts" above) and sounds.
+4. Mirror editor, 5. camera editor, 6. hot reload of scripts and sounds (done: "Reloading a
+   vehicle's scripts" and "Reloading sounds" above).
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
    asks for them.
 8. The run record (done for script variables and triggers, below), then its other events and
@@ -265,7 +299,7 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 | `{"t":"obj",...}` | `frame`, `name` | the object the snapshots after it are of, as the panel names it ("Player's vehicle: MAN_SD200/MAN_SD80.bus"); written when the record starts and when another object is chosen. The snapshot after it holds every variable of the object |
 | `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (`position`, `velocity`, `wheels` with `load_n`, `slip`, `suspension_travel_m`). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
 | `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired. For a `trigger`: one asked of the vehicle whose scripts have a block for it, with the frame at whose start the game took it (it ran between the start of the frame before and then); one the vehicle has no block for is not written |
-| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the vehicle's scripts compiled again), `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
+| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the object's scripts compiled again), `{"reload":"sounds"}` (its sounds read again), `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
 | `{"t":"truncated"}` | | the last line of a record that reached the limit |
 
 After a `cmd` line the next snapshot holds every variable of the object again, so a value

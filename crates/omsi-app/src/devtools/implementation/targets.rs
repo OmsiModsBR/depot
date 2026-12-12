@@ -282,7 +282,7 @@ pub fn give_new_program(o: &mut omsi_sim::scenery::SceneryInstance, slot: &omsi_
 }
 
 /// Whether two `.sco` paths name one file (the content's names come in either case).
-fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+pub(super) fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     // (byte by byte, without a copy: `\` and `/` are one separator, letters in either case)
     let fold = |c: u8| {
         if c == b'\\' {
@@ -339,7 +339,7 @@ impl App {
     }
 
     /// The vehicle `target` is, when it is one and still there.
-    fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
+    pub(super) fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
         Some(match self.dev_seat(target)? {
             Seat::Player => &self.player.as_ref()?.vehicle,
             Seat::Placed(i) => &self.placed.get(i)?.vehicle,
@@ -394,7 +394,11 @@ impl App {
 
     /// What `f` makes of the scripted scenery object `key`, when it is still there: the one
     /// search for an object the inspector chose (its list is held while `f` runs).
-    fn dev_scenery<R>(&self, key: u64, f: impl FnOnce(&mut ScriptedObject) -> R) -> Option<R> {
+    pub(super) fn dev_scenery<R>(
+        &self,
+        key: u64,
+        f: impl FnOnce(&mut ScriptedObject) -> R,
+    ) -> Option<R> {
         let mut scripted = self.world.as_ref()?.scripted.lock();
         scripted
             .iter_mut()

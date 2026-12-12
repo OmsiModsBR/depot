@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped on every change of a message. Launcher and game of different versions refuse each
 /// other in the handshake instead of misreading bytes.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// First message of each side after the connection opens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,6 +82,9 @@ pub enum Command {
     /// Compile the watched vehicle's scripts again from their files, all of them, and put
     /// the result in the running program's place: whole, or not at all.
     ReloadScripts,
+    /// Read the watched object's sound configurations and their sound files again and make
+    /// its sounds anew from them: whole, or not at all.
+    ReloadSounds,
 }
 
 /// Game to launcher.

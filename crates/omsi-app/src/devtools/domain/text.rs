@@ -129,6 +129,9 @@ pub enum CommandNote {
     /// The game would not do the command, and says why: the script compiler's own text (a
     /// file and a line of the content), shown as it is.
     Refused { command: Command, why: String },
+    /// The game made the command and says what it did (a reload: at which frame, and what
+    /// it reloaded), shown as it is.
+    Said { command: Command, text: String },
     /// The game took the command up at the start of frame `frame`.
     Done {
         command: Command,
@@ -144,6 +147,7 @@ impl fmt::Display for CommandNote {
             CommandNote::NotANumber(text) => write!(f, "\"{text}\" is not a number"),
             CommandNote::NotValid(e) => write!(f, "{e}"),
             CommandNote::Refused { command, why } => write!(f, "{}: {why}", command_text(command)),
+            CommandNote::Said { command, text } => write!(f, "{}: {text}", command_text(command)),
             CommandNote::Done {
                 command,
                 outcome,
