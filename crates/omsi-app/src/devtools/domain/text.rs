@@ -122,8 +122,6 @@ impl fmt::Display for RecordNote {
 pub enum CommandNote {
     /// The command waits for the start of the next frame.
     Waiting(Command),
-    /// Only a vehicle's scripts are reloaded, and the chosen object is none.
-    OnlyVehicleReload,
     /// What was typed is no number.
     NotANumber(String),
     /// The command does not pass the protocol's shape check.
@@ -131,6 +129,9 @@ pub enum CommandNote {
     /// The game would not do the command, and says why: the script compiler's own text (a
     /// file and a line of the content), shown as it is.
     Refused { command: Command, why: String },
+    /// The game made the command and says what it did (a reload: at which frame, and what
+    /// it reloaded), shown as it is.
+    Said { command: Command, text: String },
     /// The game took the command up at the start of frame `frame`.
     Done {
         command: Command,
@@ -143,10 +144,10 @@ impl fmt::Display for CommandNote {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CommandNote::Waiting(c) => write!(f, "{}: at the next frame's start", command_text(c)),
-            CommandNote::OnlyVehicleReload => f.write_str("reload scripts: only a vehicle's"),
             CommandNote::NotANumber(text) => write!(f, "\"{text}\" is not a number"),
             CommandNote::NotValid(e) => write!(f, "{e}"),
             CommandNote::Refused { command, why } => write!(f, "{}: {why}", command_text(command)),
+            CommandNote::Said { command, text } => write!(f, "{}: {text}", command_text(command)),
             CommandNote::Done {
                 command,
                 outcome,

@@ -408,24 +408,38 @@ impl App {
             return;
         }
         let mut refused = None;
+        let mut said = None;
         tools.begin_frame(frame, |target, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
-                Ok(types) => {
-                    log::info!(
-                        "developer mode: scripts compiled again for {types} vehicle type(s)"
-                    );
+                Ok(what) => {
+                    log::info!("developer mode: scripts compiled again for {what}");
                     Outcome::Applied
                 }
                 Err(why) => {
                     log::warn!("developer mode: scripts not reloaded: {why}");
-                    refused = Some(why);
+                    refused = Some((command.clone(), why));
+                    Outcome::Refused
+                }
+            },
+            Command::ReloadSounds => match self.dev_reload_sounds(target) {
+                Ok(what) => {
+                    log::info!("developer mode: sounds read again: {what}");
+                    said = Some((command.clone(), format!("at frame {frame}, {what}")));
+                    Outcome::Applied
+                }
+                Err(why) => {
+                    log::warn!("developer mode: sounds not reloaded: {why}");
+                    refused = Some((command.clone(), why));
                     Outcome::Refused
                 }
             },
             _ => self.dev_apply(target, command),
         });
-        if let Some(why) = refused {
-            tools.command_refused(&Command::ReloadScripts, &why);
+        if let Some((command, why)) = refused {
+            tools.command_refused(&command, &why);
+        }
+        if let Some((command, text)) = said {
+            tools.command_says(&command, &text);
         }
         self.devtools = Some(tools);
     }

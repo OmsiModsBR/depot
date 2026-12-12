@@ -119,6 +119,9 @@ impl From<&Command> for CmdLine {
             Command::ReloadScripts => CmdLine::Reload {
                 reload: ReloadLine::Named("scripts".into()),
             },
+            Command::ReloadSounds => CmdLine::Reload {
+                reload: ReloadLine::Named("sounds".into()),
+            },
         }
     }
 }
@@ -144,6 +147,7 @@ impl CmdLine {
                 reload: ReloadLine::Named(name),
             } => match name.as_str() {
                 "scripts" => Command::ReloadScripts,
+                "sounds" => Command::ReloadSounds,
                 _ => return None,
             },
         })

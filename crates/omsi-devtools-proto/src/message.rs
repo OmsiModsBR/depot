@@ -158,6 +158,9 @@ pub enum Command {
     /// Compile the watched vehicle's scripts again from their files, all of them, and put
     /// the result in the running program's place: whole, or not at all.
     ReloadScripts,
+    /// Read the watched object's sound configurations and their sound files again and make
+    /// its sounds anew from them: whole, or not at all.
+    ReloadSounds,
 }
 
 impl Command {
@@ -172,6 +175,7 @@ impl Command {
             },
             Command::Reload { file_index } => format!("reload file {file_index}"),
             Command::ReloadScripts => "reload scripts".to_string(),
+            Command::ReloadSounds => "reload sounds".to_string(),
             Command::Subscribe { names } => format!("subscribe to {} names", names.len()),
         }
     }

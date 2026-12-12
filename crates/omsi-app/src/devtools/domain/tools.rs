@@ -289,7 +289,8 @@ impl DevTools {
                     self.make_pin_mask();
                 }
             }
-            DevEvent::ReloadScripts => self.ask_reload(),
+            DevEvent::ReloadScripts => self.ask_reload(Command::ReloadScripts),
+            DevEvent::ReloadSounds => self.ask_reload(Command::ReloadSounds),
             DevEvent::ToggleMarker(kind) => self.markers.toggle(kind),
             DevEvent::HardBrake(up) => self.markers.step_hard_brake(up),
             // (the marker is the game's to write: it has the frame and the record)
@@ -398,17 +399,13 @@ impl DevTools {
         }
     }
 
-    /// The Reload button: the chosen vehicle's scripts are compiled again at the start of
-    /// the next frame. A scenery object's are not reloaded.
-    pub fn ask_reload(&mut self) {
+    /// The Scripts and Sounds buttons (`command`: [`Command::ReloadScripts`] or
+    /// [`Command::ReloadSounds`]): the chosen object's scripts are compiled again, or its
+    /// sounds read again, at the start of the next frame, a vehicle's or a scenery object's.
+    pub fn ask_reload(&mut self, command: Command) {
         if !self.panel {
             return;
         }
-        if matches!(self.target, Target::Scenery(_)) {
-            self.command_note = Some(CommandNote::OnlyVehicleReload);
-            return;
-        }
-        let command = Command::ReloadScripts;
         // (one reload waits at a time)
         if self.pending.iter().any(|p| p.command == command) {
             return;
@@ -426,6 +423,15 @@ impl DevTools {
         self.command_note = Some(CommandNote::Refused {
             command: command.clone(),
             why: why.to_string(),
+        });
+    }
+
+    /// What the game says of `command` it made (a reload: at which frame, and what it
+    /// reloaded): the status line says it.
+    pub fn command_says(&mut self, command: &Command, text: &str) {
+        self.command_note = Some(CommandNote::Said {
+            command: command.clone(),
+            text: text.to_string(),
         });
     }
 
@@ -655,7 +661,7 @@ pub enum DevEvent {
     EditVar(usize),
     /// A string variable's line was clicked (its place in the strings).
     EditText(usize),
-    /// The Reload button: the chosen vehicle's scripts are compiled again from their files.
+    /// The Scripts button: the chosen object's scripts are compiled again from their files.
     ReloadScripts,
     /// A switch of the Record page: the markers of a kind are written or not.
     ToggleMarker(MarkerKind),
@@ -664,6 +670,9 @@ pub enum DevEvent {
     HardBrake(bool),
     /// The Mark button: a marker by hand in the record being written.
     Mark,
+    /// The Sounds button: the chosen object's sound configurations and sound files are read
+    /// again.
+    ReloadSounds,
 }
 
 /// A line of the objects' list.

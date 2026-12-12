@@ -32,6 +32,8 @@ const PANEL_W: f32 = 480.0;
 /// The smallest panel worth drawing: below it the panel is not drawn and takes no click.
 const PANEL_MIN: Vec2 = Vec2::new(120.0, 160.0);
 const PAD: f32 = 12.0;
+/// A reload button's room in the title's line (with the gap before the next).
+const RELOAD_W: f32 = 72.0;
 /// A line of a list.
 const LINE: f32 = 22.0;
 /// The pin's room at the left of a variable's line.
@@ -222,13 +224,13 @@ pub fn command_note_text(note: &CommandNote) -> String {
     let of = |key: &str, command: &Command| filled(key, "%{command}", &command_shown(command));
     match note {
         CommandNote::Waiting(c) => of("%{command}: at the next frame's start", c),
-        CommandNote::OnlyVehicleReload => tr("reload scripts: only a vehicle's").into_owned(),
         CommandNote::NotANumber(text) => {
             filled("%{text} is not a number", "%{text}", &format!("\"{text}\""))
         }
         CommandNote::NotValid(e) => command_error_text(e),
         // (the script compiler's own text, about the content)
         CommandNote::Refused { command, why } => format!("{}: {why}", command_shown(command)),
+        CommandNote::Said { command, text } => format!("{}: {text}", command_shown(command)),
         CommandNote::Done {
             command,
             outcome,
@@ -332,10 +334,22 @@ impl PanelFrame {
         let rest = ui.heading(inner, "Developer mode", None);
         // (the chosen object's name is the content's own text)
         let (button, title) = Rect::new(rest.x, rest.y, rest.w, 22.0).cut_right(72.0);
-        // the Reload button: the chosen vehicle's scripts, compiled again from their files
-        let (reload, title) = title.cut_right(78.0);
-        let reload = Rect::new(reload.x, reload.y, reload.w - 6.0, reload.h);
-        if ui.button("dev-reload", reload, "Reload", None, ButtonKind::Normal) {
+        // the reload buttons: the chosen object's scripts compiled again from their files,
+        // and its sounds read again
+        let (sounds, title) = title.cut_right(RELOAD_W);
+        let sounds = Rect::new(sounds.x, sounds.y, sounds.w - 6.0, sounds.h);
+        if ui.button(
+            "dev-reload-sounds",
+            sounds,
+            "Sounds",
+            None,
+            ButtonKind::Normal,
+        ) {
+            events.push(DevEvent::ReloadSounds);
+        }
+        let (scripts, title) = title.cut_right(RELOAD_W);
+        let scripts = Rect::new(scripts.x, scripts.y, scripts.w - 6.0, scripts.h);
+        if ui.button("dev-reload", scripts, "Scripts", None, ButtonKind::Normal) {
             events.push(DevEvent::ReloadScripts);
         }
         ui.text_in_as_is(

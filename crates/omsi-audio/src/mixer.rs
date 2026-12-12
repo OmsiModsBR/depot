@@ -622,6 +622,23 @@ fn muted() -> bool {
     omsi_cfg::flags::MUTE.is_set()
 }
 
+/// Whether two paths are spellings of one file as Windows takes them: letters in either
+/// case, `\` and `/` alike. (Byte by byte, without a copy.)
+fn one_file(a: &Path, b: &Path) -> bool {
+    let fold = |c: u8| {
+        if c == b'\\' {
+            b'/'
+        } else {
+            c.to_ascii_lowercase()
+        }
+    };
+    let (a, b) = (
+        a.as_os_str().as_encoded_bytes(),
+        b.as_os_str().as_encoded_bytes(),
+    );
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| fold(*x) == fold(*y))
+}
+
 /// Read and decode a clip (any thread).
 pub fn read_clip(path: &Path) -> Option<Arc<Clip>> {
     let bytes = omsi_cfg::vfs::read(path).ok()?;
@@ -851,6 +868,43 @@ impl AudioEngine {
         clip
     }
 
+    /// Whether the clip of `path` is in the cache and was read (not known as missing), under
+    /// this spelling of the file or another one (see `put_clips`).
+    pub fn has_clip(&self, path: &Path) -> bool {
+        let cache = self.clips.lock();
+        if let Some((clip, _)) = cache.get(path) {
+            if clip.is_some() {
+                return true;
+            }
+        }
+        cache
+            .iter()
+            .any(|(p, (clip, _))| clip.is_some() && one_file(p, path))
+    }
+
+    /// Put clips read anew in the cache in place of what it held for their files (`None`:
+    /// the file is missing or unreadable now). Voices playing an old clip go on with it;
+    /// sound sets made afterwards get the new one. Only developer mode's sound reload calls
+    /// it.
+    pub fn put_clips(&self, clips: Vec<(PathBuf, Option<Arc<Clip>>)>) {
+        let now = std::time::Instant::now();
+        // (a background reader still at one of these files would put its older reading over
+        // this one: the file leaves its list, and the reader drops what it read)
+        // (another spelling of the same file, as Windows takes one - letters in another case,
+        // `\` for `/` - is the same file: its cached clip and its pending reading go too)
+        let mut loading = self.loading.lock();
+        let mut cache = self.clips.lock();
+        for (path, clip) in clips {
+            loading.retain(|p| !one_file(p, &path));
+            for (p, held) in cache.iter_mut() {
+                if one_file(p, &path) {
+                    *held = (clip.clone(), now);
+                }
+            }
+            cache.insert(path, (clip, now));
+        }
+    }
+
     /// Let go of the clips nobody holds (no sound set, no voice) and nobody asked for in
     /// `unused`, once every ten seconds at most: the sounds of every vehicle that ever came
     /// into earshot stayed (140 MB around the Ahlheim main station). They are read again in
@@ -919,10 +973,14 @@ impl AudioEngine {
                 .spawn(move || {
                     for p in todo {
                         let c = read_clip(&p);
-                        clips
-                            .lock()
-                            .insert(p.clone(), (c, std::time::Instant::now()));
-                        loading.lock().remove(&p);
+                        // (still this reader's file: `put_clips` takes a file off the list
+                        // when it puts a newer reading in, which this one must not replace)
+                        let mut loading = loading.lock();
+                        if loading.remove(&p) {
+                            clips
+                                .lock()
+                                .insert(p.clone(), (c, std::time::Instant::now()));
+                        }
                     }
                 });
             if spawned.is_err() {

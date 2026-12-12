@@ -21,7 +21,9 @@ use openomsi_game::testing::devtools::{
     RecordAt, RecordNote, Recording, Sample, Status, Tab, Target, TargetInfo, Title, TyreReading,
     WheelReading, BADGE_W_MIN, FILTER_MAX, PHYSICS_EVERY_MS, RECENT_S,
 };
+use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
+use openomsi_game::testing::devtools::{read_sounds_again, vehicle_sound_files, SoundsReloaded};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
 use openomsi_game::testing::devtools::{
     Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch, HARD_BRAKE_DEFAULT,
@@ -328,11 +330,13 @@ fn the_tools_texts_keep_names_and_files_as_they_are() {
     assert_eq!(record_note_text(&odd), "Saved Developer mode");
     let status = Status {
         applied: 2,
-        note: Some(CommandNote::OnlyVehicleReload),
+        note: Some(CommandNote::Waiting(
+            omsi_devtools_proto::Command::ReloadScripts,
+        )),
     };
     assert_eq!(
         status_text(&status),
-        "Commands applied: 2 \u{b7} not a 1:1 run \u{b7} reload scripts: only a vehicle's"
+        "Commands applied: 2 \u{b7} not a 1:1 run \u{b7} reload scripts: at the next frame's start"
     );
     assert_eq!(status_text(&status), status.to_string());
     let typed = CommandNote::NotANumber("abc".into());
@@ -2371,15 +2375,458 @@ fn the_reload_button_sends_one_command_for_a_vehicle() {
     t.command_done(&pending, Outcome::Applied, 11);
     assert_eq!(t.applied, 1);
     assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
-    // a scenery object's scripts are not reloaded
-    t.target = Target::Scenery(scenery_key(glam::DVec3::new(1.0, 2.0, 3.0)));
+    // a scenery object's scripts are reloaded the same way
+    let key = scenery_key(glam::DVec3::new(1.0, 2.0, 3.0));
+    t.target = Target::Scenery(key);
     t.apply(DevEvent::ReloadScripts);
-    assert!(t.pending.is_empty());
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].target, Target::Scenery(key));
+    assert_eq!(
+        t.pending[0].command,
+        omsi_devtools_proto::Command::ReloadScripts
+    );
+}
+
+/// A scenery object type whose scripts are files in a folder of their own, as a placed
+/// object's `.sco` names them: its program's slot and its script files.
+fn file_scenery_type(
+    name: &str,
+    osc: &str,
+    varlist: &str,
+) -> (
+    omsi_sim::ProgramSlot,
+    omsi_scenery::sco::ScriptSet,
+    std::path::PathBuf,
+) {
+    let dir = std::env::temp_dir().join(format!(
+        "depot_dev_reload_sco_{name}_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.osc"), osc).unwrap();
+    std::fs::write(dir.join("vars.txt"), varlist).unwrap();
+    std::fs::write(dir.join("strings.txt"), "label\n").unwrap();
+    let scripts = omsi_scenery::sco::ScriptSet {
+        varlists: vec![dir.join("vars.txt")],
+        stringvarlists: vec![dir.join("strings.txt")],
+        scripts: vec![dir.join("main.osc")],
+        constfiles: Vec::new(),
+    };
+    let program = omsi_sim::scenery::compile_scenery(&dir, &scripts);
+    assert!(program.errors.is_empty(), "{:?}", program.errors);
+    (program.into(), scripts, dir)
+}
+
+/// A placed object of the type `slot` holds, as the map places one: with the strings the
+/// map gives it.
+fn placed(slot: &omsi_sim::ProgramSlot) -> omsi_sim::scenery::SceneryInstance {
+    omsi_sim::scenery::SceneryInstance::new(
+        slot.current(),
+        &[],
+        Default::default(),
+        &["from the map".to_string()],
+    )
+}
+
+/// A scenery object's reload: every placed object of the type runs the new script from the
+/// next frame, keeps its variables' values (also the strings the map gave it), and no
+/// `{init}` runs again; an object placed afterwards starts with the new `{init}`. An
+/// object of another type is left alone.
+#[test]
+fn a_scenery_reload_runs_the_changed_script_and_keeps_the_values() {
+    let (slot, scripts, dir) = file_scenery_type("ok", COUNT_BY_ONE, "count\nstart\n");
+    let (other_slot, _other_scripts, other_dir) =
+        file_scenery_type("ok_other", COUNT_BY_ONE, "count\nstart\n");
+    let mut a = placed(&slot);
+    let mut b = placed(&slot);
+    let mut other = placed(&other_slot);
+    for _ in 0..3 {
+        a.update(1.0 / 60.0, &Default::default());
+    }
+    b.update(1.0 / 60.0, &Default::default());
+    other.update(1.0 / 60.0, &Default::default());
+    assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(5.0)));
+    a.set_var("start", 7.0);
+    std::fs::write(
+        dir.join("main.osc"),
+        "{init}\n99 (S.L.start)\n{end}\n{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    let programs = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap();
+    assert_eq!(programs.len(), 1);
+    // (nothing changed before the slot is given the new program)
+    assert_eq!(slot.replaced(), 0);
+    for new in programs {
+        slot.replace(new);
+    }
+    assert_eq!(slot.replaced(), 1);
+    // the objects of the type, by their type (the other type's object is not one)
+    give_new_program(&mut a, &slot);
+    give_new_program(&mut b, &slot);
+    // (nothing moved by the reload itself)
+    assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(7.0)));
+    assert_eq!(a.str_var("label"), "from the map");
+    a.update(1.0 / 60.0, &Default::default());
+    b.update(1.0 / 60.0, &Default::default());
+    other.update(1.0 / 60.0, &Default::default());
+    assert_eq!((a.var("count"), a.var("start")), (Some(13.0), Some(7.0)));
+    assert_eq!((b.var("count"), b.var("start")), (Some(11.0), Some(5.0)));
+    assert_eq!(other.var("count"), Some(2.0));
+    // an object placed after the reload starts with the new script's `{init}`
+    assert_eq!(placed(&slot).var("start"), Some(99.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&other_dir).unwrap();
+}
+
+/// An object made from the type before a reload and placed after it (a tile that was being
+/// loaded) runs an older program: the next reload, which finds it by its type, gives it the
+/// new one too.
+#[test]
+fn a_scenery_reload_reaches_an_object_of_an_older_program() {
+    let (slot, scripts, dir) = file_scenery_type("older", COUNT_BY_ONE, "count\nstart\n");
+    let mut late = placed(&slot);
+    // a reload the late object missed
+    for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
+        slot.replace(new);
+    }
+    std::fs::write(
+        dir.join("main.osc"),
+        "{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
+        slot.replace(new);
+    }
+    give_new_program(&mut late, &slot);
+    late.update(1.0 / 60.0, &Default::default());
+    assert_eq!(late.var("count"), Some(10.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A scenery object's script with a new error, or with other variables, is refused with
+/// the reason, and nothing is exchanged: the objects run the script they had.
+#[test]
+fn a_scenery_reload_that_does_not_fit_changes_nothing() {
+    let (slot, scripts, dir) = file_scenery_type("bad", COUNT_BY_ONE, "count\nstart\n");
+    let mut o = placed(&slot);
+    o.update(1.0 / 60.0, &Default::default());
+    std::fs::write(
+        dir.join("main.osc"),
+        "{frame}\n(L.L.count) (L.L.not_declared) + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    let why = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap_err();
+    assert!(why.contains("main.osc"), "{why}");
+    std::fs::write(dir.join("main.osc"), COUNT_BY_ONE).unwrap();
+    std::fs::write(dir.join("vars.txt"), "start\ncount\n").unwrap();
+    let why = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap_err();
+    assert!(why.contains("variable lists changed"), "{why}");
+    // whole or not at all: a good type beside a bad one is not reloaded either
+    let (good, good_scripts, good_dir) = file_scenery_type("good", COUNT_BY_ONE, "count\nstart\n");
+    assert!(recompile_scenery(&[(&good, &good_scripts), (&slot, &scripts)], &dir).is_err());
+    assert_eq!((slot.replaced(), good.replaced()), (0, 0));
+    o.update(1.0 / 60.0, &Default::default());
+    assert_eq!(o.var("count"), Some(2.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&good_dir).unwrap();
+}
+
+/// A scenery reload of files that did not change changes nothing in the run.
+#[test]
+fn a_scenery_reload_of_unchanged_files_runs_as_no_reload() {
+    let script =
+        "{frame}\n(L.L.speed) 1.5 + (S.L.speed)\n(L.L.speed) (L.L.other) * (S.L.other)\n{end}\n";
+    let (plain_slot, _plain_scripts, plain_dir) =
+        file_scenery_type("plain", script, "speed\nother\n");
+    let (slot, scripts, dir) = file_scenery_type("again", script, "speed\nother\n");
+    let mut plain = placed(&plain_slot);
+    let mut reloaded = placed(&slot);
+    plain.set_var("other", 1.0);
+    reloaded.set_var("other", 1.0);
+    for frame in 0..120 {
+        if frame % 7 == 0 {
+            for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
+                slot.replace(new);
+            }
+            give_new_program(&mut reloaded, &slot);
+        }
+        plain.update(1.0 / 60.0, &Default::default());
+        reloaded.update(1.0 / 60.0, &Default::default());
+    }
+    for name in ["speed", "other"] {
+        assert_eq!(
+            plain.var(name).unwrap().to_bits(),
+            reloaded.var(name).unwrap().to_bits(),
+            "{name}"
+        );
+    }
+    assert!(slot.replaced() > 10);
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&plain_dir).unwrap();
+}
+
+/// A sound file as the game reads one: 16 bit mono PCM, `samples` long.
+fn wav_bytes(samples: &[i16]) -> Vec<u8> {
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut b = Vec::new();
+    b.extend(b"RIFF");
+    b.extend((36 + data.len() as u32).to_le_bytes());
+    b.extend(b"WAVEfmt ");
+    b.extend(16u32.to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(22_050u32.to_le_bytes());
+    b.extend(44_100u32.to_le_bytes());
+    b.extend(2u16.to_le_bytes());
+    b.extend(16u16.to_le_bytes());
+    b.extend(b"data");
+    b.extend((data.len() as u32).to_le_bytes());
+    b.extend(data);
+    b
+}
+
+/// A folder with a sound configuration naming `engine.wav` (there) and `horn.wav`
+/// (missing, as content often has one).
+fn sound_folder(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("depot_dev_sounds_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0, 1000, -1000, 0])).unwrap();
+    let cfg = dir.join("sound.cfg");
+    std::fs::write(&cfg, "[sound]\nengine.wav\n1\n\n[sound]\nhorn.wav\n1\n").unwrap();
+    (dir, cfg)
+}
+
+/// The sounds are read again from the files as they are now: the configuration and the
+/// clips it names, a missing one that was missing before included (as `None`).
+#[test]
+fn a_sound_reload_reads_the_configuration_and_its_files_again() {
+    let (dir, cfg) = sound_folder("ok");
+    let reload = read_sounds_again(std::slice::from_ref(&cfg), |_| false).unwrap();
+    assert_eq!(reload.missing, vec![dir.join("horn.wav")]);
+    assert_eq!(reload.configs.len(), 1);
+    assert_eq!(reload.configs[0].1.sounds.len(), 2);
+    let clip = |name: &str| {
+        reload
+            .clips
+            .iter()
+            .find(|(p, _)| *p == dir.join(name))
+            .map(|(_, c)| c.clone())
+    };
+    assert_eq!(clip("engine.wav").unwrap().unwrap().frames(), 4);
+    assert!(clip("horn.wav").unwrap().is_none());
+    // a sound file changed on disk is read as it is now
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 10])).unwrap();
+    let again = read_sounds_again(std::slice::from_ref(&cfg), |_| false).unwrap();
+    let engine = again
+        .clips
+        .iter()
+        .find(|(p, _)| *p == dir.join("engine.wav"));
+    assert_eq!(engine.unwrap().1.as_ref().unwrap().frames(), 10);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Whole or not at all: a configuration that cannot be read, or a sound file that could be
+/// read before and cannot now, refuses the reload, with the file in the reason. A file
+/// named anew that is not there does not (the game plays on without it, as at load): it is
+/// reported.
+#[test]
+fn a_sound_reload_with_a_file_lost_is_refused() {
+    let (dir, cfg) = sound_folder("lost");
+    // the configuration is gone
+    let why = read_sounds_again(&[dir.join("nothing.cfg")], |_| false)
+        .err()
+        .unwrap();
+    assert!(why.contains("nothing.cfg"), "{why}");
+    // a file the game had read is broken now
+    std::fs::write(dir.join("engine.wav"), b"not a sound").unwrap();
+    let engine = dir.join("engine.wav");
+    let why = read_sounds_again(std::slice::from_ref(&cfg), |p| p == engine)
+        .err()
+        .unwrap();
+    assert!(why.contains("engine.wav"), "{why}");
+    // a file the configuration names anew and that is not there
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 4])).unwrap();
+    std::fs::write(
+        &cfg,
+        "[sound]\nengine.wav\n1\n\n[sound]\nhorn.wav\n1\n\n[sound]\nbell.wav\n1\n",
+    )
+    .unwrap();
+    let reload = read_sounds_again(std::slice::from_ref(&cfg), |p| p == engine).unwrap();
+    assert_eq!(
+        reload.missing,
+        vec![dir.join("horn.wav"), dir.join("bell.wav")]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The clips read anew take the cache's place: a sound set made afterwards plays them,
+/// and names the files it was made from.
+#[test]
+fn reloaded_clips_take_the_cache_s_place() {
+    let (dir, cfg) = sound_folder("cache");
+    let engine = omsi_audio::AudioEngine::silent();
+    let parsed = omsi_vehicle::SoundCfg::load(&cfg).unwrap();
+    let before = omsi_audio::SoundSet::new(&engine, &parsed, &dir);
+    assert_eq!(
+        before.clip_files(),
+        vec![dir.join("engine.wav"), dir.join("horn.wav")]
+    );
+    assert!(engine.has_clip(&dir.join("engine.wav")));
+    assert!(!engine.has_clip(&dir.join("horn.wav")));
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 8])).unwrap();
+    std::fs::write(dir.join("horn.wav"), wav_bytes(&[0; 6])).unwrap();
+    let reload = read_sounds_again(std::slice::from_ref(&cfg), |p| engine.has_clip(p)).unwrap();
+    // (until it is put in place the cache holds what it had)
+    assert_eq!(
+        engine.load_clip(&dir.join("engine.wav")).unwrap().frames(),
+        4
+    );
+    engine.put_clips(reload.clips);
+    assert_eq!(
+        engine.load_clip(&dir.join("engine.wav")).unwrap().frames(),
+        8
+    );
+    assert!(engine.has_clip(&dir.join("horn.wav")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A clip cached under another spelling of the same file (a folder's letters in another
+/// case, `\` for `/`, as two vehicles on Windows may name it) takes the reloaded clip too.
+#[test]
+fn a_reload_replaces_a_clip_cached_under_another_spelling() {
+    let (dir, _cfg) = sound_folder("spelling");
+    let engine = omsi_audio::AudioEngine::silent();
+    std::fs::write(dir.join("old.wav"), wav_bytes(&[0; 4])).unwrap();
+    std::fs::write(dir.join("new.wav"), wav_bytes(&[0; 8])).unwrap();
+    let old = omsi_audio::mixer::read_clip(&dir.join("old.wav"));
+    let new = omsi_audio::mixer::read_clip(&dir.join("new.wav"));
+    let alias = std::path::PathBuf::from("Vehicles\\Bus\\Sound\\Engine.wav");
+    let real = std::path::PathBuf::from("vehicles/Bus/sound/engine.wav");
+    let other = std::path::PathBuf::from("vehicles/Bus/sound/horn.wav");
+    engine.put_clips(vec![(alias.clone(), old.clone()), (other.clone(), old)]);
+    engine.put_clips(vec![(real.clone(), new)]);
+    assert_eq!(engine.load_clip(&alias).unwrap().frames(), 8);
+    assert_eq!(engine.load_clip(&real).unwrap().frames(), 8);
+    // (another file is left as it was)
+    assert_eq!(engine.load_clip(&other).unwrap().frames(), 4);
+    // (and a file read before under another spelling counts as read before: one that is
+    // unreadable now refuses the reload instead of silencing the other holder)
+    assert!(engine.has_clip(std::path::Path::new("VEHICLES/bus/SOUND/HORN.WAV")));
+    assert!(!engine.has_clip(std::path::Path::new("vehicles/Bus/sound/gone.wav")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A background reading of a file that was started before a reload does not put the
+/// older sound over the one the reload read.
+#[test]
+fn a_background_reading_does_not_undo_a_reload() {
+    let (dir, _cfg) = sound_folder("race");
+    let engine = omsi_audio::AudioEngine::silent();
+    let file = dir.join("big.wav");
+    // (big enough that the reader is still at it when the reload comes)
+    std::fs::write(&file, wav_bytes(&vec![0; 4_000_000])).unwrap();
+    let edited = dir.join("edited.wav");
+    std::fs::write(&edited, wav_bytes(&[0; 3])).unwrap();
+    let fresh = omsi_audio::mixer::read_clip(&edited);
+    assert!(!engine.clips_ready(std::slice::from_ref(&file)));
+    // (the reload's reading of the file as it is now)
+    engine.put_clips(vec![(file.clone(), fresh)]);
+    for _ in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(engine.load_clip(&file).unwrap().frames(), 3);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What a sound reload did reads as one line: the configurations, the files, the missing
+/// ones with the first named, and who made their sounds anew at once.
+#[test]
+fn a_sound_reload_says_what_it_did_in_one_line() {
+    let mut done = SoundsReloaded {
+        configs: vec!["sound.cfg".into(), "sound_ai.cfg".into()],
+        clips: 12,
+        ..Default::default()
+    };
+    assert_eq!(
+        done.to_string(),
+        "sound.cfg, sound_ai.cfg (12 sound file(s))"
+    );
+    done.missing = vec!["horn.wav".into(), "bell.wav".into()];
+    done.made = vec!["the player's vehicle".into(), "3 AI vehicle(s)".into()];
+    assert_eq!(
+        done.to_string(),
+        "sound.cfg, sound_ai.cfg (12 sound file(s), 2 not found: horn.wav), made anew for \
+         the player's vehicle, 3 AI vehicle(s)"
+    );
+}
+
+/// A vehicle's sound configurations: `[sound]` and `[sound_ai]` of it and of its coupled
+/// parts, by their place next to the vehicle file.
+#[test]
+fn a_vehicle_s_sound_files_are_both_of_its_configurations() {
+    let dir = std::path::PathBuf::from("/content/Vehicles/Bus");
+    let def = omsi_vehicle::Vehicle {
+        path: dir.join("bus.bus"),
+        sound: Some("Sound\\sound.cfg".to_string()),
+        sound_ai: Some("Sound\\sound_ai.cfg".to_string()),
+        ..Default::default()
+    };
+    let ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def,
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: omsi_script::Program::default().into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    let files = vehicle_sound_files(&instance(&ty));
+    assert_eq!(files.len(), 2, "{files:?}");
+    assert!(files[0].ends_with("sound.cfg"), "{files:?}");
+    assert!(files[1].ends_with("sound_ai.cfg"), "{files:?}");
+    assert!(files.iter().all(|f| f.starts_with(&dir)), "{files:?}");
+}
+
+/// The Sounds button makes one command that waits for the start of the next frame, for a
+/// vehicle or a scenery object, beside a reload of the scripts; refused by the game, the
+/// status line says why.
+#[test]
+fn the_sounds_button_sends_one_command() {
+    let mut t = tools();
+    t.apply(DevEvent::ReloadSounds);
+    assert!(t.pending.is_empty(), "the panel is closed");
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::ReloadSounds);
+    t.apply(DevEvent::ReloadSounds);
+    t.apply(DevEvent::ReloadScripts);
+    assert_eq!(t.pending.len(), 2);
+    assert_eq!(
+        t.pending[0].command,
+        omsi_devtools_proto::Command::ReloadSounds
+    );
+    assert_eq!(command_text(&t.pending[0].command), "reload sounds");
+    let pending = t.pending.remove(0);
+    t.command_done(&pending, Outcome::Refused, 10);
+    t.command_refused(&pending.command, "engine.wav: not readable");
+    assert_eq!(t.applied, 0);
     assert!(
-        t.status().to_string().contains("only a vehicle's"),
+        t.status().to_string().contains("engine.wav"),
         "{}",
         t.status()
     );
+    t.pending.clear();
+    let key = scenery_key(glam::DVec3::new(4.0, 5.0, 6.0));
+    t.target = Target::Scenery(key);
+    t.apply(DevEvent::ReloadSounds);
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].target, Target::Scenery(key));
 }
 
 /// A reload is a line of the run record.
@@ -2395,17 +2842,34 @@ fn a_reload_is_in_the_run_record() {
         &omsi_devtools_proto::Command::ReloadScripts,
     )
     .unwrap();
-    assert_eq!(rec.commands(), 1);
+    rec.command(
+        Target::Player,
+        "Player's vehicle",
+        43,
+        &omsi_devtools_proto::Command::ReloadSounds,
+    )
+    .unwrap();
+    assert_eq!(rec.commands(), 2);
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let n = lines.len();
     assert_eq!(
-        last,
-        serde_json::from_str::<serde_json::Value>(
-            r#"{"t":"cmd","frame":42,"cmd":{"reload":"scripts"}}"#
-        )
-        .unwrap()
+        lines[n - 2..],
+        [
+            serde_json::from_str::<serde_json::Value>(
+                r#"{"t":"cmd","frame":42,"cmd":{"reload":"scripts"}}"#
+            )
+            .unwrap(),
+            serde_json::from_str::<serde_json::Value>(
+                r#"{"t":"cmd","frame":43,"cmd":{"reload":"sounds"}}"#
+            )
+            .unwrap()
+        ]
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
