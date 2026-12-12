@@ -12,13 +12,14 @@ use openomsi_game::testing::devtools::{
 };
 use openomsi_game::testing::devtools::{
     apply_to, command_text, parse_number, reload_scripts, types_of_files, Edit, Outcome, Pending,
-    BADGE_CHANGED, BADGE_CHANGED_RECORDING, NUMBER_MAX,
+    NUMBER_MAX,
 };
 use openomsi_game::testing::devtools::{
-    badge_rect, order_targets, panel_rect, passes, physics_lines, physics_snapshot, read_physics,
-    read_vehicle, scenery_key, snapshot, value_text, BodyModel, DevEvent, DevFrame, DevTools,
-    KeyAnswer, PhysicsReading, Reading, RecordAt, Recording, Sample, Tab, Target, TargetInfo,
-    TyreReading, WheelReading, BADGE, BADGE_RECORDING, FILTER_MAX, PHYSICS_EVERY_MS, RECENT_S,
+    badge_text, order_targets, passes, physics_lines, physics_snapshot, read_physics, read_vehicle,
+    record_note_text, scenery_key, snapshot, status_text, title_text, value_text, Badge, BodyModel,
+    CommandNote, DevEvent, DevFrame, DevTools, KeyAnswer, Kind, Layout, PhysicsReading, Reading,
+    RecordAt, RecordNote, Recording, Sample, Status, Tab, Target, TargetInfo, Title, TyreReading,
+    WheelReading, BADGE_W_MIN, FILTER_MAX, PHYSICS_EVERY_MS, RECENT_S,
 };
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
@@ -103,6 +104,51 @@ fn a_run_in_developer_mode_shows_the_badge() {
 
 const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
 
+/// The badges of a run: plain, recorded, changed, and changed while recorded.
+const BADGE: Badge = Badge {
+    changed: false,
+    recording: false,
+};
+const BADGE_RECORDING: Badge = Badge {
+    changed: false,
+    recording: true,
+};
+const BADGE_CHANGED: Badge = Badge {
+    changed: true,
+    recording: false,
+};
+const BADGE_CHANGED_RECORDING: Badge = Badge {
+    changed: true,
+    recording: true,
+};
+
+/// `[x0, y0, x1, y1]` as a rectangle.
+fn rect(c: [f32; 4]) -> omsi_ui::Rect {
+    omsi_ui::Rect::new(c[0], c[1], c[2] - c[0], c[3] - c[1])
+}
+
+/// Where the badge and the panel stand in a picture of `size` (clear of `clear`), the badge
+/// at its narrowest, as the plain badge is drawn.
+fn badge_rect(size: Vec2) -> omsi_ui::Rect {
+    Layout::new(size).badge()
+}
+fn panel_rect(size: Vec2) -> omsi_ui::Rect {
+    Layout::new(size).panel()
+}
+fn badge_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> omsi_ui::Rect {
+    Layout::new(size).clear_of(clear.map(rect)).badge()
+}
+fn panel_rect_clear(size: Vec2, clear: Option<[f32; 4]>) -> omsi_ui::Rect {
+    Layout::new(size).clear_of(clear.map(rect)).panel()
+}
+
+/// Whether the game takes `p` for the tools of `frame` in a picture of `size`, as its hit
+/// test does: from the panel's state and the badge's width as drawn.
+fn over(frame: &DevFrame, size: Vec2, p: Vec2) -> bool {
+    let ui = omsi_ui::widgets::Ui::new();
+    frame.layout(&ui, size).over(frame.panel.is_some(), p)
+}
+
 /// The triggers asked of `v` since its trace was last taken.
 fn taken(v: &mut omsi_sim::VehicleInstance) -> Vec<omsi_sim::TriggerAsked> {
     let mut all = Vec::new();
@@ -173,13 +219,151 @@ fn a_click_on_the_badge_opens_and_closes_the_panel() {
     let frame = t.frame(0.0);
     assert!(frame.panel.is_some());
     // (the panel and the badge take the mouse; the rest of the picture is the game's)
-    assert!(frame.over(SIZE, panel_rect(SIZE).center()));
-    assert!(frame.over(SIZE, badge));
-    assert!(!frame.over(SIZE, Vec2::new(900.0, 400.0)));
+    assert!(over(&frame, SIZE, panel_rect(SIZE).center()));
+    assert!(over(&frame, SIZE, badge));
+    assert!(!over(&frame, SIZE, Vec2::new(900.0, 400.0)));
     assert_eq!(click(&frame, badge), [DevEvent::TogglePanel]);
     t.apply(DevEvent::TogglePanel);
     assert!(!t.panel);
-    assert!(!t.frame(0.0).over(SIZE, panel_rect(SIZE).center()));
+    assert!(!over(&t.frame(0.0), SIZE, panel_rect(SIZE).center()));
+}
+
+/// The badge and the panel never lie over the navigator: above it in the bottom left corner,
+/// below it in the top left one, where they were when it stands elsewhere; and a click on
+/// the moved badge still opens the panel.
+#[test]
+fn the_tools_stand_clear_of_the_navigator() {
+    let apart = |a: omsi_ui::Rect, c: [f32; 4]| {
+        a.right() <= c[0] || a.x >= c[2] || a.bottom() <= c[1] || a.y >= c[3]
+    };
+    let bottom_left = [10.0, SIZE.y - 300.0, 370.0, SIZE.y - 10.0];
+    let top_left = [10.0, 70.0, 370.0, 330.0];
+    let right = [SIZE.x - 370.0, SIZE.y - 300.0, SIZE.x - 10.0, SIZE.y - 10.0];
+    for c in [bottom_left, top_left] {
+        let badge = badge_rect_clear(SIZE, Some(c));
+        let panel = panel_rect_clear(SIZE, Some(c));
+        assert!(apart(badge, c), "{badge:?} over {c:?}");
+        assert!(apart(panel, c), "{panel:?} over {c:?}");
+        assert!(apart(
+            panel,
+            [badge.x, badge.y, badge.right(), badge.bottom()]
+        ));
+        assert!(panel.h > 160.0, "{panel:?} too short to show");
+    }
+    assert_eq!(badge_rect_clear(SIZE, Some(right)), badge_rect(SIZE));
+    assert_eq!(panel_rect_clear(SIZE, Some(right)), panel_rect(SIZE));
+
+    let mut t = tools();
+    let mut frame = t.frame(0.0);
+    frame.clear = Some(rect(bottom_left));
+    let badge = badge_rect_clear(SIZE, Some(bottom_left)).center();
+    assert_eq!(click(&frame, badge), [DevEvent::TogglePanel]);
+    t.apply(DevEvent::TogglePanel);
+    let mut frame = t.frame(0.0);
+    frame.clear = Some(rect(bottom_left));
+    assert!(over(
+        &frame,
+        SIZE,
+        panel_rect_clear(SIZE, Some(bottom_left)).center()
+    ));
+    // (the navigator under the old place of the badge is the game's)
+    assert!(!over(&frame, SIZE, badge_rect(SIZE).center()));
+}
+
+/// A tall navigator in a small picture (1280 x 720 at 1.5) leaves too little room above it:
+/// the panel stands beside it instead, still clear of it and tall enough to be drawn. A
+/// panel too small to be drawn anywhere takes no click.
+#[test]
+fn a_tall_navigator_puts_the_panel_beside_it() {
+    let small = Vec2::new(853.0, 480.0);
+    let nav = [10.0, 140.0, 370.0, 470.0];
+    let panel = panel_rect_clear(small, Some(nav));
+    assert!(panel.x >= nav[2], "{panel:?} over {nav:?}");
+    assert!(
+        panel.h >= 160.0 && panel.w >= 120.0,
+        "{panel:?} too small to show"
+    );
+    assert!(panel.right() <= small.x && panel.bottom() <= small.y);
+    // (a narrower navigator than the badge: the panel stands clear of the badge too)
+    let narrow = [10.0, 223.0, 210.0, 470.0];
+    let badge = badge_rect_clear(small, Some(narrow));
+    let panel = panel_rect_clear(small, Some(narrow));
+    assert!(panel.x >= badge.right(), "{panel:?} over {badge:?}");
+    assert!(panel.h >= 160.0, "{panel:?} too short to show");
+
+    let tiny = Vec2::new(400.0, 220.0);
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let frame = t.frame(0.0);
+    assert!(!over(&frame, tiny, panel_rect(tiny).center()));
+}
+
+/// The tools' messages are values: the draw code writes each in the interface's language
+/// (here, with no language set, the English one), a name or a file name as it is, and
+/// `Display` gives the same English for the log and the record. No text is read back.
+#[test]
+fn the_tools_texts_keep_names_and_files_as_they_are() {
+    assert_eq!(badge_text(&BADGE), "Developer mode");
+    assert_eq!(
+        badge_text(&BADGE_CHANGED_RECORDING),
+        "Developer mode \u{b7} changed \u{b7} REC"
+    );
+    assert_eq!(badge_text(&BADGE_RECORDING), BADGE_RECORDING.to_string());
+    let golf = Title {
+        kind: Kind::Traffic,
+        name: "MAN SD200".into(),
+    };
+    assert_eq!(title_text(&golf), "AI vehicle: MAN SD200");
+    assert_eq!(golf.to_string(), "AI vehicle: MAN SD200");
+    assert_eq!(title_text(&Title::player()), "Player's vehicle");
+    let note = RecordNote::Recording {
+        file: "run 1.jsonl".into(),
+    };
+    assert_eq!(record_note_text(&note), "Recording to run 1.jsonl");
+    assert_eq!(record_note_text(&note), note.to_string());
+    // (a file name that looks like the interface's own text stays as it is)
+    let odd = RecordNote::Saved {
+        file: "Developer mode".into(),
+    };
+    assert_eq!(record_note_text(&odd), "Saved Developer mode");
+    let status = Status {
+        applied: 2,
+        note: Some(CommandNote::OnlyVehicleReload),
+    };
+    assert_eq!(
+        status_text(&status),
+        "Commands applied: 2 \u{b7} not a 1:1 run \u{b7} reload scripts: only a vehicle's"
+    );
+    assert_eq!(status_text(&status), status.to_string());
+    let typed = CommandNote::NotANumber("abc".into());
+    assert_eq!(
+        status_text(&Status {
+            applied: 0,
+            note: Some(typed.clone()),
+        }),
+        "\"abc\" is not a number"
+    );
+    assert_eq!(typed.to_string(), "\"abc\" is not a number");
+}
+
+/// The badge is as wide as its text: the plain one at its narrowest, a longer one wider,
+/// and the game's hit test takes the width the badge was drawn with.
+#[test]
+fn the_badge_is_as_wide_as_its_text() {
+    let ui = omsi_ui::widgets::Ui::new();
+    let mut t = tools();
+    let plain = t.frame(0.0).badge_width(&ui);
+    assert_eq!(plain, BADGE_W_MIN, "the plain badge fits the narrowest one");
+    t.applied = 1;
+    let changed = t.frame(0.0);
+    let wide = changed.badge_width(&ui);
+    assert!(wide > plain, "{wide} not wider than {plain}");
+    let layout = Layout::new(SIZE).badge_wide(wide);
+    // (the end of the wider badge is the tools', past the end of the narrowest one)
+    let end = Vec2::new(layout.badge().right() - 2.0, layout.badge().center().y);
+    assert!(over(&changed, SIZE, end));
+    assert!(!Layout::new(SIZE).over(false, end));
+    assert_eq!(click(&changed, end), [DevEvent::TogglePanel]);
 }
 
 /// A reading marks what changed since the one before, for a moment, and marks nothing in
@@ -311,7 +495,7 @@ fn values_are_written_short() {
 fn info(target: Target, distance_m: f32) -> TargetInfo {
     TargetInfo {
         target,
-        kind: "Object",
+        kind: Kind::Object,
         name: String::new(),
         distance_m,
     }
@@ -347,7 +531,7 @@ fn the_list_of_objects_is_ordered_and_limited() {
         scenery_key(glam::DVec3::new(1.0, 2.0, 3.0)),
         scenery_key(glam::DVec3::new(1.0, 2.0, 3.5))
     );
-    assert_eq!(info(Target::Player, 0.0).label(), "Object");
+    assert_eq!(info(Target::Player, 0.0).title().to_string(), "Object");
 }
 
 #[test]
@@ -360,7 +544,7 @@ fn choosing_an_object_shows_its_variables_and_a_lost_one_gives_way_to_the_player
         info(Target::Player, 0.0),
         TargetInfo {
             target: Target::Traffic(7),
-            kind: "AI vehicle",
+            kind: Kind::Traffic,
             name: "Golf/golf.ovh".into(),
             distance_m: 20.0,
         },
@@ -369,13 +553,13 @@ fn choosing_an_object_shows_its_variables_and_a_lost_one_gives_way_to_the_player
     let rows = &frame.panel.as_ref().unwrap().targets;
     assert_eq!(rows.len(), 2);
     assert!(rows[0].chosen && !rows[1].chosen);
-    assert_eq!(rows[1].label, "AI vehicle: Golf/golf.ovh");
+    assert_eq!(title_text(&rows[1].title), "AI vehicle: Golf/golf.ovh");
     assert_eq!(rows[1].distance, "20 m");
     t.apply(DevEvent::Select(Target::Traffic(7)));
     assert_eq!(t.target, Target::Traffic(7));
     assert_eq!(t.tab, Tab::Variables);
     assert_eq!(
-        t.frame(0.0).panel.unwrap().title,
+        t.frame(0.0).panel.unwrap().title.to_string(),
         "AI vehicle: Golf/golf.ovh"
     );
     // (an object the list does not have chooses nothing)
@@ -390,7 +574,7 @@ fn choosing_an_object_shows_its_variables_and_a_lost_one_gives_way_to_the_player
     assert_eq!(t.target, Target::Traffic(7));
     t.target_lost();
     assert_eq!(t.target, Target::Player);
-    assert_eq!(t.frame(0.0).panel.unwrap().title, "Player's vehicle");
+    assert_eq!(t.frame(0.0).panel.unwrap().title, Title::player());
 }
 
 /// The filter's field takes the keys only while it has the keyboard, and gives back the
@@ -1487,11 +1671,10 @@ fn the_record_button_and_the_badge_while_recording() {
     assert_eq!(frame.badge, BADGE_RECORDING);
     let p = frame.panel.as_ref().unwrap();
     assert!(p.recording);
-    assert!(p
-        .record_note
-        .as_ref()
-        .unwrap()
-        .starts_with("Recording to run-"));
+    assert!(matches!(
+        p.record_note.as_ref().unwrap(),
+        RecordNote::Recording { file } if file.starts_with("run-")
+    ));
     let names = strings(&["a"]);
     t.sample
         .take(&reading(1, &names, &[1.0], &[], &[]), 0.0, |_| {
@@ -1503,7 +1686,8 @@ fn the_record_button_and_the_badge_while_recording() {
     // a changed run stays marked as one while it is recorded
     t.applied = 1;
     assert_eq!(t.frame(0.0).badge, BADGE_CHANGED_RECORDING);
-    assert!(BADGE_CHANGED_RECORDING.contains("changed") && BADGE_CHANGED_RECORDING.contains("REC"));
+    let text = badge_text(&BADGE_CHANGED_RECORDING);
+    assert!(text.contains("changed") && text.contains("REC"));
     t.recording.take().unwrap().end().unwrap();
     assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -1547,7 +1731,7 @@ fn a_typed_value_becomes_a_checked_command() {
     e.type_text(&"9".repeat(100));
     assert_eq!(e.text.chars().count(), NUMBER_MAX);
     e.text = "fast".into();
-    assert_eq!(e.command(), Err("\"fast\" is not a number".to_string()));
+    assert_eq!(e.command(), Err(CommandNote::NotANumber("fast".into())));
     e.text = "1".into();
     e.name = "../x".into();
     assert!(e.command().is_err());
@@ -1682,7 +1866,7 @@ fn a_value_is_typed_and_sent_with_enter() {
     t.key(KeyCode::Enter, true);
     assert!(t.edit.is_some());
     assert_eq!(t.pending.len(), 1);
-    assert!(t.status().contains("is not a number"));
+    assert!(t.status().to_string().contains("is not a number"));
     assert_eq!(t.key(KeyCode::Escape, true), KeyAnswer::Taken);
     assert!(t.edit.is_none());
     // Enter on a value nobody typed over sends nothing (the field holds the shortened
@@ -1713,7 +1897,7 @@ fn a_value_is_typed_and_sent_with_enter() {
 fn an_applied_command_marks_the_run() {
     let mut t = tools();
     t.apply(DevEvent::TogglePanel);
-    assert_eq!(t.status(), "Click a value to change it");
+    assert_eq!(t.status().to_string(), "Click a value to change it");
     let pending = Pending {
         target: Target::Player,
         label: "Player's vehicle".into(),
@@ -1721,7 +1905,10 @@ fn an_applied_command_marks_the_run() {
     };
     t.command_done(&pending, Outcome::UnknownName, 5119);
     assert_eq!(t.applied, 0);
-    assert_eq!(t.status(), "throttle_in = 0.8: no such variable");
+    assert_eq!(
+        t.status().to_string(),
+        "throttle_in = 0.8: no such variable"
+    );
     assert_eq!(t.frame(0.0).badge, BADGE);
     assert!(!t.frame(0.0).panel.unwrap().changed);
     t.command_done(&pending, Outcome::Gone, 5119);
@@ -1729,7 +1916,7 @@ fn an_applied_command_marks_the_run() {
     t.command_done(&pending, Outcome::Applied, 5120);
     assert_eq!(t.applied, 1);
     assert_eq!(
-        t.status(),
+        t.status().to_string(),
         "Commands applied: 1 · not a 1:1 run · throttle_in = 0.8 at frame 5120"
     );
     assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
@@ -2176,7 +2363,11 @@ fn the_reload_button_sends_one_command_for_a_vehicle() {
     t.command_refused(&pending.command, "main.osc:2: unknown variable");
     assert_eq!(t.applied, 0);
     assert_eq!(t.frame(0.0).badge, BADGE);
-    assert!(t.status().contains("main.osc:2"), "{}", t.status());
+    assert!(
+        t.status().to_string().contains("main.osc:2"),
+        "{}",
+        t.status()
+    );
     t.command_done(&pending, Outcome::Applied, 11);
     assert_eq!(t.applied, 1);
     assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
@@ -2184,7 +2375,11 @@ fn the_reload_button_sends_one_command_for_a_vehicle() {
     t.target = Target::Scenery(scenery_key(glam::DVec3::new(1.0, 2.0, 3.0)));
     t.apply(DevEvent::ReloadScripts);
     assert!(t.pending.is_empty());
-    assert!(t.status().contains("only a vehicle's"), "{}", t.status());
+    assert!(
+        t.status().to_string().contains("only a vehicle's"),
+        "{}",
+        t.status()
+    );
 }
 
 /// A reload is a line of the run record.
@@ -2360,19 +2555,19 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.targets = vec![
         TargetInfo {
             target: Target::Player,
-            kind: "Player's vehicle",
+            kind: Kind::Player,
             name: "MAN_SD200/MAN_SD80.bus".into(),
             distance_m: 4.0,
         },
         TargetInfo {
             target: Target::Traffic(3),
-            kind: "AI vehicle",
+            kind: Kind::Traffic,
             name: "VW_Golf_2/Golf.ovh".into(),
             distance_m: 38.0,
         },
         TargetInfo {
             target: Target::Scenery(9),
-            kind: "Object",
+            kind: Kind::Object,
             name: "Ampeln/Ampel_Mast.sco".into(),
             distance_m: 61.0,
         },
