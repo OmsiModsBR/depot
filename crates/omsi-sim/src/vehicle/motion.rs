@@ -179,12 +179,19 @@ impl VehicleInstance {
     /// as it moves (see [`crate::physics::RigidBody::refit`]). True when the vehicle has no
     /// rigid body (nothing to make again) or it was made again; false, with the body as it
     /// was, when the definition gives it another number of wheels.
+    ///
+    /// A body made again carries only its own wheels' share: the load the joints carry to
+    /// the bodies of a coupled train is worked out again at the next step.
     pub fn refit_rigid_body(&mut self) -> bool {
         let ty = self.ty.clone();
-        match self.rigid_mut() {
-            Some(rb) => rb.refit(&ty.def),
-            None => true,
+        let Some(rb) = self.rigid_mut() else {
+            return true;
+        };
+        let ok = rb.refit(&ty.def);
+        if ok {
+            self.rest_loads_for = 0;
         }
+        ok
     }
 
     /// Every body of this vehicle that is of the type `ty` made again from its definition
@@ -198,7 +205,12 @@ impl VehicleInstance {
         }
         for t in self.trailers.iter_mut() {
             if std::sync::Arc::ptr_eq(&t.ty, ty) {
-                ok &= t.refit_rigid_body();
+                let made = t.refit_rigid_body();
+                if made && t.body.is_some() {
+                    // the joints' share of the train's load is worked out again at the next step
+                    self.rest_loads_for = 0;
+                }
+                ok &= made;
             }
         }
         ok
