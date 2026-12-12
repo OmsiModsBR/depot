@@ -34,7 +34,7 @@ pub fn browser(f: &mut Frame, slot: &mut Option<Browser>, setup: &mut SetupView)
         "browse-cancel",
         Rect::new(inner.right() - 120.0, inner.y - 2.0, 120.0, 34.0),
         "Cancel",
-        Some("close"),
+        Some("o-close"),
         ButtonKind::Ghost,
     );
     // the places, then the folder we are in
@@ -74,7 +74,7 @@ pub fn browser(f: &mut Frame, slot: &mut Option<Browser>, setup: &mut SetupView)
     }
     let path_y = y + 42.0;
     f.ui.icon(
-        "folder_open",
+        "o-folder",
         Vec2::new(inner.x + 10.0, path_y + 11.0),
         16.0,
         TEXT_DIM,
@@ -124,7 +124,7 @@ pub fn browser(f: &mut Frame, slot: &mut Option<Browser>, setup: &mut SetupView)
                 "browse-use",
                 Rect::new(foot.right() - 220.0, foot.y, 220.0, foot.h),
                 "Use this folder",
-                Some("check"),
+                Some("o-check"),
                 if b.is_root {
                     ButtonKind::Primary
                 } else {
