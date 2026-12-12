@@ -296,7 +296,8 @@ pub fn mods(f: &mut Frame, area: Rect) {
             }
             yy += ui.paragraph(&j.message, Vec2::new(r.x + 12.0, yy), r.w - 24.0, 12.0, Weight::Regular, if j.state == "failed" { DANGER } else { TEXT_SOFT });
             for w in &j.warnings {
-                ui.text_in(&format!("⚠ {w}"), Rect::new(r.x + 12.0, yy, r.w - 24.0, 16.0), 11.0, Weight::Regular, WARN, Align::Left);
+                ui.icon("warning", Vec2::new(r.x + 18.0, yy + 8.0), 12.0, WARN);
+                ui.text_in(w, Rect::new(r.x + 30.0, yy, r.w - 42.0, 16.0), 11.0, Weight::Regular, WARN, Align::Left);
                 yy += 18.0;
             }
             if running && ui.button(&format!("cancel-{}", j.id), Rect::new(r.x + 12.0, r.bottom() - 34.0, 100.0, 28.0), "Cancel", None, ButtonKind::Danger) {
@@ -328,13 +329,14 @@ pub fn mods(f: &mut Frame, area: Rect) {
         );
         return;
     };
-    // (the free space beside the title, warm: what installs are checked against)
+    // (the free space beside the title: what installs are checked against. Quiet: amber is
+    // for a warning, and this is a plain number)
     f.ui.text_in(
         &tr("%{size} free").replace("%{size}", &fmt_bytes(m.free_bytes)),
         Rect::new(c2.x + 18.0, c2.y + 14.0, c2.w - 36.0, 24.0),
         13.0,
         Weight::Medium,
-        WARN,
+        TEXT_DIM,
         Align::Right,
     );
     // (scrolled: a long list of archives or buses waiting would run past the card)
@@ -365,7 +367,7 @@ pub fn mods(f: &mut Frame, area: Rect) {
                     Align::Left,
                 );
                 ui.text_in(
-                    &format!("{n} {}", if *n == 1 { "entry" } else { "entries" }),
+                    &super::ai_traffic::many(*n, "1 entry", "%{n} entries"),
                     Rect::new(x, y + 5.0, w, 22.0),
                     13.0,
                     Weight::Regular,

@@ -613,6 +613,17 @@ impl App {
         }
     }
 
+    /// The answer to the Esc menu's question whether to end the session: yes ends it (the
+    /// session is finished as it always was), no leaves the menu as it was.
+    pub(crate) fn answer_quit(&mut self, event_loop: &ActiveEventLoop, yes: bool) {
+        self.quit_ask = false;
+        if yes {
+            self.game_menu = None;
+            self.finish_session();
+            crate::core::platform::exit(event_loop);
+        }
+    }
+
     /// Do what line `k` of the game menu says.
     pub(crate) fn menu_choose(&mut self, event_loop: &ActiveEventLoop, k: usize) {
         // (a click in an open list keeps the scroll where it is: no jump to the line)
@@ -688,11 +699,8 @@ impl App {
                     crate::core::platform::exit(event_loop);
                 }
             }
-            "quit" => {
-                self.game_menu = None;
-                self.finish_session();
-                crate::core::platform::exit(event_loop);
-            }
+            // (ending the session cannot be taken back: the menu asks first)
+            "quit" => self.quit_ask = true,
             // (the rest are the lines of the vehicle and world pages)
             other => {
                 self.page_action(other);
@@ -839,6 +847,7 @@ impl App {
             "dest" => self.open_list(crate::hud::lists::ListKind::Destinations),
             "hof" => self.open_list(crate::hud::lists::ListKind::Hofs),
             "tplist" => self.open_list(crate::hud::lists::ListKind::Spots),
+            "others" => self.open_list(crate::hud::lists::ListKind::Others),
             "editor" => {
                 self.close_game_menu();
                 self.toggle_editor();
@@ -1049,6 +1058,8 @@ impl App {
     /// One of the depot services of the game menu: "refuel", "wash" or "repair".
     pub(crate) fn run_service(&mut self, kind: &str) {
         let Some(w) = self.world.clone() else { return };
+        // (the clock follows the real time - Settings' or a place's: the repair takes none)
+        let locked = self.real_time_locked();
         let Some(p) = self.player.as_mut() else {
             return;
         };
@@ -1108,7 +1119,7 @@ impl App {
             clock.day_of_year = clock.day_of_year % omsi_sim::clock::days_in_year(clock.year) + 1;
         }
         let client = false;
-        if !self.settings.time_sync || client {
+        if !locked || client {
             self.clock = clock;
         }
         p.vehicle.host.clock = self.clock.clone();

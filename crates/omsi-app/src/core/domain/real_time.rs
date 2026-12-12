@@ -20,8 +20,18 @@ fn day_number(year: i32, day_of_year: i32) -> i64 {
 }
 
 /// Seconds `real` is ahead of `mine` (negative: behind), across midnight too.
-pub(crate) fn gap(mine: &SimClock, real: &SimClock) -> f64 {
+pub fn gap(mine: &SimClock, real: &SimClock) -> f64 {
     (day_number(real.year, real.day_of_year) - day_number(mine.year, mine.day_of_year)) as f64
         * 86400.0
         + (real.time - mine.time)
+}
+
+/// A clock set by this many seconds (or more) puts the timetable's buses out again.
+pub const TIMETABLE_RESTART_SECS: f64 = 120.0;
+
+/// Whether a jump of the clock (seconds, either way) is big enough for the timetable to be
+/// put out again for the new time. Small corrections of the real-time sync are not: they
+/// are only the clock catching up with the device a fraction of a second at a time.
+pub fn jump_restarts_timetable(jump: f64) -> bool {
+    jump.abs() >= TIMETABLE_RESTART_SECS
 }

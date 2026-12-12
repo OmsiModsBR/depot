@@ -240,6 +240,13 @@ pub enum ToolWindow {
         names: Vec<String>,
         selected: Option<usize>,
     },
+    /// The other vehicles standing in the world, to take the wheel of one.
+    Swap {
+        /// Each row's vehicle (`Player::uid`) and its label: the fleet can change while the
+        /// window is open, so a choice is found again by the uid, not by its place.
+        rows: Vec<(u64, String)>,
+        selected: Option<usize>,
+    },
     Time(TimeForm),
     Weather {
         /// (name, file) of the weather files.
@@ -280,11 +287,17 @@ pub enum ToolWindow {
     },
 }
 
+/// Where in the placed vehicles `uids` the one the window row named by `uid` stands now.
+pub fn placed_index(uids: &[u64], uid: u64) -> Option<usize> {
+    uids.iter().position(|u| *u == uid)
+}
+
 impl ToolWindow {
     /// The bar's button that opens this window.
     pub fn button(&self) -> &'static str {
         match self {
             ToolWindow::Reposition { .. } => "reposition",
+            ToolWindow::Swap { .. } => "swap",
             ToolWindow::Time(_) => "time",
             ToolWindow::Weather { .. } | ToolWindow::WeatherCustom(_) => "weather",
             ToolWindow::Controls => "controls",

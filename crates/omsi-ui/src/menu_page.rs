@@ -471,22 +471,22 @@ fn put_center(ui: &mut Ui, s: &str, r: Rect, px: f32, weight: Weight, c: Color) 
     ui.text_in(s, r, px * TS, weight, c, Align::Center);
 }
 
-/// A card: the flat panel, a hairline round it, its title in spaced capitals and a note at
-/// the right of the title.
+/// A card: the flat panel, a hairline round it, its title (as it is written, as Windows 11's
+/// cards name themselves) and a note at the right of the title.
 fn card(ui: &mut Ui, r: Rect, title: &str, note: &str) {
     ui.solid(r);
     ui.p().shadow(r, 0.0, 18.0, Color::BLACK.alpha(0.35));
     ui.p().rect(r, CARD.alpha(0.97));
     ui.p().rounded_border(r, 0.0, 1.0, LINE);
-    let px = 12.0;
+    let px = 14.0;
     let base = r.y + HEAD * 0.5 + ui.fonts.cap_height(px, Weight::Bold) * 0.5;
-    let tw = ui.caps_spaced(
+    let tw = ui.text(
         title,
         Vec2::new(r.x + 20.0, base),
         px,
         Weight::Bold,
         FG,
-        1.8,
+        Align::Left,
     );
     if !note.is_empty() {
         put_right(
@@ -624,13 +624,13 @@ pub fn draw(ui: &mut Ui, page: &Page, area: Rect) -> Layout {
         }
         let row = &page.rows[k];
         if row.heading {
-            ui.caps_spaced(
+            ui.text(
                 row.label,
                 Vec2::new(r.x + 16.0, r.bottom() - 13.0),
-                10.5,
-                Weight::Bold,
+                12.5,
+                Weight::Medium,
                 MUTED,
-                1.6,
+                Align::Left,
             );
             prev_heading = true;
             continue;
@@ -802,8 +802,18 @@ fn draw_control(
                 0.07,
             );
             ui.p().rounded(track, th * 0.5, TRACK_OFF.mix(accent(), a));
+            if a < 1.0 {
+                // (off, the track is close to a row's own grey and is lost on the row under
+                // the mouse: an outline keeps the switch's shape at 3:1, as the launcher's has)
+                ui.p()
+                    .rounded_border(track, th * 0.5, 1.0, MUTED.alpha(0.7 * (1.0 - a)));
+            }
             let kx = track.x + th * 0.5 + (tw - th) * a;
-            ui.p().circle(Vec2::new(kx, cy), th * 0.5 - 3.0, KNOB);
+            // (the knob follows the corners, as the launcher's switch has it: square with
+            // square corners chosen)
+            let kr = th * 0.5 - 3.0;
+            ui.p()
+                .rounded(Rect::new(kx - kr, cy - kr, kr * 2.0, kr * 2.0), kr, KNOB);
             track.x
         }
         Control::Slider { frac, value } => {

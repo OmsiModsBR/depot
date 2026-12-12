@@ -124,19 +124,19 @@ fn wheel_snapshot(w: &WheelReading) -> WheelSnapshot {
 }
 
 /// The snapshot of the frame `frame` (the simulation `sim_s` seconds in) from the reading
-/// `sample` taken at `now`: the values that changed in this reading, or with `all` every
-/// one of them (the first snapshot of an object). Numbers first, then the strings.
-pub fn snapshot(sample: &Sample, frame: u64, sim_s: f64, now: f64, all: bool) -> Snapshot {
+/// `sample`: the values that changed in the reading taken last, or with `all` every one
+/// of them (the first snapshot of an object). Numbers first, then the strings.
+pub fn snapshot(sample: &Sample, frame: u64, sim_s: f64, all: bool) -> Snapshot {
     let mut vars = Vec::new();
     for (i, v) in sample.values.iter().enumerate() {
-        if all || sample.changed_at.get(i) == Some(&now) {
+        if all || sample.changed_now(i) {
             if let Some(name) = sample.names.get(i) {
                 vars.push((name.clone(), VarValue::Float(*v)));
             }
         }
     }
     for (i, (name, text)) in sample.strings.iter().enumerate() {
-        if all || sample.str_changed_at.get(i) == Some(&now) {
+        if all || sample.str_changed_now(i) {
             vars.push((name.clone(), VarValue::Text(text.clone())));
         }
     }

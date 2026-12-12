@@ -1686,6 +1686,8 @@ impl Launcher {
         let engine = !mobile && !matches!(self.state.original.flow, state::Flow::Idle);
         // (and the integrity report's export over Diagnostics)
         let diag = !mobile && self.page == Page::Diagnostics && self.pages.diag.dialog_open();
+        // (and the real world's place window over Settings)
+        let place = !mobile && self.page == Page::Settings && self.pages.set.place.open;
         if self.browser.is_some() || crash || reset || disconnected {
             self.pages.cancel_feedback_test();
         }
@@ -1697,7 +1699,8 @@ impl Launcher {
             || drive
             || keys
             || engine
-            || diag)
+            || diag
+            || place)
             .then(|| {
                 let i = self.ui.input.clone();
                 self.ui.input.mouse = Vec2::new(-1e4, -1e4);
@@ -1818,6 +1821,8 @@ impl Launcher {
                 "drive"
             } else if self.browser.is_none() && keys {
                 "keys"
+            } else if self.browser.is_none() && place {
+                "place"
             } else {
                 "browser"
             };
@@ -1852,6 +1857,8 @@ impl Launcher {
                 }
             } else if self.browser.is_none() && diag {
                 diagnostics::dialog(self);
+            } else if self.browser.is_none() && place {
+                window::settings_place_dialog(frame!(self), &mut self.pages.set);
             } else {
                 window::browser(frame!(self), &mut self.browser, &mut self.pages.setup);
             }
