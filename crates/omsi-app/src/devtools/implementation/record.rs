@@ -32,20 +32,19 @@ impl Recording {
         })
     }
 
-    /// Write the reading `sample` of the object at `at`, taken at `now`, with the vehicle's
-    /// `physics` when it was read for this snapshot ([`Recording::physics_due`]): the
-    /// object's line when it is another one than before, with every value of it; otherwise
-    /// what changed.
+    /// Write the reading `sample` of the object at `at`, with the vehicle's `physics` when
+    /// it was read for this snapshot ([`Recording::physics_due`]): the object's line when it
+    /// is another one than before ([`Recording::names_next`]; the label is not read
+    /// otherwise), with every value of it; otherwise what changed.
     pub fn write(
         &mut self,
         at: RecordAt,
         sample: &Sample,
         physics: Option<&PhysicsReading>,
-        now: f64,
     ) -> std::io::Result<()> {
         self.name(at.target, at.label, at.frame)?;
         let first = !std::mem::replace(&mut self.whole, true);
-        let mut snap = snapshot(sample, at.frame, at.sim_s, now, first);
+        let mut snap = snapshot(sample, at.frame, at.sim_s, first);
         if let Some(physics) = physics {
             snap.physics = Some(physics_snapshot(physics));
             self.physics_at = Some(sim_ms(at.sim_s));
@@ -53,11 +52,30 @@ impl Recording {
         self.record.message(&ToLauncher::Snapshot(snap))
     }
 
+    /// Whether the next reading written of `target` begins with the object's line: only
+    /// then is the label given to [`Recording::write`] used.
+    pub fn names_next(&self, target: Target) -> bool {
+        self.target != Some(target)
+    }
+
     /// Write the triggers of the object at `at` that ran, as the game took them at the
     /// start of its frame: an event line each, after the object's line when it is another
     /// one than before.
-    pub fn triggers(&mut self, at: RecordAt, ran: &[String]) -> std::io::Result<()> {
-        if ran.is_empty() {
+    pub fn triggers<'a>(
+        &mut self,
+        at: RecordAt,
+        ran: impl IntoIterator<Item = &'a str>,
+    ) -> std::io::Result<()> {
+        let frame = at.frame;
+        let events: Vec<Event> = ran
+            .into_iter()
+            .map(|name| Event {
+                frame,
+                kind: EventKind::Trigger,
+                name: name.to_string(),
+            })
+            .collect();
+        if events.is_empty() {
             return Ok(());
         }
         let frame = at.frame;
@@ -66,14 +84,7 @@ impl Recording {
             frame,
             sim_time_s: at.sim_s,
             vars: Vec::new(),
-            events: ran
-                .iter()
-                .map(|name| Event {
-                    frame,
-                    kind: EventKind::Trigger,
-                    name: name.clone(),
-                })
-                .collect(),
+            events,
             physics: None,
         }))
     }
@@ -133,7 +144,7 @@ impl Recording {
 
     /// The object's line, when the lines that follow are of another object than before.
     fn name(&mut self, target: Target, label: &str, frame: u64) -> std::io::Result<()> {
-        if self.target != Some(target) {
+        if self.names_next(target) {
             self.record.object(frame, label)?;
             self.target = Some(target);
             self.whole = false;

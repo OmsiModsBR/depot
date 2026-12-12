@@ -2,11 +2,11 @@
 //! of it (the `impl App` part).
 
 use super::super::domain::menu::{
-    menu_area, menu_frame, step_displayed, Area, MenuFrame, DESIGN, MIN_SCALE,
+    menu_area, menu_frame, step_displayed, Area, AskText, MenuFrame, DESIGN, MIN_SCALE,
 };
 use super::super::interface::output::App;
 use glam::Vec2;
-use omsi_ui::pause_menu::{self, Item, Kind, Section, View};
+use omsi_ui::pause_menu::{self, Ask, Item, Kind, Section, View, ASK_CANCEL, ASK_OK};
 use winit::event_loop::ActiveEventLoop;
 
 /// Move the layers of a frame laid out in `area` (at `scale` pixels per point) to where the
@@ -72,6 +72,12 @@ impl MenuFrame {
             clock: &self.clock,
             state: self.state,
             selected: self.selected.as_deref(),
+            ask: self.ask.as_ref().map(|a| Ask {
+                title: &a.title,
+                text: &a.text,
+                ok: &a.ok,
+                cancel: &a.cancel,
+            }),
         };
         f(&view)
     }
@@ -164,13 +170,21 @@ impl App {
     /// The menu as it is drawn now.
     pub(crate) fn new_menu_frame(&self) -> MenuFrame {
         let items = self.game_menu_items();
-        menu_frame(
+        let mut frame = menu_frame(
             &items,
             self.menu_kbd.then(|| self.game_menu.unwrap_or(0)),
             &|k| self.menu_item_off(k),
             crate::gameplay::schedule::hhmm(self.clock.time),
             self.paused,
-        )
+        );
+        if self.quit_ask {
+            let label = items
+                .iter()
+                .find(|m| m.0 == "quit")
+                .map_or("End the session", |m| m.1);
+            frame.ask = Some(AskText::quit(label));
+        }
+        frame
     }
 
     /// Arrow keys in the new menu walk the lines as they are shown.
@@ -185,6 +199,16 @@ impl App {
     /// the click (it takes every click while it is showing, so that none reaches the HUD's rows
     /// that are not drawn).
     pub(crate) fn new_menu_click(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        // the question whether to end the session takes every click: only its two
+        // buttons answer it
+        if self.quit_ask && self.game_menu.is_some() {
+            match self.new_menu_hit().as_deref() {
+                Some(ASK_OK) => self.answer_quit(event_loop, true),
+                Some(ASK_CANCEL) => self.answer_quit(event_loop, false),
+                _ => {}
+            }
+            return true;
+        }
         // a page open beside the column: a line of the column closes the page and does what it
         // does; the rest of the window is the page's, hit-tested by the HUD's code as before
         // (and an open drop-down closes on a click outside it, the column too)

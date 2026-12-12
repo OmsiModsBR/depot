@@ -4,10 +4,10 @@
 
 use super::super::domain::{
     frame::Frame,
-    records::{clock_text, OpenRecord, RecordsView, GRAPHS},
+    records::{run_time_text, OpenRecord, RecordsView, GRAPHS},
 };
 use super::super::interface::output::run_record::ValueName;
-use crate::kit::{card, fit_text_as_is, spaced_by};
+use crate::kit::{card, fit_text_as_is, line};
 use crate::look::*;
 use glam::Vec2;
 use omsi_ui::graph::{strokes, Column, Stroke};
@@ -140,7 +140,7 @@ pub(crate) fn viewer(f: &mut Frame, view: &mut RecordsView, area: Rect) -> Viewe
     if let Some(p) = open.shown() {
         about.push(p.name.clone());
     }
-    about.push(clock_text(open.length_s()));
+    about.push(run_time_text(open.length_s()));
     if !open.view.build.is_empty() {
         about.push(open.view.build.clone());
     }
@@ -212,7 +212,7 @@ fn at_cursor(f: &mut Frame, open: &mut OpenRecord, r: Rect) {
         f.ui,
         r,
         "At cursor",
-        Some(&clock_text(open.cursor_s - from)),
+        Some(&run_time_text(open.cursor_s - from)),
     );
     let inner = Rect::new(r.x + 12.0, r.y + 44.0, r.w - 24.0, r.h - 52.0);
     let moments_h = (inner.h * 0.4).max(90.0);
@@ -310,7 +310,7 @@ fn at_cursor(f: &mut Frame, open: &mut OpenRecord, r: Rect) {
             }
             let (when, rest) = row.cut_left(76.0);
             ui.text_in_as_is(
-                &clock_text(m.sim_s - from),
+                &run_time_text(m.sim_s - from),
                 Rect::new(when.x + 8.0, when.y, when.w - 8.0, when.h),
                 px,
                 Weight::Regular,
@@ -393,22 +393,22 @@ fn graphs_column(f: &mut Frame, open: &mut OpenRecord, r: Rect) {
             )
         });
         card(f.ui, card_r, "", note.as_deref());
+        // (in the case it is written in, as the other cards name themselves)
         let title = fit_text_as_is(
             f.ui,
-            &value_name(&name).to_uppercase(),
-            12.5,
+            &value_name(&name),
+            14.0,
             Weight::Bold,
             card_r.w * 0.55,
         );
-        spaced_by(
+        line(
             f.ui,
             &title,
             card_r.x + 17.0,
             card_r.y + 22.0,
-            12.5,
+            14.0,
             Weight::Bold,
             FG,
-            0.08,
         );
         f.ui.p().rounded(plot, 4.0, PANEL_2);
         plot_columns(f, &graph.columns, range, plot, graph_color(slot));
@@ -519,7 +519,7 @@ fn timeline_card(f: &mut Frame, open: &mut OpenRecord, r: Rect) {
     );
     let px = 11.5 * TEXT_SCALE;
     f.ui.text_as_is(
-        &clock_text(0.0),
+        &run_time_text(0.0),
         Vec2::new(track.x, track.bottom() + 22.0),
         px,
         Weight::Regular,
@@ -527,7 +527,7 @@ fn timeline_card(f: &mut Frame, open: &mut OpenRecord, r: Rect) {
         Align::Left,
     );
     f.ui.text_as_is(
-        &clock_text(open.length_s()),
+        &run_time_text(open.length_s()),
         Vec2::new(track.right(), track.bottom() + 22.0),
         px,
         Weight::Regular,

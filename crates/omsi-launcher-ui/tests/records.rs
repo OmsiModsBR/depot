@@ -3,7 +3,7 @@
 
 use omsi_devtools_record::{PhysicsSeries, RecordPart, RecordView, Series, ValueName};
 use omsi_launcher_ui::window::{
-    clock_text, copy_redactor, number_text, records_of, start_reading, take_reading, OpenRecord,
+    copy_redactor, number_text, records_of, run_time_text, start_reading, take_reading, OpenRecord,
     RecordFile, RecordsView,
 };
 
@@ -200,9 +200,9 @@ fn numbers_and_times_are_written_short() {
     assert_eq!(number_text(0.12345), "0.123");
     assert_eq!(number_text(-0.0001), "0");
     assert_eq!(number_text(f32::NAN), "none");
-    assert_eq!(clock_text(0.0), "00:00.0");
-    assert_eq!(clock_text(83.44), "01:23.4");
-    assert_eq!(clock_text(3_723.0), "1:02:03.0");
+    assert_eq!(run_time_text(0.0), "00:00.0");
+    assert_eq!(run_time_text(83.44), "01:23.4");
+    assert_eq!(run_time_text(3_723.0), "1:02:03.0");
 }
 
 #[test]

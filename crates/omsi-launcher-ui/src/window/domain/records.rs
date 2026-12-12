@@ -280,7 +280,7 @@ pub fn number_text(x: f32) -> String {
 }
 
 /// A time of the record from its start, `mm:ss.s` (`h:mm:ss.s` past an hour).
-pub fn clock_text(s: f64) -> String {
+pub fn run_time_text(s: f64) -> String {
     let tenths = (s.max(0.0) * 10.0).round() as u64;
     let (h, m, sec, t) = (
         tenths / 36_000,

@@ -13,6 +13,7 @@ pub use super::super::domain::modules::Asks;
 pub use super::super::domain::overview::*;
 pub use super::super::domain::pads::*;
 pub use super::super::domain::phone::*;
+pub use super::super::domain::place::*;
 pub use super::super::domain::profile::*;
 pub use super::super::domain::records::*;
 pub use super::super::domain::root::*;
@@ -51,7 +52,10 @@ pub use super::super::implementation::phone::{
 pub use super::super::implementation::profile::*;
 pub use super::super::implementation::records::*;
 pub use super::super::implementation::report::*;
-pub use super::super::implementation::settings::{reset_dialog, section_body, settings};
+pub use super::super::implementation::place::place_dialog;
+pub use super::super::implementation::settings::{
+    reset_dialog, section_body, settings, settings_place_dialog,
+};
 pub use super::super::implementation::setup::*;
 pub use super::super::implementation::start::{
     card as start_card, open as open_start_window, popup as start_window,
