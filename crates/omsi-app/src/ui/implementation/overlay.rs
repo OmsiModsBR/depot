@@ -70,6 +70,9 @@ pub struct Overlay {
     add_drawn: bool,
     /// The live 3D view's frame in the GPU: which vehicle and paint it shows, and its texture.
     add_live: Option<(u64, usize)>,
+    /// The developer badge's width last stored in the shared state (it is stored again only
+    /// when it changes).
+    dev_badge_w: f32,
 }
 
 impl Overlay {
@@ -93,6 +96,7 @@ impl Overlay {
             add_picture: None,
             add_drawn: false,
             add_live: None,
+            dev_badge_w: 0.0,
         }
     }
 
@@ -363,9 +367,16 @@ impl Overlay {
         if let Some(dev) = dev {
             let e = dev.draw(&mut self.ui, size);
             let badge_w = dev.badge_width(&self.ui);
-            if let Ok(mut s) = self.shared.lock() {
-                s.dev_events.extend(e);
-                s.dev_badge_w = badge_w;
+            // (the shared state is locked only for events or a new width, not every frame)
+            let new_w = badge_w != self.dev_badge_w;
+            if !e.is_empty() || new_w {
+                if let Ok(mut s) = self.shared.lock() {
+                    s.dev_events.extend(e);
+                    if new_w {
+                        s.dev_badge_w = badge_w;
+                        self.dev_badge_w = badge_w;
+                    }
+                }
             }
         }
         let (mut layers, verts, ranges) = self.ui.finish();
