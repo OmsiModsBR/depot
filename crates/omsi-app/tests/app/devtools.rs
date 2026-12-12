@@ -709,6 +709,7 @@ fn physics_reading() -> PhysicsReading {
             [wheel(true, 34000.0, true), wheel(true, 33500.0, false)],
         ],
         joints_deg: vec![-12.5],
+        parts: Vec::new(),
     }
 }
 
@@ -2268,6 +2269,7 @@ fn a_typed_value_becomes_a_checked_command() {
         index: 0,
         name: "throttle_in".into(),
         text: String::new(),
+        cursor: 0,
         initial: String::new(),
         file: None,
     };
@@ -2286,6 +2288,7 @@ fn a_typed_value_becomes_a_checked_command() {
         index: 0,
         name: "ident".into(),
         text: "B-AB 1234".into(),
+        cursor: 0,
         initial: String::new(),
         file: None,
     };
@@ -2430,7 +2433,7 @@ fn a_value_is_typed_and_sent_with_enter() {
     t.apply(DevEvent::EditText(0));
     assert_eq!(t.edit.as_ref().unwrap().text, "B-AB 1234");
     assert!(t.edit.as_ref().unwrap().text_var);
-    t.unfocus(false);
+    t.unfocus(false, false);
     assert!(t.edit.is_none());
     assert_eq!(t.pending.len(), 1);
     // (a line the list does not have starts nothing)
@@ -4703,4 +4706,180 @@ mod shape_drawings {
         let inks: Vec<Ink> = sk.lines.chunks(12).map(|c| c[0].ink).collect();
         assert_eq!(inks, [Ink::Solid, Ink::Pole, Ink::Vehicle, Ink::Own]);
     }
+}
+
+/// The Physics page shows every coupled part of an articulated vehicle: the rear section of
+/// an articulated bus, and both of a bi-articulated one, each with its own wheels, whose
+/// axles go on counting from the front part's.
+#[test]
+fn the_physics_page_shows_every_coupled_part() {
+    use openomsi_game::testing::devtools::PartReading;
+    let wheel = |rpm: f32| WheelReading {
+        driven: false,
+        rpm,
+        suspension_m: -0.01,
+        tyre: None,
+    };
+    let part = |first_axle: usize, rigid: bool| PartReading {
+        model: if rigid {
+            BodyModel::Rigid
+        } else {
+            BodyModel::Kinematic
+        },
+        mass_kg: rigid.then_some(7000.0),
+        position: [1.0, 2.0, 3.0],
+        heading_deg: 80.0,
+        pitch_deg: 0.5,
+        bank_deg: -0.25,
+        road_grade: None,
+        skidding: None,
+        first_axle,
+        wheels: if rigid {
+            vec![[wheel(100.0), wheel(101.0)]]
+        } else {
+            Vec::new()
+        },
+    };
+    let mut r = physics_reading();
+    r.joints_deg = vec![-12.5, 4.0];
+    r.parts = vec![part(2, true), part(3, false)];
+    let lines = physics_lines(&r);
+    let heads: Vec<&str> = lines
+        .iter()
+        .filter(|l| l.value.is_empty())
+        .map(|l| l.label.as_str())
+        .collect();
+    assert!(heads.contains(&"Part 2 (behind joint 1)"));
+    assert!(heads.contains(&"Part 3 (behind joint 2)"));
+    // (the second part's axle is the vehicle's third, and the front's two are still there)
+    assert!(heads.contains(&"Axle 3 left"));
+    assert!(heads.contains(&"Axle 3 right"));
+    assert!(heads.contains(&"Axle 1 left") && heads.contains(&"Axle 2 right, driven"));
+    assert_eq!(heads.iter().filter(|h| h.starts_with("Part ")).count(), 2);
+    // (a part that follows its joint has no body: no mass, no wheels, but its motion)
+    let rear = lines
+        .iter()
+        .skip_while(|l| l.label != "Part 3 (behind joint 2)")
+        .collect::<Vec<_>>();
+    assert!(rear
+        .iter()
+        .any(|l| l.label == "Model" && l.value == "Kinematic model"));
+    assert!(rear
+        .iter()
+        .any(|l| l.label == "Heading" && l.value == "80.00°"));
+    assert!(!rear.iter().any(|l| l.label == "Mass"));
+    assert!(!rear.iter().any(|l| l.label.starts_with("Axle")));
+    // (a vehicle with no coupled part shows none)
+    let alone = physics_lines(&physics_reading());
+    assert!(!alone.iter().any(|l| l.label.starts_with("Part ")));
+}
+
+/// A value being typed has a cursor: the arrow keys, Home and End move it, typing goes in
+/// at it, Backspace and Delete take the character before and after it, and a number or a
+/// text that is too long is cut at the limit wherever it goes in.
+#[test]
+fn a_value_being_typed_has_a_cursor() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["throttle_in"]);
+    t.sample
+        .take(&reading(1, &names, &[0.42], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::EditVar(0));
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 4);
+    for _ in 0..2 {
+        assert_eq!(t.key(KeyCode::ArrowLeft, true), KeyAnswer::Taken);
+    }
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 2);
+    assert!(t.type_text("9"));
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.942");
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 3);
+    t.key(KeyCode::Delete, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.92");
+    t.key(KeyCode::Backspace, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.2");
+    t.key(KeyCode::Home, true);
+    t.key(KeyCode::Backspace, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.2");
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 0);
+    t.key(KeyCode::ArrowLeft, true);
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 0);
+    t.key(KeyCode::End, true);
+    t.key(KeyCode::ArrowRight, true);
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 3);
+    // (a place past the end, or none at all, is the end)
+    t.apply(DevEvent::EditCursor(1));
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 1);
+    t.apply(DevEvent::EditCursor(99));
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 3);
+    // (the limit holds when typing goes in the middle)
+    t.apply(DevEvent::EditCursor(1));
+    t.type_text(&"7".repeat(100));
+    assert_eq!(t.edit.as_ref().unwrap().text.chars().count(), NUMBER_MAX);
+    // (characters of more than one byte)
+    t.apply(DevEvent::EditVar(0));
+    t.edit.as_mut().unwrap().text = "ação".into();
+    t.apply(DevEvent::EditCursor(2));
+    t.type_text("é");
+    t.key(KeyCode::Delete, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "açéo");
+    t.key(KeyCode::Backspace, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "aço");
+    // (Enter still sends the whole text, wherever the cursor stands)
+    t.edit.as_mut().unwrap().text = "0.8".into();
+    t.apply(DevEvent::EditCursor(1));
+    t.key(KeyCode::Enter, true);
+    assert_eq!(t.pending.len(), 1);
+}
+
+/// A click in the field a value is typed in moves the cursor and keeps the typing; a click
+/// anywhere else ends it. The field's place is the one the last frame drew.
+#[test]
+fn a_click_in_the_field_moves_the_cursor_and_keeps_the_typing() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["throttle_in"]);
+    t.sample
+        .take(&reading(1, &names, &[0.42], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::EditVar(0));
+    let (inside, outside) = (Vec2::new(30.0, 30.0), Vec2::new(500.0, 500.0));
+    // (the field was not drawn yet: nothing is inside it)
+    assert!(!t.over_edit_field(inside));
+    t.apply(DevEvent::EditField([20, 20, 100, 20]));
+    assert!(t.over_edit_field(inside));
+    assert!(!t.over_edit_field(outside));
+    t.unfocus(false, t.over_edit_field(inside));
+    assert!(t.edit.is_some());
+    t.unfocus(false, t.over_edit_field(outside));
+    assert!(t.edit.is_none());
+    assert!(!t.over_edit_field(inside));
+    // (a drawn field says where it stands and where a press in it puts the cursor)
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["throttle_in"]);
+    t.sample
+        .take(&reading(1, &names, &[0.42], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::EditVar(0));
+    let frame = t.frame(0.0);
+    // (where the field stands is told by the frame itself, away from any line)
+    let first = click(&frame, Vec2::new(0.0, 0.0));
+    let field = first.iter().find_map(|e| match e {
+        DevEvent::EditField(r) => Some(*r),
+        _ => None,
+    });
+    let field = field.expect("the field says where it stands");
+    assert!(field[2] > 0 && field[3] > 0);
+    let inside = Vec2::new(
+        (field[0] + field[2] - 4) as f32,
+        (field[1] + field[3] / 2) as f32,
+    );
+    let events = click(&frame, inside);
+    // (the press puts the cursor where it was, before the text's end or at it)
+    assert!(events.iter().any(|e| matches!(e, DevEvent::EditCursor(_))));
+    assert!(!events.iter().any(|e| matches!(e, DevEvent::EditVar(_))));
 }

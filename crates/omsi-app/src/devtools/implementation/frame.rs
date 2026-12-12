@@ -205,14 +205,19 @@ impl App {
             && self.dev_layout().zip(self.devtools.as_ref()).is_some_and(
                 |((layout, at), tools)| layout.over_filter(tools.panel.then_some(tools.tab), at),
             );
+        let over_edit = self
+            .dev_units()
+            .zip(self.devtools.as_ref())
+            .is_some_and(|((_, at), tools)| over && tools.over_edit_field(at));
         let Some(tools) = self.devtools.as_mut() else {
             return false;
         };
         if pressed {
             tools.pressed = over;
             // (a click anywhere but in the filter's field lets go of the keyboard, and a
-            // value being typed is dropped: a click on a line starts typing its value)
-            tools.unfocus(over_filter);
+            // value being typed is dropped: a click on a line starts typing its value; a click in the field being typed in
+            // only moves its cursor)
+            tools.unfocus(over_filter, over_edit);
             if !over {
                 return false;
             }
@@ -264,7 +269,13 @@ impl App {
         };
         let mut toggle_record = false;
         let mut save = false;
-        for e in self.new_ui.take_dev_events() {
+        let events = self.new_ui.take_dev_events();
+        // (the field says where it stands in every frame it is drawn: a frame without it
+        // has none, as when its line scrolled out of view or the page changed)
+        if !events.iter().any(|e| matches!(e, DevEvent::EditField(_))) {
+            tools.edit_field = None;
+        }
+        for e in events {
             toggle_record ^= e == DevEvent::ToggleRecord;
             save |= e == DevEvent::SaveFile;
             tools.apply(e);

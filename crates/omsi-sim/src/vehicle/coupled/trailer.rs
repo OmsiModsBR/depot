@@ -406,6 +406,16 @@ pub fn coupling_placement(
 }
 
 impl TrailerPart {
+    /// The number of the part's first axle among the whole vehicle's (read only).
+    pub fn first_axle(&self) -> usize {
+        self.first_axle
+    }
+
+    /// The part's pitch (degrees, nose up) and lean (degrees) as it travels (read only).
+    pub fn pitch_bank_deg(&self) -> (f32, f32) {
+        (self.pitch, self.bank)
+    }
+
     /// The meshes' animations (parallel to `ty.meshes`).
     pub fn animators(&self) -> &[MeshAnimator] {
         &self.animators
