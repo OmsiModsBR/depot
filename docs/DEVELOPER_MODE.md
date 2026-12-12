@@ -68,7 +68,7 @@ click closes it. The panel has eight pages:
 - **Cameras**: the mirrors of the player's vehicle's file, to change and save (see "The
   mirrors" below).
 - **World**: where the chosen object stands and what is around it, read only: its position
-  and tile; the nearest street lane of the traffic's network within 60 m (its number, how far
+  and tile; the nearest street lane of the traffic's network within 50 m (its number, how far
   along it and away from its line the object is, its width, its speed limit and whether the
   map or the street's default gave it, how many lanes go on from its end, and the traffic
   light at its entry with the state it shows and the seconds it keeps it); how many AI
@@ -90,7 +90,8 @@ click closes it. The panel has eight pages:
   not shown yet.
 - **Perf**: where the frames' time goes, made anew twice a second: a frame's time, the
   game's frame rate and its 1 % low, and what each stage of a frame took per frame over the
-  last half second, the costliest first (the 24 costliest; a stage with a dot in its name is
+  last half second, the costliest first (the 24 costliest that took 0.05 ms a frame or
+  more, as in the game's profile report; a stage with a dot in its name is
   a part of the one before the dot, and `acquire`, `present` and `gpu` are time spent
   waiting for the graphics card). The page times nothing itself: it reads the sums the game
   keeps of its stages anyway. GPU pass times, draw counts and texture memory are not on the
@@ -112,6 +113,10 @@ What it does and does not do:
 - The names shown are the content's own (its `varlist` files and the game's built-in lists).
   The values are the Depot's; they carry no claim about OMSI 2's internals.
 - While the Esc menu is open the panel is not drawn (the badge stays) and takes no click.
+- The badge, the panel's heading, its tabs, its notes and its status line are in the
+  interface's language; a vehicle's, a variable's or a file's name is written as it is. The
+  badge is as wide as its text in that language. The log and the run record keep the English
+  of the same messages.
 
 ## Changing a variable
 
@@ -178,6 +183,9 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
   this version.
 - **The run is marked** as by a changed variable: the badge, the status line, `game.log`
   and a `cmd` line `{"reload":"scripts"}` in a run record being written.
+- **Memory.** A program that was replaced stays in memory until its vehicle type is
+  unloaded, so a session with very many reloads grows by one compiled program of the
+  vehicle per reload. Load the map again to give it back.
 - A game that was not started in developer mode has no reload: its vehicles run the
   program they were loaded with to the end.
 

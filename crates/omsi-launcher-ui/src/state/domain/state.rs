@@ -25,6 +25,17 @@ pub struct State {
     pub choice_dirty: f32,
     /// Map, whether it has a `laststn.osn`, when that was looked up.
     pub last_sit: Option<(String, Vec<core::SavedSituation>, std::time::Instant)>,
+    /// The real world's place for the chosen map (`real_place`): map, session place, the
+    /// answer, when it was looked up.
+    #[allow(clippy::type_complexity)]
+    pub real_place: Option<(
+        String,
+        Option<core::realworld::Place>,
+        Option<(core::realworld::Place, core::realworld::Origin)>,
+        std::time::Instant,
+    )>,
+    /// Whether an OpenWeather key is saved, and when that was looked up.
+    pub real_key: Option<(bool, std::time::Instant)>,
     /// Which of them "Continue" starts (0: the newest, the last situation when there is one).
     pub save_pick: usize,
     pub profiles: Vec<String>,

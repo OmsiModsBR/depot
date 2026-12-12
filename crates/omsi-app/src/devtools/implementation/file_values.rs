@@ -6,6 +6,7 @@ use super::super::domain::file_values::{
     changes, file_rows, FileBase, FileBases, FileSet, FileView,
 };
 use super::super::domain::inspect::Target;
+use super::super::domain::text::CommandNote;
 use super::super::interface::output::{
     backup_stamp, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
 };
@@ -336,14 +337,16 @@ impl App {
                     file.display(),
                     copy.display()
                 );
-                tools.command_note = Some(format!("Saved {}", short_name(&file)));
+                tools.command_note = Some(CommandNote::FileSaved {
+                    file: short_name(&file),
+                });
                 tools.save_note = Some(copy.to_string_lossy().into_owned());
                 // (the file holds the running vehicle's values now: nothing is changed)
                 tools.file_bases.saved(&file, saved);
             }
             Err(why) => {
                 log::warn!("developer mode: the file was not written: {why}");
-                tools.command_note = Some(format!("Not saved: {why}"));
+                tools.command_note = Some(CommandNote::FileNotSaved { why });
             }
         }
     }

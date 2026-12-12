@@ -1,0 +1,169 @@
+---
+description: "Tasks for beam axle roll in Project Depot Physics"
+---
+
+# Tasks: Beam axle roll in Project Depot Physics
+
+**Input**: design documents in `.ai/specs/010-beam-axle-roll/` ([plan](plan.md), [spec](spec.md),
+[research](research.md), [data model](data-model.md), [quickstart](quickstart.md),
+[contracts](contracts/))
+
+**Prerequisites**: plan.md, spec.md (clarified 2026-12-09), research.md, data-model.md, contracts/
+
+**Tests**: requested by the spec (SC-001 to SC-008 are automated) and by the constitution (Principle
+VI: tests in each crate's `tests/`). Every model test names what it checks in its doc comment
+(`/// Checks: D-11`, and the T10-n id of [contracts/test-bus.md](contracts/test-bus.md)).
+
+**Organization**: by user story. Each task names its delivery phase (`[ph N]`): one pull request per
+phase (`docs/beam-axle-model`, `feat/beam-axle-entries`, `feat/beam-axle-roll`,
+`feat/suspension-type-required`, `docs/beam-axle-results`).
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can run in parallel (different files, no dependency on an unfinished task)
+- **[Story]**: US1..US4 of the spec; setup, foundational and polish tasks carry none
+- **[ph N]**: the plan's delivery phase (1-5)
+
+Physics paths are under `crates/omsi-sim/src/physics/`; `omsi-sim` test paths under
+`crates/omsi-sim/tests/`.
+
+---
+
+## Phase 1: Setup (baseline, no code)
+
+- [ ] T001 [ph 3] As the first commit of the phase 3 branch, record the `--bench` baseline of
+  `crates/omsi-sim/examples/handling.rs` (V5 plus 10 loose bodies) for T031 (SC-008)
+- [ ] T002 [P] [ph 3] Run `scripts/physics-trace-diff.sh origin/main` on a clean branch: all
+  identical (SC-001 baseline)
+
+**Checkpoint**: baseline timing and a clean trace diff exist.
+
+---
+
+## Phase 2: Foundational (blocking prerequisites)
+
+**Purpose**: model document, OMSI 2 check, file entries, domain type, test vehicles. No behaviour
+changes.
+
+- [ ] T003 [ph 1] Add `D-11` (status planned) to `docs/physics/depot-model.md` per
+  [contracts/model-doc.md](contracts/model-doc.md): inputs, outputs, module, basis, equations,
+  default tables of research R-4 to R-7
+- [ ] T004 [ph 1] In `docs/physics/depot-model.md` `D-10`: replace "Without a type entry ... the
+  linear law" with the required type and the `air` fallback (planned under `D-11`)
+- [ ] T005 [P] [ph 1] In `.ai/specs/008-unsprung-mass/spec.md` mark FR-018 superseded by spec 010
+  FR-007 (one line)
+- [ ] T006 [ph 1] Maintainer: OMSI 2 load check of a stock bus copy with the five entries on every
+  axle ([contracts/bus-entries.md](contracts/bus-entries.md)); record the result in this file
+- [ ] T007 [ph 2] Parse `achse_spring_track`, `achse_roll_centre`, `achse_antiroll`,
+  `achse_rebound_share` into `Axle` (`Option<f32>`) in `crates/omsi-vehicle/src/vehicle.rs`, beside
+  `achse_suspension`; a bad number leaves `None`
+- [ ] T008 [P] [ph 2] T10-11 in `crates/omsi-vehicle/tests/suspension_entries.rs`: each entry, any
+  case, missing, bad number, positional `[newachse]` unaffected
+- [ ] T009 [ph 3] Add `BeamAxle` (data-model) in `physics/domain/beam_axle.rs`, export from
+  `physics/domain/mod.rs`; `RigidBody.beams: Vec<BeamAxle>` in `physics/domain/body.rs`
+- [ ] T010 [P] [ph 3] Add the `D-11` ranges and type default constants (research R-4 to R-7, each
+  `*estimated*`) to `physics/domain/params.rs`
+- [ ] T011 [P] [ph 3] Add `v1_physical(kind, hz, zeta)` (physical inertia `[130, 13, 128]`) and the
+  bend/let-go manoeuvre helper to `tests/support/vehicles.rs` and `tests/support/manoeuvre.rs`
+
+**Checkpoint**: entries parse; domain type exists; traces identical.
+
+---
+
+## Phase 3: User Story 1 - A leaf-sprung bus sways as a real one does (Priority: P1) 🎯 MVP
+
+**Goal**: spring track lever, anti-roll bar and roll centre act where an axle gives them.
+
+**Independent Test**: V1 leaf with entries through the bend and let-go (quickstart item 2).
+
+- [ ] T012 [US1] [ph 3] Build `BeamAxle`s in `fit_axles` (`implementation/depot/suspension.rs`):
+  pair the sides, tyre track from attach points, entries resolved and clamped (data-model), one log
+  line per vehicle for clamps
+- [ ] T013 [US1] [ph 3] In `implementation/depot/beam_axle.rs` (NEW): spring travel and rate from the
+  two sides' travel at `t_s` (R-3), strut force through the side law, lever back to the sides and
+  body force at `±t_s/2`
+- [ ] T014 [US1] [ph 3] Step sides by axle pair in `implementation/suspension.rs` `wheel_contacts`
+  through the engine rule (`implementation/engine.rs`); Classic path unchanged
+- [ ] T015 [US1] [ph 3] Anti-roll bar moment `K_bar·(φ_body − φ_a)` on body and sides in
+  `depot/beam_axle.rs`, taken inside the implicit side step (R-10)
+- [ ] T016 [US1] [ph 3] Roll centre: in `implementation/tyre.rs` apply each tyre's side force to the
+  body at `h_rc`; add `±F_y·h_rc/t_t` to the axle's two tyre balances (R-4)
+- [ ] T017 [P] [US1] [ph 3] T10-1 in `tests/physics_beam_axle.rs`: neutral entries equal `D-10` frame
+  for frame
+- [ ] T018 [P] [US1] [ph 3] T10-7 in `tests/physics_beam_axle.rs`: wheel lift at the closed form
+- [ ] T019 [P] [US1] [ph 3] Leaf with explicit entries (R-4..R-6 leaf values) in
+  `tests/physics_beam_axle.rs`: roll per g and let-go within T10-3/T10-4 bounds
+
+**Checkpoint**: entries work; files without them unchanged.
+
+---
+
+## Phase 4: User Story 3 - The damper holds the rebound (Priority: P2)
+
+**Goal**: bump/rebound split and the damping part that may pull.
+
+- [ ] T020 [US3] [ph 3] Split `achse_daempfer` into bump `2c(1−r)` and rebound `2c·r` by the
+  spring's rate sign in `depot/beam_axle.rs`; the damping part may take the strut below zero on axles
+  with a share, the spring part keeps `[0, F_max]` (FR-006)
+- [ ] T021 [P] [US3] [ph 3] T10-6 in `tests/physics_beam_axle.rs`: rise slower than fall within 10 %
+- [ ] T022 [P] [US3] [ph 3] T10-9 in `tests/physics_beam_axle.rs`: 20–300 fps, pauses, 0.5 s spikes
+
+---
+
+## Phase 5: User Story 2 - An air-sprung bus does not lean like a boat (Priority: P1)
+
+**Goal**: type required, defaults by type for every axle (FR-007, FR-018).
+
+- [ ] T023 [US2] [ph 4] In `depot/suspension.rs` `fit_laws`: `None` maps to `Air` with one log line
+  per vehicle; `Linear` only for `coil`; remove the "no entry" branch (R-8)
+- [ ] T024 [US2] [ph 4] Resolve missing entries from the type defaults in `fit_axles` (T012)
+- [ ] T025 [P] [US2] [ph 4] T10-2..T10-5 in `tests/physics_beam_axle.rs` for leaf, air, mixed with
+  defaults only
+- [ ] T026 [P] [US2] [ph 4] T10-8 in `tests/physics_beam_axle.rs`: missing type runs as air, one log
+  line; clamps logged
+- [ ] T027 [US2] [ph 4] Rewrite T8-11 in `tests/physics_suspension_laws.rs` (no entry now air) and
+  any `D-10` test that relied on the linear "no entry" law
+- [ ] T028 [US2] [ph 4] Regenerate the Depot traces in `tests/physics_traces.rs`; list each moved
+  trace with its type and reason in the PR (T10-10); Classic identical
+
+**Checkpoint**: every Depot axle has a type; defaults act.
+
+---
+
+## Phase 6: User Story 4 - The calculator writes the new values (Priority: P2)
+
+- [ ] T029 [US4] [ph 5] Calculator (`/mnt/project-files/depot-fisica-calculadora/`, outside the
+  repo): per-axle fields for the four entries prefilled by type, always write `achse_suspension`,
+  show roll per g and roll/bounce ratio (R-12)
+- [ ] T030 [US4] [ph 5] Check the calculator's roll values against T025's engine values within 10 %
+  (SC-007)
+
+---
+
+## Phase 7: Polish & cross-cutting
+
+- [ ] T031 [ph 4] Timing before/after against T001 in the phase 3 and phase 4 PRs (SC-008, +2 %)
+- [ ] T032 [P] [ph 3] `CHANGELOG.md` Unreleased line (phase 3: entries); [ph 4] second line (type
+  required, every Depot bus changes, mods without the type run as air)
+- [ ] T033 [ph 5] In-game checks of [quickstart.md](quickstart.md) items 2–5 by the maintainer
+  (SC-009); record them
+- [ ] T034 [ph 5] `docs/physics/depot-model.md` `D-11` status implemented, results and timing
+
+---
+
+## Dependencies
+
+- T003–T006 (ph 1) before ph 2; T006 gates ph 2.
+- T007 before T012; T009, T010 before T012; T012 before T013–T016, T020; T013 before T014.
+- Phase 3 (US1, US3 code) before phase 4 (US2); US4 after US2.
+
+## Parallel examples
+
+- T008 with T009/T010/T011 (different files).
+- T017, T018, T019, T021, T022 together once T013–T016, T020 land.
+
+## Implementation strategy
+
+MVP = phases 1–3 (US1 + US3 on buses that carry the entries): no existing vehicle changes. Phase 4
+(US2) is the visible change for every Depot bus and needs the maintainer's in-game check (T033)
+before phase 5 closes the feature.

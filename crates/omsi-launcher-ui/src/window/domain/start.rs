@@ -1,7 +1,11 @@
 //! What the Maps page's start panel keeps between frames (`StartView`), the windows it opens
 //! over the page (`Popup`), and how a typed date, time and start point search are read.
 
+use super::place::PlaceView;
+use omsi_launcher_lib::realworld::{Fetched, Place, Reading};
 use omsi_ui::widgets::matches;
+use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
 /// A window over the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +21,17 @@ pub struct StartView {
     /// What the window changes, as it was when it opened (Cancel puts it back): the start
     /// point and the weather.
     pub(crate) undo: Option<(i32, String)>,
+    /// And the real world's choices (the real weather, the real time, the place chosen for
+    /// this start).
+    pub(crate) undo_real: Option<(bool, bool, Option<Place>)>,
+    /// The window that chooses the real place, over the weather window.
+    pub place: PlaceView,
+    /// The real world's section of the weather window, read when the window opens: whether an
+    /// OpenWeather key is saved, and how often a session asks (minutes).
+    pub(crate) real_key: bool,
+    pub(crate) real_interval_min: u32,
+    /// "Now there": the place's weather and time, asked once when a switch is on.
+    pub(crate) now: NowThere,
     /// The start points' search.
     pub(crate) search: String,
     /// The weather window shows the choice (a weather chosen, or "Choose" clicked).
@@ -78,4 +93,34 @@ pub fn time_typed(text: &str) -> Option<i32> {
 pub fn entry_matches(name: &str, search: &str) -> bool {
     let q = search.trim().to_lowercase();
     q.is_empty() || matches(name, &q)
+}
+
+/// "Now there" in the weather window: the last answer for a place, asked at most every ten
+/// minutes, and only while the real weather or the real time is on.
+#[derive(Default)]
+pub struct NowThere {
+    /// The place asked (`Place::key`).
+    pub(crate) place: String,
+    pub(crate) asked: Option<Instant>,
+    pub(crate) waiting: Option<Receiver<Fetched>>,
+    pub(crate) answer: Option<Fetched>,
+}
+
+impl NowThere {
+    /// Whether to ask again for this place.
+    pub fn due(&self, place_key: &str) -> bool {
+        self.waiting.is_none()
+            && (self.place != place_key || self.asked.is_none_or(|t| t.elapsed().as_secs() >= 600))
+    }
+
+    /// The reading, when the last answer had one.
+    pub fn reading(&self) -> Option<&Reading> {
+        self.answer.as_ref().and_then(|a| a.reading.as_ref())
+    }
+}
+
+/// A local time of day (seconds since midnight) as `21:04`.
+pub fn clock_text(secs: f64) -> String {
+    let m = (secs.max(0.0) / 60.0) as i64;
+    format!("{:02}:{:02}", (m / 60) % 24, m % 60)
 }
