@@ -70,6 +70,9 @@ pub struct Overlay {
     add_drawn: bool,
     /// The live 3D view's frame in the GPU: which vehicle and paint it shows, and its texture.
     add_live: Option<(u64, usize)>,
+    /// The developer badge's width last stored in the shared state (it is stored again only
+    /// when it changes).
+    dev_badge_w: f32,
 }
 
 impl Overlay {
@@ -93,6 +96,7 @@ impl Overlay {
             add_picture: None,
             add_drawn: false,
             add_live: None,
+            dev_badge_w: 0.0,
         }
     }
 
@@ -362,9 +366,16 @@ impl Overlay {
         // (the developer tools stand over every screen of a run in developer mode)
         if let Some(dev) = dev {
             let e = dev.draw(&mut self.ui, size);
-            if !e.is_empty() {
+            let badge_w = dev.badge_width(&self.ui);
+            // (the shared state is locked only for events or a new width, not every frame)
+            let new_w = badge_w != self.dev_badge_w;
+            if !e.is_empty() || new_w {
                 if let Ok(mut s) = self.shared.lock() {
                     s.dev_events.extend(e);
+                    if new_w {
+                        s.dev_badge_w = badge_w;
+                        self.dev_badge_w = badge_w;
+                    }
                 }
             }
         }
@@ -631,6 +642,12 @@ impl NewUi {
             Ok(mut s) => std::mem::take(&mut s.add_events),
             Err(_) => Vec::new(),
         }
+    }
+
+    /// The developer tools' badge's width as last drawn (0 before it was drawn), for the
+    /// game's hit tests to place the tools where they were drawn.
+    pub(crate) fn dev_badge_width(&self) -> f32 {
+        self.shared.lock().map_or(0.0, |s| s.dev_badge_w)
     }
 
     /// What clicks in the developer tools asked for since the last call.

@@ -92,7 +92,7 @@ click closes it. The panel has eight pages:
   waiting for the graphics card). The page times nothing itself: it reads the sums the game
   keeps of its stages anyway. GPU pass times, draw counts and texture memory are not on the
   page yet.
-- **Record**: the markers the run record gets (see "Markers" under the run record below):
+- **Recording**: the markers the run record gets (see "Markers" under the run record below):
   a switch for each kind, the deceleration from which a braking is hard, the **Mark**
   button while a record is written, and the markers of the record, newest first.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's
@@ -112,6 +112,10 @@ What it does and does not do:
 - The names shown are the content's own (its `varlist` files and the game's built-in lists).
   The values are the Depot's; they carry no claim about OMSI 2's internals.
 - While the Esc menu is open the panel is not drawn (the badge stays) and takes no click.
+- The badge, the panel's heading, its tabs, its notes and its status line are in the
+  interface's language; a vehicle's, a variable's or a file's name is written as it is. The
+  badge is as wide as its text in that language. The log and the run record keep the English
+  of the same messages.
 
 ## Changing a variable
 
@@ -229,7 +233,7 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
   (what moves it, the physics mode, the mass). Ten times a second keeps an hour of driving
   near 20 MB; a scenery object has none.
 - **Markers.** While a record is written, moments worth finding again are written as
-  `mark` lines. The kinds, each switched on or off on the Record page for the run (all on
+  `mark` lines. The kinds, each switched on or off on the Recording page for the run (all on
   by default):
   - **Hard braking** (`hard_brake`): the vehicle slows down against its direction of
     travel at least as hard as the set deceleration (3.0 m/s² by default, 1.5 to 8.0 in
