@@ -495,8 +495,18 @@ impl App {
             .as_ref()
             .map_or(0, |p| p.vehicle.trailers.len() + 1);
         // (the file's values, read while the page shows them)
+        // (the values only Project Depot Physics reads are listed while it runs the player's
+        // vehicle, not under OMSI Classic: which of them the vehicle's file gives)
+        let depot = self
+            .player
+            .as_ref()
+            .is_some_and(|p| p.vehicle.engine() == omsi_sim::physics::Engine::Depot);
         let file_set = if physics_page && tools.physics_view == PhysicsView::File {
-            Some(FileSet::Physics)
+            Some(if depot {
+                FileSet::DepotPhysics
+            } else {
+                FileSet::Physics
+            })
         } else {
             (tools.panel && tools.tab == Tab::Cameras)
                 .then_some(FileSet::Cameras(tools.camera_view))

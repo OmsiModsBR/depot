@@ -8,7 +8,7 @@
 //! file is read again before it is handed back, and must give the definition the changes
 //! asked for and nothing else; when it does not, nothing is written.
 
-use crate::Vehicle;
+use crate::{Vehicle, DESIGN_TRAVEL_KEY, DESIGN_TRAVEL_MAX};
 use omsi_cfg::{CfgFile, CfgReader, TextEncoding};
 use std::path::Path;
 
@@ -76,6 +76,78 @@ impl AxleValue {
             AxleValue::Spring => &mut a.spring,
             AxleValue::MaxForce => &mut a.max_force,
             AxleValue::Damper => &mut a.damper,
+        }
+    }
+}
+
+/// A value of an axle's block that only Project Depot Physics reads (`D-5`, `D-10`, `D-11`
+/// of `docs/physics/depot-model.md`): OMSI 2 and OMSI Classic leave the words alone. A
+/// vehicle has one only when its file gives it (the keys are listed for those, and only a
+/// line the file has can be changed and written).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DepotAxleValue {
+    /// `achse_steer_angle`: the lock each side (degrees).
+    SteerAngle,
+    /// `achse_steer_centring`: the most the axle turns per second (degrees).
+    SteerCentring,
+    /// `achse_steel_share`: the share of a mixed axle's load its steel spring carries.
+    SteelShare,
+    /// `achse_spring_track`: metres between the axle's two springs.
+    SpringTrack,
+    /// `achse_roll_centre`: metres over the road where the tyres' side forces reach the body.
+    RollCentre,
+    /// `achse_antiroll`: the anti-roll bar's roll stiffness (kN m/rad).
+    AntiRoll,
+    /// `achse_rebound_share`: the share of the damping that acts in rebound.
+    ReboundShare,
+}
+
+impl DepotAxleValue {
+    pub const ALL: [DepotAxleValue; 7] = [
+        DepotAxleValue::SteerAngle,
+        DepotAxleValue::SteerCentring,
+        DepotAxleValue::SteelShare,
+        DepotAxleValue::SpringTrack,
+        DepotAxleValue::RollCentre,
+        DepotAxleValue::AntiRoll,
+        DepotAxleValue::ReboundShare,
+    ];
+
+    /// The line that names the value in the axle's block.
+    pub fn word(self) -> &'static str {
+        match self {
+            DepotAxleValue::SteerAngle => "achse_steer_angle",
+            DepotAxleValue::SteerCentring => "achse_steer_centring",
+            DepotAxleValue::SteelShare => "achse_steel_share",
+            DepotAxleValue::SpringTrack => "achse_spring_track",
+            DepotAxleValue::RollCentre => "achse_roll_centre",
+            DepotAxleValue::AntiRoll => "achse_antiroll",
+            DepotAxleValue::ReboundShare => "achse_rebound_share",
+        }
+    }
+
+    /// Its number in `a`; none when the axle's block does not give it.
+    fn get(self, a: &crate::Axle) -> Option<f32> {
+        match self {
+            DepotAxleValue::SteerAngle => a.steer.map(|s| s.lock_deg),
+            DepotAxleValue::SteerCentring => a.steer.map(|s| s.centring_deg_s),
+            DepotAxleValue::SteelShare => a.steel_share,
+            DepotAxleValue::SpringTrack => a.roll.spring_track,
+            DepotAxleValue::RollCentre => a.roll.roll_centre,
+            DepotAxleValue::AntiRoll => a.roll.antiroll,
+            DepotAxleValue::ReboundShare => a.roll.rebound_share,
+        }
+    }
+
+    fn slot(self, a: &mut crate::Axle) -> Option<&mut f32> {
+        match self {
+            DepotAxleValue::SteerAngle => a.steer.as_mut().map(|s| &mut s.lock_deg),
+            DepotAxleValue::SteerCentring => a.steer.as_mut().map(|s| &mut s.centring_deg_s),
+            DepotAxleValue::SteelShare => a.steel_share.as_mut(),
+            DepotAxleValue::SpringTrack => a.roll.spring_track.as_mut(),
+            DepotAxleValue::RollCentre => a.roll.roll_centre.as_mut(),
+            DepotAxleValue::AntiRoll => a.roll.antiroll.as_mut(),
+            DepotAxleValue::ReboundShare => a.roll.rebound_share.as_mut(),
         }
     }
 }
@@ -233,6 +305,10 @@ pub enum FileKey {
     Axle(usize, AxleValue),
     /// A value of the camera at that place (from 0) of a list of the file's cameras.
     Camera(CameraList, usize, CameraValue),
+    /// A value of the axle at that place (from 0) that only Project Depot Physics reads.
+    DepotAxle(usize, DepotAxleValue),
+    /// `[depot_design_travel]` (m), read by Project Depot Physics only.
+    DepotDesignTravel,
 }
 
 /// The keys of the file's physics, in the order the file's blocks are written.
@@ -279,13 +355,15 @@ impl FileKey {
             FileKey::RollingResistance => "rollwiderstand",
             FileKey::RotPntLong => "rot_pnt_long",
             FileKey::InvMinTurnRadius => "inv_min_turnradius",
-            FileKey::Axle(..) => "newachse",
+            FileKey::Axle(..) | FileKey::DepotAxle(..) => "newachse",
             FileKey::Camera(list, ..) => list.keywords()[0],
+            FileKey::DepotDesignTravel => DESIGN_TRAVEL_KEY,
         }
     }
 
     /// The key changes the vehicle's body: its physics are made again when it does.
     pub fn is_physics(self) -> bool {
+        // (the Depot values change the body too)
         !matches!(self, FileKey::Camera(..))
     }
 
@@ -294,6 +372,7 @@ impl FileKey {
         match self {
             FileKey::Axle(i, v) => format!("newachse {} {}", i + 1, v.word()),
             FileKey::Camera(list, i, v) => format!("{} {} {}", list.word(), i + 1, v.word()),
+            FileKey::DepotAxle(i, v) => format!("newachse {} {}", i + 1, v.word()),
             k => k.keyword().to_string(),
         }
     }
@@ -304,8 +383,17 @@ impl FileKey {
         let mut words = lower.split_whitespace();
         let first = words.next()?;
         if first == "newachse" {
-            let (n, v) = numbered(words, &AxleValue::ALL, AxleValue::word)?;
-            return Some(FileKey::Axle(n, v));
+            let words: Vec<&str> = words.collect();
+            if let Some((n, v)) = numbered(words.iter().copied(), &AxleValue::ALL, AxleValue::word)
+            {
+                return Some(FileKey::Axle(n, v));
+            }
+            let (n, v) = numbered(
+                words.iter().copied(),
+                &DepotAxleValue::ALL,
+                DepotAxleValue::word,
+            )?;
+            return Some(FileKey::DepotAxle(n, v));
         }
         if let Some(list) = CameraList::ALL.into_iter().find(|l| l.word() == first) {
             let (n, v) = numbered(words, &CameraValue::ALL, CameraValue::word)?;
@@ -313,6 +401,9 @@ impl FileKey {
         }
         if words.next().is_some() {
             return None;
+        }
+        if first == DESIGN_TRAVEL_KEY {
+            return Some(FileKey::DepotDesignTravel);
         }
         BODY.into_iter().find(|k| k.keyword() == first)
     }
@@ -352,6 +443,8 @@ impl FileKey {
             FileKey::InvMinTurnRadius => vec![def.inv_min_turn_radius],
             FileKey::Axle(i, v) => vec![v.get(def.axles.get(i)?)],
             FileKey::Camera(list, i, v) => vec![v.get(list.of(def).get(i)?)?],
+            FileKey::DepotAxle(i, v) => vec![v.get(def.axles.get(i)?)?],
+            FileKey::DepotDesignTravel => vec![def.design_travel?],
         })
     }
 
@@ -392,6 +485,21 @@ impl FileKey {
                 // load of the same order or below: 10⁹ is a thousand times past them
                 AxleValue::Spring | AxleValue::MaxForce | AxleValue::Damper => (0.0, 1.0e9),
             },
+            // (degrees) a steerable axle's lock is above 0 and below 90, and the rate it turns
+            // at positive: the file's own validity, which a file that breaks it loses the pair
+            FileKey::DepotAxle(_, DepotAxleValue::SteerAngle) => (0.01, 89.99),
+            FileKey::DepotAxle(_, DepotAxleValue::SteerCentring) => (0.01, 1000.0),
+            // (a share, 0 to 1)
+            FileKey::DepotAxle(_, DepotAxleValue::SteelShare | DepotAxleValue::ReboundShare) => {
+                (0.0, 1.0)
+            }
+            // (m) the springs of an axle: 1 cm to 10 m apart; the roll centre over the road
+            FileKey::DepotAxle(_, DepotAxleValue::SpringTrack) => (0.01, 10.0),
+            FileKey::DepotAxle(_, DepotAxleValue::RollCentre) => (0.0, 5.0),
+            // (kN m/rad) a bar's stiffness: a bus's is some hundreds; a million is past a train
+            FileKey::DepotAxle(_, DepotAxleValue::AntiRoll) => (0.0, 1.0e6),
+            // (m) short of the stop the axle meets the body at
+            FileKey::DepotDesignTravel => (0.0, DESIGN_TRAVEL_MAX - 0.001),
             // (a field of view a picture is drawn with: the game draws one of 1° or less
             // with its own 50° instead; angles in degrees, a few turns)
             FileKey::Camera(_, _, CameraValue::Fov) => (1.1, 179.9),
@@ -457,6 +565,12 @@ impl FileKey {
                     *slot = values[0];
                 }
             }
+            FileKey::DepotAxle(i, v) => {
+                if let Some(slot) = def.axles.get_mut(i).and_then(|a| v.slot(a)) {
+                    *slot = values[0];
+                }
+            }
+            FileKey::DepotDesignTravel => def.design_travel = Some(values[0]),
         }
         Ok(())
     }
@@ -469,6 +583,31 @@ pub fn physics_keys(def: &Vehicle) -> Vec<FileKey> {
     for i in 0..def.axles.len() {
         keys.extend(AxleValue::ALL.into_iter().map(|v| FileKey::Axle(i, v)));
     }
+    keys
+}
+
+/// The keys of the values only Project Depot Physics reads that `def`'s file gives: each
+/// axle's, then `[depot_design_travel]`.
+pub fn depot_keys(def: &Vehicle) -> Vec<FileKey> {
+    let mut keys = Vec::new();
+    for i in 0..def.axles.len() {
+        keys.extend(
+            DepotAxleValue::ALL
+                .into_iter()
+                .map(|v| FileKey::DepotAxle(i, v))
+                .filter(|k| k.get(def).is_some()),
+        );
+    }
+    if FileKey::DepotDesignTravel.get(def).is_some() {
+        keys.push(FileKey::DepotDesignTravel);
+    }
+    keys
+}
+
+/// Every key that changes the vehicle's body: the physics' and the Depot's.
+pub fn body_keys(def: &Vehicle) -> Vec<FileKey> {
+    let mut keys = physics_keys(def);
+    keys.extend(depot_keys(def));
     keys
 }
 
@@ -486,9 +625,10 @@ pub fn camera_keys(def: &Vehicle, list: CameraList) -> Vec<FileKey> {
     keys
 }
 
-/// Every value of `def`'s file the developer mode changes: the physics', then the cameras'.
+/// Every value of `def`'s file the developer mode changes: the physics', the Depot's, then
+/// the cameras'.
 pub fn file_keys(def: &Vehicle) -> Vec<FileKey> {
-    let mut keys = physics_keys(def);
+    let mut keys = body_keys(def);
     for list in CameraList::ALL {
         keys.extend(camera_keys(def, list));
     }
@@ -630,6 +770,13 @@ fn lines_of(file: &CfgFile, key: FileKey) -> Option<Vec<usize>> {
                 axle += 1;
             }
             FileKey::Axle(..) => {}
+            FileKey::DepotAxle(i, v) if k == "newachse" => {
+                if axle == i {
+                    found = axle_word_line(file, at, v.word()).map(|l| vec![l]);
+                }
+                axle += 1;
+            }
+            FileKey::DepotAxle(..) => {}
             _ if k == key.keyword() => found = Some((at..at + key.count()).collect()),
             _ => {}
         }
@@ -640,6 +787,16 @@ fn lines_of(file: &CfgFile, key: FileKey) -> Option<Vec<usize>> {
 /// The line of value `v` in the axle block whose first line is `at`, as `parse_axle` reads
 /// the block: the values without their words, one a line, or each after its word.
 fn axle_line(file: &CfgFile, at: usize, v: AxleValue) -> Option<usize> {
+    axle_value_line(file, at, v.word(), Some(v.place()))
+}
+
+/// The line of the word `word` in the axle block whose first line is `at`: a word of the
+/// Depot's has none in a block of the old kind.
+fn axle_word_line(file: &CfgFile, at: usize, word: &str) -> Option<usize> {
+    axle_value_line(file, at, word, None)
+}
+
+fn axle_value_line(file: &CfgFile, at: usize, word: &str, place: Option<usize>) -> Option<usize> {
     let lines = &file.lines;
     let first = lines.get(at).map(|l| l.trim()).unwrap_or("");
     if omsi_cfg::keyword_of(first).is_none() && first.parse::<f32>().is_ok() {
@@ -649,7 +806,7 @@ fn axle_line(file: &CfgFile, at: usize, v: AxleValue) -> Option<usize> {
             .take(9)
             .take_while(|l| l.trim().parse::<f32>().is_ok())
             .count();
-        return (v.place() < numbers).then_some(at + v.place());
+        return place.filter(|p| *p < numbers).map(|p| at + p);
     }
     let mut found = None;
     let mut i = at;
@@ -663,15 +820,11 @@ fn axle_line(file: &CfgFile, at: usize, v: AxleValue) -> Option<usize> {
         if AxleValue::ALL.iter().any(|x| x.word() == w)
             || matches!(
                 w.as_str(),
-                "achse_antrieb"
-                    | "achse_inertia_inv"
-                    | "achse_steer_angle"
-                    | "achse_steer_centring"
-                    | "achse_suspension"
-                    | "achse_steel_share"
+                "achse_antrieb" | "achse_inertia_inv" | "achse_suspension"
             )
+            || DepotAxleValue::ALL.iter().any(|x| x.word() == w)
         {
-            if w == v.word() && i + 1 < lines.len() {
+            if w == word && i + 1 < lines.len() {
                 found = Some(i + 1);
             }
             i += 2;

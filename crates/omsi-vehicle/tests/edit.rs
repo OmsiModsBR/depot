@@ -287,3 +287,95 @@ fn a_camera_s_value_is_written_on_its_own_line() {
         .replace("0\r\n-10\r\n", "0\r\n-12\r\n");
     assert_eq!(String::from_utf8(out).unwrap(), want);
 }
+
+/// A bus whose rear axle steers and carries the beam axle's roll entries, and that gives a
+/// design travel: the values only Project Depot Physics reads.
+const DEPOT: &str = "[mass]\r\n12\r\n\
+    [depot_design_travel]\r\n0.118\r\n\
+    [newachse]\r\n\
+    achse_long\r\n2.9\r\n\
+    achse_maxwidth\r\n2.5\r\n\
+    [newachse]\r\n\
+    achse_long\r\n-4\r\n\
+    achse_suspension\r\nair\r\n\
+    achse_steer_angle\r\n15\r\n\
+    achse_steer_centring\r\n20\r\n\
+    achse_antiroll\r\n150\r\n\
+    achse_spring_track\r\n1.1\r\n\
+    achse_feder\r\n300000\r\n";
+
+/// The values only Project Depot Physics reads are keys of their own, listed only for the
+/// axles and the file that give them, written on their own lines, and refused outside their
+/// range.
+#[test]
+fn the_depot_values_are_keys_of_their_own() {
+    let def = loaded(DEPOT);
+    let names: Vec<String> = depot_keys(&def).iter().map(|k| k.name()).collect();
+    assert_eq!(
+        names,
+        [
+            "newachse 2 achse_steer_angle",
+            "newachse 2 achse_steer_centring",
+            "newachse 2 achse_spring_track",
+            "newachse 2 achse_antiroll",
+            "depot_design_travel",
+        ]
+    );
+    for k in depot_keys(&def) {
+        assert_eq!(FileKey::parse(&k.name()), Some(k));
+        assert!(k.is_physics());
+    }
+    // (an axle that does not give one has none: no line to write)
+    assert_eq!(
+        FileKey::parse("newachse 1 achse_steer_angle").and_then(|k| k.get(&def)),
+        None
+    );
+    let key = FileKey::parse("newachse 2 achse_steer_angle").unwrap();
+    assert_eq!(key.get(&def), Some(vec![15.0]));
+    assert!(key.check(&[95.0]).is_err());
+    assert!(key.check(&[0.0]).is_err());
+    assert!(FileKey::DepotDesignTravel.check(&[0.3]).is_err());
+    let mut changed = def.clone();
+    key.set(&mut changed, &[20.0]).unwrap();
+    assert_eq!(changed.axles[1].steer.unwrap().lock_deg, 20.0);
+    assert!(FileKey::parse("newachse 1 achse_steer_angle")
+        .unwrap()
+        .set(&mut changed, &[20.0])
+        .is_err());
+    // (the body's keys count them, the camera's do not)
+    assert!(body_keys(&def).contains(&key));
+    assert!(file_keys(&def).contains(&FileKey::DepotDesignTravel));
+}
+
+/// A Depot value is written on its own line only: a number after the word, in a block that
+/// has other words after it, and the design travel's block.
+#[test]
+fn a_depot_value_is_written_on_its_own_line() {
+    let def = loaded(DEPOT);
+    let changes = vec![
+        (
+            FileKey::parse("newachse 2 achse_antiroll").unwrap(),
+            vec![220.0],
+        ),
+        (
+            FileKey::parse("newachse 2 achse_steer_centring").unwrap(),
+            vec![25.0],
+        ),
+        (FileKey::DepotDesignTravel, vec![0.1]),
+    ];
+    let written = rewrite(Path::new("bus.bus"), DEPOT.as_bytes(), &def, &changes).unwrap();
+    let want = DEPOT
+        .replace("achse_antiroll\r\n150", "achse_antiroll\r\n220")
+        .replace("achse_steer_centring\r\n20", "achse_steer_centring\r\n25")
+        .replace(
+            "[depot_design_travel]\r\n0.118",
+            "[depot_design_travel]\r\n0.1",
+        );
+    assert_eq!(String::from_utf8(written).unwrap(), want);
+    // (a value the file does not give has no line)
+    let missing = vec![(
+        FileKey::parse("newachse 1 achse_antiroll").unwrap(),
+        vec![5.0],
+    )];
+    assert!(rewrite(Path::new("bus.bus"), DEPOT.as_bytes(), &def, &missing).is_err());
+}

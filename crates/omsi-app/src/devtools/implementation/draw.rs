@@ -816,6 +816,10 @@ impl PanelFrame {
                 let (text, camera) = match row.group() {
                     RowGroup::Body => (omsi_ui::tr("Body").into_owned(), None),
                     RowGroup::Axle(n) => (numbered("Axle %{n}", n), None),
+                    RowGroup::DepotAxle(n) => {
+                        (numbered("Axle %{n} (Project Depot Physics)", n), None)
+                    }
+                    RowGroup::Depot => (omsi_ui::tr("Project Depot Physics").into_owned(), None),
                     RowGroup::Camera(CameraList::Mirror, n) => (numbered("Mirror %{n}", n), None),
                     RowGroup::Camera(CameraList::Driver, n) => {
                         (numbered("Driver's camera %{n}", n), Some(n - 1))

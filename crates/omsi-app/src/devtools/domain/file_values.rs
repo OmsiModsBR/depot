@@ -8,7 +8,7 @@
 //! is made again from it where it stands. The file is written only when Save is clicked,
 //! after a copy of it is kept, and only with the lines of the changed values changed.
 
-use omsi_vehicle::edit::{camera_keys, physics_keys, CameraList, FileKey};
+use omsi_vehicle::edit::{camera_keys, depot_keys, physics_keys, CameraList, FileKey};
 use omsi_vehicle::Vehicle;
 use std::path::PathBuf;
 
@@ -25,6 +25,9 @@ pub struct FileBase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileSet {
     Physics,
+    /// The body's and the axles' as [`FileSet::Physics`], and the values only Project Depot
+    /// Physics reads that the file gives, listed after them.
+    DepotPhysics,
     Cameras(CameraList),
 }
 
@@ -33,6 +36,11 @@ impl FileSet {
     pub fn keys(self, def: &Vehicle) -> Vec<FileKey> {
         match self {
             FileSet::Physics => physics_keys(def),
+            FileSet::DepotPhysics => {
+                let mut keys = physics_keys(def);
+                keys.extend(depot_keys(def));
+                keys
+            }
             FileSet::Cameras(list) => camera_keys(def, list),
         }
     }
@@ -46,6 +54,10 @@ pub enum RowGroup {
     Axle(usize),
     /// A camera of a list, its number from 1.
     Camera(CameraList, usize),
+    /// An axle's values that only Project Depot Physics reads, the axle's number from 1.
+    DepotAxle(usize),
+    /// The vehicle's values that only Project Depot Physics reads.
+    Depot,
 }
 
 /// The files whose values were changed in the run, each as it is on the disk: one for each
@@ -107,6 +119,7 @@ impl FileRow {
         match (self.key, part) {
             (FileKey::Axle(_, v), _) => v.word().to_string(),
             (FileKey::Camera(_, _, v), _) => v.word().to_string(),
+            (FileKey::DepotAxle(_, v), _) => v.word().to_string(),
             (k, Some(p)) => format!("[{}] {p}", k.keyword()),
             (k, None) => format!("[{}]", k.keyword()),
         }
@@ -117,6 +130,8 @@ impl FileRow {
         match self.key {
             FileKey::Axle(i, _) => RowGroup::Axle(i + 1),
             FileKey::Camera(list, i, _) => RowGroup::Camera(list, i + 1),
+            FileKey::DepotAxle(i, _) => RowGroup::DepotAxle(i + 1),
+            FileKey::DepotDesignTravel => RowGroup::Depot,
             _ => RowGroup::Body,
         }
     }

@@ -10,7 +10,7 @@ use super::super::domain::text::CommandNote;
 use super::super::interface::output::{
     backup_stamp, driver_camera_choice, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
 };
-use omsi_vehicle::edit::{file_keys, keys_in_file, physics_keys, rewrite, CameraList, FileKey};
+use omsi_vehicle::edit::{body_keys, file_keys, keys_in_file, rewrite, CameraList, FileKey};
 use omsi_vehicle::Vehicle;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -149,7 +149,7 @@ pub fn revert_file_values(
         return Err("no value is changed".into());
     }
     // (a body whose physics values were not changed is not made again)
-    let physics = !changes(now, base, &physics_keys(now)).is_empty();
+    let physics = !changes(now, base, &body_keys(now)).is_empty();
     put_in_use(v, base.def.clone(), physics)?;
     Ok(physics)
 }
@@ -394,7 +394,7 @@ impl App {
             if changed_in(ty, bases) {
                 let base = bases.of(&ty.def.path).ok_or("no value is changed")?;
                 let now: &Vehicle = &ty.def;
-                let physics = !changes(now, base, &physics_keys(now)).is_empty();
+                let physics = !changes(now, base, &body_keys(now)).is_empty();
                 ty.def.replace(base.def.clone());
                 if physics {
                     if !player.refit_bodies_of(ty) {
