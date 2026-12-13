@@ -4,7 +4,9 @@
 //! behind its axle) swung from side to side at the joint after a quick flick of the wheel,
 //! with the wheel then held still: under the tyre forces of `D-8` the rear section's yaw is
 //! lightly damped. A pusher pulling away hard at full lock folded in further than its track
-//! asks for. A pusher has a hydraulic damper at the joint for both; a puller's joint has none.
+//! asks for. A pusher has a hydraulic damper at the joint for both. A puller's section behind
+//! is a trailer whose yaw is lightly damped as well: its joint damps the bending rate, without
+//! the pusher's hardening against folding in.
 //! The cases are made from the model alone (a synthetic bus), no reference material.
 
 mod support;
@@ -130,14 +132,90 @@ fn a_steady_turn_bends_the_joint_as_far_with_the_damper() {
     );
 }
 
-/// Checks: D-9 (a pusher's joint only)
+/// Checks: D-9 (a puller's joint damps its bending rate too)
 #[test]
-fn a_puller_joint_has_no_damper() {
-    // the same sections joined as a puller: the joint swings back as it does without `D-9`
+fn a_puller_joint_leaves_no_swing_after_a_flick() {
+    // the same sections joined as a puller: the joint comes back without swinging through
     let (peak, back) = flick_response(&puller());
+    assert!(peak > 3.0, "the flick bends the joint: {peak:.1} deg");
     assert!(
-        back > 0.3 * peak,
-        "the puller's joint swings back only {back:.1} deg after {peak:.1} deg: damped"
+        back < 0.2 * peak,
+        "the puller's joint swings back through {back:.1} deg after a bend of {peak:.1} deg"
+    );
+}
+
+/// Checks: D-9 (a puller's joint has no hardening against folding in)
+#[test]
+fn a_puller_joint_does_not_harden_against_folding() {
+    // at walking pace the bend damper is off (under 20 km/h): only the hardening could act,
+    // and a puller has none, so its bend at full lock is the one it has without the damper
+    let bend = |scale: f32| {
+        let mut defs = puller();
+        defs[1].coupling_damping = Some(scale);
+        let bends = drive(&defs, Engine::Depot, 0.0, 10.0, |_| 1.0, |_| 20_000.0);
+        bends.iter().fold(0.0f32, |m, a| m.max(a.abs()))
+    };
+    let (with, without) = (bend(1.0), bend(0.0));
+    assert!(
+        (with - without).abs() < 0.5,
+        "with the damper {with:.1} deg, without {without:.1} deg"
+    );
+}
+
+/// A bi-articulated puller whose rear section hangs nearly all its weight on its own axle and
+/// turns slowly (a large yaw inertia): at 55 km/h, with nothing to damp the joints, the rear
+/// section swung from side to side about its joint after a small flick of the wheel.
+fn biarticulated_puller() -> Vec<Vehicle> {
+    let mut defs = support::vehicles::v4_biarticulated();
+    let rear = &mut defs[2];
+    let axle = rear.axles[0].long;
+    rear.cog.as_mut().unwrap()[1] = axle + 0.15;
+    rear.moment_of_inertia[2] = 52.5;
+    defs
+}
+
+/// The largest bend (deg) of the last joint of `defs` from 3 s after a flick of the wheel at 55 km/h.
+fn rear_joint_swing(defs: &[Vehicle]) -> f32 {
+    let (mut bodies, joints) = build(defs, Engine::Depot);
+    let v = 55.0 / 3.6;
+    launch(&mut bodies, v);
+    let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
+    let yaw = |b: &RigidBody| b.orientation().to_euler(glam::EulerRot::ZXY).0.to_degrees();
+    let mut swing = 0.0f32;
+    for i in 0..(10.0 / DT) as usize {
+        let t = i as f32 * DT;
+        let steer = if (1.0..2.0).contains(&t) { -0.2 } else { 0.0 };
+        let m: f32 = bodies.iter().map(|x| x.mass()).sum();
+        let torque = ((v - bodies[0].forward_speed()) * m * 2.0 + 4000.0) * 0.5;
+        step(&mut bodies, &joints, &brakes, torque, steer);
+        let bend = (yaw(&bodies[2]) - yaw(&bodies[1]) + 540.0).rem_euclid(360.0) - 180.0;
+        if t > 5.0 {
+            swing = swing.max(bend.abs());
+        }
+    }
+    swing
+}
+
+/// Checks: D-9 (a bi-articulated puller's rear section does not weave)
+#[test]
+fn a_biarticulated_puller_does_not_weave_after_a_flick() {
+    let mut undamped = biarticulated_puller();
+    for d in undamped.iter_mut().skip(1) {
+        d.coupling_damping = Some(0.0);
+    }
+    let (with, without) = (
+        rear_joint_swing(&biarticulated_puller()),
+        rear_joint_swing(&undamped),
+    );
+    // (what is left with the damper is the train's slow settling onto its new heading, not
+    // the rear section's weave)
+    assert!(
+        without > 8.0,
+        "without the damper it swings {without:.1} deg: no weave to take out"
+    );
+    assert!(
+        with < 0.2 * without,
+        "the rear joint still swings {with:.1} deg 3 s after the flick ({without:.1} without)"
     );
 }
 
@@ -163,7 +241,7 @@ fn a_strength_of_one_is_the_default_damper() {
 /// Checks: D-9 (strength from the file: 0 turns the damper off)
 #[test]
 fn a_strength_of_zero_takes_the_damper_away() {
-    // without its damper the pusher's joint swings back after the flick, as a puller's does
+    // without its damper the pusher's joint swings back after the flick
     let (peak, back) = flick_response(&with_strength(0.0));
     assert!(
         back > 0.3 * peak,

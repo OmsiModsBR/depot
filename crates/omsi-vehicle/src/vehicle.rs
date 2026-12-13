@@ -311,8 +311,9 @@ pub struct Vehicle {
     /// about a hinge on the front section; without it the two are the same point, as before.
     pub coupling_pitch_offset: Option<f32>,
     /// `[coupling_pitch_offset]`'s optional second line (this game's): how strong the joint
-    /// damper of Project Depot Physics is on this pusher, as a factor of its default (`D-9`;
-    /// 1 = the default, 0 = no damper). `None` without the line: the default.
+    /// damper of Project Depot Physics is on this articulation, as a factor of its default
+    /// (`D-9`; 1 = the default, 0 = no damper). `None` without the line: the default. A puller's
+    /// file sets it after a first line of 0.
     pub coupling_damping: Option<f32>,
     pub control_cable_front: Vec<ControlCable>,
     pub control_cable_back: Vec<ControlCable>,
@@ -628,7 +629,7 @@ impl Vehicle {
             .unwrap_or(0.0)
     }
 
-    /// How strong a pusher's joint damper is under Project Depot Physics, as a factor of its
+    /// How strong an articulation's joint damper is under Project Depot Physics, as a factor of its
     /// default (`D-9`): `[coupling_pitch_offset]`'s second line, 1 without it (every file
     /// written before it). A negative or non-finite value counts as 0, no damper.
     pub fn joint_damping_scale(&self) -> f32 {

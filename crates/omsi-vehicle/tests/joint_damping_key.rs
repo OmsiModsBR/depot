@@ -1,4 +1,4 @@
-//! `[coupling_pitch_offset]`'s optional second line: how strong a pusher's joint damper is under
+//! `[coupling_pitch_offset]`'s optional second line: how strong an articulation's joint damper is under
 //! Project Depot Physics (`D-9`), as a factor of its default. A file without it keeps the
 //! default; the line never takes a following section's values.
 
@@ -53,4 +53,13 @@ fn a_following_section_or_comment_is_not_read_as_the_line() {
     let v = load("[coupling_pitch_offset]\n0.785\nhinge of the floor plate\n[mass]\n7\n");
     assert_eq!(v.coupling_damping, None);
     assert_eq!(v.mass, 7.0);
+}
+
+#[test]
+fn a_puller_sets_the_strength_after_a_first_line_of_zero() {
+    // a puller's joint pitches at the ball (offset 0) and still has a damper to set
+    let v = load("[coupling_pitch_offset]\n0\n0.3\n\n[mass]\n7\n");
+    assert_eq!(v.pitch_offset(), 0.0);
+    assert_eq!(v.coupling_damping, Some(0.3));
+    assert_eq!(v.joint_damping_scale(), 0.3);
 }

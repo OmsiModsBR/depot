@@ -4,8 +4,8 @@ Project Depot Physics runs every shared rule of [common-model.md](common-model.m
 road vehicle, with the overrides listed here. It holds only changes that **override** a behaviour of
 OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are eleven overrides: `D-1`
 (the plan's decision D2), `D-2`, `D-3`, `D-4`, `D-5` to `D-7` for steerable axles, `D-8` for the
-tyres' forces from their slip (along and across the road), `D-9` for the damper of a
-pusher's joint, `D-10` for the axles' own mass on tyre springs and the suspension types, and
+tyres' forces from their slip (along and across the road), `D-9` for the damper of an
+articulation's joint, `D-10` for the axles' own mass on tyre springs and the suspension types, and
 `D-11` for the roll of a beam axle (every axle; its entries or its type's defaults). The AI road vehicle
 is today's Depot AI, `DA-1` to `DA-6`.
 
@@ -27,7 +27,7 @@ themselves are in `physics/implementation/depot/`.
 | [D-6](#d-6-modes-of-a-steerable-axle) | modes of a steerable axle | physics |
 | [D-7](#d-7-scrub) | scrub of tyres that do not point at the centre of the turn | physics, tuned |
 | [D-8](#d-8-tyre-forces-from-slip-dugoff) | tyre forces from slip (Dugoff), along and across the road | physics, tuned |
-| [D-9](#d-9-the-joint-damper-of-a-pusher) | the joint damper of a pusher, hardening against jackknifing | physics, tuned |
+| [D-9](#d-9-the-joint-damper-of-an-articulation) | the joint damper of an articulation; a pusher's hardens against jackknifing | physics, tuned |
 | [D-10](#d-10-unsprung-axles-tyre-springs-and-suspension-types) | the axles' own mass on tyre springs, and the suspension types (air, leaf, coil, mixed) | physics, estimated |
 | [D-11](#d-11-beam-axle-roll) | the roll of a beam axle: spring track, anti-roll bar, roll centre, rebound damping (every axle; entries or type defaults) | physics, estimated |
 | [DA-1](#da-1-path-follower) | path follower | tuned |
@@ -605,7 +605,7 @@ Relaxation on the Simulation Results of the Vehicle Lateral Dynamics* (Journal o
 Elsasser, Barickman et al., *Test Track Lateral Stability Performance of Motorcoaches Equipped With
 Electronic Stability Control Systems* (NHTSA DOT HS 811 633, 2013; validation targets).
 
-## D-9. The joint damper of a pusher
+## D-9. The joint damper of an articulation
 
 - **Inputs:** the joint's bend `α` and its rate `α̇`; the speed `v` and curvature `κ` of the section
   in front; the distances `a` from that section's turning line to the joint (negative behind it)
@@ -615,12 +615,13 @@ Electronic Stability Control Systems* (NHTSA DOT HS 811 633, 2013; validation ta
 - **Outputs:** a torque between the two sections about the joint's vertical axis.
 - **Module:** `physics/implementation/depot/joint.rs` (`steady_alpha`, `damping`), solved in
   `physics/implementation/train.rs` with the joint's other constraints.
-- **Basis:** *physics* (a pusher has a hydraulic damper at its turntable, which its controls
-  harden against jackknifing), *tuned* (its values).
-- **Status:** in the game, Project Depot Physics only; a pusher's articulation only (a
-  `[coupling_front_character]` not type 0 whose joint pitches about a hinge ahead of the ball,
-  `[coupling_pitch_offset]` above 0). A puller's joint has no damper. OMSI 2 and Classic have no damper: their rear section follows its joint's
-  bend directly (`K-2`).
+- **Basis:** *physics* (an articulated bus has a hydraulic damper at its turntable; a pusher's
+  controls harden it against jackknifing), *tuned* (its values).
+- **Status:** in the game, Project Depot Physics only; every articulation (a
+  `[coupling_front_character]` not type 0). A pusher's (its joint pitches about a hinge ahead of
+  the ball, `[coupling_pitch_offset]` above 0) has both parts; a puller's has the bending-rate part
+  only (`c_block` = 0): its section behind is pulled and does not fold in on its own. OMSI 2 and
+  Classic have no damper: their rear section follows its joint's bend directly (`K-2`).
 
 The joint resists its bending rate with a viscous torque that grows with the speed, and hardens
 against bending further once the bend passes the one the track asks for, at any speed:
@@ -642,12 +643,12 @@ damping and substep.
 |---|---|---|
 | `c` (`JOINT_DAMPING`) | 250 kN m s/rad | *tuned*: a flick of the wheel at 30 km/h leaves no swing at the joint |
 | `v_0`, `v_1` (`JOINT_DAMPING_SPEEDS`) | 20 km/h, 40 km/h | *tuned*: a manoeuvring bus bends freely, as a real damper softens at low speed |
-| `c_block` (`JOINT_BLOCK_DAMPING`) | 10 MN m s/rad | *tuned*: a pusher pulling away at full lock does not fold in to its stop |
+| `c_block` (`JOINT_BLOCK_DAMPING`) | 10 MN m s/rad (a pusher's; 0 for a puller) | *tuned*: a pusher pulling away at full lock does not fold in to its stop |
 | `m` (`JOINT_BLOCK_MARGIN`) | 3° | *tuned* |
 | `r` (`JOINT_BLOCK_RAMP`) | 5° | *tuned* |
 | `k` (`[coupling_pitch_offset]`, second line) | 1 | *the file's*: scales both parts; 0 (or below) takes the damper away |
 
-**The strength in the file.** A pusher's joint damper is not the same on every bus, so the rear
+**The strength in the file.** A joint damper is not the same on every bus, so the rear
 section's `.bus` may set how strong it is, as a factor of the defaults above, on a second line of
 `[coupling_pitch_offset]`:
 
@@ -666,11 +667,26 @@ after a flick of the wheel. With the Caio Millennium V O500UA E5 Voith's section
 0.3; after a flick at 30 km/h it swings back 0.0° at 1, 0.4° at 0.3 and 3.3° at 0. Steady bends
 are the same at any strength. OMSI 2 skips the whole section, the extra line included.
 
+A puller's rear section sets it the same way, after a first line of 0 (its joint pitches at the
+ball):
+
+```text
+[coupling_pitch_offset]
+0
+0.3
+```
+
 **What it means.** A pusher whose rear section carries its engine in the tail (its
 centre of gravity behind its axle) no longer swings from side to side at the joint after a quick
 flick of the wheel: under the tyre forces of `D-8` the rear section's own yaw is lightly damped,
 and the damper takes the swing out. A pusher pulling away hard at full lock no longer folds in to
-its stop: the joint keeps near the bend of its track and the bus as a whole runs wide instead. In a
+its stop: the joint keeps near the bend of its track and the bus as a whole runs wide instead.
+A puller's section behind is a trailer: one that hangs nearly all its weight on its own axle and
+turns slowly about its vertical (a large yaw inertia) has, under `D-8`, a yaw of its own that is
+hardly damped. A bi-articulated puller's rear section swung from side to side about its joint at
+55 km/h after a small correction of the wheel, the swing growing at higher speeds; the damper takes
+it out (synthetically, at 55 km/h after a flick: about 14° of swing 3 s later without it, under 2°
+of slow settling with it). In a
 steady bend the joint does not move and the damper passes nothing: the bend is the same as without
 it.
 

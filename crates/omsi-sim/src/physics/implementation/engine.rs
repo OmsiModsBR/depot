@@ -124,9 +124,14 @@ impl Engine {
     ) -> (f32, f32) {
         match self {
             Engine::Classic => (0.0, 0.0),
-            // a puller's joint has no damper (`D-9`): only a pusher's, whose hinge is ahead
-            // of the ball (`[coupling_pitch_offset]`)
-            Engine::Depot if j.pitch_offset <= 0.0 => (0.0, 0.0),
+            // a puller's joint damps its bending rate only (`D-9`): the section behind is
+            // pulled and does not fold in on its own, so the hardening against jackknifing is
+            // a pusher's alone (whose hinge is ahead of the ball, `[coupling_pitch_offset]`)
+            Engine::Depot if j.pitch_offset <= 0.0 => {
+                let (either, _) =
+                    depot::joint::damping(alpha, f32::INFINITY, bodies[j.lead].forward_speed());
+                (either * j.damping_scale, 0.0)
+            }
             Engine::Depot => {
                 let (l, f) = (&bodies[j.lead], &bodies[j.follow]);
                 let steady = depot::joint::steady_alpha(
