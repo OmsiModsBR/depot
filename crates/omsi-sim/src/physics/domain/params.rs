@@ -106,11 +106,6 @@ pub const GRIPPED_ACROSS: f32 = 0.5;
 pub const GRIPPED_ALONG: f32 = 1.0;
 /// The tyres hold again once the sideways speed at every tyre is under this (m/s). *OMSI*
 pub const REHOLD_SPEED: f32 = 0.1;
-/// How far a tyre rolls before the side force it builds follows a change of its slip (m, the
-/// relaxation length of a bus tyre): Project Depot Physics smooths the turning the tyres must
-/// start or stop over the time this takes (`D-3`), so a steering key that sets the full bend
-/// in one step does not ask an endless force of them. *tuned*
-pub const RELAXATION_LENGTH: f32 = 0.6;
 /// How far a tyre of a section with steerable axles may point off the centre of the turn (rad,
 /// 5°) before it takes the road's whole grip across while it scrubs (`D-7`): below it, the
 /// share it takes grows with the angle, as a tyre's side force grows with its slip angle. With
@@ -151,9 +146,11 @@ pub const PEAK_SCALE: f32 = 1.0 / SLIDING_SHARE;
 /// with its slip any more. A body holds over the handover band while none of its tyres slides.
 /// *tuned*
 pub const SLIDING_GRIP: f32 = 0.95;
-/// The distance (m) a tyre rolls while its slip angle follows a change (1.22 to 1.57 m measured
-/// on a large tyre). *physics*
-pub const TYRE_RELAXATION: f32 = 1.2;
+/// The distance (m) a tyre rolls while the side force it builds follows a change of its slip: the
+/// slip angle's lag of `D-8`, and the turning `D-3` smooths at walking pace. About the wheel's
+/// radius at its rated load (Pacejka's rule): 0.52 m for a 295/80 R22.5 city-bus tyre, 0.45 m in
+/// a heavy-vehicle model tuned to measurements (Larsson, HVTT 2019). *physics*
+pub const TYRE_RELAXATION: f32 = 0.5;
 /// The body's forward speeds (m/s) between which the tyre forces of `D-8` take over from `C-7`
 /// and `D-3`: only the old rules under the low one, only `D-8` over the high one. *tuned*
 pub const HANDOVER_LOW: f32 = 1.0;
