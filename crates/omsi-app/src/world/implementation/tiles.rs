@@ -794,6 +794,15 @@ pub fn row_start(
                 index.map(|ix| chain_offset_from(ix, spline.id, IndexedSpline::from_map(spline)))
             })
             .unwrap_or(0.0);
+        // A row is walked only forwards along its chain: when its first object lies before
+        // its own spline's start (by the authored chain offset, tile version 11 on), no later
+        // spline can take it and the row shows nothing at all. Norte Sul Ficticio puts a row
+        // of houses 21 m before a stand-alone spline in the middle of its Parque Dom Pedro II
+        // terminal; OMSI 2 shows none of them in the game. Legacy tiles have no authored
+        // offset and keep the objects that fall on this spline.
+        if spline.map_chain_offset.is_some() && (d as f32) < (offset as f32) {
+            return None;
+        }
         let d0 = d - offset;
         return Some(RowStart {
             s: d0,

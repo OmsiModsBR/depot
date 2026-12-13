@@ -729,6 +729,37 @@ fn row_start_counts_from_the_chain_start() {
     assert_eq!(chain_offset(&ring, 1), 50.0);
 }
 
+/// A row whose first object lies before its own spline's start shows nothing: Norte Sul
+/// Ficticio's row of houses at the Parque Dom Pedro II terminal starts at 213.9 m on a
+/// stand-alone 140 m spline that starts at 235 m of its chain, and OMSI 2 shows none of it.
+#[test]
+fn a_row_starting_before_its_spline_shows_nothing() {
+    let mut ix = MapIndex::default();
+    ix.splines.insert(
+        27393,
+        IndexedSpline {
+            length: 140.0,
+            map_chain_offset: Some(235.0),
+            prev: 0,
+            next: 0,
+        },
+    );
+    let alone = MapSpline {
+        map_chain_offset: Some(235.0),
+        ..spline(27393, 0, 0, 140.0)
+    };
+    let houses = row(25.0, 150.0, 213.891, None);
+    assert!(row_objects(&houses, &alone, DVec2::ZERO, Some(&ix)).is_empty());
+    assert!(tile_row_objects(&houses, &[alone.clone()], DVec2::ZERO, Some(&ix)).is_empty());
+    // the lamp row on the same spline starts on it and stays
+    let lamps = row(30.0, 200.0, 235.5, None);
+    assert_eq!(row_objects(&lamps, &alone, DVec2::ZERO, Some(&ix)).len(), 5);
+    // a legacy tile (no authored offset) keeps the objects that fall on its spline
+    let legacy = spline(1, 0, 0, 100.0);
+    let objs = row_objects(&row(30.0, 1000.0, -10.0, None), &legacy, DVec2::ZERO, None);
+    assert_eq!(objs.len(), 3);
+}
+
 /// A row's post due 0.75 m past a dead end is not put at the end (Thüringer Wald's
 /// fence post in the carriageway, #1693); a single object a little past it still is.
 #[test]
