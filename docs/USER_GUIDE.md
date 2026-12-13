@@ -349,6 +349,20 @@ night). The camera exposes like one: for daylight, part of the way towards the l
 moment, with a camera's middle-tone contrast; street lamps are bright points with a little
 glare in clear air and wide halos in mist and rain.
 
+Inside a vehicle the sky's light comes in only through its glass and its openings. Each
+vehicle type is worked out once: how much sky each point of its inside sees through each
+pane, by that pane's own texture transparency (a dark tint lets in less than a light
+windscreen), and through the doors and windows as the scripts open them. Under an overcast
+sky the saloon is then darker than the street, as in a real bus, while a bus with light
+windows stays brighter inside than one with dark tinted windows. The result is kept in
+`~/.depot/cache/vehicle-sky/`, so a vehicle met before is ready at once; a changed model or
+texture is worked out again. `OMSI_VEHICLE_SKY_STRENGTH` (0.15 by default) sets how strongly
+the body, seats and roof darken the inside; the glass always counts in full. In the street,
+the ground and walls under bus shelters, eaves, awnings and tree crowns get a soft shade from
+the sky they hide, worked out from above round the camera so that it does not move with the
+view (`sky_map`, which follows the shadows setting; `ssao` only switches the small shade in
+corners). Vanilla+ and Vanilla do neither.
+
 Enhanced+ (`graphics=enhanced_plus`, `--enhanced-plus`), the mode that traced rays, was
 removed. A settings file that still names it opens in Enhanced, and the argument and the
 mode's `OMSI_*` variables are ignored, each with a line in the log.
