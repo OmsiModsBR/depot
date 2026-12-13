@@ -142,7 +142,7 @@ Releases are published manually after review; see [docs/VERSIONING.md](docs/VERS
 
 ### Maps and scenery
 
-- **Fixed.** A row of objects on a spline whose first object lies before the start of its spline (by the map's own chain distance) no longer shows: OMSI 2 shows none of such a row. On Norte Sul Ficticio this removes the row of houses standing in the middle of the Parque Dom Pedro II terminal. Rows of tiles older than version 11 are unchanged. Checked by automated tests; not yet run in the game. (#PR)
+- **Fixed.** A row of objects on a spline whose first object lies before the start of its spline (by the map's own chain distance) no longer shows: OMSI 2 shows none of such a row. On Norte Sul Ficticio this removes the row of houses standing in the middle of the Parque Dom Pedro II terminal. Rows of tiles older than version 11 are unchanged. Checked by automated tests; not yet run in the game. (#1056)
 
 ### Scripts and diagnostics
 
