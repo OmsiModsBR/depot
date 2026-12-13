@@ -51,6 +51,9 @@ pub struct RenderOptions {
     pub smoke_in_mirrors: bool,
     /// The sun's (and at night the moon's) shadow maps are drawn when the light allows it.
     pub sun_shadows: bool,
+    /// Enhanced's sky occlusion map (`passes::sky_map`) is drawn and read, with the sun
+    /// shadows on. Off, the ambient occlusion is the screen's alone and the map costs nothing.
+    pub sky_map: bool,
     /// The light coronas round the lamps, the smoke and the falling snow are drawn.
     pub coronas: bool,
     pub smoke: bool,
@@ -67,6 +70,9 @@ pub struct RenderOptions {
     /// them, and no pass is timed until timing is switched on. OMSI_GPU_TIMERS times every
     /// pass from the start whatever this says.
     pub pass_timers: bool,
+    /// The game build drawing (its commit and date): a reduced renderer remembered for the
+    /// adapter (`gpu::fallback_load`) is taken only with the build it was found with.
+    pub build: &'static str,
 }
 
 impl Default for RenderOptions {
@@ -87,6 +93,7 @@ impl Default for RenderOptions {
             path: ShadingPath::Hdr,
             smoke_in_mirrors: true,
             sun_shadows: true,
+            sky_map: true,
             coronas: true,
             smoke: true,
             snowfall: true,
@@ -94,6 +101,7 @@ impl Default for RenderOptions {
             puddle_reflections: true,
             mirror_enhanced: false,
             pass_timers: false,
+            build: "",
         }
     }
 }

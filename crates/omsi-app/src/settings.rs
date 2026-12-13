@@ -245,6 +245,10 @@ pub struct Settings {
     /// shafts). Off, a storm shows the overcast sky the other modes show; the rain under its
     /// cells stays.
     pub storm_clouds: bool,
+    /// Enhanced only: the sky occlusion map shades what roofs, trees and vehicles keep the
+    /// sky off (with the sun shadows on). Off, the map is neither drawn nor read: the ambient
+    /// occlusion is the screen's alone.
+    pub sky_map: bool,
     /// "DirectX9 (D3D9Ex)" only: the puddles of a wet road mirror the street (OMSI 2's "Rain
     /// reflexions"; off writes its `[no_rain_refl]`). On unless switched off; off, they
     /// mirror the sky alone.
@@ -570,6 +574,7 @@ impl Settings {
             windy_trees: true,
             sun_glow: true,
             storm_clouds: true,
+            sky_map: true,
             rain_reflections: true,
             humans_in_rain_reflections: true,
             fewer_night_lights: false,
@@ -978,6 +983,7 @@ impl Settings {
                 "windy_trees" => s.windy_trees = b(v),
                 "sun_glow" => s.sun_glow = b(v),
                 "storm_clouds" => s.storm_clouds = b(v),
+                "sky_map" => s.sky_map = b(v),
                 "rain_reflections" => s.rain_reflections = b(v),
                 "humans_in_rain_reflections" => s.humans_in_rain_reflections = b(v),
                 "fewer_night_lights" => s.fewer_night_lights = b(v),
@@ -1622,6 +1628,7 @@ impl Settings {
         self.shadow_blobs = on("shadow_blobs", self.shadow_blobs);
         self.windy_trees = on("windy_trees", self.windy_trees);
         self.storm_clouds = on("storm_clouds", self.storm_clouds);
+        self.sky_map = on("sky_map", self.sky_map);
         // (OMSI 2's sky in Vanilla: the weather's own clouds, none added to a clear sky, see
         // `fair_weather_clouds`)
         self.clouds = on("clouds", self.clouds);
@@ -1723,6 +1730,7 @@ impl Settings {
             },
             // (what the environment leaves out: the game reads it here, once)
             sun_shadows: !omsi_cfg::flags::NO_SHADOWS.is_set(),
+            sky_map: self.sky_map,
             coronas: !omsi_cfg::flags::NO_CORONAS.is_set(),
             smoke: !omsi_cfg::flags::NO_SMOKE.is_set(),
             snowfall: !omsi_cfg::flags::NO_SNOWFALL.is_set(),
@@ -1731,6 +1739,8 @@ impl Settings {
             mirror_enhanced: omsi_cfg::flags::MIRROR_ENHANCED.is_set(),
             // (the game asks for it in developer mode only, as it opens the renderer)
             pass_timers: false,
+            // (a reduced renderer remembered for the graphics card holds for this build only)
+            build: crate::core::startup::BUILD,
         }
     }
 }

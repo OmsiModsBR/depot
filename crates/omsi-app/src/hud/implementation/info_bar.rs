@@ -46,7 +46,7 @@ pub fn info_bar(d: &InfoData, mode: InfoMode, bottom: bool) -> InfoBar {
         // (every layout: what the driver does and what the bus does under it)
         groups.extend(driving_groups(p, &on));
         if full && on(2) {
-            groups.push(vec![plain(distance_driven(d.metres))
+            groups.push(vec![readout(distance_driven(d.metres))
                 .with_icon("hud-trip")
                 .with_tip("Trip")]);
         }
@@ -58,7 +58,7 @@ pub fn info_bar(d: &InfoData, mode: InfoMode, bottom: bool) -> InfoBar {
                 .var("kmcounter_km")
                 .filter(|v| v.is_finite() && on(3))
             {
-                groups.push(vec![plain(odometer_reading(
+                groups.push(vec![readout(odometer_reading(
                     km as f64 + p.vehicle.var("kmcounter_m").unwrap_or(0.0) as f64 / 1000.0,
                 ))
                 .with_icon("hud-odometer")
@@ -67,6 +67,7 @@ pub fn info_bar(d: &InfoData, mode: InfoMode, bottom: bool) -> InfoBar {
             if on(4) {
                 let (outside, inside) = p.temperatures();
                 groups.push(vec![plain(temperatures(outside, inside))
+                    .as_wide_as(TEMPERATURES_WIDE)
                     .with_icon("hud-temperature")
                     .with_tip("Outside / cabin")]);
             }
@@ -77,6 +78,7 @@ pub fn info_bar(d: &InfoData, mode: InfoMode, bottom: bool) -> InfoBar {
                 .filter(|v| v.is_finite() && on(5))
             {
                 groups.push(vec![plain(format!("{:.0} %", (tank * 100.0).round()))
+                    .as_wide_as(TANK_WIDE)
                     .with_icon("hud-fuel")
                     .with_tip("Tank")]);
             }
@@ -84,6 +86,7 @@ pub fn info_bar(d: &InfoData, mode: InfoMode, bottom: bool) -> InfoBar {
             // drive, so there is nothing to count)
             if let Some(n) = d.passengers.filter(|_| on(6)) {
                 groups.push(vec![plain(passengers_aboard(n, d.capacity))
+                    .as_wide_as(passengers_wide(d.capacity))
                     .with_icon("hud-passengers")
                     .with_tip("Passengers")]);
             }
@@ -136,9 +139,9 @@ pub fn info_bar(d: &InfoData, mode: InfoMode, bottom: bool) -> InfoBar {
             (false, Some(low)) => format!("{fps:.0} / {low:.0} fps"),
             (_, None) => format!("{fps:.0} fps"),
         };
-        groups.push(vec![
-            InfoItem::new(text, InfoTone::Fps(level)).with_tip("Frame rate")
-        ]);
+        groups.push(vec![InfoItem::new(text, InfoTone::Fps(level))
+            .as_wide_as(fps_wide(full, low.is_some()))
+            .with_tip("Frame rate")]);
     }
     InfoBar {
         groups,
@@ -159,24 +162,35 @@ fn clock_item(t: f64, seconds: bool) -> InfoItem {
     } else {
         format!("{h:02}:{m:02}")
     };
+    let wide = if seconds { "00:00:00" } else { "00:00" };
     InfoItem::new(text, InfoTone::Plain)
+        .as_wide_as(wide)
         .with_icon("hud-time")
         .with_tip("Current time")
 }
 
-/// The speed (as wide as three digits), its unit and the limit of the road when it has one.
+/// The speed (as wide as three digits), its unit and the limit of the road (its room kept
+/// empty on a road without one).
 fn speed_group(p: &Player, limit: Option<f32>) -> Vec<InfoItem> {
-    let mut speed = vec![
+    vec![
         InfoItem::new(
             format!("{:.0}", p.vehicle.motion().velocity_kmh().abs()),
             InfoTone::Speed,
         ),
         InfoItem::new("km/h", InfoTone::Dim),
-    ];
-    if let Some(limit) = limit {
-        speed.push(InfoItem::new(format!("{limit:.0}"), InfoTone::Limit).with_tip("Speed limit"));
+        limit_item(limit),
+    ]
+}
+
+/// The speed limit's sign, "Speed limit" under the mouse; on a road without a limit, no sign
+/// and no text but its room (the bar keeps its width as the limit comes and goes).
+pub fn limit_item(limit: Option<f32>) -> InfoItem {
+    match limit {
+        Some(limit) => {
+            InfoItem::new(format!("{limit:.0}"), InfoTone::Limit).with_tip("Speed limit")
+        }
+        None => InfoItem::new("", InfoTone::Limit),
     }
-    speed
 }
 
 /// The pedals, the road's grade and the skid lamp of the player's vehicle (see
@@ -235,6 +249,7 @@ pub fn grade_item(grade: f32) -> InfoItem {
         format!("{:.0} %", percent.abs())
     };
     InfoItem::new(text, InfoTone::Plain)
+        .as_wide_as("−00 %")
         .with_icon("hud-bus-slope")
         .with_tip("Road grade")
 }
@@ -306,11 +321,11 @@ fn tiered_bar(d: &InfoData, split: bool, bottom: bool) -> InfoBar {
     let mut cells: Vec<InfoCell> = Vec::new();
     // (a readout: its icon, its name above the value when the names are on; the name is the
     // icon's tooltip either way)
-    let cell = |name: &str, icon: &'static str, value: String| InfoCell {
+    let cell = |name: &str, icon: &'static str, value: String, wide: String| InfoCell {
         items: if d.labels {
-            vec![dim(name), plain(value)]
+            vec![dim(name), plain(value).as_wide_as(wide)]
         } else {
-            vec![plain(value)]
+            vec![plain(value).as_wide_as(wide)]
         },
         icon: Some(icon),
         tip: Some(name.to_string()),
@@ -346,22 +361,31 @@ fn tiered_bar(d: &InfoData, split: bool, bottom: bool) -> InfoBar {
                 groups.push(next);
             }
         }
-        cells.push(cell("Trip", "hud-trip", distance_driven(d.metres)));
+        let trip = distance_driven(d.metres);
+        cells.push(cell("Trip", "hud-trip", trip.clone(), zeroed(&trip)));
         if let Some(km) = p.vehicle.var("kmcounter_km").filter(|v| v.is_finite()) {
             let km = km as f64 + p.vehicle.var("kmcounter_m").unwrap_or(0.0) as f64 / 1000.0;
-            cells.push(cell("Odometer", "hud-odometer", odometer_reading(km)));
+            let odometer = odometer_reading(km);
+            cells.push(cell(
+                "Odometer",
+                "hud-odometer",
+                odometer.clone(),
+                zeroed(&odometer),
+            ));
         }
         let (outside, inside) = p.temperatures();
         cells.push(cell(
             "Outside / cabin",
             "hud-temperature",
             temperatures(outside, inside),
+            TEMPERATURES_WIDE.into(),
         ));
         if let Some(n) = d.passengers {
             cells.push(cell(
                 "Passengers",
                 "hud-passengers",
                 passengers_aboard(n, d.capacity),
+                passengers_wide(d.capacity),
             ));
         }
         if let Some(tank) = p.vehicle.var("tank_percent").filter(|v| v.is_finite()) {
@@ -371,6 +395,7 @@ fn tiered_bar(d: &InfoData, split: bool, bottom: bool) -> InfoBar {
                 "Tank",
                 "hud-fuel",
                 format!("{:.0} %", (level * 100.0).round()),
+                TANK_WIDE.into(),
             );
             if low {
                 if let Some(v) = c.items.last_mut() {
@@ -388,7 +413,8 @@ fn tiered_bar(d: &InfoData, split: bool, bottom: bool) -> InfoBar {
             None => format!("{fps:.0} fps"),
         };
         cells.push(InfoCell {
-            items: vec![InfoItem::new(text, InfoTone::Fps(fps_level(fps)))],
+            items: vec![InfoItem::new(text, InfoTone::Fps(fps_level(fps)))
+                .as_wide_as(fps_wide(true, low.is_some()))],
             tip: Some("Frame rate".into()),
             ..Default::default()
         });
@@ -405,6 +431,47 @@ fn tiered_bar(d: &InfoData, split: bool, bottom: bool) -> InfoBar {
         collapsed: d.collapsed,
         large: false,
     }
+}
+
+/// The room the temperatures keep: two figures below zero outside, two in the cabin.
+const TEMPERATURES_WIDE: &str = "−00 / 00 °C";
+/// The room the tank keeps: a full one.
+const TANK_WIDE: &str = "100 %";
+
+/// The room the passengers aboard keep: as many figures as the places of the bus on both
+/// sides ("000 / 000"), three without places to count.
+pub fn passengers_wide(capacity: Option<usize>) -> String {
+    match capacity {
+        Some(c) => {
+            let figures = "0".repeat(c.to_string().len());
+            format!("{figures} / {figures}")
+        }
+        None => "000".into(),
+    }
+}
+
+/// The room the frame rate keeps: three figures, and three for its 1 % low (written as
+/// `info_bar` and `tiered_bar` write it).
+fn fps_wide(full: bool, low: bool) -> String {
+    match (full, low) {
+        (true, true) => format!("000 fps   {} 000", omsi_ui::tr("1 % low")),
+        (false, true) => "000 / 000 fps".into(),
+        (_, false) => "000 fps".into(),
+    }
+}
+
+/// A readout kept as wide as its value with every figure a 0 (the figures of the bar's font
+/// are not all as wide: a 1 is narrower).
+fn readout(text: String) -> InfoItem {
+    let wide = zeroed(&text);
+    InfoItem::new(text, InfoTone::Plain).as_wide_as(wide)
+}
+
+/// `text` with every figure a 0.
+pub fn zeroed(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_ascii_digit() { '0' } else { c })
+        .collect()
 }
 
 /// `v` with its whole part in groups of three, split by a thin space (the same in every

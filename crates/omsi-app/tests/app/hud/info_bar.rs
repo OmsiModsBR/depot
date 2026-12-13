@@ -1,6 +1,6 @@
 use openomsi_game::testing::hud::{
-    delay_item, distance_driven, driving_items, grade_item, grouped, odometer_reading,
-    passengers_aboard, pedals_item, skid_item, temperatures, InfoTone,
+    delay_item, distance_driven, driving_items, grade_item, grouped, limit_item, odometer_reading,
+    passengers_aboard, passengers_wide, pedals_item, skid_item, temperatures, zeroed, InfoTone,
 };
 use openomsi_game::testing::settings::INFO_ITEM_KEYS;
 
@@ -248,4 +248,29 @@ fn the_two_tier_layouts_have_a_second_tier_that_folds_away() {
     // (the one-row layouts have no second tier and no arrow)
     let full = info_bar(&data, InfoMode::Full, false);
     assert!(!full.tiered && full.tier2.is_empty());
+}
+
+/// The limit's sign, or on a road without a limit its room kept empty: no text, nothing
+/// under the mouse.
+#[test]
+fn a_road_without_a_limit_keeps_the_signs_room() {
+    let sign = limit_item(Some(40.0));
+    assert_eq!(sign.text, "40");
+    assert_eq!(sign.tone, InfoTone::Limit);
+    assert_eq!(sign.tip.as_deref(), Some("Speed limit"));
+    let room = limit_item(None);
+    assert!(room.text.is_empty());
+    assert_eq!(room.tone, InfoTone::Limit);
+    assert_eq!(room.tip, None);
+}
+
+/// The readouts keep the room of their widest figures, so that the bar does not change its
+/// width as they change.
+#[test]
+fn the_readouts_keep_the_room_of_their_widest_figures() {
+    assert_eq!(grade_item(3.0).wide.as_deref(), Some("−00 %"));
+    assert_eq!(passengers_wide(Some(208)), "000 / 000");
+    assert_eq!(passengers_wide(Some(40)), "00 / 00");
+    assert_eq!(passengers_wide(None), "000");
+    assert_eq!(zeroed("18\u{2009}427.3 km"), "00\u{2009}000.0 km");
 }

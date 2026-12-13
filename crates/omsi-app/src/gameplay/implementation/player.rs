@@ -1,5 +1,6 @@
 //! The player: their bus, its controls and cameras.
 
+use crate::gameplay::domain::head_motion::eye_kick;
 use crate::gameplay::domain::player::*;
 use crate::gameplay::schedule;
 use crate::output::camera_arm;
@@ -1531,24 +1532,20 @@ impl Player {
         self.type_destination(&line, &wanted, &stops, (0, &name));
     }
 
-    /// The driver's head follows the bus's accelerations a little late, as a body does:
-    /// forward when braking, out of a bend, down over a bump (OMSI's head movement).
-    /// The driver's head on its neck, as OMSI moves the driver's view: a mass
-    /// on a spring, thrown by what the body does where the eye is - up and down always
-    /// (spring 3000/150, damper 2000/150 per second, a kick of the heave's acceleration and
-    /// of the pitch and roll rates' change times the eye's lever), sideways and fore and aft
-    /// with `[driverview_moving]` (3000/100 and 2000/100, and only once the bus is moving),
-    /// never further than 10 cm up or down. (A lag of our own towards a point a
-    /// hundredth of the acceleration off - a third of what the original throws the head -
-    /// stood in for it.)
+    /// The driver's head on its neck, as OMSI moves the driver's view: a mass on a spring,
+    /// thrown by what the body does where the eye is (`head_motion::eye_kick`: the
+    /// acceleration at the centre of gravity and the turning rates' change times the eye's
+    /// lever from it) - up and down always (spring 3000/150, damper 2000/150 per second),
+    /// sideways and fore and aft with `[driverview_moving]` (3000/100 and 2000/100, and only
+    /// once the bus is moving), never further than 10 cm up or down.
     pub(crate) fn move_head(&mut self, dt: f32, enabled: bool) {
         let dt = dt.clamp(0.0, 0.1);
         let a = self.vehicle.motion().accel;
-        let omega = self
+        let (omega, cog) = self
             .vehicle
             .rigid()
-            .map(|rb| rb.omega())
-            .unwrap_or(Vec3::ZERO);
+            .map(|rb| (rb.omega(), rb.cog()))
+            .unwrap_or((Vec3::ZERO, Vec3::ZERO));
         let dw = omega - self.head_omega;
         self.head_omega = omega;
         if dt <= 0.0 {
@@ -1567,12 +1564,11 @@ impl Player {
             let v = v + kick + (-k * p - c * v) * stab * dt;
             (p + v * dt, v)
         };
-        // up and down: the heave's acceleration, and the roll and pitch rates' change at the eye
-        let kick = -(a.z - 9.81) * dt + dw.y * eye.x + dw.x * eye.y;
+        let kick = eye_kick(a, dw, eye - cog, dt);
         let (mut p, mut v) = spring(
             self.head.z,
             self.head_vel.z,
-            kick,
+            kick.z,
             3000.0 / 150.0,
             2000.0 / 150.0,
         );
@@ -1584,8 +1580,8 @@ impl Player {
         self.head_vel.z = v;
         if enabled {
             let moving = self.vehicle.motion().speed.abs().min(1.0);
-            let kx = (-a.x * dt + dw.y * eye.z - dw.z * eye.y) * moving;
-            let ky = (-a.y * dt - dw.x * eye.z + dw.z * eye.x) * moving;
+            let kx = kick.x * moving;
+            let ky = kick.y * moving;
             let (px, vx) = spring(
                 self.head.x,
                 self.head_vel.x,
