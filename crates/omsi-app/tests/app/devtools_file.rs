@@ -803,17 +803,43 @@ fn the_cameras_page_chooses_the_part_whose_cameras_it_lists() {
 }
 
 /// A coupled part's camera changes in the part's own type, which every holder reads and
-/// whose file keeps its own base; the front's physics values are not changed from there.
+/// whose file keeps its own base; a physics value is told apart, as the bodies are made again.
 #[test]
 fn a_coupled_part_s_camera_is_changed_in_its_own_type() {
     let (dir, path) = bus_folder("part_camera");
     let part = player_of(&path);
     let mut bases = FileBases::default();
-    set_part_file_value(&part.ty, "camera_pax 1 fov", &[75.0], &mut bases).unwrap();
+    // (a camera builds no body again)
+    assert!(!set_part_file_value(&part.ty, "camera_pax 1 fov", &[75.0], &mut bases).unwrap());
     assert_eq!(part.ty.def.cameras_pax[0].fov, 75.0);
     assert!(bases.of(&path).is_some());
     assert_eq!(bases.of(&path).unwrap().def.cameras_pax[0].fov, 70.0);
-    assert!(set_part_file_value(&part.ty, "mass", &[9.0], &mut bases).is_err());
+    // (a physics value does: the part's bodies are made again from the new definition)
+    assert!(set_part_file_value(&part.ty, "mass", &[9.0], &mut bases).unwrap());
+    assert_eq!(part.ty.def.mass, 9.0);
+    // (a number the file's key does not take changes nothing)
+    assert!(set_part_file_value(&part.ty, "mass", &[-1.0], &mut bases).is_err());
+    assert_eq!(part.ty.def.mass, 9.0);
     assert!(set_part_file_value(&part.ty, "no such key", &[1.0], &mut bases).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The Physics page's file values are of the part chosen there too: the part choice is the
+/// page's in the File view only, and a value typed is sent for that part.
+#[test]
+fn the_physics_file_values_are_of_the_part_chosen() {
+    let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
+    let mut t = tools_on_file(&def, None);
+    t.file_parts = 2;
+    assert_eq!(t.part_in_use(), 0);
+    t.apply(DevEvent::FilePart(1));
+    assert_eq!(t.part_in_use(), 1);
+    assert_eq!(t.frame(0.0).panel.unwrap().file_part, 1);
+    t.apply(DevEvent::EditFile(0));
+    t.edit.as_mut().unwrap().text = "11.5".into();
+    t.key(KeyCode::Enter, true);
+    assert_eq!(t.pending[0].part, 1);
+    // (the Reading view has no part: it is the vehicle's own motion)
+    t.apply(DevEvent::PhysicsView(PhysicsView::Reading.index()));
+    assert_eq!(t.part_in_use(), 0);
 }
