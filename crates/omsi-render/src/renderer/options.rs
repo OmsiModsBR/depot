@@ -65,6 +65,9 @@ pub struct RenderOptions {
     /// The mirrors are drawn by the Enhanced path as the window is, not with the base
     /// shading.
     pub mirror_enhanced: bool,
+    /// The game build drawing (its commit and date): a reduced renderer remembered for the
+    /// adapter (`gpu::fallback_load`) is taken only with the build it was found with.
+    pub build: &'static str,
 }
 
 impl Default for RenderOptions {
@@ -92,6 +95,7 @@ impl Default for RenderOptions {
             glass_picture: true,
             puddle_reflections: true,
             mirror_enhanced: false,
+            build: "",
         }
     }
 }
