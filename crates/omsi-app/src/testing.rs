@@ -135,7 +135,7 @@ pub mod diagnostics {
     pub use crate::gameplay::domain::diagnostics::*;
 }
 pub mod driver {
-    pub use crate::gameplay::driver::lever_grade;
+    pub use crate::gameplay::driver::{driver_choice, lever_grade};
 }
 pub mod head_motion {
     pub use crate::gameplay::domain::head_motion::*;
