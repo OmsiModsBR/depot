@@ -28,3 +28,21 @@ fn a_forced_name_wins() {
     );
     assert_eq!(lever_grade("Gearbox_Schalthebel", Some("wischer")), 0);
 }
+
+#[test]
+fn the_player_driver_changes_with_the_session() {
+    use openomsi_game::testing::driver::driver_choice;
+    // Desafio's drivers.txt lists four people: over many sessions each sits at the wheel,
+    // and no session always seats the first one
+    let seats: std::collections::HashSet<usize> =
+        (1..200u64).map(|seed| driver_choice(seed, 0, 4)).collect();
+    assert_eq!(seats.len(), 4);
+    // the same seed (OMSI_SEED) seats the same driver again
+    assert_eq!(driver_choice(77, 0, 4), driver_choice(77, 0, 4));
+    // a bus put down again in the same session may seat another one
+    let again: std::collections::HashSet<usize> =
+        (0..50u64).map(|pick| driver_choice(77, pick, 4)).collect();
+    assert!(again.len() > 1);
+    assert_eq!(driver_choice(5, 3, 1), 0);
+    assert_eq!(driver_choice(5, 3, 0), 0);
+}
