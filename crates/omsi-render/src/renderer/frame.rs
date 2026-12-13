@@ -512,7 +512,7 @@ impl Renderer {
                 && features.prepass_on
                 && self.options.sun_shadows
                 && lighting.shadows
-                && !crate::gpu::debug().no_sky_map,
+                && self.options.sky_map,
             camera.position,
             ro,
             lead_view,
