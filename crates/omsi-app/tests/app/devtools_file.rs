@@ -843,3 +843,27 @@ fn the_physics_file_values_are_of_the_part_chosen() {
     t.apply(DevEvent::PhysicsView(PhysicsView::Reading.index()));
     assert_eq!(t.part_in_use(), 0);
 }
+
+/// With Project Depot Physics the page also lists the values only it reads, an axle's under
+/// that axle's own head, and only those the file gives; Classic lists none of them.
+#[test]
+fn the_depot_values_are_listed_only_for_depot_physics() {
+    let text = format!("{BUS}\n[depot_design_travel]\n0.12\n");
+    let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", &text));
+    let classic = file_view(&def, None, None, FileSet::Physics);
+    let depot = file_view(&def, None, None, FileSet::DepotPhysics);
+    let labels = |v: &FileView| match v {
+        FileView::Rows { rows, .. } => rows.iter().map(|r| r.label()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    let (c, d) = (labels(&classic), labels(&depot));
+    assert!(d.len() > c.len());
+    assert_eq!(c[..], d[..c.len()]);
+    assert!(
+        d[c.len()..]
+            .iter()
+            .any(|l| l.contains("depot_design_travel")),
+        "{d:?}"
+    );
+    assert_eq!(d.len(), c.len() + 1, "{d:?}");
+}
