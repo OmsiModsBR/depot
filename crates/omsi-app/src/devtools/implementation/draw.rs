@@ -739,11 +739,15 @@ impl PanelFrame {
         if ui.segmented("dev-physics-view", views, &mut view, &PhysicsView::LABELS) {
             events.push(DevEvent::PhysicsView(view));
         }
+        let mut top = views.bottom();
+        if self.physics_view == PhysicsView::File {
+            top = self.draw_part_choice(ui, body, top, events);
+        }
         let rest = Rect::new(
             body.x,
-            views.bottom() + 8.0,
+            top + 8.0,
             body.w,
-            (body.h - views.h - 8.0).max(0.0),
+            (body.h - (top - body.y) - 8.0).max(0.0),
         );
         match self.physics_view {
             PhysicsView::Reading => draw_lines(
@@ -759,6 +763,41 @@ impl PanelFrame {
         }
     }
 
+    /// The choice of the coupled part whose file values are listed, under `top`, while the
+    /// vehicle has parts. Where its row ends (`top` when there is none).
+    fn draw_part_choice(
+        &self,
+        ui: &mut Ui,
+        body: Rect,
+        top: f32,
+        events: &mut Vec<DevEvent>,
+    ) -> f32 {
+        if self.file_parts <= 1 {
+            return top;
+        }
+        let labels: Vec<String> = (0..self.file_parts)
+            .map(|k| {
+                if k == 0 {
+                    omsi_ui::tr("Front part").into_owned()
+                } else {
+                    omsi_ui::tr("Part %{n}").replace("%{n}", &(k + 1).to_string())
+                }
+            })
+            .collect();
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let parts = Rect::new(
+            body.x,
+            top + 6.0,
+            body.w.min(110.0 * labels.len() as f32),
+            26.0,
+        );
+        let mut part = self.file_part;
+        if ui.segmented("dev-camera-part", parts, &mut part, &labels) {
+            events.push(DevEvent::FilePart(part));
+        }
+        parts.bottom()
+    }
+
     /// The Cameras page: the player's vehicle's mirrors, driver's or passengers' cameras as
     /// its file gives them, to change and save as the Physics page's file values.
     fn draw_cameras(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
@@ -770,28 +809,8 @@ impl PanelFrame {
         // (a vehicle with coupled parts: the part whose cameras are listed; the game uses
         // the front part's mirrors only)
         let mut top = views.bottom();
-        if self.camera_view != CameraList::Mirror && self.file_parts > 1 {
-            let labels: Vec<String> = (0..self.file_parts)
-                .map(|k| {
-                    if k == 0 {
-                        omsi_ui::tr("Front part").into_owned()
-                    } else {
-                        omsi_ui::tr("Part %{n}").replace("%{n}", &(k + 1).to_string())
-                    }
-                })
-                .collect();
-            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let parts = Rect::new(
-                body.x,
-                top + 6.0,
-                body.w.min(110.0 * labels.len() as f32),
-                26.0,
-            );
-            let mut part = self.file_part;
-            if ui.segmented("dev-camera-part", parts, &mut part, &labels) {
-                events.push(DevEvent::FilePart(part));
-            }
-            top = parts.bottom();
+        if self.camera_view != CameraList::Mirror {
+            top = self.draw_part_choice(ui, body, top, events);
         }
         let rest = Rect::new(
             body.x,
