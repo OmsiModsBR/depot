@@ -218,8 +218,8 @@ m, with `F_i` the load of the weight shared about `[cog]` (`D-1`).
   `C-7`), the body's yaw inertia `I_z` (`C-8`, with `D-2`) and its yaw rate. **Outputs**: whether the
   tyres still hold (`C-7`'s holding state). **Module**: `physics/implementation/depot/grip.rs`
   (`holds_across`, `yaw_accel`), `physics/implementation/tyre.rs` (`lateral_start`).
-- **Basis**: *physics* for the split of the force between the axles; *tuned* for the tyres'
-  relaxation length (`RELAXATION_LENGTH`, 0.6 m). **Status**: checked by unit tests; no claim is made
+- **Basis**: *physics* for the split of the force between the axles; *physics* for the tyres'
+  relaxation length (`TYRE_RELAXATION`, 0.5 m, the same as `D-8`'s). **Status**: checked by unit tests; no claim is made
   here about OMSI 2. Classic keeps `C-7`: the bend's pull against the grip of all tyres together,
   with no turning to start. This rule applies in full under 1 m/s and fades out by 3 m/s (the
   handover band of `D-8`); above, the tyres' slip angles carry the bend.
@@ -580,7 +580,7 @@ changes no state. Any non-finite result makes the tyre pass no force that subste
 | `v_c` (`SLIDING_SPEED`) | 3 m/s | *tuned* |
 | `k_μ` (`PEAK_SCALE`) | `1 / ρ`, about 1.11 | *tuned* to `C-5`: a sliding tyre passes `μ · F_z` |
 | `SLIDING_GRIP` | 0.95 | *tuned*: the share of the road's grip past which a tyre counts as sliding |
-| `σ` (`TYRE_RELAXATION`) | 1.2 m | *physics*: 1.22 to 1.57 m measured on a large tyre |
+| `σ` (`TYRE_RELAXATION`) | 0.5 m | *physics*: about the wheel's radius at rated load (Pacejka), 0.52 m for a 295/80 R22.5 city-bus tyre; 0.45 m in a heavy-vehicle model tuned to measurements (Larsson). The 1.22 to 1.57 m measured on a 16.00R20 off-road tyre at 300 kPa is far longer than a road tyre's |
 | `HANDOVER_LOW`, `HANDOVER_HIGH` | 1 m/s, 3 m/s | *tuned* |
 | `v_min` (`SLIP_SPEED_MIN`) | 1 m/s | *tuned*; below it `w = 0` |
 
@@ -600,7 +600,8 @@ front axle, steers closer to neutral or oversteers, as its numbers imply (Princi
 Sources: Dugoff, Fancher and Segel, *An Analysis of Tire Traction Properties and Their Influence on
 Vehicle Dynamic Performance* (1970); Pacejka, *Tire and Vehicle Dynamics* (relaxation); Babulal,
 Stallmann and Els, *Parameterisation and Modelling of Large Off-Road Tyres for Handling Analyses*
-(University of Pretoria; stiffness, sliding grip, relaxation length); Luty, *Influence of the Tire
+(University of Pretoria; stiffness, sliding grip); Larsson, *Type Vehicle Combinations, HCT Sweden
+25.25 to 34 meters* (HVTT 2019; relaxation length of a heavy-vehicle tyre model); Luty, *Influence of the Tire
 Relaxation on the Simulation Results of the Vehicle Lateral Dynamics* (Journal of KONES, 2015);
 Elsasser, Barickman et al., *Test Track Lateral Stability Performance of Motorcoaches Equipped With
 Electronic Stability Control Systems* (NHTSA DOT HS 811 633, 2013; validation targets).
