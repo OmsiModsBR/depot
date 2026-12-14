@@ -421,6 +421,9 @@ pub struct Traffic {
     pub player_signal_age: f32,
     /// ... and for how long it has been indicating so (s).
     pub player_signalling: f32,
+    /// The player's indicator and high beam as the drivers read them, and what they make of
+    /// them (`player_signals`).
+    pub signals: crate::gameplay::domain::player_signals::PlayerSignals,
     /// The player's vehicle and the LAN players' as the junctions see them (`way_user_on`),
     /// as of this tick.
     pub way_users: Vec<WayUser>,
@@ -495,6 +498,26 @@ pub struct WayUser {
     pub half_len: f32,
     pub still: f32,
     /// Its script claims priority (`TrafficPriority`).
+    pub prio: bool,
+    /// It waits with its indicator on for somebody to let it go
+    /// (`player_signals::turn_courtesy`).
+    pub courtesy: bool,
+    /// The player's own vehicle (not a LAN player's): the one whose flash the drivers read.
+    pub player: bool,
+}
+
+/// A car at a meeting place of its junction lane with a vehicle the AI does not drive, as
+/// `way_user_verdict` and `player_signals::turn_courtesy` weigh it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Meeting {
+    /// The car's origin to the meeting point (m).
+    pub point: f32,
+    /// The car is in the junction already.
+    pub inside: bool,
+    /// It has decided to go: it has claimed its way and cannot stop gently any more, or
+    /// stands or moves off with its claim.
+    pub decided: bool,
+    /// It has priority by its script.
     pub prio: bool,
 }
 
