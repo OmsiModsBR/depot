@@ -4,6 +4,7 @@
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
+use super::super::domain::performance::MemoryReading;
 use super::super::domain::record::Recording;
 use super::super::domain::text::RecordNote;
 use super::super::domain::tools::{DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
@@ -96,6 +97,23 @@ impl DevTools {
 }
 
 impl App {
+    /// What the scene keeps on the graphics card, for the Perf page (none before a scene).
+    fn dev_read_memory(&self) -> Option<MemoryReading> {
+        let (textures, meshes, draw_data) = self.scene.as_ref()?.gpu_bytes();
+        let budget = self
+            .world
+            .as_ref()
+            .map(|w| w.texture_budget_bytes())
+            .filter(|b| *b > 0);
+        Some(MemoryReading {
+            textures,
+            meshes,
+            draw_data,
+            budget,
+            card_mib: self.renderer.as_ref().and_then(|r| r.card_memory_mb()),
+        })
+    }
+
     /// What the overlay draws of the developer tools this frame (none in a game that was
     /// not started in developer mode).
     pub(crate) fn dev_frame(&self) -> Option<DevFrame> {
@@ -471,6 +489,9 @@ impl App {
                     .filter(|_| !dx9)
                     .and_then(|r| r.gpu_pass_totals());
                 tools.perf.gpu(totals, dx9);
+                if let Some(memory) = self.dev_read_memory() {
+                    tools.perf.memory(memory);
+                }
             }
         } else {
             tools.perf.stop();
