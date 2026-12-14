@@ -224,24 +224,23 @@ fn changed_in(ty: &omsi_sim::VehicleType, bases: &FileBases) -> bool {
         .is_some_and(|b| !changes(def, b, &file_keys(def)).is_empty())
 }
 
-/// [`set_file_value`] for a coupled part's type: only a value that builds no body again (a
-/// camera's); the type takes a definition with the numbers, read by every holder of it.
+/// [`set_file_value`] for a coupled part's type: the type takes a definition with the
+/// numbers, read by every holder of it. Whether the value was one of the physics (the
+/// bodies of the type are then to be made again, [`App::dev_set_file_value`]); the type as
+/// it was is `before`, to put back when they cannot be.
 pub fn set_part_file_value(
     ty: &omsi_sim::VehicleType,
     key: &str,
     values: &[f32],
     bases: &mut FileBases,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let key = FileKey::parse(key).ok_or("no such file value")?;
-    if key.is_physics() {
-        return Err("only the front part's physics values are changed here".into());
-    }
     let before = (*ty.def).clone();
     let mut def = before.clone();
     key.set(&mut def, values)?;
     ty.def.replace(def);
     bases.keep(&before.path, &before);
-    Ok(())
+    Ok(key.is_physics())
 }
 
 /// Write into the file of `def` the values it has other numbers for than the file (`base`),
@@ -361,7 +360,18 @@ impl App {
         let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
         if part > 0 {
             let ty = type_of_part(player, part).ok_or("the vehicle has no such part")?;
-            return set_part_file_value(&ty, key, values, bases);
+            let before = (*ty.def).clone();
+            if set_part_file_value(&ty, key, values, bases)? {
+                // (the bodies of the part's type, wherever the game holds one, are made
+                // again from it; one that cannot be leaves the type as it was)
+                if !player.refit_bodies_of(&ty) {
+                    ty.def.replace(before);
+                    player.refit_bodies_of(&ty);
+                    return Err("the body could not be made again".into());
+                }
+                refit_holders(&ty, others);
+            }
+            return Ok(());
         }
         set_file_value_of_all(player, others, key, values, bases)
     }
@@ -377,12 +387,21 @@ impl App {
             return Err("only the player's vehicle's file".into());
         }
         let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
-        // (the parts' files first: their values build no body again)
+        // (the parts' files first, their bodies made again when a physics value was changed)
         let mut any = false;
+        let mut others = others;
         for ty in file_types(player).iter().skip(1) {
             if changed_in(ty, bases) {
                 let base = bases.of(&ty.def.path).ok_or("no value is changed")?;
+                let now: &Vehicle = &ty.def;
+                let physics = !changes(now, base, &physics_keys(now)).is_empty();
                 ty.def.replace(base.def.clone());
+                if physics {
+                    if !player.refit_bodies_of(ty) {
+                        log::warn!("developer mode: a coupled part kept its body");
+                    }
+                    refit_holders(ty, others.iter_mut().map(|v| &mut **v));
+                }
                 any = true;
             }
         }
