@@ -196,6 +196,54 @@ pub fn revert_file_values_of_all<'a>(
     Ok(())
 }
 
+/// The type of part `part` of the vehicle `v` (0: its own, then each coupled part).
+fn type_of_part(v: &omsi_sim::VehicleInstance, part: usize) -> Option<Arc<omsi_sim::VehicleType>> {
+    match part.checked_sub(1) {
+        None => Some(v.ty.clone()),
+        Some(i) => v.trailers.get(i).map(|t| t.ty.clone()),
+    }
+}
+
+/// The types of the vehicle `v` that have a file of their own to show: its own, then those
+/// of its coupled parts (a type that more parts share, once).
+fn file_types(v: &omsi_sim::VehicleInstance) -> Vec<Arc<omsi_sim::VehicleType>> {
+    let mut all: Vec<Arc<omsi_sim::VehicleType>> = vec![v.ty.clone()];
+    for t in &v.trailers {
+        if !all.iter().any(|a| a.def.path == t.ty.def.path) {
+            all.push(t.ty.clone());
+        }
+    }
+    all
+}
+
+/// Whether the file of the type `ty` has values the running vehicle changed (`bases`).
+fn changed_in(ty: &omsi_sim::VehicleType, bases: &FileBases) -> bool {
+    let def: &Vehicle = &ty.def;
+    bases
+        .of(&def.path)
+        .is_some_and(|b| !changes(def, b, &file_keys(def)).is_empty())
+}
+
+/// [`set_file_value`] for a coupled part's type: only a value that builds no body again (a
+/// camera's); the type takes a definition with the numbers, read by every holder of it.
+pub fn set_part_file_value(
+    ty: &omsi_sim::VehicleType,
+    key: &str,
+    values: &[f32],
+    bases: &mut FileBases,
+) -> Result<(), String> {
+    let key = FileKey::parse(key).ok_or("no such file value")?;
+    if key.is_physics() {
+        return Err("only the front part's physics values are changed here".into());
+    }
+    let before = (*ty.def).clone();
+    let mut def = before.clone();
+    key.set(&mut def, values)?;
+    ty.def.replace(def);
+    bases.keep(&before.path, &before);
+    Ok(())
+}
+
 /// Write into the file of `def` the values it has other numbers for than the file (`base`),
 /// after a copy of the file is kept in `store` (at `stamp`). How many values were written,
 /// and where the copy is. Nothing is written, and no copy kept, when the file cannot be
@@ -239,6 +287,7 @@ impl App {
         bases: &FileBases,
         given: &mut Option<(PathBuf, Vec<FileKey>)>,
         set: FileSet,
+        part: usize,
     ) -> FileView {
         if target != Target::Player {
             return FileView::NotPlayers;
@@ -246,7 +295,10 @@ impl App {
         let Some(p) = self.player.as_ref() else {
             return FileView::NoVehicle;
         };
-        let def = &p.vehicle.ty.def;
+        let Some(ty) = type_of_part(&p.vehicle, part) else {
+            return FileView::NoVehicle;
+        };
+        let def = &ty.def;
         if given.as_ref().is_none_or(|(path, _)| *path != def.path) {
             // (a file that cannot be read: every value counts as given; a save says why not)
             let keys = CfgFile::read(&def.path)
@@ -254,12 +306,25 @@ impl App {
                 .unwrap_or_else(|_| file_keys(def));
             *given = Some((def.path.clone(), keys));
         }
-        file_view(
+        let mut view = file_view(
             def,
             bases.of(&def.path),
             given.as_ref().map(|(_, k)| k.as_slice()),
             set,
-        )
+        );
+        // (a save and a revert take every file of the vehicle: its parts' too)
+        if let FileView::Rows { changed, .. } = &mut view {
+            *changed = file_types(&p.vehicle)
+                .iter()
+                .map(|t| {
+                    let d: &Vehicle = &t.def;
+                    bases
+                        .of(&d.path)
+                        .map_or(0, |b| changes(d, b, &file_keys(d)).len())
+                })
+                .sum();
+        }
+        view
     }
 
     /// The player's vehicle and every other holder of a vehicle type: the placed and the AI
@@ -285,6 +350,7 @@ impl App {
     pub(in crate::devtools) fn dev_set_file_value(
         &mut self,
         target: Target,
+        part: usize,
         key: &str,
         values: &[f32],
         bases: &mut FileBases,
@@ -293,6 +359,10 @@ impl App {
             return Err("only the player's vehicle's file".into());
         }
         let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
+        if part > 0 {
+            let ty = type_of_part(player, part).ok_or("the vehicle has no such part")?;
+            return set_part_file_value(&ty, key, values, bases);
+        }
         set_file_value_of_all(player, others, key, values, bases)
     }
 
@@ -307,6 +377,18 @@ impl App {
             return Err("only the player's vehicle's file".into());
         }
         let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
+        // (the parts' files first: their values build no body again)
+        let mut any = false;
+        for ty in file_types(player).iter().skip(1) {
+            if changed_in(ty, bases) {
+                let base = bases.of(&ty.def.path).ok_or("no value is changed")?;
+                ty.def.replace(base.def.clone());
+                any = true;
+            }
+        }
+        if any && !changed_in(&player.ty, bases) {
+            return Ok(());
+        }
         revert_file_values_of_all(player, others, bases)
     }
 
@@ -321,9 +403,44 @@ impl App {
             }
             return;
         }
+        let part = self.devtools.as_ref().map_or(0, |t| t.part_in_use());
         let Some(p) = self.player.as_mut() else {
             return;
         };
+        // (the camera keys go on from the last camera of one part into the first of the
+        // next, the front part's first: a camera of a coupled part is counted past those)
+        let before = |count: fn(&Vehicle) -> usize| -> usize {
+            p.vehicle
+                .trailers
+                .iter()
+                .take(part.saturating_sub(1))
+                .map(|t| count(&t.ty.def))
+                .sum::<usize>()
+                + if part > 0 {
+                    count(&p.vehicle.ty.def)
+                } else {
+                    0
+                }
+        };
+        if part > 0 {
+            let own = p.vehicle.trailers.get(part - 1).map(|t| t.ty.clone());
+            let Some(own) = own else {
+                return;
+            };
+            match list {
+                CameraList::Driver if i < own.def.cameras_driver.len() => {
+                    p.cam_choice.0 = before(|d| d.cameras_driver.len()) + i;
+                    self.view = "driver".into();
+                }
+                CameraList::Pax if i < own.def.cameras_pax.len() => {
+                    p.cam_choice.1 = before(|d| d.cameras_pax.len()) + i;
+                    self.view = "pax".into();
+                }
+                _ => return,
+            }
+            self.sync_view_look();
+            return;
+        }
         let def = &p.vehicle.ty.def;
         match list {
             CameraList::Driver if i < def.cameras_driver.len() => {
@@ -348,37 +465,74 @@ impl App {
     /// The status line and the log say what was written, and where the copy is, or why
     /// nothing was.
     pub(in crate::devtools) fn dev_save_file(&mut self) {
-        let result = (|| {
-            let tools = self.devtools.as_ref().ok_or("no tools")?;
-            let p = self.player.as_ref().ok_or("no vehicle")?;
-            let def = &p.vehicle.ty.def;
-            let base = tools
-                .file_bases
-                .of(&def.path)
-                .ok_or("no value is changed")?;
-            let store = store_of(def.dir()).ok_or("no folder for the copy")?;
-            let (n, copy) = write_file(def, base, &store, &backup_stamp())?;
-            Ok::<_, String>((def.path.clone(), (**def).clone(), n, copy))
-        })();
+        // (each file is written, and its base moved on, before the next: one that cannot be
+        // written leaves the files saved before it saved, and the rest changed)
+        let types = match self.player.as_ref() {
+            Some(p) => file_types(&p.vehicle),
+            None => Vec::new(),
+        };
+        let mut names = Vec::new();
+        let mut copies = Vec::new();
+        let mut failed: Option<String> = None;
+        for ty in types {
+            let Some(tools) = self.devtools.as_mut() else {
+                return;
+            };
+            if !changed_in(&ty, &tools.file_bases) {
+                continue;
+            }
+            let def = &ty.def;
+            let one = (|| {
+                let base = tools
+                    .file_bases
+                    .of(&def.path)
+                    .ok_or("no value is changed")?;
+                let store = store_of(def.dir()).ok_or("no folder for the copy")?;
+                write_file(def, base, &store, &backup_stamp())
+            })();
+            match one {
+                Ok((n, copy)) => {
+                    log::info!(
+                        "developer mode: {n} value(s) written to {}; the file as it was is kept as {}",
+                        def.path.display(),
+                        copy.display()
+                    );
+                    names.push(short_name(&def.path));
+                    copies.push(copy.to_string_lossy().into_owned());
+                    // (the file holds the running vehicle's values now: nothing is changed)
+                    tools.file_bases.saved(&def.path, (**def).clone());
+                }
+                Err(why) => {
+                    failed = Some(why);
+                    break;
+                }
+            }
+        }
         let Some(tools) = self.devtools.as_mut() else {
             return;
         };
-        match result {
-            Ok((file, saved, n, copy)) => {
-                log::info!(
-                    "developer mode: {n} value(s) written to {}; the file as it was is kept as {}",
-                    file.display(),
-                    copy.display()
-                );
-                tools.command_note = Some(CommandNote::FileSaved {
-                    file: short_name(&file),
-                });
-                tools.save_note = Some(copy.to_string_lossy().into_owned());
-                // (the file holds the running vehicle's values now: nothing is changed)
-                tools.file_bases.saved(&file, saved);
-            }
-            Err(why) => {
+        if !copies.is_empty() {
+            tools.save_note = Some(copies.join("  "));
+        }
+        match failed {
+            None if names.is_empty() => {
+                let why = "no value is changed".to_string();
                 log::warn!("developer mode: the file was not written: {why}");
+                tools.command_note = Some(CommandNote::FileNotSaved { why });
+            }
+            None => {
+                tools.command_note = Some(CommandNote::FileSaved {
+                    file: names.join(", "),
+                });
+            }
+            Some(why) => {
+                log::warn!("developer mode: the file was not written: {why}");
+                // (what was written before it stays written, and is said)
+                let why = if names.is_empty() {
+                    why
+                } else {
+                    format!("{why} (saved before: {})", names.join(", "))
+                };
                 tools.command_note = Some(CommandNote::FileNotSaved { why });
             }
         }
