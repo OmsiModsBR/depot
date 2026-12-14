@@ -1,23 +1,174 @@
-//! The lines of a run record: one JSON object each, its kind in `t`.
+//! The lines of a run record: one JSON object each, its kind in `t`. [`Line`] is the
+//! layout: the writer writes it and the reader reads it, so that the two cannot drift
+//! apart.
 
-use omsi_devtools_proto::{Command, Event, EventKind, Hello, Snapshot, VarValue};
-use serde_json::{json, Map, Value};
+use omsi_devtools_proto::{Command, Event, EventKind, Hello, PhysicsSnapshot, Snapshot, VarValue};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The last line of a record that reached its cap.
 pub const TRUNCATED_LINE: &str = "{\"t\":\"truncated\"}\n";
 
+/// A line of a run record, as it is written and read back. `t` comes first, so that a line
+/// says what it is where it starts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "lowercase")]
+pub enum Line {
+    /// The first line: the protocol and the build the game said in its hello, and when the
+    /// record started (RFC 3339, UTC).
+    Run {
+        protocol: u32,
+        build: String,
+        started: String,
+    },
+    /// A record of a run the tool had changed before the record began: `commands` were
+    /// applied by the frame `frame`, none of them a line of this record.
+    Changed { frame: u64, commands: u64 },
+    /// The object the snapshots after it are of (`name`, as the tools show it).
+    Obj { frame: u64, name: String },
+    /// A snapshot: the variables that changed, by name, and the physics when it has it.
+    Snap {
+        frame: u64,
+        sim_s: f64,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        vars: BTreeMap<String, VarLine>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        phys: Option<PhysicsSnapshot>,
+    },
+    /// A macro, trigger or toggle that fired, with the frame it fired in.
+    Ev {
+        frame: u64,
+        kind: EventKind,
+        name: String,
+    },
+    /// A marker: a moment worth finding again (a hard braking, a stop reached, one marked
+    /// by hand), of the kind `kind` (`hard_brake`, `manual`...), with what it says beyond
+    /// its kind.
+    Mark {
+        frame: u64,
+        sim_s: f64,
+        kind: String,
+        note: String,
+    },
+    /// A command the game applied at `frame`.
+    Cmd { frame: u64, cmd: CmdLine },
+    /// The last line of a record that reached the limit.
+    Truncated,
+}
+
+/// A variable's value in a line: a text or a number. A number that is none (not finite)
+/// is `null`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum VarLine {
+    Text(String),
+    Number(Option<f64>),
+}
+
+impl From<&VarValue> for VarLine {
+    fn from(value: &VarValue) -> Self {
+        match value {
+            VarValue::Float(x) => VarLine::Number(x.is_finite().then(|| f64::from(*x))),
+            VarValue::Text(text) => VarLine::Text(text.clone()),
+        }
+    }
+}
+
+impl From<&VarLine> for VarValue {
+    fn from(value: &VarLine) -> Self {
+        match value {
+            VarLine::Number(x) => VarValue::Float(x.map_or(f32::NAN, |x| x as f32)),
+            VarLine::Text(text) => VarValue::Text(text.clone()),
+        }
+    }
+}
+
+/// A command in its line: `{"set":<name>,"value":<value>}`, `{"subscribe":[<names>]}`,
+/// `{"reload":<file index>}` or `{"reload":"scripts"}`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CmdLine {
+    Set { set: String, value: VarLine },
+    Subscribe { subscribe: Vec<String> },
+    Reload { reload: ReloadLine },
+}
+
+/// What a `reload` command reloads: a file of the vehicle's by its index, or what a name
+/// says (`scripts`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ReloadLine {
+    File(u32),
+    Named(String),
+}
+
+impl From<&Command> for CmdLine {
+    fn from(command: &Command) -> Self {
+        match command {
+            Command::Subscribe { names } => CmdLine::Subscribe {
+                subscribe: names.clone(),
+            },
+            Command::SetVariable { name, value } => CmdLine::Set {
+                set: name.clone(),
+                value: value.into(),
+            },
+            Command::Reload { file_index } => CmdLine::Reload {
+                reload: ReloadLine::File(*file_index),
+            },
+            Command::ReloadScripts => CmdLine::Reload {
+                reload: ReloadLine::Named("scripts".into()),
+            },
+        }
+    }
+}
+
+impl CmdLine {
+    /// The command the line is of; none for one this build does not know (a reload of
+    /// another name).
+    pub fn command(&self) -> Option<Command> {
+        Some(match self {
+            CmdLine::Set { set, value } => Command::SetVariable {
+                name: set.clone(),
+                value: value.into(),
+            },
+            CmdLine::Subscribe { subscribe } => Command::Subscribe {
+                names: subscribe.clone(),
+            },
+            CmdLine::Reload {
+                reload: ReloadLine::File(file_index),
+            } => Command::Reload {
+                file_index: *file_index,
+            },
+            CmdLine::Reload {
+                reload: ReloadLine::Named(name),
+            } => match name.as_str() {
+                "scripts" => Command::ReloadScripts,
+                _ => return None,
+            },
+        })
+    }
+}
+
+impl Line {
+    /// The line as the record writes it, with its line break.
+    pub(crate) fn text(&self) -> String {
+        // (a line of these types always serializes: their keys are texts)
+        let mut text = serde_json::to_string(self).unwrap_or_default();
+        text.push('\n');
+        text
+    }
+}
+
 /// The first line of a record: the protocol and the build the game said in its hello, and
 /// when the record started.
 pub(crate) fn header_line(game: &Hello, started: SystemTime) -> String {
-    finish(
-        "run",
-        json!({
-            "protocol": game.protocol,
-            "build": game.build,
-            "started": rfc3339(started),
-        }),
-    )
+    Line::Run {
+        protocol: game.protocol,
+        build: game.build.clone(),
+        started: rfc3339(started),
+    }
+    .text()
 }
 
 /// A snapshot's line: the variables that changed, by name, and the physics when the
@@ -26,91 +177,65 @@ pub(crate) fn snapshot_line(snapshot: &Snapshot) -> Option<String> {
     if snapshot.vars.is_empty() && snapshot.physics.is_none() {
         return None;
     }
-    let mut line = Map::new();
-    line.insert("frame".into(), json!(snapshot.frame));
-    line.insert("sim_s".into(), json!(snapshot.sim_time_s));
-    if !snapshot.vars.is_empty() {
-        let vars: Map<String, Value> = snapshot
-            .vars
-            .iter()
-            .map(|(name, value)| (name.clone(), value_json(value)))
-            .collect();
-        line.insert("vars".into(), Value::Object(vars));
-    }
-    if let Some(physics) = &snapshot.physics {
-        // (the struct's own serde form is the record's: names and rounding are on it)
-        line.insert("phys".into(), json!(physics));
-    }
-    Some(finish("snap", Value::Object(line)))
+    Some(
+        Line::Snap {
+            frame: snapshot.frame,
+            sim_s: snapshot.sim_time_s,
+            vars: snapshot
+                .vars
+                .iter()
+                .map(|(name, value)| (name.clone(), value.into()))
+                .collect(),
+            phys: snapshot.physics.clone(),
+        }
+        .text(),
+    )
 }
 
 /// The line that names the object the snapshots after it are of (`name`, as the tools show
 /// it), from the frame `frame` on.
 pub(crate) fn object_line(frame: u64, name: &str) -> String {
-    finish("obj", json!({ "frame": frame, "name": name }))
+    Line::Obj {
+        frame,
+        name: name.to_string(),
+    }
+    .text()
 }
 
-/// The line that marks a record of a run the tool had changed before the record began:
-/// `commands` were applied by the frame `frame`, none of them a line of this record.
+/// The line that marks a record of a run the tool had changed before the record began.
 pub(crate) fn changed_line(frame: u64, commands: u64) -> String {
-    finish("changed", json!({ "frame": frame, "commands": commands }))
+    Line::Changed { frame, commands }.text()
 }
 
 /// The line of a macro, trigger or toggle that fired, with the frame it fired in.
 pub(crate) fn event_line(event: &Event) -> String {
-    finish(
-        "ev",
-        json!({
-            "frame": event.frame,
-            "kind": match event.kind {
-                EventKind::Macro => "macro",
-                EventKind::Trigger => "trigger",
-                EventKind::Toggle => "toggle",
-            },
-            "name": event.name,
-        }),
-    )
+    Line::Ev {
+        frame: event.frame,
+        kind: event.kind,
+        name: event.name.clone(),
+    }
+    .text()
 }
 
-/// The line of a marker: a moment worth finding again in the record (a hard braking, a
-/// stop reached, one marked by hand), of the kind `kind`, at the frame `frame` and the
-/// simulation's time `sim_s`, with what it says beyond its kind.
+/// The line of a marker of the kind `kind` at the frame `frame` and the simulation's time
+/// `sim_s`, with what it says beyond its kind.
 pub(crate) fn mark_line(frame: u64, sim_s: f64, kind: &str, note: &str) -> String {
-    finish(
-        "mark",
-        json!({ "frame": frame, "sim_s": sim_s, "kind": kind, "note": note }),
-    )
+    Line::Mark {
+        frame,
+        sim_s,
+        kind: kind.to_string(),
+        note: note.to_string(),
+    }
+    .text()
 }
 
 /// The line of a command the game applied at `frame`.
 pub(crate) fn command_line(frame: u64, command: &Command) -> String {
-    let cmd = match command {
-        Command::Subscribe { names } => json!({ "subscribe": names }),
-        Command::SetVariable { name, value } => {
-            json!({ "set": name, "value": value_json(value) })
-        }
-        Command::Reload { file_index } => json!({ "reload": file_index }),
-        Command::ReloadScripts => json!({ "reload": "scripts" }),
-    };
-    finish("cmd", json!({ "frame": frame, "cmd": cmd }))
-}
-
-/// A variable's value: a number or a text. A number that is none (not finite) is `null`.
-fn value_json(value: &VarValue) -> Value {
-    match value {
-        VarValue::Float(number) => json!(number),
-        VarValue::Text(text) => json!(text),
+    Line::Cmd {
+        frame,
+        cmd: command.into(),
     }
-}
-
-/// The fields `fields` (an object) as one line of the kind `kind`: `t` comes first, so that
-/// a line says what it is where it starts.
-fn finish(kind: &str, fields: Value) -> String {
-    let fields = fields.to_string();
-    // (`{...}` without its opening brace, after the kind; an object with no field is `{}`)
-    let rest = fields.strip_prefix('{').unwrap_or("}");
-    let separator = if rest == "}" { "" } else { "," };
-    format!("{{\"t\":\"{kind}\"{separator}{rest}\n")
+    .text()
 }
 
 /// `time` as RFC 3339 in UTC, to the second (`2026-11-22T10:15:00Z`); a time before 1970
