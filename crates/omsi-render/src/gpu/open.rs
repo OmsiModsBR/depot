@@ -6,7 +6,8 @@ use super::lost::{guarded_poll, lost_why, GpuWaitError, LostFlag};
 use std::sync::Arc;
 
 /// The renderer is built without the pipelines that are not needed to draw a picture (the
-/// snowfall, the lamps in the fog, the street lamps' shadow maps): a driver whose shader
+/// snowfall, the lamps in the fog, the street lamps' shadow maps, Enhanced's sun shadows and
+/// a storm's cells): a driver whose shader
 /// compiler fails on one of them (it answers "out of memory" or an unknown error - phones'
 /// drivers do) takes the whole device with it, and every frame after that came out black
 /// (see `Renderer::new_on`). Once set, it stays for the rest of the run. OMSI_BASIC_PIPELINES=1
@@ -19,45 +20,72 @@ pub fn basic_pipelines() -> bool {
         || crate::gpu::debug().basic_pipelines
 }
 
-/// The file that remembers, per graphics adapter, the reduced renderer that worked there
-/// (`~/.depot/gpu-fallback.cfg`, lines `adapter|msaa|basic`).
+/// The file that remembers, per graphics adapter and game build, the reduced renderer that
+/// worked there (`~/.depot/gpu-fallback.cfg`, lines `adapter|msaa|basic|build`).
 pub fn fallback_path() -> Option<std::path::PathBuf> {
     Some(omsi_cfg::paths::data_dir()?.join("gpu-fallback.cfg"))
 }
 
-pub fn parse_fallbacks(text: &str) -> Vec<(String, u32, bool)> {
+/// One remembered reduced renderer: the adapter, its MSAA, whether it took the basic
+/// pipelines, and the game build it was found with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fallback {
+    pub adapter: String,
+    pub msaa: u32,
+    pub basic: bool,
+    pub build: String,
+}
+
+/// The lines of the fallback file. A line without a build (written before builds were
+/// kept) is left out: it is forgotten.
+pub fn parse_fallbacks(text: &str) -> Vec<Fallback> {
     text.lines()
         .filter_map(|l| {
-            let mut f = l.rsplitn(3, '|');
+            let mut f = l.rsplitn(4, '|');
+            let build = f.next()?.trim().to_string();
             let basic = f.next()?.trim() == "1";
             let msaa = f.next()?.trim().parse().ok()?;
-            Some((f.next()?.to_string(), msaa, basic))
+            Some(Fallback {
+                adapter: f.next()?.to_string(),
+                msaa,
+                basic,
+                build,
+            })
         })
         .collect()
 }
 
-/// The reduced renderer (MSAA, basic pipelines) that worked on adapter `name` before.
-pub fn fallback_load(name: &str) -> Option<(u32, bool)> {
+/// The reduced renderer (MSAA, basic pipelines) that worked on adapter `name` before, with
+/// this game `build`. One found with another build is not taken: the build may have fixed
+/// what failed, and a fallback kept for good left an RTX card drawing without sun shadows
+/// for every later build.
+pub fn fallback_load(name: &str, build: &str) -> Option<(u32, bool)> {
     let text = std::fs::read_to_string(fallback_path()?).ok()?;
     parse_fallbacks(&text)
         .into_iter()
-        .find(|e| e.0 == name)
-        .map(|e| (e.1, e.2))
+        .find(|e| e.adapter == name && e.build == build)
+        .map(|e| (e.msaa, e.basic))
 }
 
-/// Remember (`Some`) or forget (`None`) the reduced renderer for adapter `name`.
-pub fn fallback_store(name: &str, what: Option<(u32, bool)>) {
+/// Remember (`Some`) or forget (`None`) the reduced renderer for adapter `name` with game
+/// `build`.
+pub fn fallback_store(name: &str, build: &str, what: Option<(u32, bool)>) {
     let Some(path) = fallback_path() else { return };
     let mut all = std::fs::read_to_string(&path)
         .map(|t| parse_fallbacks(&t))
         .unwrap_or_default();
-    all.retain(|e| e.0 != name);
-    if let Some((m, b)) = what {
-        all.push((name.to_string(), m, b));
+    all.retain(|e| e.adapter != name);
+    if let Some((msaa, basic)) = what {
+        all.push(Fallback {
+            adapter: name.to_string(),
+            msaa,
+            basic,
+            build: build.to_string(),
+        });
     }
     let text: String = all
         .iter()
-        .map(|(n, m, b)| format!("{n}|{m}|{}\n", *b as u8))
+        .map(|e| format!("{}|{}|{}|{}\n", e.adapter, e.msaa, e.basic as u8, e.build))
         .collect();
     if let Some(d) = path.parent() {
         let _ = std::fs::create_dir_all(d);

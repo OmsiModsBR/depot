@@ -425,7 +425,7 @@ pub(crate) fn spawn_player(
     // coupled rear sections / trailers
     let parts = load_coupled_parts(&args.root, &mut vehicle);
     vehicle.trolley = trolley_of(world, &vt, &parts);
-    let rear: Vec<&omsi_vehicle::Vehicle> = parts.iter().map(|t| &t.def).collect();
+    let rear: Vec<&omsi_vehicle::Vehicle> = parts.iter().map(|t| &*t.def).collect();
     vehicle.set_physics_mode(omsi_sim::resolve_physics_mode(
         &format!("{} {}", vt.def.manufacturer, vt.def.type_name),
         crate::settings::Settings::load().physics,
@@ -795,7 +795,13 @@ pub(crate) fn spawn_player(
         }
     }
     let driver_started = std::time::Instant::now();
-    p.driver = crate::gameplay::driver::DriverFigure::new(world, renderer, scene, &p.vehicle, 0);
+    p.driver = crate::gameplay::driver::DriverFigure::new(
+        world,
+        renderer,
+        scene,
+        &p.vehicle,
+        crate::gameplay::driver::player_pick(),
+    );
     let driver_secs = driver_started.elapsed().as_secs_f64();
     let transforms_started = std::time::Instant::now();
     p.sync_transforms(

@@ -4,10 +4,13 @@
 //! objects and readings.
 
 pub use super::super::domain::edit::{
-    command_text, parse_number, Edit, Outcome, Pending, NUMBER_MAX,
+    command_text, parse_number, Edit, FileField, Outcome, Pending, NUMBER_MAX,
 };
 pub use super::super::domain::events::{
     left_behind, EventKind, EventLine, EventLog, EventRow, ScriptEvent, EVENTS_KEPT,
+};
+pub use super::super::domain::file_values::{
+    changes, file_rows, FileBase, FileBases, FileRow, FileSet, FileView, RowGroup,
 };
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, variable_rows, Reading, Sample, Target,
@@ -18,14 +21,15 @@ pub use super::super::domain::performance::{
     perf_lines, PerfMeter, PerfReading, PERF_EVERY_S, PERF_STAGES_MOST,
 };
 pub use super::super::domain::physics::{
-    physics_lines, BodyModel, PhysicsReading, TyreReading, WheelReading,
+    physics_lines, BodyModel, PartReading, PhysicsReading, TyreReading, WheelReading,
 };
 pub use super::super::domain::record::{snapshot, Recording};
 pub use super::super::domain::text::{
     Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
 pub use super::super::domain::tools::{
-    DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, FILTER_MAX, PINS_MOST,
+    camera_view_index, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, PhysicsView, Tab,
+    TargetRow, CAMERA_VIEWS, FILTER_MAX, PINS_MOST,
 };
 pub use super::super::domain::world::{
     ahead_m, world_lines, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,

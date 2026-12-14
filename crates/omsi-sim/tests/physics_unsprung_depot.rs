@@ -13,7 +13,7 @@ use omsi_sim::physics::{
 use omsi_vehicle::Vehicle;
 use support::closed_form::{hop_hz, in_series, natural_hz};
 use support::ground::{flat, road};
-use support::vehicles::{bus, v1_solo_4x2, v1_tuned, v5_articulated_8x2, v9_minibus_4x2};
+use support::vehicles::{bus, d10, v1_solo_4x2, v1_tuned, v5_articulated_8x2, v9_minibus_4x2};
 
 const DT: f32 = 1.0 / 60.0;
 /// The strut's travel limits of `C-3` (m).
@@ -118,7 +118,7 @@ fn hop_over_step(rb: &mut RigidBody) -> (Vec<f32>, f32) {
 /// the player's bus and a loose AI body built with the same engine alike (FR-015).
 #[test]
 fn the_axle_hops_on_its_tyre_over_a_step_and_settles() {
-    let def = &v1_solo_4x2()[0];
+    let def = &d10(v1_solo_4x2())[0];
     for player in [true, false] {
         let mut rb = settled(def, Engine::Depot);
         if player {
@@ -145,7 +145,7 @@ fn the_axle_hops_on_its_tyre_over_a_step_and_settles() {
 /// follows the ground at once, as before.
 #[test]
 fn classic_has_no_axle_mass() {
-    let def = &v1_solo_4x2()[0];
+    let def = &d10(v1_solo_4x2())[0];
     let mut rb = settled(def, Engine::Classic);
     assert!(rb
         .wheels()
@@ -159,10 +159,10 @@ fn classic_has_no_axle_mass() {
 /// T8-2 (SC-002): V1 with calculator values (1.15 Hz, damping 0.3) bounces between 1.0 and
 /// 1.5 Hz, and bounces, pitches and rolls within 10 % of its struts in series with its tyres
 /// on the body without its axles (the closed forms undamped: the damping lowers the swing by
-/// less than 5 %).
+/// less than 5 %; the roll about the roll centres on the road).
 #[test]
 fn the_body_swings_on_struts_and_tyres_in_series() {
-    let def = &v1_tuned(1.15, 0.3)[0];
+    let def = &d10(v1_tuned(1.15, 0.3))[0];
     let rb = settled(def, Engine::Depot);
     let ws = rb.wheels();
     let cog = rb.cog();
@@ -184,11 +184,21 @@ fn the_body_swings_on_struts_and_tyres_in_series() {
     };
     let i_pitch: f32 =
         rb.inertia().x - ws.iter().map(|w| arm(w, w.attach().y - cog.y)).sum::<f32>();
+    let h = rb.position().z;
     let i_roll: f32 = rb.inertia().y - ws.iter().map(|w| arm(w, w.attach().x - cog.x)).sum::<f32>();
     let cases = [
         ("bounce", natural_hz(k_up, sprung as f64)),
         ("pitch", natural_hz(k_pitch, i_pitch as f64)),
-        ("roll", natural_hz(k_roll, i_roll as f64)),
+        // (the beam axles roll the body about their roll centres, here on the road: it swings
+        // about the ground with its weight leaning over, `m h²` more inertia, `m g h` less
+        // stiffness, h the centre of gravity's height)
+        (
+            "roll",
+            natural_hz(
+                k_roll - sprung as f64 * 9.81 * h,
+                i_roll as f64 + sprung as f64 * h * h,
+            ),
+        ),
     ];
     for (kick, (name, want)) in cases.into_iter().enumerate() {
         let mut rb = settled(def, Engine::Depot);
@@ -252,7 +262,7 @@ fn a_kerb_is_climbed_and_a_wall_is_not() {
 /// tilt, from its tyres' deflections, under a tenth of the body's roll).
 #[test]
 fn the_axle_tilts_with_the_kerb_and_not_with_the_body() {
-    let def = &v1_solo_4x2()[0];
+    let def = &d10(v1_solo_4x2())[0];
     // the front left wheel (x < 0, y > 0) up on a 15 cm kerb
     let kerb = |x: f64, y: f64, _top: f64| GroundProbe {
         below: Some(if x < 0.0 && y > 0.0 { 0.15 } else { 0.0 }),
@@ -284,7 +294,7 @@ fn the_axle_tilts_with_the_kerb_and_not_with_the_body() {
         "Axle_Suspension shows each side's travel"
     );
 
-    let mut rb = settled(&v1_tuned(1.15, 0.3)[0], Engine::Depot);
+    let mut rb = settled(&d10(v1_tuned(1.15, 0.3))[0], Engine::Depot);
     rb.lead();
     launch(&mut rb, 30.0 / 3.6);
     let free = vec![0.0; rb.wheels().len()];
@@ -306,7 +316,7 @@ fn the_axle_tilts_with_the_kerb_and_not_with_the_body() {
 /// than the drop, and a 30 cm rise at speed never takes the travel past `BUMP`.
 #[test]
 fn a_drop_and_a_big_rise_stay_within_the_travel() {
-    let def = &v1_solo_4x2()[0];
+    let def = &d10(v1_solo_4x2())[0];
     let mut rb = settled(def, Engine::Depot);
     launch(&mut rb, 30.0 / 3.6);
     let free = vec![0.0; rb.wheels().len()];
@@ -338,7 +348,7 @@ fn a_drop_and_a_big_rise_stay_within_the_travel() {
 /// T8-4 (SC-005): after the step, rolling on, the body and the axles are still within 3 s.
 #[test]
 fn it_settles_after_a_step() {
-    let def = &v1_solo_4x2()[0];
+    let def = &d10(v1_solo_4x2())[0];
     let mut rb = settled(def, Engine::Depot);
     rb.lead();
     launch(&mut rb, 50.0 / 3.6);
@@ -379,7 +389,11 @@ fn it_settles_after_a_step() {
 /// half-second frames and paused ones.
 #[test]
 fn any_frame_rate_stands_alike() {
-    for defs in [v1_solo_4x2(), v5_articulated_8x2(), v9_minibus_4x2()] {
+    for defs in [
+        d10(v1_solo_4x2()),
+        d10(v5_articulated_8x2()),
+        d10(v9_minibus_4x2()),
+    ] {
         let stand = |frames: &[f32]| {
             let mut bodies: Vec<RigidBody> = defs
                 .iter()
@@ -431,7 +445,7 @@ fn any_frame_rate_stands_alike() {
 /// `[momentofintertia]` below the axles' share is floored; neither panics and the bus stands.
 #[test]
 fn out_of_range_files_are_held_to_their_limits() {
-    let mut def = v1_solo_4x2().remove(0);
+    let mut def = d10(v1_solo_4x2()).remove(0);
     for a in def.axles.iter_mut() {
         a.max_force = 1000.0;
     }
@@ -454,7 +468,7 @@ fn out_of_range_files_are_held_to_their_limits() {
 /// conformance checks of `physics_model_depot.rs`).
 #[test]
 fn no_tyre_lifts_in_a_stop_or_a_bend() {
-    let def = &v1_tuned(1.15, 0.3)[0];
+    let def = &d10(v1_tuned(1.15, 0.3))[0];
     let mut rb = settled(def, Engine::Depot);
     rb.lead();
     launch(&mut rb, 50.0 / 3.6);
