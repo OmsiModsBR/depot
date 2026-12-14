@@ -21,6 +21,9 @@ pub struct Edit {
     pub name: String,
     /// What has been typed.
     pub text: String,
+    /// Where the next typed character goes: a place among `text`'s characters (0 is before
+    /// the first, `text`'s length is after the last).
+    pub cursor: usize,
     /// What the field held when it opened (the value as the panel writes it).
     pub initial: String,
     /// A number of the player's vehicle's file (else a variable's value).
@@ -54,13 +57,58 @@ impl Edit {
         self.text == self.initial
     }
 
-    /// Take the typed `text` (no control characters; a number up to [`NUMBER_MAX`]
-    /// characters, a string up to the protocol's limit).
+    /// Take the typed `text` at the cursor (no control characters; a number up to
+    /// [`NUMBER_MAX`] characters, a string up to the protocol's limit).
     pub fn type_text(&mut self, text: &str) {
         let most = if self.text_var { MAX_TEXT } else { NUMBER_MAX };
         let room = most.saturating_sub(self.text.chars().count());
+        let typed: String = text
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(room)
+            .collect();
+        self.cursor = self.cursor.min(self.text.chars().count());
+        let at = self.byte_of(self.cursor);
+        self.text.insert_str(at, &typed);
+        self.cursor += typed.chars().count();
+    }
+
+    /// The byte of `text` where character `place` starts.
+    fn byte_of(&self, place: usize) -> usize {
         self.text
-            .extend(text.chars().filter(|c| !c.is_control()).take(room));
+            .char_indices()
+            .nth(place)
+            .map_or(self.text.len(), |(b, _)| b)
+    }
+
+    /// Backspace: the character before the cursor goes.
+    pub fn backspace(&mut self) {
+        self.cursor = self.cursor.min(self.text.chars().count());
+        if self.cursor > 0 {
+            let at = self.byte_of(self.cursor - 1);
+            self.text.remove(at);
+            self.cursor -= 1;
+        }
+    }
+
+    /// Delete: the character after the cursor goes.
+    pub fn delete_ahead(&mut self) {
+        self.cursor = self.cursor.min(self.text.chars().count());
+        if self.cursor < self.text.chars().count() {
+            let at = self.byte_of(self.cursor);
+            self.text.remove(at);
+        }
+    }
+
+    /// The cursor goes `by` characters (negative: back), and stops at either end.
+    pub fn move_cursor(&mut self, by: isize) {
+        self.set_cursor(self.cursor.saturating_add_signed(by));
+    }
+
+    /// The cursor goes to the place `place` among the characters (or the end, when it is
+    /// further).
+    pub fn set_cursor(&mut self, place: usize) {
+        self.cursor = place.min(self.text.chars().count());
     }
 
     /// The command that sets the variable to what was typed, or why there is none.
