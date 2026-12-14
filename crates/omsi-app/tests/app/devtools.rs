@@ -25,6 +25,7 @@ use openomsi_game::testing::devtools::{
     const_rows, const_rows_shown, constfiles_of, ConstFileShown, ConstPage, ConstRow,
 };
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
+use openomsi_game::testing::devtools::{read_setvars, setvar_reading, SetvarReading, SetvarRow};
 use openomsi_game::testing::devtools::{system_rows, variable_rows, PINS_MOST};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
@@ -2950,21 +2951,164 @@ fn the_pages_buttons_stand_in_two_rows() {
     // (the title's line, then the first row of buttons 28 high, 6 apart from the second)
     let row = |r: f32| panel.y + 12.0 + 26.0 + 22.0 + 8.0 + r * 34.0 + 14.0;
     let button = |col: f32, r: f32| Vec2::new(panel.x + 12.0 + per * (col + 0.5), row(r));
-    let world = Tab::ALL.iter().position(|t| *t == Tab::World).unwrap();
-    assert_eq!(world, 5);
-    assert_eq!(
-        click(&t.frame(0.0), button(0.0, 1.0)),
-        [DevEvent::Tab(world)]
-    );
+    let at = |i: usize| button((i % 5) as f32, (i / 5) as f32);
+    // (a page of the second row)
+    let world = Tab::World.index();
+    assert!(world >= 5);
+    assert_eq!(click(&t.frame(0.0), at(world)), [DevEvent::Tab(world)]);
     let consts = Tab::Consts.index();
-    assert_eq!(
-        click(&t.frame(0.0), button(2.0, 0.0)),
-        [DevEvent::Tab(consts)]
-    );
+    assert_eq!(click(&t.frame(0.0), at(consts)), [DevEvent::Tab(consts)]);
     t.apply(DevEvent::Tab(consts));
     let field = Vec2::new(panel.center().x, panel.y + 12.0 + BODY_TOP + 14.0);
     let layout = Layout::new(SIZE);
     assert!(layout.over_filter(Some(Tab::Consts), field));
     assert!(!layout.over_filter(Some(Tab::World), field));
     assert_eq!(click(&t.frame(0.0), field), [DevEvent::FocusFilter(true)]);
+}
+
+fn setvar_row(name: &str, scheme: Option<f32>, value: Option<f32>) -> SetvarRow {
+    SetvarRow {
+        name: name.into(),
+        scheme,
+        value,
+    }
+}
+
+/// The Setvar page lists the variables of the vehicle's own scheme first, then those only
+/// other schemes set, each once in any case; a name the scripts do not have holds nothing.
+#[test]
+fn the_setvar_page_lists_the_own_scheme_first() {
+    let vars = |list: &[(&str, f32)]| -> Vec<(String, f32)> {
+        list.iter().map(|(n, v)| (n.to_string(), *v)).collect()
+    };
+    let bvg = vars(&[("Display_Type", 1.0), ("lost", 0.0)]);
+    let hvl = vars(&[
+        ("display_type", 2.0),
+        ("Display_Type", 3.0),
+        ("Matrix_On", 1.0),
+    ]);
+    let schemes = [("BVG", bvg.as_slice()), ("HVL", hvl.as_slice())];
+    let value_of = |name: &str| match name.to_lowercase().as_str() {
+        "display_type" => Some(2.0),
+        "matrix_on" => Some(0.0),
+        _ => None,
+    };
+    let r = setvar_reading(schemes, Some(1), value_of);
+    assert_eq!(r.scheme.as_deref(), Some("HVL"));
+    assert_eq!(r.schemes, 2);
+    assert_eq!(
+        r.rows,
+        [
+            // (the later line of the own scheme holds, as when the vehicle is made)
+            setvar_row("display_type", Some(3.0), Some(2.0)),
+            setvar_row("Matrix_On", Some(1.0), Some(0.0)),
+            setvar_row("lost", None, None),
+        ]
+    );
+    let differing: Vec<&str> = r.differing().map(|r| r.name.as_str()).collect();
+    assert_eq!(differing, ["display_type", "Matrix_On"]);
+    // (the model's own textures: no scheme of its own, every value only listed)
+    let r = setvar_reading(schemes, None, value_of);
+    assert_eq!(r.scheme, None);
+    assert!(r.rows.iter().all(|row| row.scheme.is_none()));
+    assert_eq!(r.differing().count(), 0);
+    // (a scheme the vehicle lists no more counts as none)
+    assert_eq!(setvar_reading(schemes, Some(7), value_of).scheme, None);
+}
+
+/// Reading a vehicle's Setvar page reads its scheme's lines and its variables, and changes
+/// nothing in it.
+#[test]
+fn reading_a_vehicle_s_setvars_changes_nothing_in_it() {
+    let mut v = script_test_vehicle("{frame}\n{end}\n", "Display_Type\nColorscheme\n", "");
+    std::sync::Arc::get_mut(&mut v.ty).unwrap().paint_schemes = vec![
+        omsi_sim::vehicle::PaintScheme {
+            name: "BVG".into(),
+            set_vars: vec![("Display_Type".into(), 1.0)],
+            ..Default::default()
+        },
+        omsi_sim::vehicle::PaintScheme {
+            name: "HVL".into(),
+            set_vars: vec![("Display_Type".into(), 2.0)],
+            ..Default::default()
+        },
+    ];
+    v.host.paint_scheme = Some(Some(1));
+    v.set_var("Display_Type", 2.0);
+    let before = v.state.vars.clone();
+    let r = read_setvars(&v);
+    assert_eq!(v.state.vars, before);
+    assert_eq!(r.scheme.as_deref(), Some("HVL"));
+    assert_eq!(r.rows, [setvar_row("Display_Type", Some(2.0), Some(2.0))]);
+    // (a vehicle made before its scheme was known: the scheme its `Colorscheme` names)
+    v.host.paint_scheme = None;
+    v.set_var("Colorscheme", 0.0);
+    assert_eq!(read_setvars(&v).scheme.as_deref(), Some("BVG"));
+    v.set_var("Colorscheme", -1.0);
+    assert_eq!(read_setvars(&v).scheme, None);
+}
+
+/// A line of the Setvar page is typed and sent as a variable is; Revert sends the scheme's
+/// value of every variable that holds another, each as a command of its own.
+#[test]
+fn a_setvar_is_changed_and_reverted_with_commands() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Setvars.index()));
+    t.setvars = Some(SetvarReading {
+        scheme: Some("HVL".into()),
+        schemes: 2,
+        rows: vec![
+            setvar_row("Display_Type", Some(2.0), Some(2.0)),
+            setvar_row("Matrix_On", Some(1.0), Some(0.0)),
+            setvar_row("lost", None, None),
+        ],
+    });
+    // (below the scheme's name and the columns' heads: the first line)
+    let panel = panel_rect(SIZE);
+    let line = |n: f32| {
+        Vec2::new(
+            panel.center().x,
+            panel.y + 12.0 + BODY_TOP + 18.0 + 6.0 + 22.0 + n * 22.0 + 11.0,
+        )
+    };
+    let frame = t.frame(0.0);
+    assert_eq!(click(&frame, line(0.0)), [DevEvent::EditSetvar(0)]);
+    // (a name the scripts do not have takes no typing)
+    assert!(click(&frame, line(2.0)).is_empty());
+    t.apply(DevEvent::EditSetvar(2));
+    assert!(t.edit.is_none());
+    t.apply(DevEvent::EditSetvar(0));
+    assert_eq!(t.edit.as_ref().unwrap().text, "2");
+    t.key(KeyCode::Backspace, true);
+    t.type_text("4");
+    t.key(KeyCode::Enter, true);
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].command, set("Display_Type", 4.0));
+    t.pending.clear();
+    t.apply(DevEvent::RevertSetvars);
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].command, set("Matrix_On", 1.0));
+    assert_eq!(t.pending[0].target, Target::Player);
+    // (asked again before the frame: it waits once)
+    t.apply(DevEvent::RevertSetvars);
+    assert_eq!(t.pending.len(), 1);
+    // (a scenery object has no paint schemes: nothing to revert)
+    t.setvars = None;
+    t.pending.clear();
+    t.apply(DevEvent::RevertSetvars);
+    assert!(t.pending.is_empty());
+}
+
+/// The game applies a Setvar page's command as any variable's: the vehicle's variable gets
+/// the value, and its paint scheme's files are not touched.
+#[test]
+fn a_setvar_command_writes_only_the_variable() {
+    let mut v = script_test_vehicle("{frame}\n{end}\n", "Display_Type\n", "");
+    assert_eq!(
+        apply_to(&mut v, &set("Display_Type", 3.0)),
+        Outcome::Applied
+    );
+    assert_eq!(v.var("Display_Type"), Some(3.0));
+    assert_eq!(read_setvars(&v).rows, []);
 }

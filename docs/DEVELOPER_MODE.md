@@ -44,7 +44,7 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has nine pages, their buttons in two rows:
+click closes it. The panel has ten pages, their buttons in two rows:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -74,6 +74,19 @@ click closes it. The panel has nine pages, their buttons in two rows:
   file that could not be read is listed with *Not read*. *Filter by name* narrows the
   constants and curves as on the Variables page (one filter for both pages). A coupled
   part runs no scripts of its own, so only the chosen object's constfiles are listed.
+- **Setvar**: the variables the chosen vehicle's paint schemes set with their `[setvar]`
+  lines (the `.cti` files and the model's own list), to change in the running vehicle. The
+  vehicle's own scheme is named at the top (or *The model's own textures*). Each variable is
+  listed once: those its own scheme sets first, in the scheme's order, then those only other
+  schemes set. A line shows the value its own scheme sets (a dash: it sets none) and the
+  value the variable holds now, in amber when that is another (a script or a change wrote it
+  since the vehicle was made). *No variable*: the scripts declare no variable of that name,
+  so the `[setvar]` sets nothing. A click on a line types a new value, sent with Enter and
+  applied as on the Variables page (see "Changing a variable": the same checks, the same
+  point of the frame, the run marked as changed, a `cmd` line in a run record); **Revert**
+  gives every variable that holds another value its scheme's back, each as a command of its
+  own. Only the running vehicle changes: no file is written, and the textures stay those of
+  its scheme. A scenery object has no paint schemes.
 - **Physics**: the chosen vehicle's motion as the physics left it after the frame, read
   only: what moves it (its rigid body or the kinematic model), the physics mode, mass,
   position, heading, pitch, bank, speed, acceleration without gravity, steering angle and the

@@ -25,6 +25,7 @@ pub use super::super::domain::physics::{
     physics_lines, BodyModel, PartReading, PhysicsReading, TyreReading, WheelReading,
 };
 pub use super::super::domain::record::{snapshot, Recording};
+pub use super::super::domain::setvars::{setvar_reading, SetvarReading, SetvarRow};
 pub use super::super::domain::text::{
     Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
