@@ -117,6 +117,32 @@ fn commands_with_paths_or_bad_values_are_refused() {
 }
 
 #[test]
+fn a_file_value_takes_finite_numbers_and_no_path() {
+    let file = |key: &str, values: Vec<f32>| Command::SetFileValue {
+        key: key.into(),
+        values,
+    };
+    assert!(validate_command(&file("cog", vec![0.0, 5.4, 0.92]), 0).is_ok());
+    assert!(validate_command(&Command::RevertFileValues, 0).is_ok());
+    assert_eq!(
+        validate_command(&file("mass", vec![]), 0),
+        Err(CommandError::FileValues(MAX_FILE_VALUES))
+    );
+    assert_eq!(
+        validate_command(&file("mass", vec![1.0; MAX_FILE_VALUES + 1]), 0),
+        Err(CommandError::FileValues(MAX_FILE_VALUES))
+    );
+    assert_eq!(
+        validate_command(&file("mass", vec![f32::INFINITY]), 0),
+        Err(CommandError::NotFinite)
+    );
+    assert_eq!(
+        validate_command(&file("../model.cfg", vec![1.0]), 0),
+        Err(CommandError::PathLike)
+    );
+}
+
+#[test]
 fn bytes_left_over_inside_a_frame_are_refused() {
     let mut payload = postcard::to_stdvec(&ToGame::Hello(Hello {
         protocol: 1,

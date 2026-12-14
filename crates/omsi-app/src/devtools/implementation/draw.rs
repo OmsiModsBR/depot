@@ -1,20 +1,24 @@
 //! The tools' drawing, with the interface's own widgets, over the game's picture: the badge
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
-use super::super::domain::edit::{command_text, Outcome};
+use super::super::domain::edit::{command_text, Edit, Outcome};
+use super::super::domain::file_values::{FileView, RowGroup};
 use super::super::domain::inspect::{value_text, variable_rows};
 use super::super::domain::lines::InfoLine;
 use super::super::domain::markers::MarkerKind;
 use super::super::domain::text::{
     Badge, CommandNote, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
-use super::super::domain::tools::{DevEvent, DevFrame, PanelFrame, Tab};
+use super::super::domain::tools::{
+    camera_view_index, DevEvent, DevFrame, PanelFrame, PhysicsView, Tab, CAMERA_VIEW_LABELS,
+};
 use glam::Vec2;
 use omsi_devtools_proto::{Command, CommandError};
 use omsi_ui::paint::Align;
 use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
 use omsi_ui::widgets::{id_nth, id_of, ButtonKind, Ui};
 use omsi_ui::{tr, Rect, Weight};
+use omsi_vehicle::edit::CameraList;
 
 /// How far the tools stand from the picture's edges.
 const MARGIN: f32 = 12.0;
@@ -27,8 +31,8 @@ const BADGE_PAD: f32 = 10.0;
 pub const BADGE_W_MIN: f32 = 112.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
-/// (wide enough for the pages' eight buttons side by side)
-const PANEL_W: f32 = 480.0;
+/// (wide enough for the pages' buttons side by side)
+const PANEL_W: f32 = 540.0;
 /// The smallest panel worth drawing: below it the panel is not drawn and takes no click.
 const PANEL_MIN: Vec2 = Vec2::new(120.0, 160.0);
 const PAD: f32 = 12.0;
@@ -211,9 +215,9 @@ fn command_error_text(e: &CommandError) -> String {
             &n.to_string(),
         ),
         CommandError::NotFinite => tr("The value is not a finite number").into_owned(),
-        CommandError::TooManyNames(_) | CommandError::UnknownFile(_) => {
-            tr("The game does not take this command").into_owned()
-        }
+        CommandError::TooManyNames(_)
+        | CommandError::UnknownFile(_)
+        | CommandError::FileValues(_) => tr("The game does not take this command").into_owned(),
     }
 }
 
@@ -229,6 +233,11 @@ pub fn command_note_text(note: &CommandNote) -> String {
         CommandNote::NotValid(e) => command_error_text(e),
         // (the script compiler's own text, about the content)
         CommandNote::Refused { command, why } => format!("{}: {why}", command_shown(command)),
+        // (the file's keyword and its range, as the check says them)
+        CommandNote::FileValue(why) => why.clone(),
+        CommandNote::FileSaved { file } => filled("Saved %{file}", "%{file}", file),
+        CommandNote::FileNotSaved { why } => filled("Not saved: %{why}", "%{why}", why),
+        CommandNote::NotOnFoot => tr("Not on foot: back in the vehicle first").into_owned(),
         CommandNote::Done {
             command,
             outcome,
@@ -388,7 +397,8 @@ impl PanelFrame {
         match self.tab {
             Tab::Variables => self.draw_variables(ui, body, filter, events),
             Tab::Text => self.draw_strings(ui, body, events),
-            Tab::Physics => self.draw_physics(ui, body),
+            Tab::Physics => self.draw_physics(ui, body, events),
+            Tab::Cameras => self.draw_cameras(ui, body, events),
             Tab::World => self.draw_world(ui, body),
             Tab::Perf => draw_lines(
                 ui,
@@ -490,7 +500,7 @@ impl PanelFrame {
                 let (value, name) = line.pad(4.0, 0.0).cut_right(110.0);
                 ui.text_in_as_is(&self.names[i], name, 12.5, Weight::Regular, TEXT_DIM);
                 if let Some(edit) = self.edit.as_ref().filter(|e| !e.text_var && e.index == i) {
-                    edit_field(ui, value, &edit.text);
+                    edit_field(ui, value, edit, events);
                     continue;
                 }
                 let recent = self.recent.get(i).copied().unwrap_or(false);
@@ -532,7 +542,7 @@ impl PanelFrame {
                 let (name_r, text_r) = line.pad(4.0, 0.0).cut_left(line.w * 0.45);
                 ui.text_in_as_is(name, name_r, 12.5, Weight::Regular, TEXT_DIM);
                 if let Some(edit) = self.edit.as_ref().filter(|e| e.text_var && e.index == k) {
-                    edit_field(ui, text_r, &edit.text);
+                    edit_field(ui, text_r, edit, events);
                     continue;
                 }
                 ui.text_in_as_is(text, text_r, 12.5, Weight::Medium, TEXT);
@@ -589,15 +599,317 @@ impl PanelFrame {
         });
     }
 
-    /// The Physics page: the chosen vehicle's motion, a line a value, read only.
-    fn draw_physics(&self, ui: &mut Ui, body: Rect) {
-        draw_lines(
-            ui,
-            body,
-            "dev-physics",
-            self.physics.as_deref(),
-            "Only a vehicle has physics to show",
+    /// The Physics page: the chosen vehicle's motion, a line a value, read only; or the
+    /// player's vehicle's file values, to change.
+    fn draw_physics(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+        let mut view = self.physics_view.index();
+        let views = Rect::new(body.x, body.y, body.w.min(280.0), 26.0);
+        if ui.segmented("dev-physics-view", views, &mut view, &PhysicsView::LABELS) {
+            events.push(DevEvent::PhysicsView(view));
+        }
+        let mut top = views.bottom();
+        if self.physics_view == PhysicsView::File {
+            top = self.draw_part_choice(ui, body, top, events);
+        }
+        let rest = Rect::new(
+            body.x,
+            top + 8.0,
+            body.w,
+            (body.h - (top - body.y) - 8.0).max(0.0),
         );
+        match self.physics_view {
+            PhysicsView::Reading => draw_lines(
+                ui,
+                rest,
+                "dev-physics",
+                self.physics.as_deref(),
+                "Only a vehicle has physics to show",
+            ),
+            PhysicsView::File => {
+                self.draw_file(ui, rest, events, "The file has none of these values")
+            }
+        }
+    }
+
+    /// The choice of the coupled part whose file values are listed, under `top`, while the
+    /// vehicle has parts. Where its row ends (`top` when there is none).
+    fn draw_part_choice(
+        &self,
+        ui: &mut Ui,
+        body: Rect,
+        top: f32,
+        events: &mut Vec<DevEvent>,
+    ) -> f32 {
+        if self.file_parts <= 1 {
+            return top;
+        }
+        let labels: Vec<String> = (0..self.file_parts)
+            .map(|k| {
+                if k == 0 {
+                    omsi_ui::tr("Front part").into_owned()
+                } else {
+                    omsi_ui::tr("Part %{n}").replace("%{n}", &(k + 1).to_string())
+                }
+            })
+            .collect();
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let parts = Rect::new(
+            body.x,
+            top + 6.0,
+            body.w.min(110.0 * labels.len() as f32),
+            26.0,
+        );
+        let mut part = self.file_part;
+        if ui.segmented("dev-camera-part", parts, &mut part, &labels) {
+            events.push(DevEvent::FilePart(part));
+        }
+        parts.bottom()
+    }
+
+    /// The Cameras page: the player's vehicle's mirrors, driver's or passengers' cameras as
+    /// its file gives them, to change and save as the Physics page's file values.
+    fn draw_cameras(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+        let mut view = camera_view_index(self.camera_view);
+        let views = Rect::new(body.x, body.y, body.w.min(330.0), 26.0);
+        if ui.segmented("dev-camera-view", views, &mut view, &CAMERA_VIEW_LABELS) {
+            events.push(DevEvent::CameraView(view));
+        }
+        // (a vehicle with coupled parts: the part whose cameras are listed; the game uses
+        // the front part's mirrors only)
+        let mut top = views.bottom();
+        if self.camera_view != CameraList::Mirror {
+            top = self.draw_part_choice(ui, body, top, events);
+        }
+        let rest = Rect::new(
+            body.x,
+            top + 8.0,
+            body.w,
+            (body.h - (top - body.y) - 8.0).max(0.0),
+        );
+        let none = match self.camera_view {
+            CameraList::Mirror => "The vehicle's file has no mirrors",
+            CameraList::Driver => "The vehicle's file has no driver's cameras",
+            CameraList::Pax => "The vehicle's file has no passenger cameras",
+        };
+        self.draw_file(ui, rest, events, none);
+    }
+
+    /// The player's vehicle's file values: a line a number, in the file's order, the ones
+    /// the running vehicle has other numbers for marked with the file's; Save and Revert
+    /// below them while any is changed. `none` is said when the page has no value to show.
+    fn draw_file(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>, none: &str) {
+        let note = |ui: &mut Ui, text: &str| {
+            ui.text_in(
+                text,
+                Rect::new(body.x, body.y, body.w, LINE),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+        };
+        let (file, target, rows, changed) = match &self.file {
+            None => return note(ui, "Reading the file's values"),
+            Some(FileView::NotPlayers) => {
+                return note(ui, "Only the player's vehicle's file is changed here")
+            }
+            Some(FileView::NoVehicle) => return note(ui, "The player is in no vehicle"),
+            Some(FileView::Rows {
+                file,
+                target,
+                rows,
+                changed,
+            }) => (file, target, rows, *changed),
+        };
+        // the file's name, and how many of its values the running vehicle has changed
+        let head = Rect::new(body.x, body.y, body.w, 18.0);
+        let (count, name) = head.pad(4.0, 0.0).cut_right(170.0);
+        ui.text_in_as_is(file, name, 12.0, Weight::Medium, TEXT);
+        if changed > 0 {
+            ui.text(
+                &omsi_ui::tr("%{n} changed, not saved").replace("%{n}", &changed.to_string()),
+                Vec2::new(count.right(), count.center().y + 4.0),
+                11.5,
+                Weight::Medium,
+                WARN,
+                Align::Right,
+            );
+        }
+        // the foot: Save and Revert while a value is changed; where the last save kept the
+        // file as it was
+        let foot_h = 28.0 + if self.file_note.is_some() { 18.0 } else { 0.0 };
+        let foot = Rect::new(body.x, body.bottom() - foot_h, body.w, foot_h);
+        if changed > 0 {
+            let save = Rect::new(foot.x, foot.y, 130.0, 26.0);
+            if ui.button(
+                "dev-file-save",
+                save,
+                "Save to file",
+                None,
+                ButtonKind::Primary,
+            ) {
+                events.push(DevEvent::SaveFile);
+            }
+            let revert = Rect::new(save.right() + 8.0, foot.y, 100.0, 26.0);
+            if ui.button(
+                "dev-file-revert",
+                revert,
+                "Revert",
+                None,
+                ButtonKind::Normal,
+            ) {
+                events.push(DevEvent::RevertFile);
+            }
+            // (the file Save writes into, named before the click)
+            let into = Rect::new(
+                revert.right() + 10.0,
+                foot.y,
+                foot.right() - revert.right() - 10.0,
+                26.0,
+            );
+            ui.text_in_as_is(target, into, 11.0, Weight::Regular, TEXT_DIM);
+        } else {
+            ui.text_in(
+                "Changes reach the vehicle at once; the file only on Save",
+                Rect::new(foot.x, foot.y, foot.w, 26.0),
+                11.5,
+                Weight::Regular,
+                TEXT_FAINT,
+                Align::Left,
+            );
+        }
+        if let Some(copy) = &self.file_note {
+            let line = Rect::new(foot.x, foot.y + 28.0, foot.w, 16.0);
+            let (label, path) = line.cut_left(150.0);
+            ui.text_in(
+                "Copy of the file kept:",
+                label,
+                11.0,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+            ui.text_in_as_is(copy, path, 11.0, Weight::Regular, TEXT_DIM);
+        }
+        let list = Rect::new(
+            body.x,
+            head.bottom() + 6.0,
+            body.w,
+            (foot.y - 6.0 - head.bottom() - 6.0).max(0.0),
+        );
+        if rows.is_empty() {
+            ui.text_in(
+                none,
+                Rect::new(list.x, list.y, list.w, LINE),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+        }
+        // (a group's head before its first row: the body's values, then each axle's; or
+        // each mirror's)
+        // (a head: its text, and the camera that can be looked through from it)
+        let mut lines: Vec<FileLine> = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            if i == 0 || rows[i - 1].group() != row.group() {
+                let numbered =
+                    |key: &str, n: usize| omsi_ui::tr(key).replace("%{n}", &n.to_string());
+                let (text, camera) = match row.group() {
+                    RowGroup::Body => (omsi_ui::tr("Body").into_owned(), None),
+                    RowGroup::Axle(n) => (numbered("Axle %{n}", n), None),
+                    RowGroup::Camera(CameraList::Mirror, n) => (numbered("Mirror %{n}", n), None),
+                    RowGroup::Camera(CameraList::Driver, n) => {
+                        (numbered("Driver's camera %{n}", n), Some(n - 1))
+                    }
+                    RowGroup::Camera(CameraList::Pax, n) => {
+                        (numbered("Passenger camera %{n}", n), Some(n - 1))
+                    }
+                };
+                lines.push(FileLine::Head { text, camera });
+            }
+            lines.push(FileLine::Row(i));
+        }
+        ui.scroll_area("dev-file", list, &mut |ui, at| {
+            for (k, line) in lines.iter().enumerate() {
+                let r = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
+                let i = match line {
+                    FileLine::Row(i) => *i,
+                    FileLine::Head { text, camera } => {
+                        if ui.rect_visible(r) {
+                            ui.text_in_as_is(text, r.pad(4.0, 0.0), 12.5, Weight::Bold, TEXT);
+                            if let Some(c) = camera {
+                                let go = Rect::new(r.right() - 130.0, r.y + 1.0, 130.0, LINE - 2.0);
+                                if ui.button(
+                                    &format!("dev-camera-go-{c}"),
+                                    go,
+                                    "Look through it",
+                                    None,
+                                    ButtonKind::Normal,
+                                ) {
+                                    events.push(DevEvent::GoToCamera(*c));
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                };
+                if !ui.rect_visible(r) {
+                    continue;
+                }
+                let row = &rows[i];
+                // (a click on the line: its number is typed, and sent with Enter)
+                if ui.row(&format!("dev-file-{i}"), r, false) {
+                    events.push(DevEvent::EditFile(i));
+                }
+                let (value, label) = r.pad(4.0, 0.0).cut_right(110.0);
+                let (was, label) = label.cut_right(110.0);
+                let label_c = if row.in_file { TEXT_DIM } else { TEXT_FAINT };
+                ui.text_in_as_is(&row.label(), label, 12.5, Weight::Regular, label_c);
+                if !row.in_file && row.was.is_none() {
+                    // (the file leaves it out: the vehicle runs with its default)
+                    ui.text(
+                        "default",
+                        Vec2::new(was.right() - 6.0, was.center().y + 4.5),
+                        11.5,
+                        Weight::Regular,
+                        TEXT_FAINT,
+                        Align::Right,
+                    );
+                }
+                if let Some(file) = row.was {
+                    ui.text_as_is(
+                        &format!("{} {}", omsi_ui::tr("was"), value_short(file)),
+                        Vec2::new(was.right() - 6.0, was.center().y + 4.5),
+                        11.5,
+                        Weight::Regular,
+                        TEXT_FAINT,
+                        Align::Right,
+                    );
+                }
+                if let Some(edit) = self
+                    .edit
+                    .as_ref()
+                    .filter(|e| e.file.is_some() && e.index == i)
+                {
+                    edit_field(ui, value, edit, events);
+                    continue;
+                }
+                ui.text_as_is(
+                    &value_short(row.value()),
+                    Vec2::new(value.right(), value.center().y + 4.5),
+                    12.5,
+                    Weight::Medium,
+                    match (row.was.is_some(), row.in_file) {
+                        (true, _) => WARN,
+                        (false, true) => TEXT,
+                        (false, false) => TEXT_DIM,
+                    },
+                    Align::Right,
+                );
+            }
+            lines.len() as f32 * LINE
+        });
     }
 
     /// The World page: where the chosen object stands and what is around it, read only.
@@ -790,16 +1102,74 @@ fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[InfoLine]>, non
     });
 }
 
-/// The field a value is typed into, in place of the value on its line.
-fn edit_field(ui: &mut Ui, r: Rect, text: &str) {
+/// A line of the file values' list: a value's row (its place in the rows), or the head of
+/// a group of rows (the body, an axle, a camera), with the place of its camera in its list
+/// where "Look through it" goes to one.
+enum FileLine {
+    Row(usize),
+    Head { text: String, camera: Option<usize> },
+}
+
+/// A file's number as the file gets it.
+fn value_short(v: f32) -> String {
+    omsi_vehicle::edit::value_text(v)
+}
+
+/// The field a value is typed into, in place of the value on its line. A press in it puts
+/// the cursor where it was (and holding the button moves it along).
+fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Vec<DevEvent>) {
     let field = Rect::new(r.x, r.y + 1.0, r.w, r.h - 2.0);
     ui.p().rounded(field, 3.0, FIELD);
     ui.p().rounded_border(field, 3.0, 1.0, WARN);
-    ui.text_in_as_is(
-        &format!("{text}|"),
-        field.pad(5.0, 0.0),
+    let inner = field.pad(5.0, 0.0);
+    // (the text is drawn, the cursor placed and a press measured from one origin: a text
+    // wider than the field slides left so the cursor stays in view)
+    let before: String = edit.text.chars().take(edit.cursor).collect();
+    let caret = ui.fonts.width_as_is(&before, 12.5, Weight::Medium);
+    let slide = (caret - (inner.w - 2.0)).max(0.0);
+    let origin = inner.x - slide;
+    ui.push_clip(field, 3.0);
+    ui.text_as_is(
+        &edit.text,
+        Vec2::new(origin, field.center().y + 4.5),
         12.5,
         Weight::Medium,
         TEXT,
+        Align::Left,
     );
+    ui.pop_clip();
+    ui.p().rounded(
+        Rect::new(origin + caret, field.y + 3.0, 1.0, field.h - 6.0),
+        0.0,
+        TEXT,
+    );
+    events.push(DevEvent::EditField([
+        field.x as i32,
+        field.y as i32,
+        field.w as i32,
+        field.h as i32,
+    ]));
+    let (_, held, _) = ui.interact(id_of("dev-edit-field"), field);
+    if held {
+        let mouse = ui.input.mouse.x - origin;
+        let place = cursor_place(&edit.text, mouse, |s| {
+            ui.fonts.width_as_is(s, 12.5, Weight::Medium)
+        });
+        events.push(DevEvent::EditCursor(place));
+    }
+}
+
+/// The place among `text`'s characters nearest to `x` pixels from the text's start, with
+/// `width` measuring a piece of it.
+pub fn cursor_place(text: &str, x: f32, width: impl Fn(&str) -> f32) -> usize {
+    let mut best = (0, x.abs());
+    let mut taken = String::new();
+    for (i, c) in text.chars().enumerate() {
+        taken.push(c);
+        let d = (width(&taken) - x).abs();
+        if d < best.1 {
+            best = (i + 1, d);
+        }
+    }
+    best.0
 }

@@ -85,13 +85,28 @@ impl From<&VarLine> for VarValue {
 }
 
 /// A command in its line: `{"set":<name>,"value":<value>}`, `{"subscribe":[<names>]}`,
-/// `{"reload":<file index>}` or `{"reload":"scripts"}`.
+/// `{"reload":<file index>}`, `{"reload":"scripts"}`, `{"file_value":<key>,"values":[...]}`
+/// or `{"revert":"file_values"}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum CmdLine {
-    Set { set: String, value: VarLine },
-    Subscribe { subscribe: Vec<String> },
-    Reload { reload: ReloadLine },
+    Set {
+        set: String,
+        value: VarLine,
+    },
+    Subscribe {
+        subscribe: Vec<String>,
+    },
+    Reload {
+        reload: ReloadLine,
+    },
+    FileValue {
+        file_value: String,
+        values: Vec<f32>,
+    },
+    Revert {
+        revert: String,
+    },
 }
 
 /// What a `reload` command reloads: a file of the vehicle's by its index, or what a name
@@ -119,13 +134,20 @@ impl From<&Command> for CmdLine {
             Command::ReloadScripts => CmdLine::Reload {
                 reload: ReloadLine::Named("scripts".into()),
             },
+            Command::SetFileValue { key, values } => CmdLine::FileValue {
+                file_value: key.clone(),
+                values: values.clone(),
+            },
+            Command::RevertFileValues => CmdLine::Revert {
+                revert: "file_values".into(),
+            },
         }
     }
 }
 
 impl CmdLine {
-    /// The command the line is of; none for one this build does not know (a reload of
-    /// another name).
+    /// The command the line is of; none for one this build does not know (a reload or a
+    /// revert of another name).
     pub fn command(&self) -> Option<Command> {
         Some(match self {
             CmdLine::Set { set, value } => Command::SetVariable {
@@ -144,6 +166,14 @@ impl CmdLine {
                 reload: ReloadLine::Named(name),
             } => match name.as_str() {
                 "scripts" => Command::ReloadScripts,
+                _ => return None,
+            },
+            CmdLine::FileValue { file_value, values } => Command::SetFileValue {
+                key: file_value.clone(),
+                values: values.clone(),
+            },
+            CmdLine::Revert { revert } => match revert.as_str() {
+                "file_values" => Command::RevertFileValues,
                 _ => return None,
             },
         })

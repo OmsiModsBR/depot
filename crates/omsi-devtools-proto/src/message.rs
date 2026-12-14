@@ -158,12 +158,22 @@ pub enum Command {
     /// Compile the watched vehicle's scripts again from their files, all of them, and put
     /// the result in the running program's place: whole, or not at all.
     ReloadScripts,
+    /// Give a value of the watched vehicle's own file (its `.bus`) other numbers, for the
+    /// running vehicle and from the next frame on, as if the file said so; the file itself is
+    /// not written. `key` names the value as the file does (`mass`, `cog`,
+    /// `newachse 2 achse_feder`).
+    SetFileValue {
+        key: String,
+        values: Vec<f32>,
+    },
+    /// Put the watched vehicle's file values back as the file gives them.
+    RevertFileValues,
 }
 
 impl Command {
     /// The command as the tools write it for a person (`throttle_in = 1`, `reload
-    /// scripts`), a number as `number` writes it: the panel's notes and the record viewer's
-    /// moments say it alike.
+    /// scripts`, `mass = 11200`), a variable's number as `number` writes it: the panel's
+    /// notes and the record viewer's moments say it alike.
     pub fn text(&self, number: impl Fn(f32) -> String) -> String {
         match self {
             Command::SetVariable { name, value } => match value {
@@ -172,6 +182,15 @@ impl Command {
             },
             Command::Reload { file_index } => format!("reload file {file_index}"),
             Command::ReloadScripts => "reload scripts".to_string(),
+            // (a file value as the file gets it: the shortest decimal that reads back alike)
+            Command::SetFileValue { key, values } => {
+                let numbers: Vec<String> = values
+                    .iter()
+                    .map(|v| if *v == 0.0 { "0".into() } else { v.to_string() })
+                    .collect();
+                format!("{key} = {}", numbers.join(" "))
+            }
+            Command::RevertFileValues => "file values put back".to_string(),
             Command::Subscribe { names } => format!("subscribe to {} names", names.len()),
         }
     }

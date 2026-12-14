@@ -425,7 +425,7 @@ pub(crate) fn spawn_player(
     // coupled rear sections / trailers
     let parts = load_coupled_parts(&args.root, &mut vehicle);
     vehicle.trolley = trolley_of(world, &vt, &parts);
-    let rear: Vec<&omsi_vehicle::Vehicle> = parts.iter().map(|t| &t.def).collect();
+    let rear: Vec<&omsi_vehicle::Vehicle> = parts.iter().map(|t| &*t.def).collect();
     vehicle.set_physics_mode(omsi_sim::resolve_physics_mode(
         &format!("{} {}", vt.def.manufacturer, vt.def.type_name),
         crate::settings::Settings::load().physics,

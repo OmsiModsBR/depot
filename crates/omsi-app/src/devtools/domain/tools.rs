@@ -1,8 +1,9 @@
 //! The tools' state in a game started in developer mode, and what the overlay draws of
 //! them in a frame.
 
-use super::edit::{Edit, Outcome, Pending};
+use super::edit::{Edit, FileField, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
+use super::file_values::{FileBases, FileView};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::lines::InfoLine;
 use super::markers::{MarkRow, Marker, MarkerKind, MarkerSettings, MARKS_KEPT};
@@ -11,9 +12,11 @@ use super::physics::{physics_lines, PhysicsReading};
 use super::record::Recording;
 use super::text::{Badge, CommandNote, RecordNote, Status, Title};
 use super::world::{world_lines, WorldReading};
+use glam::Vec2;
 use omsi_devtools_proto::Command;
 use omsi_sim::TriggerAsked;
 use omsi_ui::Rect;
+use omsi_vehicle::edit::CameraList;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
@@ -27,6 +30,8 @@ pub enum Tab {
     Text,
     /// The chosen vehicle's motion as the physics left it.
     Physics,
+    /// The player's vehicle's mirrors as its file gives them, to change and save.
+    Cameras,
     /// Where the chosen object stands and what is around it.
     World,
     /// The triggers asked of the chosen vehicle.
@@ -39,21 +44,60 @@ pub enum Tab {
     Record,
 }
 
+/// What the Physics page shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PhysicsView {
+    /// The vehicle's motion as the physics left it, read only.
+    #[default]
+    Reading,
+    /// The values of the player's vehicle's own file, to change in the running game and
+    /// save to the file.
+    File,
+}
+
+impl PhysicsView {
+    pub const ALL: [PhysicsView; 2] = [PhysicsView::Reading, PhysicsView::File];
+    pub const LABELS: [&'static str; 2] = ["Reading", "File values"];
+
+    pub fn index(self) -> usize {
+        PhysicsView::ALL
+            .iter()
+            .position(|v| *v == self)
+            .unwrap_or(0)
+    }
+}
+
+/// The file's camera lists the Cameras page shows, in the order of its view buttons
+/// (`CAMERA_VIEW_LABELS`): the mirrors, the driver's cameras, the passengers'.
+pub const CAMERA_VIEWS: [CameraList; 3] = [CameraList::Mirror, CameraList::Driver, CameraList::Pax];
+pub const CAMERA_VIEW_LABELS: [&str; 3] = ["Mirrors", "Driver", "Passengers"];
+
+/// The place of the camera list `list` among the Cameras page's view buttons.
+pub fn camera_view_index(list: CameraList) -> usize {
+    match list {
+        CameraList::Mirror => 0,
+        CameraList::Driver => 1,
+        CameraList::Pax => 2,
+    }
+}
+
 impl Tab {
-    pub const ALL: [Tab; 8] = [
+    pub const ALL: [Tab; 9] = [
         Tab::Variables,
         Tab::Text,
         Tab::Physics,
+        Tab::Cameras,
         Tab::World,
         Tab::Events,
         Tab::Perf,
         Tab::Objects,
         Tab::Record,
     ];
-    pub const LABELS: [&'static str; 8] = [
+    pub const LABELS: [&'static str; 9] = [
         "Variables",
         "Text",
         "Physics",
+        "Cameras",
         "World",
         "Events",
         "Perf",
@@ -108,6 +152,27 @@ pub struct DevTools {
     /// The chosen vehicle's motion after the last frame, while the Physics page shows it
     /// (none: the page is not shown, or the object is no vehicle).
     pub physics: Option<PhysicsReading>,
+    /// What the Physics page shows: the reading or the file's values.
+    pub physics_view: PhysicsView,
+    /// What the Cameras page shows.
+    pub camera_view: CameraList,
+    /// The coupled part whose cameras the Cameras page lists (0: the front part's).
+    pub file_part: usize,
+    /// How many parts the player's vehicle has, the front one included (0 until read).
+    pub file_parts: usize,
+    /// A camera of the player's vehicle to look through, asked by the Cameras page (the
+    /// game switches its view to it before the frame is drawn).
+    pub go_to: Option<(CameraList, usize)>,
+    /// The player's vehicle's file values, while the Physics page shows them.
+    pub file: Option<FileView>,
+    /// The vehicle files as they are on the disk, each from the first change of one of its
+    /// values on (what a revert goes back to, and a save compares with).
+    pub file_bases: FileBases,
+    /// Where the last save kept the file as it was.
+    pub save_note: Option<String>,
+    /// The keys of the player's vehicle's file that have a line of their own in it.
+    pub(in crate::devtools) file_given:
+        Option<(std::path::PathBuf, Vec<omsi_vehicle::edit::FileKey>)>,
     /// The world around the chosen object after the last frame, while the World page shows
     /// it.
     pub world: Option<WorldReading>,
@@ -138,6 +203,9 @@ pub struct DevTools {
     pub(in crate::devtools) mark_asked: bool,
     /// The value being typed into a line of the panel; it has the keyboard.
     pub edit: Option<Edit>,
+    /// Where the field of that value was drawn last (x, y, width, height in the interface's
+    /// units), for a click in it to move the cursor instead of ending the typing.
+    pub(in crate::devtools) edit_field: Option<[i32; 4]>,
     /// The commands that wait for the start of the next frame.
     pub pending: Vec<Pending>,
     /// How many commands the game applied in this run. With any, the run is no 1:1
@@ -166,6 +234,15 @@ impl Default for DevTools {
             pressed: false,
             sample: Sample::default(),
             physics: None,
+            physics_view: PhysicsView::default(),
+            camera_view: CameraList::Mirror,
+            file_part: 0,
+            file_parts: 0,
+            go_to: None,
+            file: None,
+            file_bases: FileBases::default(),
+            save_note: None,
+            file_given: None,
             world: None,
             perf: PerfMeter::default(),
             events: EventLog::default(),
@@ -179,6 +256,7 @@ impl Default for DevTools {
             marks: Default::default(),
             mark_asked: false,
             edit: None,
+            edit_field: None,
             pending: Vec::new(),
             applied: 0,
             command_note: None,
@@ -247,6 +325,12 @@ impl DevTools {
                     self.edit = None;
                 }
             }
+            DevEvent::EditField(rect) => self.edit_field = self.edit.is_some().then_some(rect),
+            DevEvent::EditCursor(place) => {
+                if let Some(edit) = self.edit.as_mut() {
+                    edit.set_cursor(place);
+                }
+            }
             DevEvent::EditVar(i) => {
                 if let (true, Some(name), Some(v)) = (
                     self.panel,
@@ -259,7 +343,9 @@ impl DevTools {
                         index: i,
                         name: name.clone(),
                         text: value_text(*v),
+                        cursor: value_text(*v).chars().count(),
                         initial: value_text(*v),
+                        file: None,
                     });
                 }
             }
@@ -271,7 +357,9 @@ impl DevTools {
                         index: i,
                         name: name.clone(),
                         text: text.clone(),
+                        cursor: text.chars().count(),
                         initial: text.clone(),
+                        file: None,
                     });
                 }
             }
@@ -290,6 +378,49 @@ impl DevTools {
                 }
             }
             DevEvent::ReloadScripts => self.ask_reload(),
+            DevEvent::PhysicsView(i) => {
+                self.physics_view = PhysicsView::ALL.get(i).copied().unwrap_or_default();
+                self.edit = None;
+            }
+            DevEvent::EditFile(i) => {
+                if let (true, Some(FileView::Rows { rows, .. })) = (self.panel, self.file.as_ref())
+                {
+                    if let Some(row) = rows.get(i) {
+                        self.filter_focus = false;
+                        let text = omsi_vehicle::edit::value_text(row.value());
+                        self.edit = Some(Edit {
+                            text_var: false,
+                            index: i,
+                            name: row.key.name(),
+                            text: text.clone(),
+                            cursor: text.chars().count(),
+                            initial: text,
+                            file: Some(FileField {
+                                key: row.key,
+                                part: row.part,
+                                values: row.values.clone(),
+                            }),
+                        });
+                    }
+                }
+            }
+            DevEvent::CameraView(i) => {
+                self.camera_view = CAMERA_VIEWS.get(i).copied().unwrap_or(CameraList::Mirror);
+                self.edit = None;
+            }
+            DevEvent::FilePart(i) => {
+                self.file_part = i.min(self.file_parts.saturating_sub(1));
+                self.edit = None;
+            }
+            DevEvent::GoToCamera(i) => {
+                let list = self.camera_view;
+                if self.panel && list != CameraList::Mirror {
+                    self.go_to = Some((list, i));
+                }
+            }
+            DevEvent::RevertFile => self.ask_revert(),
+            // (writing the file is the game's: it reads the running vehicle's values)
+            DevEvent::SaveFile => {}
             DevEvent::ToggleMarker(kind) => self.markers.toggle(kind),
             DevEvent::HardBrake(up) => self.markers.step_hard_brake(up),
             // (the marker is the game's to write: it has the frame and the record)
@@ -365,12 +496,39 @@ impl DevTools {
     }
 
     /// A click outside the fields: they let go of the keyboard, and a value being typed is
-    /// dropped. (`keep_filter`: the click was in the filter's field.)
-    pub fn unfocus(&mut self, keep_filter: bool) {
+    /// dropped. (`keep_filter`: the click was in the filter's field; `keep_edit`: it was in
+    /// the field the value is typed in, which only moves the cursor.)
+    pub fn unfocus(&mut self, keep_filter: bool, keep_edit: bool) {
         if !keep_filter {
             self.filter_focus = false;
         }
-        self.edit = None;
+        if !keep_edit {
+            self.edit = None;
+        }
+    }
+
+    /// The coupled part whose file the page shows: on the Cameras page the driver's and the
+    /// passengers' cameras of the part chosen there (the game uses the front part's
+    /// mirrors only), on the Physics page's file values the part chosen there, the front
+    /// part's everywhere else.
+    pub fn part_in_use(&self) -> usize {
+        let cameras = self.tab == Tab::Cameras && self.camera_view != CameraList::Mirror;
+        let physics = self.tab == Tab::Physics && self.physics_view == PhysicsView::File;
+        if cameras || physics {
+            self.file_part.min(self.file_parts.saturating_sub(1))
+        } else {
+            0
+        }
+    }
+
+    /// Whether `p` (the interface's units) is over the field a value is being typed in, as
+    /// the last frame drew it.
+    pub fn over_edit_field(&self, p: Vec2) -> bool {
+        self.panel
+            && self.edit.is_some()
+            && self.edit_field.is_some_and(|[x, y, w, h]| {
+                p.x >= x as f32 && p.x < (x + w) as f32 && p.y >= y as f32 && p.y < (y + h) as f32
+            })
     }
 
     /// Enter in a value's field: the typed value becomes a command that waits for the start
@@ -387,9 +545,21 @@ impl DevTools {
         match edit.command() {
             Ok(command) => {
                 self.command_note = Some(CommandNote::Waiting(command.clone()));
+                // (a file value is the player's vehicle's: the page shows no other's)
+                let target = if edit.file.is_some() {
+                    Target::Player
+                } else {
+                    self.target
+                };
+                let part = if edit.file.is_some() {
+                    self.part_in_use()
+                } else {
+                    0
+                };
                 self.pending.push(Pending {
-                    target: self.target,
+                    target,
                     label: self.title().to_string(),
+                    part,
                     command,
                 });
                 self.edit = None;
@@ -417,6 +587,28 @@ impl DevTools {
         self.pending.push(Pending {
             target: self.target,
             label: self.title().to_string(),
+            part: 0,
+            command,
+        });
+    }
+
+    /// The Revert button of the file's values: the player's vehicle takes its file's values
+    /// back at the start of the next frame. Nothing to do while none is changed.
+    pub fn ask_revert(&mut self) {
+        let changed = matches!(self.file, Some(FileView::Rows { changed, .. }) if changed > 0);
+        if !self.panel || !changed {
+            return;
+        }
+        let command = Command::RevertFileValues;
+        if self.pending.iter().any(|p| p.command == command) {
+            return;
+        }
+        self.edit = None;
+        self.command_note = Some(CommandNote::Waiting(command.clone()));
+        self.pending.push(Pending {
+            target: Target::Player,
+            label: self.title().to_string(),
+            part: 0,
             command,
         });
     }
@@ -479,12 +671,19 @@ impl DevTools {
                 | KeyCode::AltRight => return KeyAnswer::Game,
                 KeyCode::Enter | KeyCode::NumpadEnter => self.commit_edit(),
                 KeyCode::Escape => self.edit = None,
-                KeyCode::Backspace | KeyCode::Delete => {
+                code => {
                     if let Some(edit) = self.edit.as_mut() {
-                        edit.text.pop();
+                        match code {
+                            KeyCode::Backspace => edit.backspace(),
+                            KeyCode::Delete => edit.delete_ahead(),
+                            KeyCode::ArrowLeft => edit.move_cursor(-1),
+                            KeyCode::ArrowRight => edit.move_cursor(1),
+                            KeyCode::Home => edit.set_cursor(0),
+                            KeyCode::End => edit.set_cursor(usize::MAX),
+                            _ => {}
+                        }
                     }
                 }
-                _ => {}
             }
             self.taken.insert(code);
             return KeyAnswer::Taken;
@@ -609,6 +808,12 @@ impl DevTools {
                     .collect(),
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
+                physics_view: self.physics_view,
+                camera_view: self.camera_view,
+                file_part: self.part_in_use(),
+                file_parts: self.file_parts,
+                file: self.file.clone(),
+                file_note: self.save_note.clone(),
                 world: self.world.as_ref().map(world_lines),
                 perf: self.perf.lines(),
                 events: self.event_rows.clone(),
@@ -650,10 +855,30 @@ pub enum DevEvent {
     ToggleRecord,
     /// A numeric variable's line was clicked (its place in the values): its value is typed.
     EditVar(usize),
+    /// The field of the value being typed stands here now (x, y, width, height).
+    EditField([i32; 4]),
+    /// The field of the value being typed was clicked: the cursor goes to this place among
+    /// its characters.
+    EditCursor(usize),
     /// A string variable's line was clicked (its place in the strings).
     EditText(usize),
     /// The Reload button: the chosen vehicle's scripts are compiled again from their files.
     ReloadScripts,
+    /// The Physics page's view was chosen (its place in [`PhysicsView::ALL`]).
+    PhysicsView(usize),
+    /// A file value's line was clicked (its place in the rows): its number is typed.
+    EditFile(usize),
+    /// The Cameras page's view was chosen (its place in [`CAMERA_VIEWS`]).
+    CameraView(usize),
+    /// The Cameras page's part was chosen (0: the front part).
+    FilePart(usize),
+    /// A camera's "Look through it" was clicked (its place in the file's list of the
+    /// cameras shown): the player's view goes to that camera.
+    GoToCamera(usize),
+    /// The Revert button: the player's vehicle takes its file's values back.
+    RevertFile,
+    /// The Save button: the changed values are written into the player's vehicle's file.
+    SaveFile,
     /// A switch of the Record page: the markers of a kind are written or not.
     ToggleMarker(MarkerKind),
     /// The Record page's buttons by the hard braking's deceleration: a step up (true) or
@@ -700,6 +925,17 @@ pub struct PanelFrame {
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<InfoLine>>,
+    /// What the Physics page shows.
+    pub physics_view: PhysicsView,
+    /// What the Cameras page shows.
+    pub camera_view: CameraList,
+    /// The part the Cameras page lists the cameras of, and how many parts there are.
+    pub file_part: usize,
+    pub file_parts: usize,
+    /// The Physics page's file values, while it shows them.
+    pub file: Option<FileView>,
+    /// Where the last save kept the file as it was.
+    pub file_note: Option<String>,
     /// The World page's lines; none when the chosen object is not there.
     pub world: Option<Vec<InfoLine>>,
     /// The Perf page's lines; none until the first numbers are there.

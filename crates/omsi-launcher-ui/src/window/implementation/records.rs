@@ -224,10 +224,10 @@ pub fn developer_tab(f: &mut Frame, view: &mut RecordsView, area: Rect) {
     }
     // what the last copy came to
     let status = match (&view.exporting, &view.exported) {
-        _ if view.reading.is_some() => view
-            .reading
-            .as_ref()
-            .map(|(file, _)| (format!("{} {}…", omsi_ui::tr("Reading"), file.name), MUTED)),
+        _ if view.reading.is_some() => view.reading.as_ref().map(|(file, _)| {
+            let text = omsi_ui::tr("Reading %{file}…").replace("%{file}", &file.name);
+            (text, MUTED)
+        }),
         _ if view.unread.is_some() => view
             .unread
             .as_ref()

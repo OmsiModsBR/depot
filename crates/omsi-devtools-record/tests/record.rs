@@ -348,3 +348,42 @@ fn the_object_watched_has_its_line() {
         json!({"t": "obj", "frame": 5120, "name": "Player's vehicle: MAN_SD200/MAN_SD80.bus"})
     );
 }
+
+/// A file value given and the file values put back are `cmd` lines of their own, read back
+/// as the same commands and said as the panel says them.
+#[test]
+fn a_file_value_and_its_revert_are_lines_read_back_alike() {
+    use omsi_devtools_record::Line;
+    let mut r = record();
+    let given = Command::SetFileValue {
+        key: "newachse 2 achse_feder".into(),
+        values: vec![210000.0, -0.0, 0.25],
+    };
+    for (frame, command) in [(10, given.clone()), (11, Command::RevertFileValues)] {
+        r.message(&ToLauncher::Applied { frame, command }).unwrap();
+    }
+    assert_eq!(r.commands(), 2);
+    let l = lines(r);
+    assert_eq!(
+        l[1],
+        json!({ "t": "cmd", "frame": 10,
+                "cmd": { "file_value": "newachse 2 achse_feder", "values": [210000.0, -0.0, 0.25] } })
+    );
+    assert_eq!(
+        l[2],
+        json!({ "t": "cmd", "frame": 11, "cmd": { "revert": "file_values" } })
+    );
+    let back = |v: &serde_json::Value| match serde_json::from_value::<Line>(v.clone()).unwrap() {
+        Line::Cmd { cmd, .. } => cmd.command(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(back(&l[1]), Some(given.clone()));
+    assert_eq!(back(&l[2]), Some(Command::RevertFileValues));
+    assert_eq!(
+        given.text(|v| v.to_string()),
+        "newachse 2 achse_feder = 210000 0 0.25"
+    );
+    // (a revert of something this build does not know is no command)
+    let other = json!({ "t": "cmd", "frame": 12, "cmd": { "revert": "sounds" } });
+    assert_eq!(back(&other), None);
+}
