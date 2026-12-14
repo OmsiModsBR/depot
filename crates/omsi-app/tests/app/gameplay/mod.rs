@@ -2,6 +2,7 @@
 
 mod bus_service;
 mod driver;
+mod head_motion;
 mod humans;
 mod journey;
 mod line_times;

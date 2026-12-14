@@ -22,6 +22,16 @@ pub fn is_depot_url(url: &str) -> bool {
     rest.is_empty() || rest.starts_with(['/', '?', '#'])
 }
 
+/// OpenWeather's page where the player creates their free API key (Settings, Clock and
+/// weather, on a click). Exactly this address, nothing else; the launcher's button uses the
+/// same address.
+pub const OPENWEATHER_KEYS_URL: &str = "https://home.openweathermap.org/api_keys";
+
+/// Whether a click may open `url`: a page of the project, or the OpenWeather key page.
+pub fn is_openable_url(url: &str) -> bool {
+    is_depot_url(url) || url == OPENWEATHER_KEYS_URL
+}
+
 /// The one page outside the repository the launcher opens: Microsoft's download page of the
 /// .NET 6 runtimes OmsiLaunch needs (Setup, on a click). Exactly this address, nothing else.
 pub const DOTNET_DOWNLOAD_URL: &str = "https://dotnet.microsoft.com/download/dotnet/6.0";

@@ -1272,10 +1272,9 @@ impl App {
                     };
                     let n = def.cameras_driver.len().max(1);
                     // (the choice counts from the standard camera)
-                    if let Some(c) = cam
-                        .filter(|c| *c < def.cameras_driver.len())
-                        .map(|c| (c + n - def.camera_std % n) % n)
-                    {
+                    if let Some(c) = cam.filter(|c| *c < def.cameras_driver.len()).map(|c| {
+                        crate::gameplay::player::driver_camera_choice(def.camera_std, c, n)
+                    }) {
                         let back = p.cam_before_special.take();
                         if self.view == "driver" && p.cam_choice.0 == c {
                             p.cam_choice.0 = back.unwrap_or(0);
