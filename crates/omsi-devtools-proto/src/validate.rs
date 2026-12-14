@@ -82,6 +82,6 @@ pub fn validate_command(cmd: &Command, reload_files: u32) -> Result<(), CommandE
         Command::Reload { file_index } if *file_index >= reload_files => {
             Err(CommandError::UnknownFile(*file_index))
         }
-        Command::Reload { .. } => Ok(()),
+        Command::Reload { .. } | Command::ReloadScripts => Ok(()),
     }
 }

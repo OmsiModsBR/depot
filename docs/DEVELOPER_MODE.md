@@ -100,6 +100,44 @@ value; **Enter** sends it, **Escape** or a click elsewhere drops it.
 - A run in developer mode in which nothing was sent is unchanged by all this: the readings
   stay read-only.
 
+## Reloading a vehicle's scripts
+
+The **Reload** button of the panel compiles the chosen vehicle's scripts again from their
+files as they are now and puts the result in the running program's place, without loading
+the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next frame runs it.
+
+- **One point of the frame, whole or not at all.** The reload waits for the start of the
+  next frame, as a changed variable does. Every program is compiled and checked before any
+  is put in use; when one is refused, all stay as they were and the vehicle goes on with
+  the scripts it had. The status line and `game.log` say why.
+- **Refused: a new script error.** An error the running program does not have (as the log
+  writes it, with file and line). Errors the vehicle already had when it was loaded do not
+  stand in the way; one more of the same kind in the same file does.
+- **Refused: other variables.** The varlists and stringvarlists must name the same
+  variables in the same order, because the running vehicles' values are kept by their
+  place. To add or remove a variable, load the vehicle again.
+- **What is kept.** Every vehicle keeps the values of its variables; `{init}` does not run
+  again (a vehicle that appears after the reload runs the new `{init}`).
+- **What stays from the scripts as they were.** What the game worked out when the vehicle
+  appeared or the player sat down: which keys open which doors, whether the gearbox is a
+  manual one, how the bus is started, constants read once. A text being typed into the
+  ticket printer or the destination unit by the game goes on with the old scripts until
+  it ends. To test changes to exactly these, load the vehicle again.
+- **Which files.** The script, varlist and constfile names the vehicle file listed when it
+  was loaded; a changed list in the `.bus` file itself needs the vehicle loaded again.
+  Sounds, models and the `.bus` values are not reloaded.
+- **Which vehicles.** Every loaded vehicle of the same vehicle file, the player's, the
+  traffic's and the timetable's copies alike (also those the timetable sends out later),
+  with the coupled parts of the chosen one. A scenery object's scripts are not reloaded in
+  this version.
+- **The run is marked** as by a changed variable: the badge, the status line, `game.log`
+  and a `cmd` line `{"reload":"scripts"}` in a run record being written.
+- **Memory.** A program that was replaced stays in memory until its vehicle type is
+  unloaded, so a session with very many reloads grows by one compiled program of the
+  vehicle per reload. Load the map again to give it back.
+- A game that was not started in developer mode has no reload: its vehicles run the
+  program they were loaded with to the end.
+
 ## What is planned (not in this version)
 
 In order, one change each (see #500):
@@ -110,7 +148,8 @@ In order, one change each (see #500):
 2. Variable viewer with editing (done: the inspector and "Changing a variable" above), then
    the macro/toggle status bar.
 3. Physics view and editor, save to `.bus` with a backup of the original.
-4. Mirror editor, 5. camera editor, 6. hot reload of scripts and sounds.
+4. Mirror editor, 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
+   a vehicle's scripts" above; scenery objects not yet) and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
    asks for them.
 8. The run record (done for script variables, below), then its events and physics values,
@@ -155,7 +194,7 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 | `{"t":"obj",...}` | `frame`, `name` | the object the snapshots after it are of, as the panel names it ("Player's vehicle: MAN_SD200/MAN_SD80.bus"); written when the record starts and when another object is chosen. The snapshot after it holds every variable of the object |
 | `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (`position`, `velocity`, `wheels` with `load_n`, `slip`, `suspension_travel_m`). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
 | `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired, with the frame it fired in |
-| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
+| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the vehicle's scripts compiled again), `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
 | `{"t":"truncated"}` | | the last line of a record that reached the limit |
 
 After a `cmd` line the next snapshot holds every variable of the object again, so a value

@@ -10,6 +10,7 @@ use super::super::domain::inspect::{
 use super::super::interface::output::{App, Traffic};
 use glam::DVec3;
 use omsi_devtools_proto::{Command, VarValue};
+use std::sync::Arc;
 
 /// The most objects of one kind the list offers (the nearest ones).
 const MOST_OF_A_KIND: usize = 60;
@@ -39,7 +40,11 @@ fn file_name(path: &std::path::Path) -> String {
 pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64) {
     let program = &v.ty.program;
     let reading = Reading {
-        program: std::sync::Arc::as_ptr(program) as usize,
+        // (the type's slot, not the program: the inspector keeps its names and marks over
+        // a reload. That holds only because a reload is refused unless the new program
+        // names the same variables in the same order, `VehicleType::fitting`; if that
+        // check is ever loosened, this identity has to change with the program.)
+        program: program as *const omsi_sim::ProgramSlot as usize,
         names: &program.var_names,
         values: &v.state.vars,
         str_names: &program.str_var_names,
@@ -105,6 +110,39 @@ pub fn apply_to(object: &mut impl Scripted, command: &Command) -> Outcome {
     }
 }
 
+/// Those of the vehicle types `loaded` that come from one of the files `paths`, each once
+/// (a type is met as often as it has holders).
+pub fn types_of_files<'a>(
+    paths: &[std::path::PathBuf],
+    loaded: impl IntoIterator<Item = &'a Arc<omsi_sim::VehicleType>>,
+) -> Vec<Arc<omsi_sim::VehicleType>> {
+    let mut types: Vec<Arc<omsi_sim::VehicleType>> = Vec::new();
+    for ty in loaded {
+        if paths.contains(&ty.def.path) && !types.iter().any(|t| Arc::ptr_eq(t, ty)) {
+            types.push(ty.clone());
+        }
+    }
+    types
+}
+
+/// Compile the scripts of the vehicle types `types` again from their files (the builtin
+/// variables from the game folder `root`) and put the results in the running programs'
+/// place. Whole or not at all: every type's new program is compiled and checked first, and
+/// one that does not fit leaves all of them as they were. How many types changed.
+pub fn reload_scripts(
+    types: &[Arc<omsi_sim::VehicleType>],
+    root: &std::path::Path,
+) -> Result<usize, String> {
+    let mut programs = Vec::with_capacity(types.len());
+    for ty in types {
+        programs.push(ty.recompiled_scripts(root).map_err(|e| e.to_string())?);
+    }
+    for (ty, program) in types.iter().zip(programs) {
+        ty.program.replace(Arc::new(program));
+    }
+    Ok(types.len())
+}
+
 /// The AI car `id` of `traffic`: by the traffic's own index of the last tick where it
 /// still holds, and by a search where a car came or went since.
 fn car_index(traffic: &Traffic, id: u64) -> Option<usize> {
@@ -151,6 +189,80 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The vehicle `target` is, when it is one and still there.
+    fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
+        match target {
+            Target::Player => self.player.as_ref().map(|p| &p.vehicle),
+            Target::Placed(uid) => self
+                .placed
+                .iter()
+                .find(|p| p.uid == uid)
+                .map(|p| &p.vehicle),
+            Target::Traffic(id) => self
+                .session
+                .traffic
+                .as_ref()
+                .and_then(|t| t.cars.iter().find(|c| c.id == id))
+                .map(|c| &c.vehicle),
+            Target::Scenery(_) => None,
+        }
+    }
+
+    /// Every vehicle type loaded from one of the files `paths`: those of the vehicles there
+    /// are (with their coupled parts) and those the traffic and the timetable keep to draw
+    /// their vehicles from, with or without one on the road. The player's copy of a bus,
+    /// the traffic's and the timetable's are separate types of one file.
+    fn dev_types_of(&self, paths: &[std::path::PathBuf]) -> Vec<Arc<omsi_sim::VehicleType>> {
+        let mut loaded: Vec<&Arc<omsi_sim::VehicleType>> = Vec::new();
+        fn vehicle(v: &omsi_sim::VehicleInstance) -> Vec<&Arc<omsi_sim::VehicleType>> {
+            let mut all = vec![&v.ty];
+            all.extend(v.trailers.iter().map(|part| &part.ty));
+            all
+        }
+        if let Some(p) = self.player.as_ref() {
+            loaded.extend(vehicle(&p.vehicle));
+        }
+        for p in &self.placed {
+            loaded.extend(vehicle(&p.vehicle));
+        }
+        if let Some(t) = self.session.traffic.as_ref() {
+            for car in &t.cars {
+                loaded.extend(vehicle(&car.vehicle));
+            }
+            loaded.extend(t.types.iter().map(|ty| &ty.0));
+            loaded.extend(t.trailer_types.values().flatten());
+        }
+        // (the timetable keeps its own: a bus it sends out later is of these)
+        if let Some(sched) = self.session.schedule.as_ref() {
+            loaded.extend(sched.depots.values().flatten().map(|(ty, _, _)| ty));
+            loaded.extend(sched.trains.values().flatten().flatten().map(|(ty, _)| ty));
+            loaded.extend(sched.pools.values().flatten());
+            loaded.extend(sched.fleet_reading.values());
+        }
+        types_of_files(paths, loaded)
+    }
+
+    /// Compile the scripts of the vehicle `target` again from their files and put them in
+    /// the running programs' place, for every loaded type of the same vehicle file and of
+    /// its coupled parts' files, whole or not at all ([`reload_scripts`]). The vehicles keep
+    /// their variables' values; no `{init}` runs again. Called at the start of a frame
+    /// only. How many types changed.
+    pub(in crate::devtools) fn dev_reload_scripts(
+        &mut self,
+        target: Target,
+    ) -> Result<usize, String> {
+        let Some(v) = self.dev_vehicle(target) else {
+            return Err(match target {
+                Target::Scenery(_) => "only a vehicle's".to_string(),
+                _ => "the object is gone".to_string(),
+            });
+        };
+        let mut paths = vec![v.ty.def.path.clone()];
+        paths.extend(v.trailers.iter().map(|p| p.ty.def.path.clone()));
+        let types = self.dev_types_of(&paths);
+        reload_scripts(&types, &self.args.root)
     }
 
     /// The objects the inspector can choose from now, ordered for its list.

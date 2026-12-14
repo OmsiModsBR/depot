@@ -40,7 +40,10 @@ pub use trailer::{
     coupling_points, joint_angles, TrailerPart,
 };
 pub use trolley::Trolley;
-pub use vehicle_type::{load_paint_schemes, PaintScheme, SkinBone, VehicleMesh, VehicleType};
+pub use vehicle_type::{
+    load_paint_schemes, PaintScheme, ProgramSlot, ScriptReloadError, SkinBone, VehicleMesh,
+    VehicleType,
+};
 pub use visuals::{fit_plane, onto_plane, SHADOW_LIFT};
 pub use weather::{relative_humidity, route_grip};
 
@@ -441,7 +444,7 @@ impl VehicleInstance {
     }
 
     pub fn new(ty: Arc<VehicleType>, host: VehicleHost) -> VehicleInstance {
-        let program = ty.program.clone();
+        let program = ty.program.current();
         let mut host = host;
         let (script_textures, html_textures) = Self::load_textures(&ty);
         host.script_textures = script_textures;
@@ -680,7 +683,7 @@ impl VehicleInstance {
         // late: off the wire by the way the bus turned in that frame)
         self.place_trailers(dt);
         self.step_trolley(dt);
-        let p = self.ty.program.clone();
+        let p = self.ty.program.current();
         self.vm.run_frame(&p, &mut self.state, &mut self.host);
         self.show_radio_text();
         self.clear_pax_requests();
@@ -700,7 +703,7 @@ impl VehicleInstance {
     /// Run the scripts' frame once with no time passing (no physics, no clock): what a
     /// switch just pressed makes of the variables the scripts derive from it.
     pub fn update_scripts_only(&mut self, _dt: f32) {
-        let p = self.ty.program.clone();
+        let p = self.ty.program.current();
         let gap = self.host.clock.timegap;
         self.host.clock.timegap = 0.0;
         self.vm.run_frame(&p, &mut self.state, &mut self.host);
