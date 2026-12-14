@@ -6,6 +6,7 @@ use super::events::{EventKind, EventLog, EventRow, ScriptEvent};
 use super::file_values::{FileBases, FileView};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::lines::InfoLine;
+use super::markers::{MarkRow, Marker, MarkerKind, MarkerSettings, MARKS_KEPT};
 use super::performance::PerfMeter;
 use super::physics::{physics_lines, PhysicsReading};
 use super::record::Recording;
@@ -39,6 +40,8 @@ pub enum Tab {
     Perf,
     /// The objects there are to choose from.
     Objects,
+    /// The run record's markers: which are written, and those of the record.
+    Record,
 }
 
 /// What the Physics page shows.
@@ -79,7 +82,7 @@ pub fn camera_view_index(list: CameraList) -> usize {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [
+    pub const ALL: [Tab; 9] = [
         Tab::Variables,
         Tab::Text,
         Tab::Physics,
@@ -88,8 +91,9 @@ impl Tab {
         Tab::Events,
         Tab::Perf,
         Tab::Objects,
+        Tab::Record,
     ];
-    pub const LABELS: [&'static str; 8] = [
+    pub const LABELS: [&'static str; 9] = [
         "Variables",
         "Text",
         "Physics",
@@ -98,6 +102,7 @@ impl Tab {
         "Events",
         "Perf",
         "Objects",
+        "Recording",
     ];
 
     pub fn index(self) -> usize {
@@ -191,6 +196,12 @@ pub struct DevTools {
     pub recording: Option<Recording>,
     /// What the panel says of the record last ended or refused (its file, or why not).
     pub record_note: Option<RecordNote>,
+    /// Which markers the record gets, for the run.
+    pub markers: MarkerSettings,
+    /// The markers written to the record being written (or the last one), newest last.
+    pub marks: std::collections::VecDeque<MarkRow>,
+    /// The Mark button was pressed: the game writes a marker by hand to the record.
+    pub(in crate::devtools) mark_asked: bool,
     /// The value being typed into a line of the panel; it has the keyboard.
     pub edit: Option<Edit>,
     /// Where the field of that value was drawn last (x, y, width, height in the interface's
@@ -242,6 +253,9 @@ impl Default for DevTools {
             traced_uid: None,
             recording: None,
             record_note: None,
+            markers: MarkerSettings::default(),
+            marks: Default::default(),
+            mark_asked: false,
             edit: None,
             edit_field: None,
             pending: Vec::new(),
@@ -408,6 +422,10 @@ impl DevTools {
             DevEvent::RevertFile => self.ask_revert(),
             // (writing the file is the game's: it reads the running vehicle's values)
             DevEvent::SaveFile => {}
+            DevEvent::ToggleMarker(kind) => self.markers.toggle(kind),
+            DevEvent::HardBrake(up) => self.markers.step_hard_brake(up),
+            // (the marker is the game's to write: it has the frame and the record)
+            DevEvent::Mark => self.mark_asked = self.recording.is_some(),
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
         }
@@ -476,6 +494,17 @@ impl DevTools {
     pub fn forget_events(&mut self) {
         self.events.clear();
         self.event_rows = Arc::default();
+    }
+
+    /// The markers `found` were written to the record at the frame `frame`, `sim_s`
+    /// seconds into the simulation: the Record page lists them.
+    pub fn marked(&mut self, found: &[Marker], frame: u64, sim_s: f64) {
+        for marker in found {
+            if self.marks.len() == MARKS_KEPT {
+                self.marks.pop_front();
+            }
+            self.marks.push_back(MarkRow::of(marker, frame, sim_s));
+        }
     }
 
     /// The reading started afresh (the player sits in another vehicle now): a value being
@@ -816,6 +845,8 @@ impl DevTools {
                 perf: self.perf.lines(),
                 events: self.event_rows.clone(),
                 events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
+                markers: self.markers,
+                marks: self.marks.iter().rev().cloned().collect(),
                 targets: self
                     .targets
                     .iter()
@@ -875,6 +906,13 @@ pub enum DevEvent {
     RevertFile,
     /// The Save button: the changed values are written into the player's vehicle's file.
     SaveFile,
+    /// A switch of the Record page: the markers of a kind are written or not.
+    ToggleMarker(MarkerKind),
+    /// The Record page's buttons by the hard braking's deceleration: a step up (true) or
+    /// down.
+    HardBrake(bool),
+    /// The Mark button: a marker by hand in the record being written.
+    Mark,
 }
 
 /// A line of the objects' list.
@@ -933,6 +971,10 @@ pub struct PanelFrame {
     pub events: Arc<Vec<EventRow>>,
     /// The chosen object is a vehicle: only a vehicle's triggers are shown.
     pub events_of_vehicle: bool,
+    /// Which markers the record gets.
+    pub markers: MarkerSettings,
+    /// The markers of the record, newest first.
+    pub marks: Vec<MarkRow>,
     pub targets: Vec<TargetRow>,
 }
 
