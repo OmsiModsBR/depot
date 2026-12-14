@@ -53,6 +53,17 @@ click closes it. The panel has eight pages:
   where it stays whatever the filter says; another click lets it go. Up to 32 can be pinned.
   The pins are names and last for the run: another object with a variable of a pinned name
   shows it at the top too.
+  Below the object's own variables, under *System variables, read only*, are the values the
+  game keeps itself and the scripts read as `(L.S.name)`: `Timegap`, `GetTime`, `NoSound`,
+  `Pause`, `Time`, `Day`, `Month`, `Year`, `DayOfYear`, `mouse_x`, `mouse_y`, `PrecipType`,
+  `PrecipRate`, `coll_pos_x/y/z`, `coll_energy`, `Weather_Temperature`, `Weather_AbsHum`,
+  `wearlifespan`, `AutoClutch` and `SunAlt`. No varlist declares them. `wearlifespan` says how
+  long the vehicle's wearing parts last (1 normal; the maintenance option sets the player's,
+  every AI vehicle has 1 500 000): the scripts multiply every random part lifetime they draw
+  by it. The filter narrows them too; they cannot be pinned or changed from the page. A
+  vehicle whose varlists (or the game's `program/varlist_roadvehicle.txt`) declare a
+  variable of the same name, such as `wearlifespan`, has it among its own variables as well,
+  with the value the game gave it when the vehicle was made.
 - **Text**: the object's string variables.
 - **Physics**: the chosen vehicle's motion as the physics left it after the frame, read
   only: what moves it (its rigid body or the kinematic model), the physics mode, mass,

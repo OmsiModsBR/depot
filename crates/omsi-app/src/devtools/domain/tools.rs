@@ -778,6 +778,7 @@ impl DevTools {
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
                 strings: self.sample.strings.clone(),
+                system: self.sample.system.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
                 physics_view: self.physics_view,
                 camera_view: self.camera_view,
@@ -885,6 +886,8 @@ pub struct PanelFrame {
     /// Per value: its variable is pinned to the top of the list.
     pub pinned: Arc<Vec<bool>>,
     pub strings: Vec<(String, String)>,
+    /// The system variables, name and value, below the script's own on the Variables page.
+    pub system: Vec<(&'static str, f32)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<InfoLine>>,
     /// What the Physics page shows.

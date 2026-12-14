@@ -102,6 +102,10 @@ pub struct Sample {
     pub strings: Vec<(String, String)>,
     /// When each string last changed, as `changed_at`.
     pub str_changed_at: Vec<f64>,
+    /// The system variables as the object's scripts read them (`(L.S.name)`), name and
+    /// value: the game's own values (the frame's time, the clock, the weather, the
+    /// vehicle's `wearlifespan`), which no varlist declares and the scripts only read.
+    pub system: Vec<(&'static str, f32)>,
     /// How many readings were taken of this object.
     reading_no: u64,
     /// The reading each value last changed in (0: not since it is watched).
@@ -158,6 +162,12 @@ impl Sample {
         }
     }
 
+    /// Take the system variables `values` (name and value) of the same reading.
+    pub fn take_system(&mut self, values: impl IntoIterator<Item = (&'static str, f32)>) {
+        self.system.clear();
+        self.system.extend(values);
+    }
+
     /// Forget the object: the next reading starts afresh.
     pub fn clear(&mut self) {
         *self = Sample::default();
@@ -186,6 +196,13 @@ impl Sample {
 pub fn passes(name: &str, filter: &str) -> bool {
     let filter = filter.trim();
     filter.is_empty() || name.to_lowercase().contains(&filter.to_lowercase())
+}
+
+/// The system variables of the Variables page that pass `filter`, as places in `system`.
+pub fn system_rows(system: &[(&'static str, f32)], filter: &str) -> Vec<usize> {
+    (0..system.len())
+        .filter(|&i| passes(system[i].0, filter))
+        .collect()
 }
 
 /// The lines of the Variables page, as places in the values: the pinned variables first, in

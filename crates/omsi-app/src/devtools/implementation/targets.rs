@@ -71,6 +71,14 @@ pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64
             .map(str::to_string)
             .unwrap_or_else(|| format!("#{i}"))
     });
+    sample.take_system(system_values(&v.host));
+}
+
+/// The system variables as the scripts of an object with the host `host` read them.
+fn system_values(host: &omsi_sim::VehicleHost) -> impl Iterator<Item = (&'static str, f32)> + '_ {
+    omsi_script::SysVar::ALL
+        .iter()
+        .map(|&v| (v.name(), host.system_value(v)))
 }
 
 /// A whole turn folded into -180..180 degrees.
@@ -629,6 +637,7 @@ impl App {
                         str_values: &o.inst.state.str_vars,
                     };
                     sample.take(&reading, now, |i| format!("#{i}"));
+                    sample.take_system(system_values(&o.inst.host));
                 });
                 if read.is_none() {
                     return false;
