@@ -10,12 +10,16 @@ pub use super::super::domain::events::{left_behind, EventLog, EventRow, ScriptEv
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, Reading, Sample, Target, TargetInfo, RECENT_S,
 };
+pub use super::super::domain::lines::InfoLine;
 pub use super::super::domain::physics::{
-    physics_lines, BodyModel, PhysicsLine, PhysicsReading, TyreReading, WheelReading,
+    physics_lines, BodyModel, PhysicsReading, TyreReading, WheelReading,
 };
 pub use super::super::domain::record::{snapshot, Recording};
 pub use super::super::domain::tools::{
     DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, BADGE, BADGE_CHANGED,
     BADGE_CHANGED_RECORDING, BADGE_RECORDING, FILTER_MAX,
+};
+pub use super::super::domain::world::{
+    ahead_m, world_lines, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,
 };
 pub use super::super::implementation::draw::{badge_rect, panel_rect};
