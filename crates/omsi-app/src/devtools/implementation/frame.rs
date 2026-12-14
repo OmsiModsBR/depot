@@ -5,13 +5,14 @@ use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
 use super::super::domain::file_values::FileSet;
 use super::super::domain::inspect::Target;
-use super::super::domain::record::Recording;
+use super::super::domain::performance::MemoryReading;
+use super::super::domain::record::{RecordAt, Recording};
 use super::super::domain::text::RecordNote;
 use super::super::domain::tools::{
     title_of, DevEvent, DevFrame, DevTools, KeyAnswer, PhysicsView, Tab,
 };
 use super::super::interface::output::{
-    profile_window, records_dir, scale_for, App, Area, WinInput, BUILD,
+    profile_window, records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
 };
 use super::draw::Layout;
 use glam::Vec2;
@@ -103,6 +104,23 @@ impl DevTools {
 }
 
 impl App {
+    /// What the scene keeps on the graphics card, for the Perf page (none before a scene).
+    fn dev_read_memory(&self) -> Option<MemoryReading> {
+        let (textures, meshes, draw_data) = self.scene.as_ref()?.gpu_bytes();
+        let budget = self
+            .world
+            .as_ref()
+            .map(|w| w.texture_budget_bytes())
+            .filter(|b| *b > 0);
+        Some(MemoryReading {
+            textures,
+            meshes,
+            draw_data,
+            budget,
+            card_mib: self.renderer.as_ref().and_then(|r| r.card_memory_mb()),
+        })
+    }
+
     /// What the overlay draws of the developer tools this frame (none in a game that was
     /// not started in developer mode).
     pub(crate) fn dev_frame(&self) -> Option<DevFrame> {
@@ -267,6 +285,47 @@ impl App {
         if let Some((list, i)) = self.devtools.as_mut().and_then(|t| t.go_to.take()) {
             self.dev_go_to_camera(list, i);
         }
+        // the GPU times its passes while the Perf page is shown (one frame at a time), and
+        // not otherwise; Vanilla's Direct3D 9 renderer does not time them
+        let timing = self
+            .devtools
+            .as_ref()
+            .is_some_and(|t| t.panel && t.tab == Tab::Perf)
+            && self.game_menu.is_none()
+            && self.output.backend() != Backend::D3d9;
+        if let Some(r) = self.renderer.as_mut() {
+            r.set_pass_timing(timing);
+        }
+        self.dev_mark_by_hand();
+    }
+
+    /// The Mark button: a marker by hand, numbered, in the record being written at this
+    /// frame. A marker that cannot be written ends nothing: the next reading's write says
+    /// whether the record still takes lines.
+    fn dev_mark_by_hand(&mut self) {
+        let frame = u64::from(self.total_frames);
+        let sim_s = self.clock.run_time;
+        let Some(tools) = self.devtools.as_mut() else {
+            return;
+        };
+        if !std::mem::take(&mut tools.mark_asked) {
+            return;
+        }
+        // (the record asks for the title only when its lines turn to another object)
+        let (chosen, target) = (tools.chosen.as_ref(), tools.target);
+        let Some(recording) = tools.recording.as_mut() else {
+            return;
+        };
+        let at = RecordAt {
+            target,
+            label: &|| title_of(chosen, target).to_string(),
+            frame,
+            sim_s,
+        };
+        match recording.mark_by_hand(at) {
+            Ok(marker) => tools.marked(&[marker], frame, sim_s),
+            Err(e) => log::warn!("developer mode: the marker was not written: {e}"),
+        }
     }
 
     /// Take what was asked of the traced vehicle since it was last taken: to the Events
@@ -283,10 +342,16 @@ impl App {
             let (chosen, target) = (tools.chosen.as_ref(), tools.target);
             let title = || title_of(chosen, target).to_string();
             let ran = asked.iter().filter(|t| t.ran).map(|t| t.name.as_str());
-            let written = tools.recording.as_mut().is_none_or(|r| {
-                r.triggers(traced, title, frame, self.clock.run_time, ran)
-                    .is_ok()
-            });
+            let at = RecordAt {
+                target: traced,
+                label: &title,
+                frame,
+                sim_s: self.clock.run_time,
+            };
+            let written = tools
+                .recording
+                .as_mut()
+                .is_none_or(|r| r.triggers(at, ran).is_ok());
             if !written {
                 record_stopped(tools, false);
             }
@@ -349,6 +414,7 @@ impl App {
                     }
                 }
                 tools.record_note = None;
+                tools.marks.clear();
                 tools.recording = Some(recording);
             }
             Err(e) => {
@@ -404,6 +470,7 @@ impl App {
         let mut said: Vec<(Command, String)> = Vec::new();
         // (the file as it is on the disk: kept by the first change, gone back to by a revert)
         let mut bases = std::mem::take(&mut tools.file_bases);
+        let applied = tools.applied;
         tools.begin_frame(frame, |target, part, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
                 Ok(what) => {
@@ -452,6 +519,10 @@ impl App {
         }
         for (command, text) in said {
             tools.command_says(&command, &text);
+        }
+        // (the Variables page's graph marks when a command changed the simulation)
+        if tools.applied > applied {
+            tools.history.mark(self.clock.run_time);
         }
         self.devtools = Some(tools);
     }
@@ -529,9 +600,22 @@ impl App {
         });
         // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
         if tools.panel && tools.tab == Tab::Perf {
-            tools
+            if tools
                 .perf
-                .frame(&self.profile, now, self.fps, self.fps_low, profile_window);
+                .frame(&self.profile, now, self.fps, self.fps_low, profile_window)
+            {
+                // (the GPU's sums of its passes, which it times while the page is shown)
+                let dx9 = self.output.backend() == Backend::D3d9;
+                let totals = self
+                    .renderer
+                    .as_ref()
+                    .filter(|_| !dx9)
+                    .and_then(|r| r.gpu_pass_totals());
+                tools.perf.gpu(totals, dx9);
+                if let Some(memory) = self.dev_read_memory() {
+                    tools.perf.memory(memory);
+                }
+            }
         } else {
             tools.perf.stop();
         }
@@ -539,6 +623,14 @@ impl App {
         tools.world = (tools.panel && tools.tab == Tab::World)
             .then(|| self.dev_read_world(tools.target))
             .flatten();
+        if read {
+            // (the Variables page's graph: the pinned variables' values of this reading; the
+            // player's vehicle by its uid, another of the same type being read by one names)
+            let who = (tools.target == Target::Player)
+                .then(|| self.player.as_ref().map(|p| p.uid))
+                .flatten();
+            tools.take_history(who, self.clock.run_time);
+        }
         if !read {
             // (the chosen object is gone: back to the player's vehicle, read next frame)
             tools.target_lost();
@@ -546,19 +638,46 @@ impl App {
             // the run record: this frame's reading (none while the game stands still)
             // (the record asks for the title only when its lines turn to another object)
             let (chosen, target) = (tools.chosen.as_ref(), tools.target);
+            let mut marked = Vec::new();
             if let Some(recording) = tools.recording.as_mut() {
-                let written = recording.write(
+                let sim_s = self.clock.run_time;
+                let frame = u64::from(self.total_frames);
+                // (the vehicle's physics, ten times a second: the Physics page's reading
+                // when it has one of this frame)
+                let physics = recording
+                    .physics_due(target, sim_s)
+                    .then(|| {
+                        tools
+                            .physics
+                            .clone()
+                            .or_else(|| self.dev_read_physics(target))
+                    })
+                    .flatten();
+                let at = RecordAt {
                     target,
-                    || title_of(chosen, target).to_string(),
-                    &tools.sample,
-                    u64::from(self.total_frames),
-                    self.clock.run_time,
-                );
+                    label: &|| title_of(chosen, target).to_string(),
+                    frame,
+                    sim_s,
+                };
+                let mut written = recording.write(at, &tools.sample, physics.as_ref());
+                // the markers: what the watch finds in this frame's reading
+                if written.is_ok() {
+                    recording.player_vehicle_is(self.player.as_ref().map(|p| p.uid));
+                    // (what the watch reads every frame: three numbers of the motion, the
+                    // doors and the stop, not the whole physics reading)
+                    if let Some(input) = self.dev_marker_input(target) {
+                        match recording.watch(at, &input, &tools.markers) {
+                            Ok(found) => marked = found,
+                            Err(e) => written = Err(e),
+                        }
+                    }
+                }
                 let full = recording.full();
                 if written.is_err() || full {
                     record_stopped(&mut tools, full);
                 }
             }
+            tools.marked(&marked, u64::from(self.total_frames), self.clock.run_time);
         }
         self.devtools = Some(tools);
     }
