@@ -4,11 +4,13 @@
 use clap::{CommandFactory, Parser};
 use glam::Vec2;
 use omsi_render::PassTotal;
+use std::sync::Arc;
 use openomsi_game::testing::core::applog::profile_window;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
-    ahead_m, world_lines, DutyReading, EventRow, LaneReading, LightReading, LightShowing,
+    ahead_m, world_lines, DutyReading, EventKind, EventLine, EventRow, LaneReading,
+    LightReading, LightShowing,
     WorldReading, EVENTS_KEPT,
 };
 use openomsi_game::testing::devtools::{
@@ -25,6 +27,7 @@ use openomsi_game::testing::devtools::{
 use openomsi_game::testing::devtools::{
     gpu_times, mb, perf_lines, GpuTimes, MemoryReading, PerfMeter, PerfReading, PERF_STAGES_MOST,
 };
+use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
 use openomsi_game::testing::devtools::{History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S};
 use openomsi_game::testing::devtools::{
@@ -166,8 +169,32 @@ fn asked(list: &[(&str, bool)]) -> Vec<omsi_sim::TriggerAsked> {
         .map(|(name, ran)| omsi_sim::TriggerAsked {
             name: name.to_string(),
             ran: *ran,
+            ..Default::default()
         })
         .collect()
+}
+
+/// `list` with the trigger at `at` having run `macros` (name, depth), and `more` not kept.
+fn with_macros(
+    mut list: Vec<omsi_sim::TriggerAsked>,
+    at: usize,
+    macros: &[(&str, u8)],
+    more: u32,
+) -> Vec<omsi_sim::TriggerAsked> {
+    list[at].macros = macros
+        .iter()
+        .map(|(name, depth)| omsi_sim::MacroCalled {
+            name: Arc::from(*name),
+            depth: *depth,
+        })
+        .collect();
+    list[at].macros_more = more;
+    list
+}
+
+/// No trigger, for a record (the type its macros would have).
+fn no_triggers() -> Vec<(&'static str, Vec<&'static str>)> {
+    Vec::new()
 }
 
 fn tools() -> DevTools {
@@ -211,6 +238,10 @@ fn reading<'a>(
 
 fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
+}
+
+fn shared(list: &[&str]) -> Vec<Arc<str>> {
+    list.iter().map(|s| Arc::from(*s)).collect()
 }
 
 #[test]
@@ -332,11 +363,11 @@ fn the_tools_texts_keep_names_and_files_as_they_are() {
     assert_eq!(record_note_text(&odd), "Saved Developer mode");
     let status = Status {
         applied: 2,
-        note: Some(CommandNote::OnlyVehicleReload),
+        note: Some(CommandNote::Waiting(omsi_devtools_proto::Command::ReloadScripts)),
     };
     assert_eq!(
         status_text(&status),
-        "Commands applied: 2 \u{b7} not a 1:1 run \u{b7} reload scripts: only a vehicle's"
+        "Commands applied: 2 \u{b7} not a 1:1 run \u{b7} reload scripts: at the next frame's start"
     );
     assert_eq!(status_text(&status), status.to_string());
     let typed = CommandNote::NotANumber("abc".into());
@@ -961,17 +992,20 @@ fn the_events_page_keeps_the_latest_triggers_newest_first() {
             EventRow {
                 when: "1.54 s · f12".into(),
                 name: "door_close".into(),
-                ran: true
+                ran: true,
+                line: EventLine::Trigger,
             },
             EventRow {
                 when: "1.50 s · f10".into(),
                 name: "horn".into(),
-                ran: false
+                ran: false,
+                line: EventLine::Trigger,
             },
             EventRow {
                 when: "1.50 s · f10".into(),
                 name: "door_open".into(),
-                ran: true
+                ran: true,
+                line: EventLine::Trigger,
             },
         ]
     );
@@ -985,6 +1019,153 @@ fn the_events_page_keeps_the_latest_triggers_newest_first() {
     // the panel closed: no trace is wanted
     t.apply(DevEvent::TogglePanel);
     assert_eq!(t.wants_trace(), None);
+}
+
+/// A traced vehicle notes the macros each trigger's block ran, with how deep, and the
+/// macros its `{frame}` blocks ran; a trial of triggers keeps none of them.
+#[test]
+fn a_traced_vehicle_notes_the_macros_its_scripts_ran() {
+    let osc = "{frame}\n(L.L.speed) 0 > {if} (M.L.moving) {endif} (M.L.always)\n{end}\n\
+               {macro:always}\n(L.L.other) 1 + (S.L.other)\n{end}\n\
+               {macro:moving}\n(M.L.always)\n{end}\n\
+               {trigger:knock}\n(L.L.speed) 1 + (S.L.speed) (M.L.moving)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    // (no trace: nothing is noted)
+    v.update_scripts_only(0.0);
+    assert_eq!(v.take_frame_macros(), None);
+    v.trace_triggers(true);
+    v.update_scripts_only(0.0);
+    v.trigger("knock");
+    let trace = taken(&mut v);
+    assert_eq!(trace.len(), 1);
+    let macros: Vec<(&str, u8)> = trace[0]
+        .macros
+        .iter()
+        .map(|m| (&*m.name, m.depth))
+        .collect();
+    assert_eq!(macros, [("moving", 1), ("always", 2)]);
+    assert_eq!(trace[0].macros_more, 0);
+    // (the trigger's macros went with it: the frame's are its own)
+    let frame = v.take_frame_macros().unwrap();
+    assert_eq!(frame.names, shared(&["always"]));
+    assert_eq!(frame.frames, 1);
+    // (with speed above 0 now, the frame runs `moving` too, each macro named once)
+    v.update_scripts_only(0.0);
+    v.update_scripts_only(0.0);
+    let frame = v.take_frame_macros().unwrap();
+    assert_eq!(frame.names, shared(&["moving", "always"]));
+    assert_eq!(frame.frames, 2);
+    // (nothing ran: an empty list of no frame)
+    let frame = v.take_frame_macros().unwrap();
+    assert!(frame.names.is_empty());
+    assert_eq!(frame.frames, 0);
+    // a trial keeps none of the macros it ran
+    v.trial_triggers(&["knock"]);
+    assert!(taken(&mut v).is_empty());
+    assert!(v.take_frame_macros().unwrap().names.is_empty());
+    // switched off, no trace and nothing kept
+    v.trigger("knock");
+    v.trace_triggers(false);
+    assert!(v.vm.traced().is_none());
+    assert_eq!(v.take_frame_macros(), None);
+}
+
+/// When the machine's trace is full, a trigger's macros that could not be kept are counted
+/// as the trigger's, not as the frame's.
+#[test]
+fn a_full_trace_counts_a_trigger_s_lost_macros_as_its_own() {
+    let osc = "{frame}\n(M.L.tick)\n{end}\n{macro:tick}\n1 (S.L.other)\n{end}\n\
+               {trigger:knock}\n(M.L.tick) (M.L.tick) (M.L.tick)\n{end}\n";
+    let mut v = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    v.trace_triggers(true);
+    // (nobody takes the frame's macros: the trace fills up)
+    for _ in 0..omsi_script::MACRO_TRACE_MOST + 2 {
+        v.update_scripts_only(0.0);
+    }
+    v.trigger("knock");
+    let trace = taken(&mut v);
+    assert!(trace[0].macros.is_empty());
+    assert_eq!(trace[0].macros_more, 3);
+    let frame = v.take_frame_macros().unwrap();
+    assert_eq!(frame.lost, 2);
+    assert_eq!(frame.names, shared(&["tick"]));
+}
+
+/// A vehicle whose macros are traced computes as one whose are not, frame after frame.
+#[test]
+fn a_vehicle_with_traced_macros_runs_as_one_that_is_not() {
+    let osc = "{frame}\n(M.L.step) 10 random (S.L.other)\n{end}\n\
+               {macro:step}\n(L.L.speed) 0.5 + (S.L.speed)\n{end}\n\
+               {trigger:knock}\n(M.L.step) (M.L.step)\n{end}\n";
+    let mut plain = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    let mut traced = script_test_vehicle(osc, "speed\nother\n", "label\n");
+    plain.vm.seed(11);
+    traced.vm.seed(11);
+    traced.trace_triggers(true);
+    for i in 0..60 {
+        for v in [&mut plain, &mut traced] {
+            v.update_scripts_only(0.016);
+            if i % 5 == 0 {
+                v.trigger("knock");
+            }
+        }
+        if i % 9 == 0 {
+            taken(&mut traced);
+            traced.take_frame_macros();
+        }
+    }
+    assert_eq!(plain.state.vars, traced.state.vars);
+    assert!(plain.var("speed").unwrap() > 40.0);
+}
+
+/// The Events page says which macros the `{frame}` blocks start and stop running, and
+/// shows a trigger's macros under it, further in the deeper they were called.
+#[test]
+fn the_events_page_shows_the_macros() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Events.index()));
+    // (the first take: every macro that runs is new)
+    t.frame_macros_taken(5, 0.1, shared(&["engine", "doors"]), 1);
+    // (no frame ran: nothing is said, the game stands still)
+    t.frame_macros_taken(6, 0.1, Vec::new(), 0);
+    t.frame_macros_taken(7, 0.2, shared(&["engine", "starter"]), 2);
+    t.triggers_taken(
+        8,
+        0.3,
+        &mut with_macros(
+            asked(&[("kw_m_enginestart", true)]),
+            0,
+            &[("starter_on", 1), ("sound", 2)],
+            3,
+        ),
+    );
+    let rows = t.frame(0.0).panel.unwrap().events;
+    let got: Vec<(&str, EventLine, &str)> = rows
+        .iter()
+        .map(|r| (r.name.as_str(), r.line, r.when.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("kw_m_enginestart", EventLine::Trigger, "0.30 s · f8"),
+            ("starter_on", EventLine::Macro { depth: 1 }, ""),
+            ("sound", EventLine::Macro { depth: 2 }, ""),
+            ("+3", EventLine::More, ""),
+            ("starter", EventLine::FrameStarted, "0.20 s · f7"),
+            ("doors", EventLine::FrameStopped, "0.20 s · f7"),
+            ("doors", EventLine::FrameStarted, "0.10 s · f5"),
+            ("engine", EventLine::FrameStarted, "0.10 s · f5"),
+        ]
+    );
+    // (emptied for another vehicle: the next take lists every macro again)
+    t.forget_events();
+    t.frame_macros_taken(9, 0.4, shared(&["engine"]), 1);
+    assert_eq!(t.events.len(), 1);
+    assert_eq!(
+        t.events.newest_first().next().unwrap().kind,
+        EventKind::FrameMacro { started: true }
+    );
 }
 
 /// A reading of the world around the player's bus on a duty, on a lane with a light.
@@ -1666,7 +1847,8 @@ fn the_pin_and_the_line_take_their_own_clicks() {
 }
 
 /// While a record is written the chosen vehicle's triggers are wanted too, and those that
-/// ran are in the record as event lines, after the object's line.
+/// ran are in the record as event lines, each followed by the macros it ran, after the
+/// object's line.
 #[test]
 fn a_record_holds_the_triggers_that_ran() {
     let dir = std::env::temp_dir().join(format!("depot_dev_record_ev_{}", std::process::id()));
@@ -1682,9 +1864,15 @@ fn a_record_holds_the_triggers_that_ran() {
     let mut rec = t.recording.take().unwrap();
     assert_eq!(t.wants_trace(), None);
     // (no trigger ran: nothing is written, not even the object's line)
-    rec.triggers(at(99, 1.9), []).unwrap();
-    rec.triggers(at(100, 2.0), ["bus_doorfront0", "kw_m_enginestart"])
-        .unwrap();
+    rec.triggers(at(99, 1.9), no_triggers()).unwrap();
+    rec.triggers(
+        at(100, 2.0),
+        [
+            ("bus_doorfront0", vec!["door_front"]),
+            ("kw_m_enginestart", Vec::new()),
+        ],
+    )
+    .unwrap();
     let names = strings(&["a", "b"]);
     let mut s = Sample::default();
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 1.0, |_| {
@@ -1695,7 +1883,7 @@ fn a_record_holds_the_triggers_that_ran() {
         String::new()
     });
     rec.write(at(100, 2.0), &s, None).unwrap();
-    rec.triggers(at(101, 2.1), ["horn"]).unwrap();
+    rec.triggers(at(101, 2.1), [("horn", Vec::new())]).unwrap();
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
@@ -1704,7 +1892,7 @@ fn a_record_holds_the_triggers_that_ran() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
-    assert_eq!(lines.len(), 6, "{text}");
+    assert_eq!(lines.len(), 7, "{text}");
     assert_eq!(lines[0]["t"], "run");
     assert_eq!(
         lines[1],
@@ -1714,16 +1902,21 @@ fn a_record_holds_the_triggers_that_ran() {
         lines[2],
         json(r#"{"t":"ev","frame":100,"kind":"trigger","name":"bus_doorfront0"}"#)
     );
+    // (the macro the trigger's block ran comes right after it)
     assert_eq!(
         lines[3],
-        json(r#"{"t":"ev","frame":100,"kind":"trigger","name":"kw_m_enginestart"}"#)
+        json(r#"{"t":"ev","frame":100,"kind":"macro","name":"door_front"}"#)
     );
     assert_eq!(
         lines[4],
-        json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":1.0,"b":2.0}}"#)
+        json(r#"{"t":"ev","frame":100,"kind":"trigger","name":"kw_m_enginestart"}"#)
     );
     assert_eq!(
         lines[5],
+        json(r#"{"t":"snap","frame":100,"sim_s":2.0,"vars":{"a":1.0,"b":2.0}}"#)
+    );
+    assert_eq!(
+        lines[6],
         json(r#"{"t":"ev","frame":101,"kind":"trigger","name":"horn"}"#)
     );
     std::fs::remove_dir_all(&dir).unwrap();
@@ -2738,15 +2931,195 @@ fn the_reload_button_sends_one_command_for_a_vehicle() {
     t.command_done(&pending, Outcome::Applied, 11);
     assert_eq!(t.applied, 1);
     assert_eq!(t.frame(0.0).badge, BADGE_CHANGED);
-    // a scenery object's scripts are not reloaded
-    t.target = Target::Scenery(scenery_key(glam::DVec3::new(1.0, 2.0, 3.0)));
+    // a scenery object's scripts are reloaded the same way
+    let key = scenery_key(glam::DVec3::new(1.0, 2.0, 3.0));
+    t.target = Target::Scenery(key);
     t.apply(DevEvent::ReloadScripts);
-    assert!(t.pending.is_empty());
-    assert!(
-        t.status().to_string().contains("only a vehicle's"),
-        "{}",
-        t.status()
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].target, Target::Scenery(key));
+    assert_eq!(
+        t.pending[0].command,
+        omsi_devtools_proto::Command::ReloadScripts
     );
+}
+
+/// A scenery object type whose scripts are files in a folder of their own, as a placed
+/// object's `.sco` names them: its program's slot and its script files.
+fn file_scenery_type(
+    name: &str,
+    osc: &str,
+    varlist: &str,
+) -> (
+    omsi_sim::ProgramSlot,
+    omsi_scenery::sco::ScriptSet,
+    std::path::PathBuf,
+) {
+    let dir = std::env::temp_dir().join(format!(
+        "depot_dev_reload_sco_{name}_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.osc"), osc).unwrap();
+    std::fs::write(dir.join("vars.txt"), varlist).unwrap();
+    std::fs::write(dir.join("strings.txt"), "label\n").unwrap();
+    let scripts = omsi_scenery::sco::ScriptSet {
+        varlists: vec![dir.join("vars.txt")],
+        stringvarlists: vec![dir.join("strings.txt")],
+        scripts: vec![dir.join("main.osc")],
+        constfiles: Vec::new(),
+    };
+    let program = omsi_sim::scenery::compile_scenery(&dir, &scripts);
+    assert!(program.errors.is_empty(), "{:?}", program.errors);
+    (program.into(), scripts, dir)
+}
+
+/// A placed object of the type `slot` holds, as the map places one: with the strings the
+/// map gives it.
+fn placed(slot: &omsi_sim::ProgramSlot) -> omsi_sim::scenery::SceneryInstance {
+    omsi_sim::scenery::SceneryInstance::new(
+        slot.current(),
+        &[],
+        Default::default(),
+        &["from the map".to_string()],
+    )
+}
+
+/// A scenery object's reload: every placed object of the type runs the new script from the
+/// next frame, keeps its variables' values (also the strings the map gave it), and no
+/// `{init}` runs again; an object placed afterwards starts with the new `{init}`. An
+/// object of another type is left alone.
+#[test]
+fn a_scenery_reload_runs_the_changed_script_and_keeps_the_values() {
+    let (slot, scripts, dir) = file_scenery_type("ok", COUNT_BY_ONE, "count\nstart\n");
+    let (other_slot, _other_scripts, other_dir) =
+        file_scenery_type("ok_other", COUNT_BY_ONE, "count\nstart\n");
+    let mut a = placed(&slot);
+    let mut b = placed(&slot);
+    let mut other = placed(&other_slot);
+    for _ in 0..3 {
+        a.update(1.0 / 60.0, &Default::default());
+    }
+    b.update(1.0 / 60.0, &Default::default());
+    other.update(1.0 / 60.0, &Default::default());
+    assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(5.0)));
+    a.set_var("start", 7.0);
+    std::fs::write(
+        dir.join("main.osc"),
+        "{init}\n99 (S.L.start)\n{end}\n{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    let programs = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap();
+    assert_eq!(programs.len(), 1);
+    // (nothing changed before the slot is given the new program)
+    assert_eq!(slot.replaced(), 0);
+    for new in programs {
+        slot.replace(new);
+    }
+    assert_eq!(slot.replaced(), 1);
+    // the objects of the type, by their type (the other type's object is not one)
+    give_new_program(&mut a, &slot);
+    give_new_program(&mut b, &slot);
+    // (nothing moved by the reload itself)
+    assert_eq!((a.var("count"), a.var("start")), (Some(3.0), Some(7.0)));
+    assert_eq!(a.str_var("label"), "from the map");
+    a.update(1.0 / 60.0, &Default::default());
+    b.update(1.0 / 60.0, &Default::default());
+    other.update(1.0 / 60.0, &Default::default());
+    assert_eq!((a.var("count"), a.var("start")), (Some(13.0), Some(7.0)));
+    assert_eq!((b.var("count"), b.var("start")), (Some(11.0), Some(5.0)));
+    assert_eq!(other.var("count"), Some(2.0));
+    // an object placed after the reload starts with the new script's `{init}`
+    assert_eq!(placed(&slot).var("start"), Some(99.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&other_dir).unwrap();
+}
+
+/// An object made from the type before a reload and placed after it (a tile that was being
+/// loaded) runs an older program: the next reload, which finds it by its type, gives it the
+/// new one too.
+#[test]
+fn a_scenery_reload_reaches_an_object_of_an_older_program() {
+    let (slot, scripts, dir) = file_scenery_type("older", COUNT_BY_ONE, "count\nstart\n");
+    let mut late = placed(&slot);
+    // a reload the late object missed
+    for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
+        slot.replace(new);
+    }
+    std::fs::write(
+        dir.join("main.osc"),
+        "{frame}\n(L.L.count) 10 + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
+        slot.replace(new);
+    }
+    give_new_program(&mut late, &slot);
+    late.update(1.0 / 60.0, &Default::default());
+    assert_eq!(late.var("count"), Some(10.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A scenery object's script with a new error, or with other variables, is refused with
+/// the reason, and nothing is exchanged: the objects run the script they had.
+#[test]
+fn a_scenery_reload_that_does_not_fit_changes_nothing() {
+    let (slot, scripts, dir) = file_scenery_type("bad", COUNT_BY_ONE, "count\nstart\n");
+    let mut o = placed(&slot);
+    o.update(1.0 / 60.0, &Default::default());
+    std::fs::write(
+        dir.join("main.osc"),
+        "{frame}\n(L.L.count) (L.L.not_declared) + (S.L.count)\n{end}\n",
+    )
+    .unwrap();
+    let why = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap_err();
+    assert!(why.contains("main.osc"), "{why}");
+    std::fs::write(dir.join("main.osc"), COUNT_BY_ONE).unwrap();
+    std::fs::write(dir.join("vars.txt"), "start\ncount\n").unwrap();
+    let why = recompile_scenery(&[(&slot, &scripts)], &dir).unwrap_err();
+    assert!(why.contains("variable lists changed"), "{why}");
+    // whole or not at all: a good type beside a bad one is not reloaded either
+    let (good, good_scripts, good_dir) = file_scenery_type("good", COUNT_BY_ONE, "count\nstart\n");
+    assert!(recompile_scenery(&[(&good, &good_scripts), (&slot, &scripts)], &dir).is_err());
+    assert_eq!((slot.replaced(), good.replaced()), (0, 0));
+    o.update(1.0 / 60.0, &Default::default());
+    assert_eq!(o.var("count"), Some(2.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&good_dir).unwrap();
+}
+
+/// A scenery reload of files that did not change changes nothing in the run.
+#[test]
+fn a_scenery_reload_of_unchanged_files_runs_as_no_reload() {
+    let script =
+        "{frame}\n(L.L.speed) 1.5 + (S.L.speed)\n(L.L.speed) (L.L.other) * (S.L.other)\n{end}\n";
+    let (plain_slot, _plain_scripts, plain_dir) =
+        file_scenery_type("plain", script, "speed\nother\n");
+    let (slot, scripts, dir) = file_scenery_type("again", script, "speed\nother\n");
+    let mut plain = placed(&plain_slot);
+    let mut reloaded = placed(&slot);
+    plain.set_var("other", 1.0);
+    reloaded.set_var("other", 1.0);
+    for frame in 0..120 {
+        if frame % 7 == 0 {
+            for new in recompile_scenery(&[(&slot, &scripts)], &dir).unwrap() {
+                slot.replace(new);
+            }
+            give_new_program(&mut reloaded, &slot);
+        }
+        plain.update(1.0 / 60.0, &Default::default());
+        reloaded.update(1.0 / 60.0, &Default::default());
+    }
+    for name in ["speed", "other"] {
+        assert_eq!(
+            plain.var(name).unwrap().to_bits(),
+            reloaded.var(name).unwrap().to_bits(),
+            "{name}"
+        );
+    }
+    assert!(slot.replaced() > 10);
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&plain_dir).unwrap();
 }
 
 /// A reload is a line of the run record.
@@ -3006,10 +3379,27 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.world = Some(world_reading());
     shoot("dev-12-world", Some(t.frame(5.2)));
     t.apply(DevEvent::Tab(Tab::Events.index()));
+    t.frame_macros_taken(
+        5100,
+        85.0,
+        shared(&["engine_frame", "doors_frame", "matrix_refresh"]),
+        1,
+    );
     t.triggers_taken(
         5120,
         85.33,
-        &mut asked(&[("bus_doorfront0", true), ("kw_m_enginestart", true)]),
+        &mut with_macros(
+            asked(&[("bus_doorfront0", true), ("kw_m_enginestart", true)]),
+            0,
+            &[("door_front_toggle", 1), ("door_sound", 2)],
+            0,
+        ),
+    );
+    t.frame_macros_taken(
+        5121,
+        85.35,
+        shared(&["engine_frame", "doors_frame", "engine_starter"]),
+        1,
     );
     t.triggers_taken(5200, 86.66, &mut asked(&[("cp_wiper_toggle", false)]));
     shoot("dev-11-events", Some(t.frame(5.2)));
