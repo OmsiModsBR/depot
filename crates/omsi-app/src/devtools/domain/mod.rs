@@ -1,6 +1,7 @@
 pub mod drawings;
 pub mod edit;
 pub mod events;
+pub mod file_values;
 pub mod inspect;
 pub mod lines;
 pub mod performance;

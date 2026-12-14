@@ -35,6 +35,7 @@ impl RigidBody {
         let (position, cog) = (self.position, self.cog);
         let omega_world = rot.mul_vec3(self.omega);
         let unsprung = self.rules.engine().unsprung_axles();
+        depot::beam_axle::prepare_sides(self, h);
         for (i, w) in self.wheels.iter_mut().enumerate() {
             let TyreFrame {
                 fwd,
