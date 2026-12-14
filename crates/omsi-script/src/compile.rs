@@ -22,10 +22,37 @@ impl std::fmt::Display for ScriptError {
 /// A compiled block of instructions.
 #[derive(Debug, Clone, Default)]
 pub struct Block {
-    pub name: String,
+    /// Shared, so a trace can name a block every frame without copying the text.
+    pub name: std::sync::Arc<str>,
     pub ops: Vec<Op>,
     pub file: PathBuf,
     pub line: usize,
+    /// Where the instructions were written: `(first instruction, line)`, one entry per
+    /// line of the file that gave the block instructions, in order. The instructions from
+    /// one entry's up to the next one's come from its line.
+    pub lines: Vec<(u32, u32)>,
+}
+
+impl Block {
+    /// The line of the block's file that instruction `op` was compiled from (the block's
+    /// own line when the block has no table, as one built by hand).
+    pub fn line_of(&self, op: u32) -> usize {
+        match self.lines.partition_point(|&(first, _)| first <= op) {
+            0 => self.line,
+            k => self.lines[k - 1].1 as usize,
+        }
+    }
+
+    /// The instructions compiled from here on come from line `line`.
+    fn at_line(&mut self, line: usize) {
+        let (op, line) = (self.ops.len() as u32, line as u32);
+        match self.lines.last_mut() {
+            Some(&mut (_, l)) if l == line => {}
+            // (no instruction came from the line before: it is this one's entry now)
+            Some(last) if last.0 == op => last.1 = line,
+            _ => self.lines.push((op, line)),
+        }
+    }
 }
 
 /// Calls of one macro, in one script file, that come after every definition of it.
@@ -156,6 +183,13 @@ impl Program {
         self.str_var_names.push(name.trim().to_string());
         self.str_var_index.insert(key, id);
         id
+    }
+
+    /// Where the instruction `at` was written: the block's file, the line, and the block's
+    /// name. None for a place the program does not have.
+    pub fn place(&self, at: crate::vm::Spot) -> Option<(&Path, usize, &str)> {
+        let b = self.blocks.get(at.block as usize)?;
+        ((at.op as usize) < b.ops.len()).then(|| (b.file.as_path(), b.line_of(at.op), &*b.name))
     }
 
     /// Whether any block of the program stores into `var`.
@@ -487,7 +521,7 @@ pub fn compile(input: &CompileInput) -> Program {
                     let caller = &p.blocks[block];
                     defined_above
                         .entry((caller.file.clone(), name.clone()))
-                        .or_insert((0, caller.name.clone()))
+                        .or_insert((0, caller.name.to_string()))
                         .0 += 1;
                 }
                 p.blocks[block].ops[op] = Op::Macro(id)
@@ -718,7 +752,19 @@ impl<'a> Compiler<'a> {
             );
         }
         for (line_no, toks) in lines {
+            // the line the token stands on: a logical line holds more than one when a string
+            // goes on over the next lines (its line breaks are the only ones in it), and
+            // what follows the string's closing quote is on its last line
+            let mut at = line_no;
             for t in toks {
+                // (each instruction's line, for the developer tools to say where a value
+                // was written)
+                if let Some((_, block, _)) = cur.as_mut() {
+                    block.at_line(at);
+                }
+                if let Tok::Str(s) = &t {
+                    at += s.matches('\n').count();
+                }
                 match t {
                     Tok::Brace(b) => {
                         let bl = b.to_ascii_lowercase();
@@ -761,7 +807,7 @@ impl<'a> Compiler<'a> {
                                         cur = Some((
                                             vec![kind],
                                             Block {
-                                                name,
+                                                name: name.into(),
                                                 file: f.path.clone(),
                                                 line: line_no,
                                                 ..Default::default()
@@ -773,7 +819,7 @@ impl<'a> Compiler<'a> {
                                         cur = Some((
                                             vec![kind],
                                             Block {
-                                                name,
+                                                name: name.into(),
                                                 file: f.path.clone(),
                                                 line: line_no,
                                                 ..Default::default()
@@ -935,7 +981,9 @@ impl<'a> Compiler<'a> {
         self.pending.push((block_idx, op_idx, name));
     }
 
-    fn finish_block(&mut self, kinds: Vec<BlockKind>, block: Block) {
+    fn finish_block(&mut self, kinds: Vec<BlockKind>, mut block: Block) {
+        // (the line table is kept in every game, developer mode or not: no spare room)
+        block.lines.shrink_to_fit();
         let id = self.p.blocks.len() as BlockId;
         self.p.blocks.push(block);
         for kind in kinds {

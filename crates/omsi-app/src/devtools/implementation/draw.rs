@@ -3,9 +3,12 @@
 
 use super::super::domain::constfiles::{const_rows_shown, ConstRow};
 use super::super::domain::edit::{command_text, Edit, Outcome};
+use super::super::domain::events::EventLine;
 use super::super::domain::file_values::{FileView, RowGroup};
+use super::super::domain::history::{Graph, GRAPHED_MOST};
 use super::super::domain::inspect::{system_rows, value_text, variable_rows};
 use super::super::domain::lines::InfoLine;
+use super::super::domain::markers::MarkerKind;
 use super::super::domain::text::{
     Badge, CommandNote, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
@@ -15,9 +18,9 @@ use super::super::domain::tools::{
 use glam::Vec2;
 use omsi_devtools_proto::{Command, CommandError};
 use omsi_ui::paint::Align;
-use omsi_ui::theme::{accent, EDGE, FIELD, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
+use omsi_ui::theme::{accent, DANGER, EDGE, FIELD, OK, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
 use omsi_ui::widgets::{id_nth, id_of, ButtonKind, Ui, SEGMENT_ROW_GAP};
-use omsi_ui::{tr, Rect, Weight};
+use omsi_ui::{tr, Color, Rect, Weight};
 use omsi_vehicle::edit::CameraList;
 
 /// How far the tools stand from the picture's edges.
@@ -32,7 +35,7 @@ pub const BADGE_W_MIN: f32 = 112.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
 /// (wide enough for the pages' buttons side by side)
-const PANEL_W: f32 = 480.0;
+const PANEL_W: f32 = 540.0;
 /// The smallest panel worth drawing: below it the panel is not drawn and takes no click.
 const PANEL_MIN: Vec2 = Vec2::new(120.0, 160.0);
 const PAD: f32 = 12.0;
@@ -43,13 +46,20 @@ const PIN_W: f32 = 18.0;
 /// The status line at the panel's foot.
 const STATUS_H: f32 = 16.0;
 /// The pages' buttons: this many in a row, in as many rows as they take.
-const TABS_PER_ROW: usize = 5;
+const TABS_PER_ROW: usize = 6;
 const TAB_H: f32 = 28.0;
 const TAB_ROWS: usize = Tab::ALL.len().div_ceil(TABS_PER_ROW);
 /// The height of the pages' buttons, all their rows.
 const TABS_H: f32 = TAB_ROWS as f32 * TAB_H + (TAB_ROWS - 1) as f32 * SEGMENT_ROW_GAP;
 /// A curve's point on the Constants page: how far in from the line's left.
 const POINT_INDENT: f32 = 24.0;
+/// The room for where a value was written (`cockpit.osc:1200`), before the value.
+const WRITER_W: f32 = 108.0;
+/// The graph of the pinned variables, above the list, and a line of its legend.
+const GRAPH_H: f32 = 84.0;
+const LEGEND_LINE: f32 = 16.0;
+/// The graph's variables' colours, in the order they were pinned.
+const GRAPH_COLOURS: [Color; GRAPHED_MOST] = [Color::hex(0x6aa8ff), WARN, OK, Color::hex(0xb48cff)];
 
 /// Where the tools stand in a picture: its size (in the interface's units), what they stand
 /// clear of (the navigator), and the badge's width (its text's, as last drawn). The drawing
@@ -248,7 +258,6 @@ pub fn command_note_text(note: &CommandNote) -> String {
     let of = |key: &str, command: &Command| filled(key, "%{command}", &command_shown(command));
     match note {
         CommandNote::Waiting(c) => of("%{command}: at the next frame's start", c),
-        CommandNote::OnlyVehicleReload => tr("reload scripts: only a vehicle's").into_owned(),
         CommandNote::NotANumber(text) => {
             filled("%{text} is not a number", "%{text}", &format!("\"{text}\""))
         }
@@ -440,6 +449,7 @@ impl PanelFrame {
             ),
             Tab::Events => self.draw_events(ui, body),
             Tab::Objects => self.draw_targets(ui, body, events),
+            Tab::Record => self.draw_record(ui, body, events),
         }
     }
 
@@ -737,12 +747,17 @@ impl PanelFrame {
 
     fn draw_variables(&self, ui: &mut Ui, body: Rect, field: Rect, events: &mut Vec<DevEvent>) {
         self.draw_filter(ui, field, events);
-        let list = Rect::new(
-            body.x,
-            field.bottom() + 8.0,
-            body.w,
-            (body.bottom() - field.bottom() - 8.0).max(0.0),
-        );
+        // the pinned variables' graph, between the field and the list
+        let mut top = field.bottom() + 8.0;
+        if let Some(graph) = &self.graph {
+            let h = GRAPH_H + graph.lines.len() as f32 * LEGEND_LINE;
+            // (only when the list keeps some room below it)
+            if body.bottom() - top - h - 8.0 >= 3.0 * LINE {
+                draw_graph(ui, Rect::new(body.x, top, body.w, h), graph);
+                top += h + 8.0;
+            }
+        }
+        let list = Rect::new(body.x, top, body.w, (body.bottom() - top).max(0.0));
         let is_pinned = |i: usize| self.pinned.get(i).copied().unwrap_or(false);
         let rows = variable_rows(&self.names, &self.pinned, &self.filter, self.values.len());
         let system = system_rows(&self.system, &self.filter);
@@ -774,7 +789,14 @@ impl PanelFrame {
                 let (pin, line) = line.cut_left(PIN_W);
                 let dot = Rect::new(pin.center().x - 4.0, pin.center().y - 4.0, 8.0, 8.0);
                 if is_pinned(i) {
-                    ui.p().rounded(dot, 4.0, accent());
+                    // (a variable the graph draws has its line's colour)
+                    let colour = self
+                        .graphed
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .map_or(accent(), |k| GRAPH_COLOURS[k % GRAPH_COLOURS.len()]);
+                    ui.p().rounded(dot, 4.0, colour);
                 } else {
                     ui.p().rounded_border(dot, 4.0, 1.0, TEXT_FAINT);
                 }
@@ -786,7 +808,12 @@ impl PanelFrame {
                     events.push(DevEvent::EditVar(i));
                 }
                 let (value, name) = line.pad(4.0, 0.0).cut_right(110.0);
+                // (where a script last wrote it, small and faint between name and value)
+                let (writer, name) = name.cut_right(WRITER_W);
                 ui.text_in_as_is(&self.names[i], name, 12.5, Weight::Regular, TEXT_DIM);
+                if let Some(at) = self.written_at.get(i).and_then(Option::as_deref) {
+                    ui.text_in_as_is(at, writer, 10.5, Weight::Regular, TEXT_FAINT);
+                }
                 if let Some(edit) = self.edit.as_ref().filter(|e| !e.text_var && e.index == i) {
                     edit_field(ui, value, edit, events);
                     continue;
@@ -848,8 +875,12 @@ impl PanelFrame {
                 if ui.row_id(id_nth(id_of("dev-text"), k), line, false) {
                     events.push(DevEvent::EditText(k));
                 }
-                let (name_r, text_r) = line.pad(4.0, 0.0).cut_left(line.w * 0.45);
+                let (name_r, text_r) = line.pad(4.0, 0.0).cut_left(line.w * 0.36);
+                let (writer, text_r) = text_r.cut_left(WRITER_W);
                 ui.text_in_as_is(name, name_r, 12.5, Weight::Regular, TEXT_DIM);
+                if let Some(at) = self.str_written_at.get(k).and_then(Option::as_deref) {
+                    ui.text_in_as_is(at, writer, 10.5, Weight::Regular, TEXT_FAINT);
+                }
                 if let Some(edit) = self.edit.as_ref().filter(|e| e.text_var && e.index == k) {
                     edit_field(ui, text_r, edit, events);
                     continue;
@@ -863,9 +894,9 @@ impl PanelFrame {
     /// The Events page: the triggers asked of the chosen vehicle, newest first.
     fn draw_events(&self, ui: &mut Ui, body: Rect) {
         let note = if !self.events_of_vehicle {
-            Some("Only a vehicle's triggers are shown".to_string())
+            Some("Only a vehicle's triggers and macros are shown".to_string())
         } else if self.events.is_empty() {
-            Some("No trigger since this page was opened".to_string())
+            Some("No trigger or macro since this page was opened".to_string())
         } else {
             None
         };
@@ -887,22 +918,61 @@ impl PanelFrame {
                     continue;
                 }
                 let (when, name) = line.pad(4.0, 0.0).cut_right(120.0);
-                // (a trigger the vehicle has no block for is written dim)
-                ui.text_in_as_is(
-                    &e.name,
-                    name,
-                    12.5,
-                    Weight::Medium,
-                    if e.ran { TEXT } else { TEXT_FAINT },
-                );
-                ui.text_as_is(
-                    &e.when,
-                    Vec2::new(when.right(), when.center().y + 4.5),
-                    11.5,
-                    Weight::Regular,
-                    TEXT_DIM,
-                    Align::Right,
-                );
+                match e.line {
+                    EventLine::Trigger => {
+                        // (a trigger the vehicle has no block for is written dim)
+                        ui.text_in_as_is(
+                            &e.name,
+                            name,
+                            12.5,
+                            Weight::Medium,
+                            if e.ran { TEXT } else { TEXT_FAINT },
+                        );
+                    }
+                    EventLine::Macro { depth } => {
+                        // (under the trigger that ran it, further in the deeper it was called)
+                        let indent = 14.0 * f32::from(depth.clamp(1, 4));
+                        let name = Rect::new(name.x + indent, name.y, name.w - indent, name.h);
+                        ui.text_in_as_is(&e.name, name, 11.5, Weight::Regular, TEXT_DIM);
+                    }
+                    EventLine::More => {
+                        let name = Rect::new(name.x + 14.0, name.y, name.w - 14.0, name.h);
+                        ui.text_in_as_is(&e.name, name, 11.5, Weight::Regular, TEXT_FAINT);
+                    }
+                    EventLine::FrameStarted | EventLine::FrameStopped => {
+                        let started = e.line == EventLine::FrameStarted;
+                        let (tag, name) = name.cut_right(118.0);
+                        ui.text_in_as_is(
+                            &e.name,
+                            name,
+                            12.5,
+                            Weight::Regular,
+                            if started { TEXT } else { TEXT_FAINT },
+                        );
+                        ui.text_in(
+                            if started {
+                                "started in {frame}"
+                            } else {
+                                "stopped in {frame}"
+                            },
+                            tag,
+                            11.0,
+                            Weight::Regular,
+                            if started { accent() } else { TEXT_FAINT },
+                            Align::Left,
+                        );
+                    }
+                }
+                if !e.when.is_empty() {
+                    ui.text_as_is(
+                        &e.when,
+                        Vec2::new(when.right(), when.center().y + 4.5),
+                        11.5,
+                        Weight::Regular,
+                        TEXT_DIM,
+                        Align::Right,
+                    );
+                }
             }
             self.events.len() as f32 * LINE
         });
@@ -1232,6 +1302,119 @@ impl PanelFrame {
         );
     }
 
+    /// The Record page: which markers the run record gets (a switch a kind, the hard
+    /// braking's deceleration), the Mark button, and the markers of the record, newest
+    /// first.
+    fn draw_record(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+        ui.text_in(
+            "Markers written to the run record",
+            Rect::new(body.x, body.y, body.w, LINE),
+            12.5,
+            Weight::Bold,
+            TEXT,
+            Align::Left,
+        );
+        let mut y = body.y + LINE + 4.0;
+        for (i, kind) in MarkerKind::WATCHED.iter().enumerate() {
+            let line = Rect::new(body.x, y, body.w, 26.0);
+            let mut on = self.markers.watches(*kind);
+            if ui.toggle(&format!("dev-marker-{i}"), line, &mut on, kind.label()) {
+                events.push(DevEvent::ToggleMarker(*kind));
+            }
+            y += 28.0;
+            if *kind == MarkerKind::HardBrake {
+                // (the deceleration from which a braking is hard, a step at a time)
+                let row = Rect::new(body.x + 16.0, y, body.w - 16.0, 24.0);
+                let (plus, rest) = row.cut_right(30.0);
+                let (value, rest) = rest.cut_right(84.0);
+                let (minus, label) = rest.cut_right(30.0);
+                ui.text_in(
+                    "From a deceleration of",
+                    label,
+                    12.0,
+                    Weight::Regular,
+                    TEXT_DIM,
+                    Align::Left,
+                );
+                if ui.button("dev-brake-down", minus, "-", None, ButtonKind::Normal) {
+                    events.push(DevEvent::HardBrake(false));
+                }
+                ui.text_as_is(
+                    &format!("{:.1} m/s²", self.markers.hard_brake_ms2),
+                    Vec2::new(value.center().x, value.center().y + 4.5),
+                    12.5,
+                    Weight::Medium,
+                    TEXT,
+                    Align::Center,
+                );
+                if ui.button("dev-brake-up", plus, "+", None, ButtonKind::Normal) {
+                    events.push(DevEvent::HardBrake(true));
+                }
+                y += 30.0;
+            }
+        }
+        // the Mark button: a marker by hand, while a record is written
+        y += 6.0;
+        let mark = Rect::new(body.x, y, 120.0f32.min(body.w), 26.0);
+        if self.recording {
+            if ui.button("dev-mark", mark, "Mark", None, ButtonKind::Normal) {
+                events.push(DevEvent::Mark);
+            }
+        } else {
+            ui.text_in(
+                "Start a record to write markers",
+                Rect::new(body.x, y, body.w, 26.0),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+        }
+        y += 34.0;
+        let list = Rect::new(body.x, y, body.w, (body.bottom() - y).max(0.0));
+        if self.marks.is_empty() {
+            if self.recording {
+                ui.text_in(
+                    "No marker in this record yet",
+                    Rect::new(list.x, list.y, list.w, LINE),
+                    12.5,
+                    Weight::Regular,
+                    TEXT_DIM,
+                    Align::Left,
+                );
+            }
+            return;
+        }
+        ui.scroll_area("dev-marks", list, &mut |ui, at| {
+            for (k, m) in self.marks.iter().enumerate() {
+                let line = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
+                if !ui.rect_visible(line) {
+                    continue;
+                }
+                let (when, what) = line.pad(4.0, 0.0).cut_right(120.0);
+                let (kind, note) = what.cut_left(what.w * 0.45);
+                ui.text_in(
+                    m.kind.short_label(),
+                    kind,
+                    12.5,
+                    Weight::Medium,
+                    TEXT,
+                    Align::Left,
+                );
+                ui.text_in_as_is(&m.note, note, 12.5, Weight::Regular, TEXT_DIM);
+                ui.text_as_is(
+                    &m.when,
+                    Vec2::new(when.right(), when.center().y + 4.5),
+                    11.5,
+                    Weight::Regular,
+                    TEXT_DIM,
+                    Align::Right,
+                );
+            }
+            self.marks.len() as f32 * LINE
+        });
+    }
+
     fn draw_targets(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
         ui.scroll_area("dev-objects", body, &mut |ui, at| {
             for (k, t) in self.targets.iter().enumerate() {
@@ -1368,4 +1551,91 @@ pub fn cursor_place(text: &str, x: f32, width: impl Fn(&str) -> f32) -> usize {
         }
     }
     best.0
+}
+
+/// The pinned variables' graph in `r`: the plot, each variable up its own range, the
+/// commands as red lines across it, and a legend line a variable below it.
+fn draw_graph(ui: &mut Ui, r: Rect, graph: &Graph) {
+    let (plot, legend) = r.cut_top(GRAPH_H);
+    ui.p().rounded(plot, 4.0, FIELD);
+    ui.p().rounded_border(plot, 4.0, 1.0, EDGE);
+    // (the time the graph spans: HISTORY_S)
+    ui.text_in(
+        "Last 20 s",
+        Rect::new(plot.x + 6.0, plot.y + 2.0, plot.w - 12.0, 14.0),
+        10.5,
+        Weight::Regular,
+        TEXT_FAINT,
+        Align::Left,
+    );
+    let area = Rect::new(plot.x + 6.0, plot.y + 16.0, plot.w - 12.0, plot.h - 22.0);
+    let at = |p: Vec2| Vec2::new(area.x + p.x * area.w, area.bottom() - p.y * area.h);
+    // (the middle, faint: where a value that stays the same is drawn)
+    seg(
+        ui,
+        Vec2::new(area.x, area.center().y),
+        Vec2::new(area.right(), area.center().y),
+        1.0,
+        EDGE,
+    );
+    for &m in &graph.marks {
+        let x = area.x + m * area.w;
+        let mut y = area.y;
+        while y < area.bottom() {
+            let to = (y + 4.0).min(area.bottom());
+            seg(ui, Vec2::new(x, y), Vec2::new(x, to), 1.0, DANGER);
+            y += 7.0;
+        }
+    }
+    for (k, line) in graph.lines.iter().enumerate() {
+        let colour = GRAPH_COLOURS[k % GRAPH_COLOURS.len()];
+        let mut prev: Option<Vec2> = None;
+        // (the points come thinned to the graph's columns; a gap where up is no number)
+        for &p in &line.points {
+            if !p.y.is_finite() {
+                prev = None;
+                continue;
+            }
+            let p = at(p);
+            if let Some(a) = prev {
+                seg(ui, a, p, 1.5, colour);
+            }
+            prev = Some(p);
+        }
+        // the legend: the colour, the name, and the range the line is drawn up
+        let row = Rect::new(
+            legend.x,
+            legend.y + k as f32 * LEGEND_LINE,
+            legend.w,
+            LEGEND_LINE,
+        );
+        ui.p()
+            .circle(Vec2::new(row.x + 5.0, row.center().y), 3.5, colour);
+        let (range, name) = row.pad(14.0, 0.0).cut_right(150.0);
+        ui.text_in_as_is(&line.name, name, 11.5, Weight::Regular, TEXT_DIM);
+        let range_text = match (line.min, line.max) {
+            (Some(a), Some(b)) if a == b => value_text(a),
+            (Some(a), Some(b)) => format!("{} \u{2026} {}", value_text(a), value_text(b)),
+            _ => String::new(),
+        };
+        ui.text_as_is(
+            &range_text,
+            Vec2::new(range.right(), range.center().y + 4.0),
+            11.5,
+            Weight::Medium,
+            TEXT,
+            Align::Right,
+        );
+    }
+}
+
+/// A straight piece of a line `w` wide, without the round ends of `Painter::line` (a graph
+/// has hundreds of them).
+fn seg(ui: &mut Ui, a: Vec2, b: Vec2, w: f32, c: Color) {
+    let d = (b - a).normalize_or_zero();
+    let d = if d == Vec2::ZERO { Vec2::Y } else { d };
+    let n = Vec2::new(-d.y, d.x) * w * 0.5;
+    // (half a width past each end: the pieces of a line join without a gap)
+    let (a, b) = (a - d * w * 0.5, b + d * w * 0.5);
+    ui.p().convex(&[a + n, b + n, b - n, a - n], c);
 }

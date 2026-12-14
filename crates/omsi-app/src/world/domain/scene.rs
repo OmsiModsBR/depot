@@ -35,8 +35,10 @@ pub struct ObjectType {
     pub mesh_shadow: Vec<bool>,
     /// `[shadow]` per loaded mesh: the meshes OMSI casts (stencil) shadows from.
     pub mesh_casts: Vec<bool>,
-    /// Compiled scripts when the object is scripted or animated.
-    pub program: Option<Arc<omsi_script::Program>>,
+    /// Compiled scripts when the object is scripted or animated. Every object of the type
+    /// is given the program the slot holds when it is placed; only developer mode's script
+    /// reload puts another in the slot.
+    pub program: Option<omsi_sim::ProgramSlot>,
     /// Further `[LOD]` levels: (min screen size, meshes), in model order after LOD 0.
     pub lower_lods: Vec<(
         f32,
@@ -196,6 +198,9 @@ pub struct LightObject {
     /// Shared by the copies of the lamp list (the loaded tiles' lists are copied into
     /// `World::light_objects` whenever a tile comes or goes), so that it keeps its state.
     pub script: Option<Arc<Mutex<omsi_sim::scenery::SceneryInstance>>>,
+    /// The object type `script` was made from (developer mode's script reload finds the
+    /// lamps of a `.sco` by it).
+    pub script_type: Option<Arc<ObjectType>>,
     /// `[light_enh_2]` coronas switched by a lamp variable, and that variable.
     pub coronas: Vec<(omsi_render::Corona, String)>,
     /// Per corona the mesh its light belongs to and the light's place and direction in the
