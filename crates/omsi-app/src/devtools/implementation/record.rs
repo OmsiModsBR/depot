@@ -3,7 +3,9 @@
 use super::super::domain::inspect::{Sample, Target};
 use super::super::domain::record::{snapshot, Recording};
 use super::super::interface::output::start_record_in;
-use omsi_devtools_proto::{Command, Hello, ToLauncher, PROTOCOL_VERSION};
+use omsi_devtools_proto::{
+    Command, Event, EventKind, Hello, Snapshot, ToLauncher, PROTOCOL_VERSION,
+};
 use std::path::Path;
 
 impl Recording {
@@ -44,6 +46,39 @@ impl Recording {
     /// Whether the next reading written of `target` begins with the object's line.
     pub fn names_next(&self, target: Target) -> bool {
         self.target != Some(target)
+    }
+
+    /// Write the triggers of the object `target` that ran, as the game
+    /// took them at the start of the frame `frame`, `sim_s` seconds into the simulation: an
+    /// event line each, after the object's line when it is another one than before
+    /// (only then is `label`, the name that line shows, called).
+    pub fn triggers<'a>(
+        &mut self,
+        target: Target,
+        label: impl FnOnce() -> String,
+        frame: u64,
+        sim_s: f64,
+        ran: impl IntoIterator<Item = &'a str>,
+    ) -> std::io::Result<()> {
+        let events: Vec<Event> = ran
+            .into_iter()
+            .map(|name| Event {
+                frame,
+                kind: EventKind::Trigger,
+                name: name.to_string(),
+            })
+            .collect();
+        if events.is_empty() {
+            return Ok(());
+        }
+        self.name(target, label, frame)?;
+        self.record.message(&ToLauncher::Snapshot(Snapshot {
+            frame,
+            sim_time_s: sim_s,
+            vars: Vec::new(),
+            events,
+            physics: None,
+        }))
     }
 
     /// The object's line, when the lines that follow are of another object than before.

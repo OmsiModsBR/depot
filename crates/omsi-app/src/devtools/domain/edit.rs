@@ -4,6 +4,7 @@
 //! shape check before it waits; the game applies it, at one point of the frame.
 
 use super::inspect::Target;
+use super::text::CommandNote;
 use omsi_devtools_proto::{validate_command, Command, VarValue, MAX_TEXT};
 
 /// The longest number the field takes.
@@ -50,13 +51,13 @@ impl Edit {
     }
 
     /// The command that sets the variable to what was typed, or why there is none.
-    pub fn command(&self) -> Result<Command, String> {
+    pub fn command(&self) -> Result<Command, CommandNote> {
         let value = if self.text_var {
             VarValue::Text(self.text.clone())
         } else {
             VarValue::Float(
                 parse_number(&self.text)
-                    .ok_or_else(|| format!("\"{}\" is not a number", self.text))?,
+                    .ok_or_else(|| CommandNote::NotANumber(self.text.clone()))?,
             )
         };
         let command = Command::SetVariable {
@@ -64,7 +65,7 @@ impl Edit {
             value,
         };
         // (the protocol's shape check; no file is reloaded from here)
-        validate_command(&command, 0).map_err(|e| e.to_string())?;
+        validate_command(&command, 0).map_err(CommandNote::NotValid)?;
         Ok(command)
     }
 }
@@ -74,7 +75,7 @@ impl Edit {
 pub struct Pending {
     /// The object it is for.
     pub target: Target,
-    /// That object as the panel and the record name it.
+    /// That object as the panel, the log and the record name it.
     pub label: String,
     pub command: Command,
 }

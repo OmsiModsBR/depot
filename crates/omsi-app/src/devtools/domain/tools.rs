@@ -1,17 +1,18 @@
 //! The tools' state in a game started in developer mode, and what the overlay draws of
 //! them in a frame.
 
-use super::edit::{command_text, Edit, Outcome, Pending};
+use super::edit::{Edit, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::lines::InfoLine;
 use super::performance::PerfMeter;
 use super::physics::{physics_lines, PhysicsReading};
 use super::record::Recording;
+use super::text::{Badge, CommandNote, RecordNote, Status, Title};
 use super::world::{world_lines, WorldReading};
 use omsi_devtools_proto::Command;
 use omsi_sim::TriggerAsked;
-use std::borrow::Cow;
+use omsi_ui::Rect;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
@@ -123,7 +124,7 @@ pub struct DevTools {
     /// The run record, while the Record button is on.
     pub recording: Option<Recording>,
     /// What the panel says of the record last ended or refused (its file, or why not).
-    pub record_note: Option<String>,
+    pub record_note: Option<RecordNote>,
     /// The value being typed into a line of the panel; it has the keyboard.
     pub edit: Option<Edit>,
     /// The commands that wait for the start of the next frame.
@@ -132,7 +133,7 @@ pub struct DevTools {
     /// comparison run.
     pub applied: u64,
     /// What the panel's status line says of the last command.
-    pub command_note: Option<String>,
+    pub command_note: Option<CommandNote>,
 }
 
 impl Default for DevTools {
@@ -280,11 +281,19 @@ impl DevTools {
         }
     }
 
-    /// The vehicle whose triggers the Events page wants now: the chosen one, while the
-    /// panel is open on that page. None otherwise: no trace is kept.
+    /// Whether the start of a frame has nothing to do for the tools: no command waits and
+    /// no trace is kept or wanted. So it is in a run with the panel closed and no record,
+    /// and the game then goes on at once (a game without developer mode has no tools to
+    /// ask).
+    pub fn idle_at_frame_start(&self) -> bool {
+        self.pending.is_empty() && self.traced.is_none() && self.wants_trace().is_none()
+    }
+
+    /// The vehicle whose triggers are wanted now: the chosen one, while the panel is open
+    /// on the Events page or a run record is written. None otherwise: no trace is kept.
     pub fn wants_trace(&self) -> Option<Target> {
-        (self.panel && self.tab == Tab::Events && !matches!(self.target, Target::Scenery(_)))
-            .then_some(self.target)
+        let wanted = (self.panel && self.tab == Tab::Events) || self.recording.is_some();
+        (wanted && !matches!(self.target, Target::Scenery(_))).then_some(self.target)
     }
 
     /// The game took `asked` from the traced vehicle at the start of frame `frame`, the
@@ -348,13 +357,10 @@ impl DevTools {
         }
         match edit.command() {
             Ok(command) => {
-                self.command_note = Some(format!(
-                    "{}: at the next frame's start",
-                    command_text(&command)
-                ));
+                self.command_note = Some(CommandNote::Waiting(command.clone()));
                 self.pending.push(Pending {
                     target: self.target,
-                    label: self.title(),
+                    label: self.title().to_string(),
                     command,
                 });
                 self.edit = None;
@@ -370,7 +376,7 @@ impl DevTools {
             return;
         }
         if matches!(self.target, Target::Scenery(_)) {
-            self.command_note = Some("reload scripts: only a vehicle's".to_string());
+            self.command_note = Some(CommandNote::OnlyVehicleReload);
             return;
         }
         let command = Command::ReloadScripts;
@@ -378,36 +384,32 @@ impl DevTools {
         if self.pending.iter().any(|p| p.command == command) {
             return;
         }
-        self.command_note = Some(format!(
-            "{}: at the next frame's start",
-            command_text(&command)
-        ));
+        self.command_note = Some(CommandNote::Waiting(command.clone()));
         self.pending.push(Pending {
             target: self.target,
-            label: self.title(),
+            label: self.title().to_string(),
             command,
         });
     }
 
     /// The game refused `command` and says `why`: the status line says it.
     pub fn command_refused(&mut self, command: &Command, why: &str) {
-        self.command_note = Some(format!("{}: {why}", command_text(command)));
+        self.command_note = Some(CommandNote::Refused {
+            command: command.clone(),
+            why: why.to_string(),
+        });
     }
 
     /// The game applied or refused `pending` at the frame `frame`: the count and the status
     /// line follow.
     pub fn command_done(&mut self, pending: &Pending, outcome: Outcome, frame: u64) {
-        let text = command_text(&pending.command);
-        self.command_note = Some(match outcome {
-            Outcome::Applied => {
-                self.applied += 1;
-                format!("{text} at frame {frame}")
-            }
-            Outcome::UnknownName => format!("{text}: no such variable"),
-            Outcome::Gone => format!("{text}: the object is gone"),
-            Outcome::Unsupported => format!("{text}: not done from here"),
-            Outcome::Invalid => format!("{text}: not a value a variable takes"),
-            Outcome::Refused => format!("{text}: refused"),
+        if outcome == Outcome::Applied {
+            self.applied += 1;
+        }
+        self.command_note = Some(CommandNote::Done {
+            command: pending.command.clone(),
+            outcome,
+            frame,
         });
     }
 
@@ -484,18 +486,24 @@ impl DevTools {
     }
 
     /// The chosen object as the panel and the record name it.
-    pub fn title(&self) -> String {
+    pub fn title(&self) -> Title {
         title_of(self.chosen.as_ref(), self.target)
     }
 
     /// The panel's status line: the commands applied in this run and the last one's fate.
-    pub fn status(&self) -> Cow<'static, str> {
-        let note = self.command_note.as_deref().unwrap_or("");
-        match (self.applied, note.is_empty()) {
-            (0, true) => Cow::Borrowed("Click a value to change it"),
-            (0, false) => Cow::Owned(note.to_string()),
-            (n, true) => Cow::Owned(format!("Commands applied: {n} · not a 1:1 run")),
-            (n, false) => Cow::Owned(format!("Commands applied: {n} · not a 1:1 run · {note}")),
+    pub fn status(&self) -> Status {
+        Status {
+            applied: self.applied,
+            note: self.command_note.clone(),
+        }
+    }
+
+    /// The badge: the run is in developer mode, and whether a command changed it and a
+    /// record is written.
+    pub fn badge(&self) -> Badge {
+        Badge {
+            changed: self.applied > 0,
+            recording: self.recording.is_some(),
         }
     }
 
@@ -548,20 +556,15 @@ impl DevTools {
     /// What the overlay draws of the tools this frame, at the run's time `now`.
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
-            badge: match (self.recording.is_some(), self.applied > 0) {
-                (true, true) => BADGE_CHANGED_RECORDING,
-                (true, false) => BADGE_RECORDING,
-                (false, true) => BADGE_CHANGED,
-                (false, false) => BADGE,
-            },
-            recording: self.recording.is_some(),
-            changed: self.applied > 0,
+            badge: self.badge(),
             panel: self.panel.then(|| PanelFrame {
                 tab: self.tab,
                 title: self.title(),
                 recording: self.recording.is_some(),
                 record_note: match self.recording.as_ref() {
-                    Some(r) => Some(format!("Recording to {}", r.file_name())),
+                    Some(r) => Some(RecordNote::Recording {
+                        file: r.file_name(),
+                    }),
                     None => self.record_note.clone(),
                 },
                 edit: self.edit.clone(),
@@ -586,24 +589,16 @@ impl DevTools {
                     .iter()
                     .map(|t| TargetRow {
                         target: t.target,
-                        label: t.label(),
+                        title: t.title(),
                         distance: format!("{:.0} m", t.distance_m),
                         chosen: t.target == self.target,
                     })
                     .collect(),
             }),
+            clear: None,
         }
     }
 }
-
-/// The badge's text: screenshots and reports of a run in developer mode show it.
-pub const BADGE: &str = "Developer mode";
-/// The badge's text once a command changed the simulation in this run.
-pub const BADGE_CHANGED: &str = "Developer mode · changed";
-/// The badge's text while a run record is written of a run a command changed.
-pub const BADGE_CHANGED_RECORDING: &str = "Developer mode · changed · REC";
-/// The badge's text while a run record is written.
-pub const BADGE_RECORDING: &str = "Developer mode · REC";
 
 /// What a click in the tools asks of the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -635,7 +630,7 @@ pub enum DevEvent {
 pub struct TargetRow {
     /// The object the line is of.
     pub target: Target,
-    pub label: String,
+    pub title: Title,
     pub distance: String,
     pub chosen: bool,
 }
@@ -645,15 +640,15 @@ pub struct TargetRow {
 pub struct PanelFrame {
     pub tab: Tab,
     /// The chosen object's name.
-    pub title: String,
+    pub title: Title,
     /// A run record is being written.
     pub recording: bool,
     /// The line under the title about the record: its file, or why there is none.
-    pub record_note: Option<String>,
+    pub record_note: Option<RecordNote>,
     /// The value being typed into a line.
     pub edit: Option<Edit>,
     /// The status line at the panel's foot.
-    pub status: Cow<'static, str>,
+    pub status: Status,
     /// A command changed the simulation in this run.
     pub changed: bool,
     pub filter: String,
@@ -683,21 +678,19 @@ pub struct PanelFrame {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DevFrame {
     /// The badge that says the run is in developer mode.
-    pub badge: &'static str,
-    /// A record is being written: the badge says so and is wider.
-    pub recording: bool,
-    /// A command changed the simulation in this run: the badge says so and is wider.
-    pub changed: bool,
+    pub badge: Badge,
     /// The inspector's panel, while it is open.
     pub panel: Option<PanelFrame>,
+    /// What the tools stand clear of, in the interface's units: the navigator, so that the
+    /// badge and the panel never lie over it.
+    pub clear: Option<Rect>,
 }
 
 /// The object `target` as the panel and the record name it, `chosen` being what the list
 /// last told of the choice. (A function of the two fields, so that the record can ask for
 /// the name while it is itself borrowed from the tools.)
-pub fn title_of(chosen: Option<&TargetInfo>, target: Target) -> String {
+pub fn title_of(chosen: Option<&TargetInfo>, target: Target) -> Title {
     chosen
         .filter(|c| c.target == target)
-        .map(TargetInfo::label)
-        .unwrap_or_else(|| "Player's vehicle".to_string())
+        .map_or_else(Title::player, TargetInfo::title)
 }
