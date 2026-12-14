@@ -32,8 +32,9 @@ What holds in both cases:
   for them and no extra work: it is the game as it was before this mode.
 - **A run in developer mode says so**: a "Developer mode" badge at the bottom left of the
   game's picture, and a line in `game.log`.
-- **Vanilla (DirectX 9) draws no developer tools**, the badge included. A game started in
-  developer mode there logs that and runs as usual; choose Vanilla+ to use the tools.
+- **Every graphics mode has the tools**: Vanilla (DirectX 9), Vanilla+ and Enhanced draw the
+  badge and the panel alike, with the interface's own drawing. (Vanilla not yet checked in
+  the game.)
 - **Another launcher** (`OMSI_LAUNCHER=<program>`) is a program with a command line of its
   own: `depot --dev` opens it without handing the mode on, and logs that. A game started
   with `--dev` has the tools whoever started it.

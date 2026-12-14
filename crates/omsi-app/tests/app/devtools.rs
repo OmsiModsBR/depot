@@ -11,8 +11,8 @@ use openomsi_game::testing::devtools::{
 };
 use openomsi_game::testing::devtools::{
     badge_rect, order_targets, panel_rect, passes, read_vehicle, scenery_key, snapshot, value_text,
-    Availability, DevEvent, DevFrame, DevTools, KeyAnswer, Reading, Recording, Sample, Tab, Target,
-    TargetInfo, BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
+    DevEvent, DevFrame, DevTools, KeyAnswer, Reading, Recording, Sample, Tab, Target, TargetInfo,
+    BADGE, BADGE_RECORDING, FILTER_MAX, RECENT_S,
 };
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
@@ -65,24 +65,20 @@ fn the_parameter_alone_opens_the_launcher() {
 
 #[test]
 fn a_run_without_the_parameter_has_no_tools() {
-    assert_eq!(Availability::of(false, false), Availability::Off);
-    assert_eq!(Availability::of(false, true), Availability::Off);
-    assert!(DevTools::for_run(Availability::Off).is_none());
+    assert!(DevTools::for_run(false).is_none());
 }
 
-/// Vanilla's Direct3D 9 renderer draws none of the tools: a run in developer mode has none
-/// there.
+/// The parameter alone decides: the tools are there in every graphics mode (the graphics
+/// mode is no part of the question).
 #[test]
-fn vanilla_has_no_tools_even_in_developer_mode() {
-    assert_eq!(Availability::of(true, true), Availability::NotInVanilla);
-    assert!(DevTools::for_run(Availability::NotInVanilla).is_none());
+fn the_parameter_gives_the_tools_in_every_graphics_mode() {
+    assert!(DevTools::for_run(true).is_some());
 }
 
 /// A run in developer mode says so in its picture.
 #[test]
 fn a_run_in_developer_mode_shows_the_badge() {
-    assert_eq!(Availability::of(true, false), Availability::On);
-    let tools = DevTools::for_run(Availability::On).unwrap();
+    let tools = DevTools::for_run(true).unwrap();
     let frame = tools.frame(0.0);
     assert_eq!(frame.badge, BADGE);
     assert!(frame.panel.is_none());
@@ -96,7 +92,7 @@ fn a_run_in_developer_mode_shows_the_badge() {
 const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
 
 fn tools() -> DevTools {
-    DevTools::for_run(Availability::On).unwrap()
+    DevTools::for_run(true).unwrap()
 }
 
 /// Draw `frame` twice with the mouse at `at`: pressed, then released. What the click asked.

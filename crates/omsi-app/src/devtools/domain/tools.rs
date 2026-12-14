@@ -9,29 +9,6 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
-/// Why a game has its developer tools or not.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Availability {
-    /// The game was not started in developer mode: nothing of the tools exists.
-    Off,
-    /// Started in developer mode, but the window is drawn by Vanilla's Direct3D 9 renderer,
-    /// which draws none of the tools.
-    NotInVanilla,
-    On,
-}
-
-impl Availability {
-    /// `dev`: the game was started with the developer mode's parameter; `vanilla`: its
-    /// window is drawn by the Direct3D 9 renderer.
-    pub fn of(dev: bool, vanilla: bool) -> Availability {
-        match (dev, vanilla) {
-            (false, _) => Availability::Off,
-            (true, true) => Availability::NotInVanilla,
-            (true, false) => Availability::On,
-        }
-    }
-}
-
 /// The panel's pages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -130,9 +107,12 @@ pub enum KeyAnswer {
 }
 
 impl DevTools {
-    /// The tools of a run with that availability: none unless they are on.
-    pub fn for_run(availability: Availability) -> Option<DevTools> {
-        (availability == Availability::On).then(DevTools::default)
+    /// The tools of a run: none unless the game was started with the developer mode's
+    /// parameter (`dev`). Nothing else counts: the tools are the same in every graphics
+    /// mode, Vanilla's Direct3D 9 renderer included, which draws them as it draws the
+    /// rest of the interface.
+    pub fn for_run(dev: bool) -> Option<DevTools> {
+        dev.then(DevTools::default)
     }
 
     /// Apply what a click in the panel asked for.
