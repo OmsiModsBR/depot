@@ -1131,6 +1131,13 @@ pub static OPTS: &[Opt] = &[
         "Ambient occlusion",
         "",
     ),
+    toggle(
+        ADVANCED,
+        "Light and shadows",
+        "sky_map",
+        "Sky shade map",
+        "The sky's soft shade under roofs, trees and vehicles, with the sun shadows on",
+    ),
     pick(
         ADVANCED,
         "Light and shadows",

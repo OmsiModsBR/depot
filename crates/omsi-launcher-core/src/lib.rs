@@ -3318,6 +3318,8 @@ pub fn settings_from_text(text: Option<&str>) -> Value {
     v["sun_glow"] = json!(true);
     // Enhanced only: a storm's cells drawn in the sky (off: the overcast sky, the rain stays)
     v["storm_clouds"] = json!(true);
+    // Enhanced only: the sky's shade under roofs, trees and vehicles (the sky occlusion map)
+    v["sky_map"] = json!(true);
     // DirectX9 (D3D9Ex) only: the puddles mirror the street, the people in it too
     v["rain_reflections"] = json!(true);
     v["humans_in_rain_reflections"] = json!(true);
@@ -4163,6 +4165,7 @@ pub fn settings_from_text(text: Option<&str>) -> Value {
             "windy_trees" => v[&k] = json!(b(val)),
             "sun_glow" => v[&k] = json!(b(val)),
             "storm_clouds" => v[&k] = json!(b(val)),
+            "sky_map" => v[&k] = json!(b(val)),
             "rain_reflections" => v[&k] = json!(b(val)),
             "humans_in_rain_reflections" => v[&k] = json!(b(val)),
             "fewer_night_lights" => v[&k] = json!(b(val)),
@@ -4380,7 +4383,7 @@ pub fn save_settings(v: &Value) -> Result<()> {
 
 /// The settings a graphics profile holds: what the Graphics tab shows, except the machine's
 /// own (fullscreen, graphics API).
-pub const GRAPHICS_PROFILE_KEYS: [&str; 30] = [
+pub const GRAPHICS_PROFILE_KEYS: [&str; 31] = [
     "graphics",
     "msaa",
     "render_scale",
@@ -4398,6 +4401,7 @@ pub const GRAPHICS_PROFILE_KEYS: [&str; 30] = [
     "windy_trees",
     "sun_glow",
     "storm_clouds",
+    "sky_map",
     "dx9_glass_rain",
     "dx9_coronas",
     "dx9_stars",
@@ -4820,6 +4824,7 @@ pub fn settings_to_text(v: &Value, old: Option<&str>) -> String {
     text.push_str(&format!("windy_trees={}\n", b("windy_trees", true)));
     text.push_str(&format!("sun_glow={}\n", b("sun_glow", true)));
     text.push_str(&format!("storm_clouds={}\n", b("storm_clouds", true)));
+    text.push_str(&format!("sky_map={}\n", b("sky_map", true)));
     text.push_str(&format!(
         "rain_reflections={}\nhumans_in_rain_reflections={}\n",
         b("rain_reflections", true),
