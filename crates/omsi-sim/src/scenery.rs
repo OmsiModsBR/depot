@@ -47,6 +47,16 @@ pub fn builtin_scenobj_vars(root: &Path) -> Vec<String> {
 /// Compile the scripts of a scenery object type (an empty program with the builtin
 /// variables when it has none, so animations can still bind to `Switch` & co).
 pub fn compile_scenery(root: &Path, scripts: &ScriptSet) -> Program {
+    let p = compile_scenery_quietly(root, scripts);
+    for e in &p.errors {
+        log::warn!("{e}");
+    }
+    p
+}
+
+/// [`compile_scenery`] without writing the errors to the log (developer mode's script
+/// reload compiles the files again and reports what is new itself).
+pub fn compile_scenery_quietly(root: &Path, scripts: &ScriptSet) -> Program {
     let mut input = CompileInput {
         builtin_vars: builtin_scenobj_vars(root),
         ..Default::default()
@@ -55,11 +65,7 @@ pub fn compile_scenery(root: &Path, scripts: &ScriptSet) -> Program {
     input.stringvarlists = scripts.stringvarlists.clone();
     input.constfiles = scripts.constfiles.clone();
     input.scripts = scripts.scripts.clone();
-    let p = compile(&input);
-    for e in &p.errors {
-        log::warn!("{e}");
-    }
-    p
+    compile(&input)
 }
 
 /// Engine-provided values written into the builtin variables every frame.

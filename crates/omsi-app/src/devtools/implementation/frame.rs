@@ -472,10 +472,8 @@ impl App {
         let applied = tools.applied;
         tools.begin_frame(frame, |target, part, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
-                Ok(types) => {
-                    log::info!(
-                        "developer mode: scripts compiled again for {types} vehicle type(s)"
-                    );
+                Ok(what) => {
+                    log::info!("developer mode: scripts compiled again for {what}");
                     Outcome::Applied
                 }
                 Err(why) => {
