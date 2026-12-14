@@ -389,7 +389,7 @@ impl PanelFrame {
         }
         let mut tab = self.tab.index();
         let tabs = Rect::new(rest.x, rest.y + 30.0, rest.w, 28.0);
-        if ui.segmented("dev-tabs", tabs, &mut tab, &Tab::LABELS) {
+        if ui.tab_strip("dev-tabs", tabs, &mut tab, &Tab::LABELS) {
             events.push(DevEvent::Tab(tab));
         }
         // the status line at the panel's foot: the commands applied and the last one's fate
