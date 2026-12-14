@@ -667,6 +667,7 @@ fn physics_reading() -> PhysicsReading {
             [wheel(true, 34000.0, true), wheel(true, 33500.0, false)],
         ],
         joints_deg: vec![-12.5],
+        parts: Vec::new(),
     }
 }
 
@@ -2559,6 +2560,72 @@ fn the_tools_draw_over_the_game_s_picture() {
 /// The name the record gives the player's vehicle in these tests.
 fn player_s() -> String {
     "Player's vehicle".to_string()
+}
+
+/// The Physics page shows every coupled part of an articulated vehicle: the rear section of
+/// an articulated bus, and both of a bi-articulated one, each with its own wheels, whose
+/// axles go on counting from the front part's.
+#[test]
+fn the_physics_page_shows_every_coupled_part() {
+    use openomsi_game::testing::devtools::PartReading;
+    let wheel = |rpm: f32| WheelReading {
+        driven: false,
+        rpm,
+        suspension_m: -0.01,
+        tyre: None,
+    };
+    let part = |first_axle: usize, rigid: bool| PartReading {
+        model: if rigid {
+            BodyModel::Rigid
+        } else {
+            BodyModel::Kinematic
+        },
+        mass_kg: rigid.then_some(7000.0),
+        position: [1.0, 2.0, 3.0],
+        heading_deg: 80.0,
+        pitch_deg: 0.5,
+        bank_deg: -0.25,
+        road_grade: None,
+        skidding: None,
+        first_axle,
+        wheels: if rigid {
+            vec![[wheel(100.0), wheel(101.0)]]
+        } else {
+            Vec::new()
+        },
+    };
+    let mut r = physics_reading();
+    r.joints_deg = vec![-12.5, 4.0];
+    r.parts = vec![part(2, true), part(3, false)];
+    let lines = physics_lines(&r);
+    let heads: Vec<&str> = lines
+        .iter()
+        .filter(|l| l.value.is_empty())
+        .map(|l| l.label.as_str())
+        .collect();
+    assert!(heads.contains(&"Part 2 (behind joint 1)"));
+    assert!(heads.contains(&"Part 3 (behind joint 2)"));
+    // (the second part's axle is the vehicle's third, and the front's two are still there)
+    assert!(heads.contains(&"Axle 3 left"));
+    assert!(heads.contains(&"Axle 3 right"));
+    assert!(heads.contains(&"Axle 1 left") && heads.contains(&"Axle 2 right, driven"));
+    assert_eq!(heads.iter().filter(|h| h.starts_with("Part ")).count(), 2);
+    // (a part that follows its joint has no body: no mass, no wheels, but its motion)
+    let rear = lines
+        .iter()
+        .skip_while(|l| l.label != "Part 3 (behind joint 2)")
+        .collect::<Vec<_>>();
+    assert!(rear
+        .iter()
+        .any(|l| l.label == "Model" && l.value == "Kinematic model"));
+    assert!(rear
+        .iter()
+        .any(|l| l.label == "Heading" && l.value == "80.00°"));
+    assert!(!rear.iter().any(|l| l.label == "Mass"));
+    assert!(!rear.iter().any(|l| l.label.starts_with("Axle")));
+    // (a vehicle with no coupled part shows none)
+    let alone = physics_lines(&physics_reading());
+    assert!(!alone.iter().any(|l| l.label.starts_with("Part ")));
 }
 
 /// A value being typed has a cursor: the arrow keys, Home and End move it, typing goes in
