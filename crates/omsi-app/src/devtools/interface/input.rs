@@ -9,6 +9,9 @@ pub use super::super::domain::edit::{
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, Reading, Sample, Target, TargetInfo, RECENT_S,
 };
+pub use super::super::domain::physics::{
+    physics_lines, BodyModel, PhysicsLine, PhysicsReading, TyreReading, WheelReading,
+};
 pub use super::super::domain::record::{snapshot, Recording};
 pub use super::super::domain::tools::{
     DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, Tab, TargetRow, BADGE, BADGE_CHANGED,

@@ -1166,3 +1166,21 @@ fn the_classic_kinematic_model_rests_about_the_origin() {
         kinematic_wheel_rest_loads(&bus(), Engine::Depot)
     );
 }
+
+/// One wheel is asked for by its axle and its side: the left one stands left of the right
+/// one, on the same axle, and there is none past the last axle or on a third side.
+#[test]
+fn a_wheel_is_found_by_its_axle_and_side() {
+    let def = bus();
+    let rb = RigidBody::from_definition(&def, &[]);
+    assert_eq!(rb.wheels().len(), def.axles.len() * 2);
+    for (a, axle) in def.axles.iter().enumerate() {
+        let left = rb.wheel(a, 0).unwrap();
+        let right = rb.wheel(a, 1).unwrap();
+        assert!(left.attach().x < right.attach().x, "axle {a}");
+        assert_eq!(left.attach().y, right.attach().y, "axle {a}");
+        assert!((left.attach().y - axle.long).abs() < 1e-3, "axle {a}");
+    }
+    assert!(rb.wheel(def.axles.len(), 0).is_none());
+    assert!(rb.wheel(0, 2).is_none());
+}
