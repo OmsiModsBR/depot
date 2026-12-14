@@ -1,0 +1,235 @@
+//! The values of a vehicle file the developer mode changes (`omsi_vehicle::edit`): their
+//! keys, their checks, and the file written again with only their lines changed.
+
+use omsi_cfg::CfgFile;
+use omsi_vehicle::edit::*;
+use omsi_vehicle::Vehicle;
+use std::path::Path;
+
+const BUS: &str = "Made-up bus for the tests\r\n\
+    \r\n\
+    [friendlyname]\r\n\
+    Maker\r\n\
+    Bus\r\n\
+    Paint\r\n\
+    \r\n\
+    [mass]\r\n\
+    11.2\r\n\
+    \r\n\
+    [momentofintertia]\r\n\
+    14\r\n\
+    61\r\n\
+    58\r\n\
+    \r\n\
+    'a comment the game skips\r\n\
+    [cog]\r\n\
+    0\r\n\
+    5.4\r\n\
+    0.92\r\n\
+    \r\n\
+    [newachse]\r\n\
+    achse_long\r\n\
+    1.25\r\n\
+    achse_maxwidth\r\n\
+    2.5\r\n\
+    achse_minwidth\r\n\
+    1.8\r\n\
+    achse_raddurchmesser\r\n\
+    1\r\n\
+    achse_feder\r\n\
+    300000\r\n\
+    achse_maxforce\r\n\
+    100000\r\n\
+    achse_daempfer\r\n\
+    30000\r\n\
+    achse_antrieb\r\n\
+    0\r\n\
+    \r\n\
+    [newachse]\r\n\
+    achse_long\r\n\
+    -4.5\r\n\
+    achse_feder\r\n\
+    400000\r\n\
+    achse_antrieb\r\n\
+    1\r\n";
+
+fn loaded(text: &str) -> Vehicle {
+    Vehicle::parse(&CfgFile::from_str("bus.bus", text))
+}
+
+#[test]
+fn a_key_reads_back_from_its_name() {
+    for key in [
+        FileKey::Mass,
+        FileKey::BoundingBox,
+        FileKey::Axle(1, AxleValue::Spring),
+    ] {
+        assert_eq!(FileKey::parse(&key.name()), Some(key));
+    }
+    assert_eq!(FileKey::parse("newachse 0 achse_feder"), None);
+    assert_eq!(FileKey::parse("model"), None);
+}
+
+#[test]
+fn the_file_s_keys_are_those_it_gives() {
+    let def = loaded(BUS);
+    let keys = physics_keys(&def);
+    assert!(keys.contains(&FileKey::Mass));
+    assert!(keys.contains(&FileKey::Cog));
+    assert!(!keys.contains(&FileKey::BoundingBox));
+    assert_eq!(
+        keys.iter()
+            .filter(|k| matches!(k, FileKey::Axle(..)))
+            .count(),
+        14
+    );
+}
+
+#[test]
+fn values_the_physics_cannot_take_are_refused() {
+    let mut def = loaded(BUS);
+    assert!(FileKey::Mass.set(&mut def, &[0.0]).is_err());
+    assert!(FileKey::Mass.set(&mut def, &[f32::NAN]).is_err());
+    assert!(FileKey::Cog.set(&mut def, &[1.0]).is_err());
+    assert!(FileKey::BoundingBox.set(&mut def, &[1.0; 6]).is_err());
+    assert_eq!(def, loaded(BUS));
+    FileKey::Axle(0, AxleValue::Damper)
+        .set(&mut def, &[0.0])
+        .unwrap();
+    assert_eq!(def.axles[0].damper, 0.0);
+}
+
+#[test]
+fn a_rewrite_changes_the_values_lines_only() {
+    let def = loaded(BUS);
+    let changes = vec![
+        (FileKey::Mass, vec![11.45]),
+        (FileKey::Cog, vec![0.0, 5.5, 0.9]),
+        (FileKey::Axle(1, AxleValue::Spring), vec![420000.0]),
+    ];
+    let out = rewrite(Path::new("bus.bus"), BUS.as_bytes(), &def, &changes).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    let want = BUS
+        .replace("[mass]\r\n11.2", "[mass]\r\n11.45")
+        .replace("0\r\n5.4\r\n0.92", "0\r\n5.5\r\n0.9")
+        .replace("400000", "420000");
+    assert_eq!(text, want);
+}
+
+#[test]
+fn a_value_the_axle_does_not_name_has_no_line() {
+    let def = loaded(BUS);
+    let file = CfgFile::from_str("bus.bus", BUS);
+    let keys = physics_keys(&def);
+    let given = keys_in_file(&file, &keys);
+    assert!(given.contains(&FileKey::Axle(1, AxleValue::Spring)));
+    assert!(!given.contains(&FileKey::Axle(1, AxleValue::Damper)));
+    // (the four body values the file leaves out, the five the second axle does)
+    assert_eq!(given.len(), keys.len() - 4 - 5);
+    let changes = vec![(FileKey::Axle(1, AxleValue::Damper), vec![1.0])];
+    assert_eq!(
+        rewrite(Path::new("bus.bus"), BUS.as_bytes(), &def, &changes),
+        Err(RewriteError::NoLine("newachse 2 achse_daempfer".into()))
+    );
+}
+
+#[test]
+fn a_file_changed_since_it_was_loaded_is_not_written() {
+    let def = loaded(BUS);
+    let other = BUS.replace("11.2", "12");
+    let changes = vec![(FileKey::Mass, vec![13.0])];
+    assert_eq!(
+        rewrite(Path::new("bus.bus"), other.as_bytes(), &def, &changes),
+        Err(RewriteError::ChangedOnDisk)
+    );
+}
+
+#[test]
+fn the_last_block_of_a_keyword_given_twice_is_written() {
+    let text = format!("{BUS}\r\n[mass]\r\n9\r\n");
+    let def = loaded(&text);
+    assert_eq!(def.mass, 9.0);
+    let out = rewrite(
+        Path::new("bus.bus"),
+        text.as_bytes(),
+        &def,
+        &[(FileKey::Mass, vec![10.0])],
+    )
+    .unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("[mass]\r\n11.2\r\n"));
+    assert!(out.ends_with("[mass]\r\n10\r\n"));
+}
+
+#[test]
+fn an_old_axle_block_is_written_by_place() {
+    let text = "[newachse]\n1.2\n2.4\n1.6\n0.9\n200000\n80000\n20000\n1\n";
+    let def = loaded(text);
+    let out = rewrite(
+        Path::new("bus.bus"),
+        text.as_bytes(),
+        &def,
+        &[(FileKey::Axle(0, AxleValue::WheelDiameter), vec![0.95])],
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        text.replace("0.9\n", "0.95\n")
+    );
+}
+
+#[test]
+fn a_code_page_and_a_last_line_without_a_break_stay() {
+    // (Windows-1252: an "ü" as one byte, and no break after the last line)
+    let mut bytes = b"[friendlyname]\r\nM\xfcller\r\nBus\r\nX\r\n[mass]\r\n8".to_vec();
+    let def = Vehicle::parse(&CfgFile::from_bytes("bus.bus", &bytes));
+    let out = rewrite(
+        Path::new("bus.bus"),
+        &bytes,
+        &def,
+        &[(FileKey::Mass, vec![8.5])],
+    )
+    .unwrap();
+    bytes.truncate(bytes.len() - 1);
+    bytes.extend_from_slice(b"8.5");
+    assert_eq!(out, bytes);
+}
+
+#[test]
+fn a_value_is_written_short() {
+    assert_eq!(value_text(7.3), "7.3");
+    assert_eq!(value_text(300000.0), "300000");
+    assert_eq!(value_text(-0.0), "0");
+}
+
+/// A number far too small or far too large for a vehicle is refused for every key, every
+/// part of it, before the running vehicle or the file could get it; the message says the
+/// range.
+#[test]
+fn numbers_no_vehicle_has_are_refused_for_every_key() {
+    let mut def = loaded(BUS);
+    def.bounding_box = Some([2.5, 12.0, 3.0, 0.0, 0.0, 1.5]);
+    for key in physics_keys(&def) {
+        let fine = key.get(&def).unwrap();
+        for part in 0..key.count() {
+            for wrong in [1.0e-30, 1.0e30, -1.0e30] {
+                let (least, most) = key.bounds(part);
+                if (least..=most).contains(&wrong) {
+                    // (a key that may be 0 takes a number that near it)
+                    assert_eq!(wrong, 1.0e-30, "{key:?}");
+                    continue;
+                }
+                let mut values = fine.clone();
+                values[part] = wrong;
+                let mut changed = def.clone();
+                let err = key.set(&mut changed, &values).unwrap_err();
+                assert!(err.contains("out of range ("), "{key:?} {wrong}: {err}");
+                assert_eq!(changed, def, "{key:?} {wrong}");
+            }
+        }
+    }
+    assert_eq!(
+        FileKey::Mass.check(&[1.0e-30]),
+        Err("mass: out of range (0.01 to 1000)".into())
+    );
+}

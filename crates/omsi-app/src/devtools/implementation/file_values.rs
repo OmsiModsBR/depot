@@ -1,0 +1,302 @@
+//! The player's vehicle's file values in the running game: read for the Physics page,
+//! changed and put back at the start of a frame (the commands' one place), and written into
+//! the file when Save is clicked, after a copy of the file is kept.
+
+use super::super::domain::file_values::{changes, file_rows, FileBase, FileBases, FileView};
+use super::super::domain::inspect::Target;
+use super::super::domain::text::CommandNote;
+use super::super::interface::output::{
+    backup_stamp, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
+};
+use omsi_vehicle::edit::{keys_in_file, physics_keys, rewrite, FileKey};
+use omsi_vehicle::Vehicle;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// What a backup's list says of the file it holds.
+const MANIFEST: &str = "backup.txt";
+
+/// The last folder and the file of `path`.
+fn short_name(path: &Path) -> String {
+    let file = path.file_name().map(|f| f.to_string_lossy().to_string());
+    let folder = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|f| f.to_string_lossy().to_string());
+    match (folder, file) {
+        (Some(folder), Some(file)) => format!("{folder}/{file}"),
+        (None, Some(file)) => file,
+        _ => String::new(),
+    }
+}
+
+/// Keep a copy of the vehicle file `path`, whose bytes are `bytes` (as they were read for
+/// the rewrite, so the copy is of the very text the new one is made from), before it is
+/// written over: in `store/<stamp>/` (a stamp of its own: a copy is never replaced), with
+/// a list that names the file it is of. Nothing is put into the vehicle's folder, so a
+/// vehicle zipped up to be shared carries no copies. The copy's path.
+pub fn back_up(store: &Path, stamp: &str, path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("the file has no name"))?;
+    let mut dir = store.join(stamp);
+    let mut n = 2;
+    while dir.exists() {
+        dir = store.join(format!("{stamp}-{n}"));
+        n += 1;
+    }
+    std::fs::create_dir_all(&dir)?;
+    let copy = dir.join(name);
+    std::fs::write(&copy, bytes)?;
+    std::fs::write(
+        dir.join(MANIFEST),
+        format!("copy\t{}\n", path.to_string_lossy()),
+    )?;
+    Ok(copy)
+}
+
+/// Where the copies of the files of the vehicle in `dir` go:
+/// `~/.depot/backups/vehicles/<vehicle folder>`.
+fn store_of(dir: &Path) -> Option<PathBuf> {
+    Some(vehicle_backups_dir()?.join(dir.file_name()?))
+}
+
+/// The Physics page's file values of a vehicle of definition `def`; `base` is the file as
+/// it is on the disk, once a value was changed; `given`, the keys the file gives a line of
+/// their own, when known (`omsi_vehicle::edit::keys_in_file`).
+pub fn file_view(def: &Vehicle, base: Option<&FileBase>, given: Option<&[FileKey]>) -> FileView {
+    let keys = physics_keys(def);
+    let rows = file_rows(def, base, &keys, given);
+    let changed = base.map_or(0, |b| changes(def, b, &keys).len());
+    FileView::Rows {
+        file: short_name(&def.path),
+        target: save_target(&def.path),
+        rows,
+        changed,
+    }
+}
+
+/// The file at `path` as the panel names it before Save writes into it: from the last
+/// `Vehicles` folder on (any case), else the whole path.
+pub fn save_target(path: &Path) -> String {
+    let parts: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    match parts
+        .iter()
+        .rposition(|p| p.eq_ignore_ascii_case("vehicles"))
+    {
+        Some(i) => parts[i..].join("/"),
+        None => path.to_string_lossy().into_owned(),
+    }
+}
+
+/// Put `def` in the place of the definition of the type of the vehicle `v` (every holder
+/// of the type reads it from now on), and make the vehicle's bodies of the type again from
+/// it when `refit`; the type as it was when they cannot be made again.
+fn put_in_use(v: &mut omsi_sim::VehicleInstance, def: Vehicle, refit: bool) -> Result<(), String> {
+    let before = (*v.ty.def).clone();
+    let ty = v.ty.clone();
+    ty.def.replace(def);
+    if refit && !v.refit_bodies_of(&ty) {
+        ty.def.replace(before);
+        v.refit_bodies_of(&ty);
+        return Err("the body could not be made again".into());
+    }
+    Ok(())
+}
+
+/// Give the file value `key` of the vehicle `v` the numbers `values`, from now on: its type
+/// takes a definition with them, read by every vehicle of the type, and, for a value of
+/// its physics, the vehicle's bodies of the type are made again from it where they stand
+/// (the other holders of the type: [`App::dev_set_file_value`]). `bases` keeps the file as
+/// it was before its first change. Nothing changes when the key is none of the file's, the
+/// numbers none it takes, or the body cannot be made again; the error says why.
+pub fn set_file_value(
+    v: &mut omsi_sim::VehicleInstance,
+    key: &str,
+    values: &[f32],
+    bases: &mut FileBases,
+) -> Result<(), String> {
+    let key = FileKey::parse(key).ok_or("no such file value")?;
+    let before = (*v.ty.def).clone();
+    let mut def = before.clone();
+    key.set(&mut def, values)?;
+    put_in_use(v, def, true)?;
+    bases.keep(&before.path, &before);
+    Ok(())
+}
+
+/// Put the file values of the vehicle `v` back as its file gives them (`bases`), its bodies
+/// made again.
+pub fn revert_file_values(
+    v: &mut omsi_sim::VehicleInstance,
+    bases: &FileBases,
+) -> Result<(), String> {
+    let base = bases.of(&v.ty.def.path).ok_or("no value is changed")?;
+    let now: &Vehicle = &v.ty.def;
+    if changes(now, base, &physics_keys(now)).is_empty() {
+        return Err("no value is changed".into());
+    }
+    put_in_use(v, base.def.clone(), true)
+}
+
+/// Write into the file of `def` the values it has other numbers for than the file (`base`),
+/// after a copy of the file is kept in `store` (at `stamp`). How many values were written,
+/// and where the copy is. Nothing is written, and no copy kept, when the file cannot be
+/// written as asked (`omsi_vehicle::edit::rewrite`).
+pub fn write_file(
+    def: &Vehicle,
+    base: &FileBase,
+    store: &Path,
+    stamp: &str,
+) -> Result<(usize, PathBuf), String> {
+    if base.path != def.path {
+        return Err("no value is changed".into());
+    }
+    let changed = changes(def, base, &physics_keys(def));
+    if changed.is_empty() {
+        return Err("no value is changed".into());
+    }
+    let path = &def.path;
+    if !writable(path) {
+        return Err("the file cannot be written (read only, or in an archive)".into());
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let written = rewrite(path, &bytes, &base.def, &changed).map_err(|e| e.to_string())?;
+    let copy = back_up(store, stamp, path, &bytes).map_err(|e| e.to_string())?;
+    // (the file must still be the one the new text was made from: one written meanwhile
+    // by something else is not written over)
+    if std::fs::read(path).map_err(|e| e.to_string())? != bytes {
+        return Err("the file was changed on the disk while it was saved".into());
+    }
+    write_atomic(path, &written).map_err(|e| e.to_string())?;
+    Ok((changed.len(), copy))
+}
+
+impl App {
+    /// The file values of `target`: the player's vehicle's only. `given` keeps which of its
+    /// file's keys have a line of their own in the file, read from the file once for each
+    /// file.
+    pub(in crate::devtools) fn dev_file_view(
+        &self,
+        target: Target,
+        bases: &FileBases,
+        given: &mut Option<(PathBuf, Vec<FileKey>)>,
+    ) -> FileView {
+        if target != Target::Player {
+            return FileView::NotPlayers;
+        }
+        let Some(p) = self.player.as_ref() else {
+            return FileView::NoVehicle;
+        };
+        let def = &p.vehicle.ty.def;
+        if given.as_ref().is_none_or(|(path, _)| *path != def.path) {
+            // (a file that cannot be read: every value counts as given; a save says why not)
+            let keys = CfgFile::read(&def.path)
+                .map(|f| keys_in_file(&f, &physics_keys(def)))
+                .unwrap_or_else(|_| physics_keys(def));
+            *given = Some((def.path.clone(), keys));
+        }
+        file_view(
+            def,
+            bases.of(&def.path),
+            given.as_ref().map(|(_, k)| k.as_slice()),
+        )
+    }
+
+    /// Every other vehicle that holds the type `ty` (a placed vehicle, an AI vehicle, a
+    /// coupled part of one) gets its bodies of the type made again from the definition in
+    /// use: they read the type's definition as the player's vehicle does. A body that
+    /// cannot be made again is left as it was, and logged.
+    fn dev_refit_holders(&mut self, ty: &Arc<omsi_sim::VehicleType>) {
+        let mut holders: Vec<&mut omsi_sim::VehicleInstance> =
+            self.placed.iter_mut().map(|p| &mut p.vehicle).collect();
+        if let Some(t) = self.session.traffic.as_mut() {
+            holders.extend(t.cars.iter_mut().map(|c| &mut c.vehicle));
+        }
+        for v in holders {
+            if !v.refit_bodies_of(ty) {
+                log::warn!("developer mode: a vehicle of the changed type kept its body");
+            }
+        }
+    }
+
+    /// [`set_file_value`] of the player's vehicle, the only one whose file is changed here,
+    /// then of the other vehicles of its type.
+    pub(in crate::devtools) fn dev_set_file_value(
+        &mut self,
+        target: Target,
+        key: &str,
+        values: &[f32],
+        bases: &mut FileBases,
+    ) -> Result<(), String> {
+        if target != Target::Player {
+            return Err("only the player's vehicle's file".into());
+        }
+        let p = self.player.as_mut().ok_or("no vehicle")?;
+        set_file_value(&mut p.vehicle, key, values, bases)?;
+        let ty = p.vehicle.ty.clone();
+        self.dev_refit_holders(&ty);
+        Ok(())
+    }
+
+    /// [`revert_file_values`] of the player's vehicle, then of the other vehicles of its
+    /// type.
+    pub(in crate::devtools) fn dev_revert_file_values(
+        &mut self,
+        target: Target,
+        bases: &FileBases,
+    ) -> Result<(), String> {
+        if target != Target::Player {
+            return Err("only the player's vehicle's file".into());
+        }
+        let p = self.player.as_mut().ok_or("no vehicle")?;
+        revert_file_values(&mut p.vehicle, bases)?;
+        let ty = p.vehicle.ty.clone();
+        self.dev_refit_holders(&ty);
+        Ok(())
+    }
+
+    /// The Save button: write the player's vehicle's changed file values into its file,
+    /// after a copy of the file is kept in `~/.depot/backups/vehicles/<folder>/<stamp>/`.
+    /// The status line and the log say what was written, and where the copy is, or why
+    /// nothing was.
+    pub(in crate::devtools) fn dev_save_file(&mut self) {
+        let result = (|| {
+            let tools = self.devtools.as_ref().ok_or("no tools")?;
+            let p = self.player.as_ref().ok_or("no vehicle")?;
+            let def = &p.vehicle.ty.def;
+            let base = tools
+                .file_bases
+                .of(&def.path)
+                .ok_or("no value is changed")?;
+            let store = store_of(def.dir()).ok_or("no folder for the copy")?;
+            let (n, copy) = write_file(def, base, &store, &backup_stamp())?;
+            Ok::<_, String>((def.path.clone(), (**def).clone(), n, copy))
+        })();
+        let Some(tools) = self.devtools.as_mut() else {
+            return;
+        };
+        match result {
+            Ok((file, saved, n, copy)) => {
+                log::info!(
+                    "developer mode: {n} value(s) written to {}; the file as it was is kept as {}",
+                    file.display(),
+                    copy.display()
+                );
+                tools.command_note = Some(CommandNote::FileSaved {
+                    file: short_name(&file),
+                });
+                tools.save_note = Some(copy.to_string_lossy().into_owned());
+                // (the file holds the running vehicle's values now: nothing is changed)
+                tools.file_bases.saved(&file, saved);
+            }
+            Err(why) => {
+                log::warn!("developer mode: the file was not written: {why}");
+                tools.command_note = Some(CommandNote::FileNotSaved { why });
+            }
+        }
+    }
+}
