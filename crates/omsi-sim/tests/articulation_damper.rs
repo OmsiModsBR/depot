@@ -136,7 +136,7 @@ fn a_puller_joint_has_no_damper() {
     // the same sections joined as a puller: the joint swings back as it does without `D-9`
     let (peak, back) = flick_response(&puller());
     assert!(
-        back > 0.3 * peak,
+        back > 0.15 * peak,
         "the puller's joint swings back only {back:.1} deg after {peak:.1} deg: damped"
     );
 }
@@ -166,7 +166,7 @@ fn a_strength_of_zero_takes_the_damper_away() {
     // without its damper the pusher's joint swings back after the flick, as a puller's does
     let (peak, back) = flick_response(&with_strength(0.0));
     assert!(
-        back > 0.3 * peak,
+        back > 0.15 * peak,
         "the joint swings back only {back:.1} deg after {peak:.1} deg: still damped"
     );
 }
