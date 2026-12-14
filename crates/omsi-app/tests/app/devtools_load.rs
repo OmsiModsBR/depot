@@ -24,7 +24,14 @@ pub fn articulated() -> Plan {
         places.push((Vec3::new(0.0, 1.0 - k as f32 * 0.6, 0.0), false));
     }
     for k in 0..6 {
-        places.push((Vec3::new(if k % 2 == 0 { -0.9 } else { 0.9 }, -3.0 - (k / 2) as f32 * 1.4, 0.55), true));
+        places.push((
+            Vec3::new(
+                if k % 2 == 0 { -0.9 } else { 0.9 },
+                -3.0 - (k / 2) as f32 * 1.4,
+                0.55,
+            ),
+            true,
+        ));
     }
     let path = [
         Vec3::new(0.0, 6.0, 0.0),
@@ -182,7 +189,9 @@ fn rect_of(frame: &DevFrame, name: &str) -> omsi_ui::Rect {
     ui.begin(SIZE, 1.0, 0.016);
     frame.draw(&mut ui, SIZE);
     ui.finish();
-    *ui.drawn.get(&id_of(name)).unwrap_or_else(|| panic!("{name} was not drawn"))
+    *ui.drawn
+        .get(&id_of(name))
+        .unwrap_or_else(|| panic!("{name} was not drawn"))
 }
 
 #[test]
@@ -199,7 +208,10 @@ fn the_page_has_a_button_for_every_place_and_the_buttons_ask_for_it() {
     let seat = rect_of(&frame, "dev-load-floor");
     let events = click_at(&frame, seat.center());
     assert!(
-        matches!(events.as_slice(), [DevEvent::LoadPut(..)] | [DevEvent::LoadSeat(_)]),
+        matches!(
+            events.as_slice(),
+            [DevEvent::LoadPut(..)] | [DevEvent::LoadSeat(_)]
+        ),
         "{events:?}"
     );
 }
@@ -224,7 +236,10 @@ fn the_events_change_the_weights_and_the_run_is_marked_changed() {
     t.edit.as_mut().unwrap().text = "120".into();
     t.commit_edit();
     assert_eq!(t.load.kg, 120.0);
-    assert!(t.pending.is_empty(), "the weight is no command of the protocol");
+    assert!(
+        t.pending.is_empty(),
+        "the weight is no command of the protocol"
+    );
 }
 
 #[test]
@@ -315,10 +330,30 @@ fn the_cargo_page_draws_over_the_picture() {
     t.apply(DevEvent::LoadPut(-20, 410));
     let mut frame = t.frame(0.0);
     frame.flags = vec![
-        WorldFlag { at: Vec2::new(520.0, 420.0), kg: 80.0, chosen: false, named: true },
-        WorldFlag { at: Vec2::new(430.0, 470.0), kg: 80.0, chosen: false, named: true },
-        WorldFlag { at: Vec2::new(380.0, 520.0), kg: 120.0, chosen: true, named: true },
-        WorldFlag { at: Vec2::new(300.0, 480.0), kg: 80.0, chosen: false, named: false },
+        WorldFlag {
+            at: Vec2::new(520.0, 420.0),
+            kg: 80.0,
+            chosen: false,
+            named: true,
+        },
+        WorldFlag {
+            at: Vec2::new(430.0, 470.0),
+            kg: 80.0,
+            chosen: false,
+            named: true,
+        },
+        WorldFlag {
+            at: Vec2::new(380.0, 520.0),
+            kg: 120.0,
+            chosen: true,
+            named: true,
+        },
+        WorldFlag {
+            at: Vec2::new(300.0, 480.0),
+            kg: 80.0,
+            chosen: false,
+            named: false,
+        },
     ];
     shoot("carga-2-mistura-e-bandeiras", frame);
     // OMSI Classic
@@ -346,5 +381,9 @@ fn the_points_the_game_takes_are_weighed_by_the_peoples_own_rule() {
     assert_eq!(by[0].kg, 80.0);
     assert_eq!(by[1].kg, 80.0);
     // the rear section's mass is centred 4.8 m behind its own origin
-    assert!((by[1].centre.y - (-7.0 + 2.2)).abs() < 1e-3, "{:?}", by[1].centre);
+    assert!(
+        (by[1].centre.y - (-7.0 + 2.2)).abs() < 1e-3,
+        "{:?}",
+        by[1].centre
+    );
 }

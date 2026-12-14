@@ -201,7 +201,6 @@ impl Default for SimLoad {
     }
 }
 
-
 /// What the Load page draws.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoadFrame {
@@ -369,7 +368,12 @@ impl SimLoad {
         match self.mark_of_seat(seat) {
             Some(i) => self.select(self.marks[i].id),
             None => {
-                let Some(at) = self.plan.seats.iter().find(|s| s.index == seat).map(|s| s.at)
+                let Some(at) = self
+                    .plan
+                    .seats
+                    .iter()
+                    .find(|s| s.index == seat)
+                    .map(|s| s.at)
                 else {
                     return false;
                 };

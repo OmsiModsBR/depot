@@ -20,7 +20,11 @@ impl App {
             .humans
             .as_ref()
             .and_then(|h| h.player_cabin().cloned());
-        let uid = self.player.as_ref().map(|p| p.uid).filter(|_| cabin.is_some());
+        let uid = self
+            .player
+            .as_ref()
+            .map(|p| p.uid)
+            .filter(|_| cabin.is_some());
         let depot = self
             .player
             .as_ref()
