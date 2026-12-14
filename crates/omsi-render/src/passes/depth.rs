@@ -2,7 +2,8 @@
 
 use super::draw::{encode_batches, one_sided_primitive, Batch, PostPass};
 use super::sky_map::{
-    sky_grid_consts, SkyMap, SkyMapParts, SkyMapPlan, SKY_MAP_HEIGHT, SKY_MAP_TEXELS,
+    sky_floor_entry, sky_grid_consts, SkyMap, SkyMapParts, SkyMapPlan, SKY_MAP_HEIGHT,
+    SKY_MAP_TEXELS,
 };
 use crate::gpu::{
     depth_texture_entry, fullscreen_pipeline, pass_timer, uniform_entry, DEPTH_FORMAT,
@@ -165,6 +166,7 @@ pub fn ao_pipelines(device: &wgpu::Device, gl: bool, sky_map_ao: Option<SkyMapAo
                 },
                 count: None,
             },
+            sky_floor_entry(5),
         ],
     });
     let ao_buf = device.create_buffer(&wgpu::BufferDescriptor {

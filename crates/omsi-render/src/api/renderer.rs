@@ -209,6 +209,11 @@ impl Renderer {
         self.options.ssao = on;
     }
 
+    /// Enhanced's sky occlusion map on or off (the `sky_map` setting), from the next picture.
+    pub fn set_sky_map(&mut self, on: bool) {
+        self.options.sky_map = on;
+    }
+
     /// One step lighter on the graphics card, for a picture the card cannot keep up with at
     /// the smallest render scale: SSAO off. What was switched off, or None when it is off.
     pub fn lighten(&mut self) -> Option<&'static str> {

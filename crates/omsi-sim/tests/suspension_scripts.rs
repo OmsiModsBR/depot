@@ -57,22 +57,26 @@ fn run(v: &mut VehicleInstance, n: usize) {
     }
 }
 
-/// Checks: D-10 (an axle without a type reads 0; a script's own value lasts one frame)
+/// Checks: D-10, D-11 (an axle without a type runs as air and reads the design travel; a script's
+/// own value lasts one frame)
+/// The design travel (m) an air side without `[depot_design_travel]` stands at.
+const AIR_T0: f32 = 0.118;
+
 #[test]
-fn an_axle_without_a_type_reads_zero_and_the_game_rewrites_it() {
+fn an_axle_without_a_type_reads_the_air_travel_and_the_game_rewrites_it() {
     let mut v = instance(v1_solo_4x2().remove(0), 2);
     v.enable_rigid_body();
     run(&mut v, 10);
     for a in 0..2 {
         assert_eq!(
             v.var(&format!("Axle_DesignTravel_{a}")),
-            Some(0.0),
+            Some(-AIR_T0),
             "axle {a}"
         );
     }
     v.set_var("Axle_DesignTravel_1", 0.3);
     run(&mut v, 1);
-    assert_eq!(v.var("Axle_DesignTravel_1"), Some(0.0));
+    assert_eq!(v.var("Axle_DesignTravel_1"), Some(-AIR_T0));
 }
 
 /// Checks: D-10 (a rear section's axles answer to their numbers over the whole vehicle)
@@ -85,7 +89,7 @@ fn a_rear_sections_axles_answer_to_their_numbers_over_the_vehicle() {
     v.enable_rigid_body();
     v.set_var("Axle_DesignTravel_2", 0.3);
     run(&mut v, 10);
-    assert_eq!(v.var("Axle_DesignTravel_2"), Some(0.0));
+    assert_eq!(v.var("Axle_DesignTravel_2"), Some(-AIR_T0));
 }
 
 /// Checks: D-10 (scripts that do not declare the variable: nothing is written, nothing fails)
