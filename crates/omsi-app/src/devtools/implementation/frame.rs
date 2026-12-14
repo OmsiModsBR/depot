@@ -6,7 +6,9 @@ use super::super::domain::events::left_behind;
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
 use super::super::domain::tools::{title_of, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
-use super::super::interface::output::{records_dir, scale_for, App, Area, WinInput, BUILD};
+use super::super::interface::output::{
+    profile_window, records_dir, scale_for, App, Area, WinInput, BUILD,
+};
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
 use winit::keyboard::KeyCode;
@@ -348,6 +350,14 @@ impl App {
             }
         } else {
             tools.physics = None;
+        }
+        // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
+        if tools.panel && tools.tab == Tab::Perf {
+            tools
+                .perf
+                .frame(&self.profile, now, self.fps, self.fps_low, profile_window);
+        } else {
+            tools.perf.stop();
         }
         // (the World page: read while it is shown only)
         tools.world = (tools.panel && tools.tab == Tab::World)

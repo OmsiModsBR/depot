@@ -5,6 +5,7 @@ use super::edit::{command_text, Edit, Outcome, Pending};
 use super::events::{EventLog, EventRow, ScriptEvent};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
 use super::lines::InfoLine;
+use super::performance::PerfMeter;
 use super::physics::{physics_lines, PhysicsReading};
 use super::record::Recording;
 use super::world::{world_lines, WorldReading};
@@ -28,21 +29,31 @@ pub enum Tab {
     World,
     /// The triggers asked of the chosen vehicle.
     Events,
+    /// Where the frames' time goes.
+    Perf,
     /// The objects there are to choose from.
     Objects,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] = [
+    pub const ALL: [Tab; 7] = [
         Tab::Variables,
         Tab::Text,
         Tab::Physics,
         Tab::World,
         Tab::Events,
+        Tab::Perf,
         Tab::Objects,
     ];
-    pub const LABELS: [&'static str; 6] =
-        ["Variables", "Text", "Physics", "World", "Events", "Objects"];
+    pub const LABELS: [&'static str; 7] = [
+        "Variables",
+        "Text",
+        "Physics",
+        "World",
+        "Events",
+        "Perf",
+        "Objects",
+    ];
 
     pub fn index(self) -> usize {
         Tab::ALL.iter().position(|t| *t == self).unwrap_or(0)
@@ -82,6 +93,8 @@ pub struct DevTools {
     /// The world around the chosen object after the last frame, while the World page shows
     /// it.
     pub world: Option<WorldReading>,
+    /// What the frames cost, while the Perf page shows it.
+    pub perf: PerfMeter,
     /// The triggers asked of the chosen vehicle, while the Events page shows them.
     pub events: EventLog,
     /// The page's lines of `events`, newest first: made again when events come, not for
@@ -127,6 +140,7 @@ impl Default for DevTools {
             sample: Sample::default(),
             physics: None,
             world: None,
+            perf: PerfMeter::default(),
             events: EventLog::default(),
             event_rows: Arc::default(),
             asked: Vec::new(),
@@ -168,6 +182,8 @@ impl DevTools {
         match event {
             DevEvent::TogglePanel => {
                 self.panel = !self.panel;
+                // (nothing is read while the panel is closed: the Perf page starts anew)
+                self.perf.stop();
                 self.filter_focus = false;
                 self.edit = None;
                 self.targets_due = 0.0;
@@ -484,6 +500,7 @@ impl DevTools {
                 strings: self.sample.strings.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
                 world: self.world.as_ref().map(world_lines),
+                perf: self.perf.lines(),
                 events: self.event_rows.clone(),
                 events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
                 targets: self
@@ -569,6 +586,8 @@ pub struct PanelFrame {
     pub physics: Option<Vec<InfoLine>>,
     /// The World page's lines; none when the chosen object is not there.
     pub world: Option<Vec<InfoLine>>,
+    /// The Perf page's lines; none until the first numbers are there.
+    pub perf: Option<Arc<Vec<InfoLine>>>,
     /// The Events page's lines, newest first.
     pub events: Arc<Vec<EventRow>>,
     /// The chosen object is a vehicle: only a vehicle's triggers are shown.
