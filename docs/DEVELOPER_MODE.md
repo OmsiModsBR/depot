@@ -87,14 +87,24 @@ click closes it. The panel has ten pages:
   doors' state are not on this page (the doors are script variables).
 - **Events**: the triggers asked of the chosen vehicle (a key, a click in the cab, the game
   itself), newest first, each with the simulation's time and the frame at whose start the
-  game took it. A trigger the vehicle's scripts have no block for is written dim. The latest
-  200 are kept. The list starts when the page is opened (or with a run record, which asks
-  for the triggers too) and is of one vehicle: choosing another, or leaving the page and
-  closing the panel with no record being written, empties it. While the page is open or a
-  record is written the chosen vehicle keeps a list of the triggers asked of it, which the game takes at the start
-  of each frame; the scripts and the physics never read that list, so the vehicle runs the
-  same with it and without. Macros called inside scripts and a scenery object's triggers are
-  not shown yet.
+  game took it. A trigger the vehicle's scripts have no block for is written dim. Under each
+  trigger come the macros its block ran, in order, further in the deeper they were called
+  (a macro that a macro called); past 64, or when the trace was full, a line says how many
+  more there were. When the trace was full in a frame, nothing is said of that frame's
+  `{frame}` macros (the list would lack some). The macros
+  that the vehicle's `{frame}` blocks run are not listed frame after frame: a line says when
+  one *started in {frame}* (it ran in this frame and not in the one before; when the page
+  opens, every macro the frame runs) and when one *stopped in {frame}*. While the game stands
+  still nothing is said of them. A macro is named as its block was written; two
+  `{macro:...}` headers over one body show the first name. The latest 200 events are kept.
+  The list starts when the page is opened (or with a run record, which asks for the
+  triggers too) and is of one vehicle: choosing another, or leaving the page and closing the
+  panel with no record being written, empties it. While the page is open or a record is
+  written the chosen vehicle keeps a list of the triggers asked of it, and its script
+  machine notes the macros it runs; the game takes both at the start of each frame. The
+  scripts and the physics never read them, so the vehicle runs the same with them and
+  without (tested). Without a trace the machine runs its blocks on a path that does not look
+  at it at all. A scenery object's triggers and macros are not shown yet.
 - **Perf**: where the frames' time goes, made anew twice a second: a frame's time, the
   game's frame rate and its 1 % low, and what each stage of a frame took per frame over the
   last half second, the costliest first (the 24 costliest that took 0.05 ms a frame or
@@ -249,8 +259,7 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
   Sounds, models and the `.bus` values are not reloaded.
 - **Which vehicles.** Every loaded vehicle of the same vehicle file, the player's, the
   traffic's and the timetable's copies alike (also those the timetable sends out later),
-  with the coupled parts of the chosen one. A scenery object's scripts are not reloaded in
-  this version.
+  with the coupled parts of the chosen one.
 - **The run is marked** as by a changed variable: the badge, the status line, `game.log`
   and a `cmd` line `{"reload":"scripts"}` in a run record being written.
 - **Memory.** A program that was replaced stays in memory until its vehicle type is
@@ -258,6 +267,28 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
   vehicle per reload. Load the map again to give it back.
 - A game that was not started in developer mode has no reload: its vehicles run the
   program they were loaded with to the end.
+
+### A scenery object's scripts
+
+With a scripted scenery object chosen (Objects page), the same **Reload** button compiles
+the scripts its `.sco` names again and puts them in place, by the same rules: at the start
+of the next frame, whole or not at all, refused for a new script error or for varlists
+that no longer name the same variables in the same order.
+
+- **Which objects.** Every loaded object of the same `.sco` file: the scripted objects and
+  the traffic lights' lamps alike. The object type takes the new program too, so an object
+  of a tile loaded afterwards runs it and its new `{init}`.
+- **What is kept.** Every object keeps its variables' values, the strings the map gave it
+  included; `{init}` does not run again.
+- **What stays as it was.** What the game worked out when the object was placed: whether
+  it needs updating every frame at all (an object without a `{frame}` that gets one needs
+  its tile loaded again), and whether it shows the buses due at its stop. An object on a
+  tile that is being loaded at the moment of the reload may come in with the old scripts;
+  the next reload gives it the new ones.
+- **What is not reloaded.** The `.sco` file itself (a changed script list in it needs the
+  map loaded again), the model and the sounds. An object that is only in the list for its
+  pages (`[htmltexture]`) has no scripts of its own to reload; the status line says so.
+- The `cmd` line of the run record is the same `{"reload":"scripts"}`.
 
 ## Changing the vehicle's file values
 
@@ -362,12 +393,12 @@ In order, one change each (see #500):
    and framing already exist in the `omsi-devtools-proto` crate. Only a tool window in the
    launcher needs it; the tools drawn in the game do not.
 2. Variable viewer with editing (done: the inspector and "Changing a variable" above), then
-   the macro/toggle status bar (the triggers: the Events page above; macros not yet).
+   the macro/toggle status bar (the triggers and macros: the Events page above).
 3. Physics view and editor, save to `.bus` with a backup of the original (done: the
    Physics page and "Changing the vehicle's file values" above).
 4. Mirror editor and 5. camera editor (done: "The mirrors" and "The driver's and the
-   passengers' cameras" above), 6. hot reload of scripts (done for vehicles: "Reloading
-   a vehicle's scripts" above; scenery objects not yet) and sounds.
+   passengers' cameras" above), 6. hot reload of scripts (done for vehicles and scenery
+   objects: "Reloading a vehicle's scripts" above) and sounds.
 7. In-game overlays (wheel forces and centre of gravity: done, "Drawings over the world"
    above; bounding box, axles, pivots), drawn only when the tool asks for them.
 8. The run record (done for script variables, triggers, physics and markers, below, with a
@@ -392,8 +423,11 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 - Recording only reads, as looking does: a recorded run in which no command was applied is
   still a 1:1 comparison run.
 - Today a record holds the script variables (numbers and strings) and, for a vehicle, the
-  triggers that ran as `ev` lines of kind `trigger` and its physics (the `phys` part of a
-  snapshot). `ev` lines of kind `macro` and `toggle` are in the format but not written yet.
+  triggers that ran as `ev` lines of kind `trigger`, each followed by the macros its block ran
+  as `ev` lines of kind `macro` (the first 64 of a trigger; the record does not say how many
+  more there were), and its physics (the `phys` part of a snapshot). The macros the `{frame}`
+  blocks run are not written, and `ev` lines of kind `toggle` are in the format but not
+  written yet.
 - **Physics ten times a second.** A vehicle's physics is in the first snapshot of the
   object and then in one snapshot every 0.1 s of the simulation, whether the Physics page is
   open or not: what the page shows of its motion, less what does not change while it runs
