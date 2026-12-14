@@ -10,6 +10,7 @@ fn item(text: &str, tone: InfoTone) -> InfoItem {
         icon: None,
         tip: None,
         clip: false,
+        wide: None,
     }
 }
 
@@ -240,6 +241,119 @@ fn the_information_bars_items_have_tooltips_and_a_long_route_is_cut_short() {
             let r = t.rect;
             assert!(r[0] >= rect[0] && r[2] <= rect[2], "{r:?} {rect:?}");
         }
+    }
+}
+
+/// The bar keeps its width as its values change while driving: the limit's sign comes and
+/// goes (its room is kept), the clock, the speed, the grade, the temperatures, the tank and
+/// the passengers change their figures (each keeps the room of its widest figures).
+#[test]
+#[ignore = "requires a graphics adapter; run with --ignored on a GPU host"]
+fn the_information_bar_keeps_its_width_as_its_values_change() {
+    use openomsi_game::testing::hud::{
+        grade_item, limit_item, passengers_aboard, passengers_wide, temperatures,
+    };
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let Ok(r) = pollster::block_on(omsi_render::Renderer::new_with(
+        &instance,
+        None,
+        Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+        omsi_render::RenderOptions {
+            msaa: 1,
+            ssao: false,
+            shadow_size: 1024,
+            fxaa: false,
+            render_scale: 1.0,
+            ..Default::default()
+        },
+    )) else {
+        eprintln!("no graphics adapter: skipped");
+        return;
+    };
+    let wide = |mut it: InfoItem, template: &str| {
+        it.wide = Some(template.into());
+        it
+    };
+    // (the figures of the screenshot that showed it: 10:26:44, 19 km/h under a 40 sign; then
+    // 10:26:46, 23 km/h on a road without a limit)
+    let bar = |clock: &str,
+               speed: &str,
+               limit: Option<f32>,
+               grade: f32,
+               temps: (f32, f32),
+               tank: &str,
+               pax: usize| {
+        let mut groups = vec![
+            vec![with_icon(
+                wide(item(clock, InfoTone::Plain), "00:00:00"),
+                "hud-time",
+                "Current time",
+            )],
+            vec![
+                item(speed, InfoTone::Speed),
+                item("km/h", InfoTone::Dim),
+                limit_item(limit),
+            ],
+            vec![grade_item(grade)],
+            vec![with_icon(
+                wide(
+                    item(&temperatures(temps.0, temps.1), InfoTone::Plain),
+                    "−00 / 00 °C",
+                ),
+                "hud-temperature",
+                "Outside / cabin",
+            )],
+            vec![with_icon(
+                wide(item(tank, InfoTone::Plain), "100 %"),
+                "hud-fuel",
+                "Tank",
+            )],
+            vec![with_icon(
+                wide(
+                    item(&passengers_aboard(pax, Some(208)), InfoTone::Plain),
+                    &passengers_wide(Some(208)),
+                ),
+                "hud-passengers",
+                "Passengers",
+            )],
+        ];
+        groups.push(vec![item("+3:05", InfoTone::Delay(1))]);
+        InfoBar {
+            groups,
+            ..Default::default()
+        }
+    };
+    let cases = [
+        bar("10:26:44", "19", Some(40.0), 0.0, (27.0, 21.0), "0 %", 28),
+        bar("10:26:46", "23", None, 0.0, (27.0, 21.0), "0 %", 28),
+        bar(
+            "11:11:11",
+            "7",
+            Some(60.0),
+            -12.0,
+            (-5.0, 18.0),
+            "100 %",
+            111,
+        ),
+        bar("08:00:00", "100", Some(80.0), 8.0, (4.0, 4.0), "47 %", 7),
+    ];
+    let mut widths = Vec::new();
+    for info in cases {
+        let mut scene = r.new_scene();
+        let mut hud = testing::hud::Ui::new().unwrap();
+        let mut f = test_frame(&[], MenuKind::Options);
+        f.width = 1920.0;
+        f.height = 360.0;
+        f.menu = None;
+        f.paused = false;
+        f.menu_head = None;
+        f.info = Some(info);
+        hud.draw(&r, &mut scene, &f, 0.1);
+        let rect = hud.hits.info_rect.unwrap();
+        widths.push(rect[2] - rect[0]);
+    }
+    for w in &widths {
+        assert!((w - widths[0]).abs() < 0.5, "{widths:?}");
     }
 }
 
