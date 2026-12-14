@@ -371,6 +371,9 @@ pub struct Humans {
     /// Passenger cabins by vehicle files (the front vehicle and its coupled parts).
     pub(crate) cabins: HashMap<Vec<PathBuf>, Option<Arc<Cabin>>>,
     pub(crate) player_cabin: Option<Arc<Cabin>>,
+    /// Weights the developer tools put in the player's bus (cabin frame, kg), on top of the
+    /// people aboard. Empty in every game that was not started in developer mode.
+    pub(crate) sim_load: Vec<(Vec3, f32)>,
     pub player_next_stop: Option<RequestStop>,
     /// Which places of each bus are taken.
     pub(crate) seats: HashMap<BusId, Vec<bool>>,

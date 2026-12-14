@@ -1,0 +1,99 @@
+//! The Load page's side of the game's frame: the cabin's plan for the page, the weights taken
+//! to the people's weighing (`Humans::set_sim_load`), and where the weights stand in the
+//! picture.
+
+use super::super::domain::load::{Plan, WorldFlag, LOAD_FLAGS_NAMED};
+use super::super::interface::output::{App, BusId, Engine};
+use glam::Vec2;
+
+impl App {
+    /// Once a frame, before the people are weighed: the weights follow the player's vehicle
+    /// (another vehicle has none of them), the physics mode says whether they weigh, and a
+    /// change reaches the people's weighing at once. Nothing in a game that was not started
+    /// in developer mode.
+    pub(crate) fn dev_load_sync(&mut self) {
+        let Some(mut tools) = self.devtools.take() else {
+            return;
+        };
+        let cabin = self
+            .session
+            .humans
+            .as_ref()
+            .and_then(|h| h.player_cabin().cloned());
+        let uid = self.player.as_ref().map(|p| p.uid).filter(|_| cabin.is_some());
+        let depot = self
+            .player
+            .as_ref()
+            .and_then(|p| p.vehicle.rigid())
+            .is_some_and(|rb| rb.engine() == Engine::Depot);
+        let dropped = tools.load.vehicle_is(
+            uid,
+            || {
+                let cabin = cabin.as_ref()?;
+                Some(Plan::of(
+                    cabin.seats.iter().map(|s| (s.pos, s.seated)),
+                    cabin.graph.points.iter().copied(),
+                    cabin.parts.iter().skip(1).map(|p| p.joint_y).collect(),
+                ))
+            },
+            depot,
+        );
+        if dropped {
+            log::info!("developer mode: the weights went with the vehicle they were in");
+        }
+        if let Some(h) = self.session.humans.as_mut() {
+            let wanted = if tools.load.usable() {
+                tools.load.marks().len()
+            } else {
+                0
+            };
+            // (a game session made anew has people that know no weights: they are put again)
+            if tools.load.take_changed() || h.sim_load.len() != wanted {
+                h.set_sim_load(tools.load.points());
+            }
+        }
+        self.devtools = Some(tools);
+    }
+
+    /// Where the weights stand in the picture now, for the overlay: a flag each over its place
+    /// in the cabin, while the physics takes them.
+    pub(crate) fn dev_load_flags(&self) -> Vec<WorldFlag> {
+        let (Some(tools), Some(cam), Some(h), Some((size, _))) = (
+            self.devtools.as_ref(),
+            self.camera.as_ref(),
+            self.session.humans.as_ref(),
+            self.dev_units(),
+        ) else {
+            return Vec::new();
+        };
+        if !tools.load.usable() || size.y <= 0.0 {
+            return Vec::new();
+        }
+        // (the shown weights are named when they are few, the chosen one always)
+        let few = tools.load.marks().len() <= LOAD_FLAGS_NAMED;
+        let vp = cam.view_proj(size.x / size.y, cam.position);
+        let mut flags = Vec::new();
+        for m in tools.load.marks() {
+            let Some((world, _)) = h.cabin_world(BusId::Player, m.at) else {
+                continue;
+            };
+            let clip = vp * (world - cam.position).as_vec3().extend(1.0);
+            // (reversed depth: a point in front of the camera has a positive w)
+            if clip.w <= 0.0 {
+                continue;
+            }
+            let ndc = Vec2::new(clip.x, clip.y) / clip.w;
+            if ndc.x.abs() > 1.1 || ndc.y.abs() > 1.1 {
+                continue;
+            }
+            let chosen = tools.load.selected == Some(m.id);
+            flags.push(WorldFlag {
+                at: Vec2::new((ndc.x * 0.5 + 0.5) * size.x, (0.5 - ndc.y * 0.5) * size.y),
+                kg: m.kg,
+                chosen,
+                named: few || chosen,
+            });
+        }
+        flags
+    }
+}

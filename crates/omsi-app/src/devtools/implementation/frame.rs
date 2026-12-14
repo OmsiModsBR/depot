@@ -109,6 +109,7 @@ impl App {
         let now = self.started.elapsed().as_secs_f64();
         let mut frame = self.devtools.as_ref().map(|d| d.frame(now))?;
         frame.clear = self.dev_clear();
+        frame.flags = self.dev_load_flags();
         // (the Esc menu and its pages have the mouse while they show: the panel would lie
         // over them and take no click, so only the badge stays)
         if self.game_menu.is_some() {
@@ -119,7 +120,7 @@ impl App {
 
     /// The picture's size and the cursor in the interface's units, where the tools are
     /// drawn (the centre screen of a triple screen).
-    fn dev_units(&self) -> Option<(Vec2, Vec2)> {
+    pub(super) fn dev_units(&self) -> Option<(Vec2, Vec2)> {
         let s = self.surface.as_ref()?;
         let whole = (s.config.width, s.config.height);
         let area = self

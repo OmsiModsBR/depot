@@ -1552,6 +1552,7 @@ impl Humans {
             wall_key: (0, 0, 0, 0.0),
             cabins: HashMap::new(),
             player_cabin: None,
+            sim_load: Vec::new(),
             player_next_stop: None,
             seats: HashMap::new(),
             stops: HashMap::new(),
@@ -1943,14 +1944,28 @@ impl Humans {
             .unwrap_or_default();
         omsi_sim::people::payload_by_section(
             &sections,
-            self.people.iter().filter_map(|p| match p.place {
-                Place::Bus(BusId::Player, local) => Some((
-                    p.ty.com.at(local, p.lheading, p.activity == Activity::Sit),
-                    p.ty.def.mass,
-                )),
-                _ => None,
-            }),
+            self.people
+                .iter()
+                .filter_map(|p| match p.place {
+                    Place::Bus(BusId::Player, local) => Some((
+                        p.ty.com.at(local, p.lheading, p.activity == Activity::Sit),
+                        p.ty.def.mass,
+                    )),
+                    _ => None,
+                })
+                // (the developer tools' weights: a load is a mass at a place, as a person is)
+                .chain(self.sim_load.iter().map(|(at, kg)| (*at, kg / 1000.0))),
         )
+    }
+
+    /// The weights the developer tools put in the player's bus now (see `sim_load`).
+    pub fn set_sim_load(&mut self, load: Vec<(Vec3, f32)>) {
+        self.sim_load = load;
+    }
+
+    /// The player's bus's cabin, for the developer tools' plan of it.
+    pub fn player_cabin(&self) -> Option<&Arc<Cabin>> {
+        self.player_cabin.as_ref()
     }
 
     /// The mass (kg) of the people aboard each AI bus, by the bus's id.

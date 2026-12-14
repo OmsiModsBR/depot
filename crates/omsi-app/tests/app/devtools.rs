@@ -622,6 +622,7 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
         let (_, verts, _) = ui.finish();
         assert!(verts.len() > 100, "{tab:?}");
     }
+    t.apply(DevEvent::Tab(Tab::Objects.index()));
     t.targets = vec![info(Target::Player, 0.0), info(Target::Traffic(3), 12.0)];
     let frame = t.frame(0.0);
     let panel = panel_rect(SIZE);
@@ -1630,6 +1631,7 @@ fn a_typed_value_becomes_a_checked_command() {
         cursor: 0,
         initial: String::new(),
         file: None,
+        load: false,
     };
     e.type_text("0,8\n\u{7}");
     assert_eq!(e.text, "0,8");
@@ -1649,6 +1651,7 @@ fn a_typed_value_becomes_a_checked_command() {
         cursor: 0,
         initial: String::new(),
         file: None,
+        load: false,
     };
     assert_eq!(
         t.command(),

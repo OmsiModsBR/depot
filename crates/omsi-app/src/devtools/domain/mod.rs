@@ -2,6 +2,7 @@ pub mod edit;
 pub mod events;
 pub mod file_values;
 pub mod inspect;
+pub mod load;
 pub mod lines;
 pub mod performance;
 pub mod physics;
