@@ -48,8 +48,6 @@ const LINE: f32 = 22.0;
 const PIN_W: f32 = 18.0;
 /// The status line at the panel's foot.
 const STATUS_H: f32 = 16.0;
-/// The pages' buttons: two rows, so that no label is cut in any language.
-const TABS_H: f32 = 52.0;
 /// The room for where a value was written (`cockpit.osc:1200`), before the value.
 const WRITER_W: f32 = 108.0;
 /// The graph of the pinned variables, above the list, and a line of its legend.
@@ -335,65 +333,6 @@ impl DevFrame {
     }
 }
 
-/// The pages' buttons, in two rows: each as wide as its label, the rows filled to the panel's width, the chosen one lifted with
-/// the accent line along its foot (as `Ui::segmented` draws them).
-fn draw_tabs(ui: &mut Ui, area: Rect, selected: &mut usize) -> bool {
-    const ROW_H: f32 = 24.0;
-    const GAP: f32 = 2.0;
-    let labels: Vec<String> = Tab::LABELS.iter().map(|l| tr(l).into_owned()).collect();
-    let wide: Vec<f32> = labels
-        .iter()
-        .map(|l| ui.width(l, 12.5, Weight::Medium) + 18.0)
-        .collect();
-    // (two even rows, in every language: five labels share a row's width, so none is cut)
-    let split = labels.len().div_ceil(2);
-    let rows: Vec<Vec<usize>> = vec![(0..split).collect(), (split..labels.len()).collect()];
-    ui.p().rounded(area, 6.0, FIELD);
-    ui.p().rounded_border(area, 6.0, 1.0, EDGE);
-    let mut changed = false;
-    for (n, row) in rows.iter().enumerate() {
-        let y = area.y + 3.0 + n as f32 * (ROW_H + GAP);
-        let total: f32 = row.iter().map(|k| wide[*k]).sum();
-        let extra = ((area.w - 6.0 - total) / row.len().max(1) as f32).max(0.0);
-        let mut x = area.x + 3.0;
-        for k in row {
-            let w = wide[*k] + extra;
-            let cell = Rect::new(x, y, w, ROW_H);
-            x += w;
-            let chosen = *selected == *k;
-            let (hover, _, clicked) = ui.interact(id_nth(id_of("dev-tab"), *k), cell);
-            if chosen {
-                ui.p().rounded(cell, CONTROL_RADIUS, SELECTED);
-                ui.p().rounded(
-                    Rect::new(cell.x + 1.0, cell.bottom() - 2.0, cell.w - 2.0, 2.0),
-                    1.0,
-                    accent(),
-                );
-            }
-            let c = if chosen {
-                TEXT
-            } else if hover {
-                TEXT_SOFT
-            } else {
-                TEXT_DIM
-            };
-            ui.text_as_is(
-                &labels[*k],
-                Vec2::new(cell.center().x, cell.center().y + 4.5),
-                12.5,
-                Weight::Medium,
-                c,
-                Align::Center,
-            );
-            if clicked && !chosen {
-                *selected = *k;
-                changed = true;
-            }
-        }
-    }
-    changed
-}
-
 /// A weight's flag in the picture: a pole and a pennant over its place, its kg beside it.
 fn draw_flag(ui: &mut Ui, flag: &WorldFlag) {
     let c = flag.at;
@@ -420,7 +359,7 @@ fn draw_flag(ui: &mut Ui, flag: &WorldFlag) {
 /// The inside of the panel `panel`, below its title and its pages' buttons.
 fn body_rect(panel: Rect) -> Rect {
     let r = panel.inset(PAD);
-    let top = 26.0 + 22.0 + 8.0 + TABS_H + 8.0;
+    let top = 26.0 + 22.0 + 8.0 + 28.0 + 8.0;
     Rect::new(r.x, r.y + top, r.w, (r.h - top).max(0.0))
 }
 
@@ -474,8 +413,8 @@ impl PanelFrame {
             );
         }
         let mut tab = self.tab.index();
-        let tabs = Rect::new(rest.x, rest.y + 30.0, rest.w, TABS_H);
-        if draw_tabs(ui, tabs, &mut tab) {
+        let tabs = Rect::new(rest.x, rest.y + 30.0, rest.w, 28.0);
+        if ui.tab_strip("dev-tabs", tabs, &mut tab, &Tab::LABELS) {
             events.push(DevEvent::Tab(tab));
         }
         // the status line at the panel's foot: the commands applied and the last one's fate

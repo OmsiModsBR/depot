@@ -670,7 +670,7 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
     let frame = t.frame(0.0);
     let panel = panel_rect(SIZE);
     // (the second line of the list: below the title and the pages' buttons)
-    let second = Vec2::new(panel.center().x, panel.y + 12.0 + 116.0 + 28.0 + 13.0);
+    let second = Vec2::new(panel.center().x, panel.y + 12.0 + 92.0 + 28.0 + 13.0);
     assert_eq!(
         click(&frame, second),
         [DevEvent::Select(Target::Traffic(3))]
@@ -1987,7 +1987,7 @@ fn the_pin_and_the_line_take_their_own_clicks() {
     let frame = t.frame(0.0);
     let panel = panel_rect(SIZE);
     // (the first line of the list: below the title, the pages' buttons and the filter)
-    let y = panel.y + 12.0 + 116.0 + 28.0 + 8.0 + 11.0;
+    let y = panel.y + 12.0 + 92.0 + 28.0 + 8.0 + 11.0;
     assert_eq!(
         click(&frame, Vec2::new(panel.x + 12.0 + 9.0, y)),
         [DevEvent::PinVar(0)]
@@ -2543,7 +2543,7 @@ fn a_value_is_typed_and_sent_with_enter() {
     );
     // (the second line of the list: below the filter's field)
     let panel = panel_rect(SIZE);
-    let second = Vec2::new(panel.center().x, panel.y + 12.0 + 116.0 + 36.0 + 22.0 + 11.0);
+    let second = Vec2::new(panel.center().x, panel.y + 12.0 + 92.0 + 36.0 + 22.0 + 11.0);
     assert_eq!(click(&t.frame(0.0), second), [DevEvent::EditVar(1)]);
     t.apply(DevEvent::EditVar(1));
     let edit = t.edit.clone().unwrap();

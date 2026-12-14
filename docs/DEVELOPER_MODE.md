@@ -44,7 +44,9 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has ten pages:
+click closes it. The pages' buttons sit on one line that keeps every name whole: where they
+do not all fit, the line rolls sideways with the mouse wheel over it, and the chosen page's
+button is rolled into view. The panel has ten pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
