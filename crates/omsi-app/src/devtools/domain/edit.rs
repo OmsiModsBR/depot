@@ -179,21 +179,5 @@ pub enum Outcome {
 
 /// A command as the panel's status line and the log write it.
 pub fn command_text(command: &Command) -> String {
-    match command {
-        Command::SetVariable { name, value } => match value {
-            VarValue::Float(v) => format!("{name} = {}", super::inspect::value_text(*v)),
-            VarValue::Text(t) => format!("{name} = \"{t}\""),
-        },
-        Command::Reload { file_index } => format!("reload file {file_index}"),
-        Command::ReloadScripts => "reload scripts".to_string(),
-        Command::SetFileValue { key, values } => {
-            let numbers: Vec<String> = values
-                .iter()
-                .map(|v| omsi_vehicle::edit::value_text(*v))
-                .collect();
-            format!("{key} = {}", numbers.join(" "))
-        }
-        Command::RevertFileValues => "file values put back".to_string(),
-        Command::Subscribe { names } => format!("subscribe to {} names", names.len()),
-    }
+    command.text(super::inspect::value_text)
 }

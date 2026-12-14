@@ -8,6 +8,7 @@ use super::super::domain::edit::Outcome;
 use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
+use super::super::domain::markers::MarkerInput;
 use super::super::domain::physics::{
     BodyModel, PartReading, PhysicsReading, TyreReading, WheelReading,
 };
@@ -15,7 +16,7 @@ use super::super::domain::text::Kind;
 use super::super::domain::world::{
     ahead_m, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,
 };
-use super::super::interface::output::{App, ScriptedObject, Traffic};
+use super::super::interface::output::{App, PlayerDuty, ScriptedObject, Traffic};
 use glam::DVec3;
 use omsi_devtools_proto::{Command, VarValue};
 use std::sync::Arc;
@@ -72,7 +73,33 @@ pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64
             .map(str::to_string)
             .unwrap_or_else(|| format!("#{i}"))
     });
+    read_writers(&v.vm, program, sample);
     sample.take_system(system_values(&v.host));
+}
+
+/// Where the scripts last wrote each variable of `sample`, from the trace of the machine
+/// `vm` running `program` (none kept: nothing is known). Reads only.
+fn read_writers(vm: &omsi_script::Vm, program: &omsi_script::Program, sample: &mut Sample) {
+    let trace = vm.traced();
+    sample.take_writers(
+        |i| trace.and_then(|t| t.writer(i as u32)),
+        |i| trace.and_then(|t| t.str_writer(i as u32)),
+        |at| {
+            program
+                .place(at)
+                .map(|(file, line, _)| written_at(file, line))
+                .unwrap_or_default()
+        },
+    );
+}
+
+/// A place in a script as the panel writes it: the file's name and the line.
+pub fn written_at(file: &std::path::Path, line: usize) -> String {
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    format!("{name}:{line}")
 }
 
 /// The system variables as the scripts of an object with the host `host` read them.
@@ -334,6 +361,51 @@ fn car_index(traffic: &Traffic, id: u64) -> Option<usize> {
         .or_else(|| traffic.cars.iter().position(|c| c.id == id))
 }
 
+/// Compile the scripts of the scenery object types `types` (each its program's slot and its
+/// `.sco`'s script files) again from their files, the builtin variables from the game
+/// folder `root`. Nothing is changed yet: every type's new program is compiled and checked
+/// ([`omsi_sim::program_fits`]) first, and one that does not fit refuses them all. Per
+/// type, its new program, for [`omsi_sim::ProgramSlot::replace`].
+pub fn recompile_scenery(
+    types: &[(&omsi_sim::ProgramSlot, &omsi_scenery::sco::ScriptSet)],
+    root: &std::path::Path,
+) -> Result<Vec<Arc<omsi_script::Program>>, String> {
+    let mut programs = Vec::with_capacity(types.len());
+    for (slot, scripts) in types {
+        let new = omsi_sim::program_fits(
+            slot,
+            omsi_sim::scenery::compile_scenery_quietly(root, scripts),
+        )
+        .map_err(|e| e.to_string())?;
+        programs.push(Arc::new(new));
+    }
+    Ok(programs)
+}
+
+/// Give the scenery object `o`, an object of the type whose program `slot` holds, the
+/// program in use: after a reload, the new one. It keeps its variables' values (the
+/// variables are the same ones), and no `{init}` runs again.
+pub fn give_new_program(o: &mut omsi_sim::scenery::SceneryInstance, slot: &omsi_sim::ProgramSlot) {
+    o.program = slot.current();
+}
+
+/// Whether two `.sco` paths name one file (the content's names come in either case).
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    // (byte by byte, without a copy: `\` and `/` are one separator, letters in either case)
+    let fold = |c: u8| {
+        if c == b'\\' {
+            b'/'
+        } else {
+            c.to_ascii_lowercase()
+        }
+    };
+    let (a, b) = (
+        a.as_os_str().as_encoded_bytes(),
+        b.as_os_str().as_encoded_bytes(),
+    );
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| fold(*x) == fold(*y))
+}
+
 impl App {
     /// Apply `command` to the object `target`. The game calls it at one point only, the
     /// start of a frame, before the input and the scripts of that frame.
@@ -392,16 +464,26 @@ impl App {
         })
     }
 
-    /// Keep a trace of the triggers of the vehicle `wanted` and of no other: the one of
-    /// `traced` ends when it is another. Which vehicle has the trace now (none when
-    /// `wanted` is not there).
+    /// The script machine of the scripted scenery object `key`, handed to `f` (none when
+    /// the object is not loaded).
+    fn dev_scenery_vm<R>(&self, key: u64, f: impl FnOnce(&mut omsi_script::Vm) -> R) -> Option<R> {
+        self.dev_scenery(key, |o| f(&mut o.inst.vm))
+    }
+
+    /// Keep a trace of the scripts of the object `wanted` and of no other: the one of
+    /// `traced` ends when it is another. A vehicle's trace holds its triggers, the macros
+    /// and who wrote its variables; a scenery object's, who wrote its variables. Which
+    /// object has the trace now (none when `wanted` is not there).
     pub(in crate::devtools) fn dev_trace(
         &mut self,
         traced: Option<Target>,
         wanted: Option<Target>,
+        events: bool,
     ) -> Option<Target> {
         if traced != wanted {
-            if let Some(v) = traced.and_then(|t| self.dev_vehicle_mut(t)) {
+            if let Some(Target::Scenery(key)) = traced {
+                self.dev_scenery_vm(key, |vm| vm.trace(false));
+            } else if let Some(v) = traced.and_then(|t| self.dev_vehicle_mut(t)) {
                 v.trace_triggers(false);
             } else if let (Some(Target::Placed(uid)), Some(p)) = (traced, self.player.as_mut()) {
                 // (the placed vehicle that was traced is the player's now)
@@ -410,14 +492,48 @@ impl App {
                 }
             }
         }
+        if let Some(Target::Scenery(key)) = wanted {
+            // (a scenery object is traced only for who wrote its variables: its macros are
+            // not noted)
+            let on = |vm: &mut omsi_script::Vm| {
+                vm.trace(true);
+                if let Some(t) = vm.traced_mut() {
+                    if t.notes_macros() {
+                        t.note_macros(false);
+                    }
+                }
+            };
+            return self.dev_scenery_vm(key, on).and(wanted);
+        }
         let v = self.dev_vehicle_mut(wanted?)?;
-        // (also when it was on: the player's vehicle may be another one by now)
-        v.trace_triggers(true);
+        // (also when it was on: the player's vehicle may be another one by now, and the
+        // triggers and macros are noted only while they are wanted)
+        v.trace_scripts(true, events);
         wanted
     }
 
-    /// Move the triggers asked of the vehicle `target` since they were last taken to the
-    /// end of `into`.
+    /// Forget who wrote the variables of the traced object `target` (its program was
+    /// exchanged: the places noted are of the one before).
+    pub(in crate::devtools) fn dev_forget_writers(&mut self, target: Target) {
+        let forget = |vm: &mut omsi_script::Vm| {
+            if let Some(t) = vm.traced_mut() {
+                t.forget_writers();
+            }
+        };
+        match target {
+            Target::Scenery(key) => {
+                self.dev_scenery_vm(key, forget);
+            }
+            _ => {
+                if let Some(v) = self.dev_vehicle_mut(target) {
+                    forget(&mut v.vm);
+                }
+            }
+        }
+    }
+
+    /// Move the triggers asked of the vehicle `target` since they were last taken, each with
+    /// the macros its block ran, to the end of `into`.
     pub(in crate::devtools) fn dev_take_triggers(
         &mut self,
         target: Target,
@@ -436,6 +552,20 @@ impl App {
             .iter_mut()
             .find(|o| scenery_key(o.pos) == key)
             .map(f)
+    }
+
+    /// The macros the `{frame}` blocks of the vehicle `target` ran since they were last
+    /// taken, and how many times the blocks ran (none: no trace is kept, or the vehicle is
+    /// gone).
+    pub(in crate::devtools) fn dev_take_frame_macros(
+        &mut self,
+        target: Target,
+    ) -> Option<(Vec<Arc<str>>, u32)> {
+        // (when the trace was full some runs were not kept: the list may lack a macro that
+        // ran, so it is taken as of no frame and says nothing of what started or stopped)
+        self.dev_vehicle_mut(target)
+            .and_then(|v| v.take_frame_macros())
+            .map(|m| (m.names, if m.lost > 0 { 0 } else { m.frames }))
     }
 
     /// Where `target` stands: its place and, for a vehicle, its heading.
@@ -533,6 +663,37 @@ impl App {
         })
     }
 
+    /// What the markers' watch reads of `target` after the frame: its speed, its forward
+    /// acceleration and whether it skids (not the whole physics reading), whether a
+    /// passenger door is open (as the passengers see the doors), and for the player's
+    /// vehicle whether it stands at the stop of its duty. None for an object that is no
+    /// vehicle. Reads only.
+    pub(in crate::devtools) fn dev_marker_input(&self, target: Target) -> Option<MarkerInput<'_>> {
+        let v = self.dev_vehicle(target)?;
+        let motion = v.motion();
+        let at_stop = self
+            .session
+            .duty
+            .as_ref()
+            .filter(|_| target == Target::Player)
+            .map(|d| {
+                let stop = d
+                    .trips
+                    .get(d.trip_index)
+                    .and_then(|trip| trip.stops.get(d.next_stop))
+                    .map(|s| s.name.as_str());
+                (d.at_stop, stop)
+            });
+        Some(MarkerInput {
+            speed_ms: motion.speed,
+            // (the body's acceleration: x right, y forward, z up)
+            forward_accel: motion.a_trans.y,
+            skidding: v.rigid().map(|rb| rb.skidding()),
+            doors_open: Some(PlayerDuty::doors_open(v)),
+            at_stop,
+        })
+    }
+
     /// Every vehicle type loaded from one of the files `paths`: those of the vehicles there
     /// are (with their coupled parts) and those the traffic and the timetable keep to draw
     /// their vehicles from, with or without one on the road. The player's copy of a bus,
@@ -572,20 +733,108 @@ impl App {
     /// its coupled parts' files, whole or not at all ([`reload_scripts`]). The vehicles keep
     /// their variables' values; no `{init}` runs again. Called at the start of a frame
     /// only. How many types changed.
+    ///
+    /// A scenery object's: see [`App::dev_reload_scenery`]. What was reloaded, for the log.
     pub(in crate::devtools) fn dev_reload_scripts(
         &mut self,
         target: Target,
-    ) -> Result<usize, String> {
+    ) -> Result<String, String> {
+        if let Target::Scenery(key) = target {
+            return self.dev_reload_scenery(key);
+        }
         let Some(v) = self.dev_vehicle(target) else {
-            return Err(match target {
-                Target::Scenery(_) => "only a vehicle's".to_string(),
-                _ => "the object is gone".to_string(),
-            });
+            return Err("the object is gone".to_string());
         };
         let mut paths = vec![v.ty.def.path.clone()];
         paths.extend(v.trailers.iter().map(|p| p.ty.def.path.clone()));
         let types = self.dev_types_of(&paths);
-        reload_scripts(&types, &self.args.root)
+        reload_scripts(&types, &self.args.root).map(|n| format!("{n} vehicle type(s)"))
+    }
+
+    /// Compile the scripts of the scenery object `key` again from their files and put them
+    /// in the running programs' place, for every loaded object of the same `.sco` file (the
+    /// scripted objects and the traffic lights' lamps alike) and for the type, so that an
+    /// object placed later runs them too. Whole or not at all ([`recompile_scenery`]). The
+    /// objects keep their variables' values; no `{init}` runs again. Called at the start of
+    /// a frame only. What was reloaded, for the log.
+    pub(in crate::devtools) fn dev_reload_scenery(&mut self, key: u64) -> Result<String, String> {
+        let Some(w) = self.world.as_ref() else {
+            return Err("the object is gone".to_string());
+        };
+        // (one lock at a time: the types first, then the objects)
+        let Some(chosen) = self.dev_scenery(key, |o| o.ty.clone()) else {
+            return Err("the object is gone".to_string());
+        };
+        if chosen.program.is_none() {
+            return Err("the object has no scripts of its own".to_string());
+        }
+        let path = chosen.sco.path.clone();
+        // every loaded type of the file: the one the object is of, and those the map's
+        // tiles keep to place objects from
+        let mut types: Vec<Arc<crate::world::scene::ObjectType>> = vec![chosen];
+        let known: Vec<Arc<crate::world::scene::ObjectType>> =
+            w.object_types.lock().values().flatten().cloned().collect();
+        let held: Vec<Arc<crate::world::scene::ObjectType>> =
+            w.scripted.lock().iter().map(|o| o.ty.clone()).collect();
+        for ty in known.into_iter().chain(held) {
+            if ty.program.is_some()
+                && same_file(&ty.sco.path, &path)
+                && !types.iter().any(|t| Arc::ptr_eq(t, &ty))
+            {
+                types.push(ty);
+            }
+        }
+        let slots: Vec<(&omsi_sim::ProgramSlot, &omsi_scenery::sco::ScriptSet)> = types
+            .iter()
+            .filter_map(|ty| ty.program.as_ref().map(|slot| (slot, &ty.sco.scripts)))
+            .collect();
+        let programs = recompile_scenery(&slots, &self.args.root)?;
+        // the types first: an object a tile makes from now on (on a loading thread) takes
+        // the new program; then every placed object of these types, by its type, whichever
+        // program it ran (one a tile made before the reload and placed after it is reached
+        // by the next reload)
+        for ((slot, _), new) in slots.iter().zip(programs) {
+            slot.replace(new);
+        }
+        let slot_of = |ty: &Arc<crate::world::scene::ObjectType>| {
+            types
+                .iter()
+                .find(|t| Arc::ptr_eq(t, ty))
+                .and_then(|t| t.program.as_ref())
+        };
+        let mut objects = 0usize;
+        for o in w.scripted.lock().iter_mut() {
+            if let Some(slot) = slot_of(&o.ty) {
+                give_new_program(&mut o.inst, slot);
+                objects += 1;
+            }
+        }
+        // (a lamp's script is shared by the copies of the lamp list: once each)
+        let lamps: Vec<(
+            Arc<parking_lot::Mutex<omsi_sim::scenery::SceneryInstance>>,
+            Arc<crate::world::scene::ObjectType>,
+        )> = w
+            .light_objects
+            .lock()
+            .iter()
+            .filter_map(|l| Some((l.script.clone()?, l.script_type.clone()?)))
+            .collect();
+        let mut seen: std::collections::HashSet<
+            *const parking_lot::Mutex<omsi_sim::scenery::SceneryInstance>,
+        > = std::collections::HashSet::new();
+        for (lamp, ty) in lamps {
+            if let Some(slot) = slot_of(&ty) {
+                if seen.insert(Arc::as_ptr(&lamp)) {
+                    give_new_program(&mut lamp.lock(), slot);
+                    objects += 1;
+                }
+            }
+        }
+        Ok(format!(
+            "{} scenery object type(s) of {}, {objects} object(s)",
+            slots.len(),
+            file_name(&path)
+        ))
     }
 
     /// The objects the inspector can choose from now, ordered for its list.
@@ -677,13 +926,22 @@ impl App {
                 let read = self.dev_scenery(key, |o| {
                     let program = &o.inst.program;
                     let reading = Reading {
-                        program: std::sync::Arc::as_ptr(program) as usize,
+                        // (the type's slot, as a vehicle's: the same after a script reload,
+                        // whose variables are the same ones)
+                        program: o
+                            .ty
+                            .program
+                            .as_ref()
+                            .map_or(std::sync::Arc::as_ptr(program) as usize, |slot| {
+                                slot as *const omsi_sim::ProgramSlot as usize
+                            }),
                         names: &program.var_names,
                         values: &o.inst.state.vars,
                         str_names: &program.str_var_names,
                         str_values: &o.inst.state.str_vars,
                     };
                     sample.take(&reading, now, |i| format!("#{i}"));
+                    read_writers(&o.inst.vm, program, sample);
                     sample.take_system(system_values(&o.inst.host));
                 });
                 if read.is_none() {
