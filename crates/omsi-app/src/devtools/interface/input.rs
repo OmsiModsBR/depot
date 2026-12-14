@@ -10,6 +10,9 @@ pub use super::super::domain::events::{left_behind, EventLog, EventRow, ScriptEv
 pub use super::super::domain::file_values::{
     changes, file_rows, FileBase, FileBases, FileRow, FileSet, FileView, RowGroup,
 };
+pub use super::super::domain::history::{
+    Graph, GraphLine, History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S, HISTORY_STEP_S,
+};
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, variable_rows, Reading, Sample, Target,
     TargetInfo, RECENT_S,
@@ -20,7 +23,8 @@ pub use super::super::domain::markers::{
     HARD_BRAKE_MAX, HARD_BRAKE_MIN, MARKS_KEPT, MOVING_MS,
 };
 pub use super::super::domain::performance::{
-    perf_lines, PerfMeter, PerfReading, PERF_EVERY_S, PERF_STAGES_MOST,
+    gpu_times, mb, perf_lines, GpuTimes, MemoryReading, PerfMeter, PerfReading, PERF_EVERY_S,
+    PERF_STAGES_MOST,
 };
 pub use super::super::domain::physics::{
     physics_lines, BodyModel, PartReading, PhysicsReading, TyreReading, WheelReading,
