@@ -253,3 +253,52 @@ fn a_line_that_is_no_text_is_still_redacted() {
     assert!(clean(&text), "{text}");
     assert!(text.starts_with("loaded USER_FOLDER/a"), "{text}");
 }
+
+/// Another folder (the OMSI 2 folder of a record handed to someone else) has its own
+/// placeholder, also inside the user's folder, with the rest of its paths kept; a drive's
+/// root is nobody's folder.
+#[test]
+fn another_folder_has_its_own_placeholder() {
+    let r = windows()
+        .with_folder(r"D:\Games\OMSI 2", omsi_cfg::logfile::GAME_FOLDER)
+        .with_folder(r"C:\", omsi_cfg::logfile::GAME_FOLDER);
+    assert_eq!(
+        r.redact(r"loaded d:\games\omsi 2\Vehicles\MAN_SD200\x.bus"),
+        r"loaded GAME_FOLDER\Vehicles\MAN_SD200\x.bus"
+    );
+    // (in JSON, its backslashes doubled)
+    assert_eq!(
+        r.redact(r#"{"path":"D:\\Games\\OMSI 2\\Maps\\a.map"}"#),
+        r#"{"path":"GAME_FOLDER\\Maps\\a.map"}"#
+    );
+    assert_eq!(r.redact(r"D:\Games\OMSI 2b\x"), r"D:\Games\OMSI 2b\x");
+    assert_eq!(r.redact(r"C:\Windows\x"), r"C:\Windows\x");
+    let inside = windows().with_folder(
+        r"C:\Users\zq7fakeaccount\Games\OMSI",
+        omsi_cfg::logfile::GAME_FOLDER,
+    );
+    assert_eq!(
+        inside.redact(r"C:\Users\zq7fakeaccount\Games\OMSI\Maps and C:\Users\zq7fakeaccount\x"),
+        r"GAME_FOLDER\Maps and USER_FOLDER\x"
+    );
+}
+
+/// A short OMSI 2 folder of its own (`D:\O2`) is replaced too: only a drive's root is not.
+#[test]
+fn a_short_game_folder_is_replaced() {
+    let r = windows().with_folder(r"D:\O2", omsi_cfg::logfile::GAME_FOLDER);
+    assert_eq!(
+        r.redact(r"loaded D:\O2\Vehicles\x.bus"),
+        r"loaded GAME_FOLDER\Vehicles\x.bus"
+    );
+}
+
+/// Whether a text still holds the account's or the computer's name, in any letter case.
+#[test]
+fn a_name_is_found_in_any_letter_case() {
+    let r = windows();
+    assert!(r.holds_a_name(&format!("by {}", ACCOUNT.to_uppercase())));
+    assert!(r.holds_a_name(&format!("on {COMPUTER}")));
+    assert!(!r.holds_a_name("nothing private"));
+    assert!(!Redactor::new(&[], None, None).holds_a_name(ACCOUNT));
+}

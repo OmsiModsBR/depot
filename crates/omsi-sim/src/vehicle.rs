@@ -19,7 +19,7 @@ mod pose;
 pub(crate) mod props;
 pub(crate) mod radio;
 pub(crate) mod scripts;
-pub use scripts::{TriggerAsked, TRIGGER_TRACE_MOST};
+pub use scripts::{FrameMacros, MacroCalled, TriggerAsked, MACROS_PER_TRIGGER, TRIGGER_TRACE_MOST};
 mod skin;
 pub(crate) mod trolley;
 #[cfg(feature = "test-support")]
@@ -42,8 +42,8 @@ pub use trailer::{
 };
 pub use trolley::Trolley;
 pub use vehicle_type::{
-    load_paint_schemes, DefSlot, PaintScheme, ProgramSlot, ScriptReloadError, SkinBone,
-    VehicleMesh, VehicleType,
+    load_paint_schemes, program_fits, DefSlot, PaintScheme, ProgramSlot, ScriptReloadError,
+    SkinBone, VehicleMesh, VehicleType,
 };
 pub use visuals::{fit_plane, onto_plane, SHADOW_LIFT};
 pub use weather::{relative_humidity, route_grip};
