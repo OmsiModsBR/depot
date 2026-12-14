@@ -203,8 +203,8 @@ In order, one change each (see #500):
    a vehicle's scripts" above; scenery objects not yet) and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
    asks for them.
-8. The run record (done for script variables, triggers and physics, below), then its other
-   events, and the recorded-session viewer.
+8. The run record (done for script variables, triggers, physics and markers, below, with a
+   copy to share and the recorded-session viewer in the launcher), then its other events.
 
 The tools drawn in the game need no connection to the launcher. A tool window in the
 launcher, if one is built later, gets its data over the launcher-owned local socket of step 1,
@@ -265,7 +265,54 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
   have their own limit of 30 MB, see [LOGS](LOGS.md).)
 - Only a game in developer mode writes it, and only while Record is on. Nothing is sent
   anywhere. The names in it are the content's own (a vehicle's folder and file, its
-  variables); it holds no path of the computer.
+  variables); the game writes no path of the computer into it, but a string variable holds
+  whatever its script put there.
+- **Copy to share.** The launcher lists the records under Diagnostics → **Developer**, a
+  tab shown only while developer mode is on in the launcher (`depot --dev`, or the
+  setting). **Copy to share** writes a copy of a record to the `record-exports` folder next
+  to the records (`run-<date>-<time>-shared.jsonl`), each line with the computer's private
+  names replaced as in the logs: the user's folder by `USER_FOLDER`, the account's and the
+  computer's names (where they are a piece of a path) by `USER_NAME` and `COMPUTER_NAME`,
+  and the OMSI 2 folder by `GAME_FOLDER`; the rest of a path stays. Each text of a line
+  (keys too) is redacted as it reads, decoded, so a path after a `\n` or `\t` in a text is
+  found like any other; the line keeps its order. Lines that are not JSON or not UTF-8 are
+  left out. The record itself is not changed, and the copies are not counted among the
+  5 records kept. Buttons open the records' and the copies' folders.
+- **Viewing a record.** **Open** on a record of that list reads it (on a thread of its own;
+  a 50 MB record takes about half a second) and shows it in place of the list, one object at
+  a time (a list chooses another when the record holds several):
+  - *At cursor*: each value of the object at the cursor, the physics first (speed in km/h,
+    forward acceleration, throttle, brake, clutch, steering, steering angle, road grade),
+    then the script variables; a value holds until the record writes it again. A click on a
+    value graphs it, a second click takes the graph away.
+  - Up to three graphs over the whole record, with their lowest and highest value and the
+    cursor; a graph keeps its place and colour while others come and go, and a click or a
+    drag on a graph moves the cursor.
+  - *Markers and events*: the markers, the triggers that ran and the commands applied, by
+    time; the one at the cursor is highlighted, and a click moves the cursor to one.
+  - *Timeline*: the record from its start, its moments as dots (amber for hard braking and
+    skids, green for doors and stops, accent for those by hand, blue for triggers, red for
+    commands); dragging moves the cursor, and it goes to a dot when it comes near one.
+  - A note when the record is of a run the tools changed (no 1:1 comparison), was cut at the
+    size limit, has lines this build could not read (a record cut short by a crash, even
+    inside a character, is read up to its last whole line; a line over 1 MB is passed
+    over), or its simulation clock went back (a session loaded anew: the times shown run
+    on from where they were, so that they only grow).
+  - A file over 128 MB is not opened (the game stops its records at 50 MB). A graph breaks
+    its line where a value is none.
+  - Memory: the viewer keeps 16 bytes for each number the record wrote and, for each text,
+    the text and 32 bytes. For a record of the physics and variables with ordinary names
+    that is less than the file's size (a full record of 50 MB: under 50 MB); a record of
+    one-letter variables that change every frame can take three to five times its size.
+    A graph is thinned to its width once, and again only when its value or width changes.
+
+  The viewer only reads the record; **Copy to share** is also at its top.
+
+  What it does not catch: the account's and the computer's names are replaced only where
+  they are a piece of a path, so a text a script wrote ("made by <name>") is copied as it
+  is; the tab says so, and after a copy it counts the lines that still hold either name, in
+  any letter case, to look through. Names written percent-encoded (`%C3%A9`) or in another
+  Unicode normal form than the system's are not recognised either.
 
 | Line | Fields | Meaning |
 |---|---|---|

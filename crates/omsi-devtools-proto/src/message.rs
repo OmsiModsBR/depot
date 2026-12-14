@@ -1,4 +1,4 @@
-use crate::round::round;
+use crate::round::{nullable, round};
 use serde::{Deserialize, Serialize};
 
 /// Bumped on every change of a message. Launcher and game of different versions refuse each
@@ -20,7 +20,9 @@ pub enum VarValue {
     Text(String),
 }
 
+/// (In a run record: `macro`, `trigger` or `toggle`.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum EventKind {
     Macro,
     Trigger,
@@ -55,11 +57,16 @@ pub enum TyreState {
 /// The serde names and the rounding are those of a run record's `phys` line
 /// (`omsi-devtools-record`); the wire's bytes hold neither names nor rounding.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WheelSnapshot {
-    #[serde(serialize_with = "round::<1, _, _>")]
+    #[serde(serialize_with = "round::<1, _, _>", deserialize_with = "nullable")]
     pub rpm: f32,
     /// The spring's travel, m (positive: the wheel pushed up into the body).
-    #[serde(rename = "suspension_m", serialize_with = "round::<4, _, _>")]
+    #[serde(
+        rename = "suspension_m",
+        serialize_with = "round::<4, _, _>",
+        deserialize_with = "nullable"
+    )]
     pub suspension_travel_m: f32,
     /// The force the ground carries of the wheel, N.
     #[serde(serialize_with = "round::<0, _, _>")]
@@ -73,30 +80,32 @@ pub struct WheelSnapshot {
 ///
 /// Serialized as it is, this is the `phys` object of a run record: the field names and the
 /// rounding below are the record's. (No field is left out when it is none: the wire's
-/// format is not self-describing, so a record writes `null` for it.)
+/// format is not self-describing, so a record writes `null` for it.) A field a record's
+/// line lacks reads as its default.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PhysicsSnapshot {
     /// The model origin in the world, m.
-    #[serde(serialize_with = "round::<3, _, _>")]
+    #[serde(serialize_with = "round::<3, _, _>", deserialize_with = "nullable")]
     pub position: [f64; 3],
     /// Degrees, clockwise from north.
-    #[serde(serialize_with = "round::<2, _, _>")]
+    #[serde(serialize_with = "round::<2, _, _>", deserialize_with = "nullable")]
     pub heading_deg: f64,
-    #[serde(serialize_with = "round::<2, _, _>")]
+    #[serde(serialize_with = "round::<2, _, _>", deserialize_with = "nullable")]
     pub pitch_deg: f32,
-    #[serde(serialize_with = "round::<2, _, _>")]
+    #[serde(serialize_with = "round::<2, _, _>", deserialize_with = "nullable")]
     pub bank_deg: f32,
     /// Forward speed, m/s.
-    #[serde(serialize_with = "round::<3, _, _>")]
+    #[serde(serialize_with = "round::<3, _, _>", deserialize_with = "nullable")]
     pub speed_ms: f32,
     /// The body's acceleration without gravity (x right, y forward, z up), m/s².
-    #[serde(serialize_with = "round::<3, _, _>")]
+    #[serde(serialize_with = "round::<3, _, _>", deserialize_with = "nullable")]
     pub accel: [f32; 3],
     /// The front wheels' steering angle, degrees, positive to the right.
-    #[serde(serialize_with = "round::<2, _, _>")]
+    #[serde(serialize_with = "round::<2, _, _>", deserialize_with = "nullable")]
     pub steer_deg: f32,
     /// The driver's inputs: throttle, brake, clutch (0..1) and steering (-1..1).
-    #[serde(serialize_with = "round::<3, _, _>")]
+    #[serde(serialize_with = "round::<3, _, _>", deserialize_with = "nullable")]
     pub controls: [f32; 4],
     /// The grade of the road under the body, percent (a rigid body on two axles or more).
     #[serde(rename = "grade_pct", serialize_with = "round::<2, _, _>")]
@@ -107,8 +116,15 @@ pub struct PhysicsSnapshot {
     pub wheels: Vec<[WheelSnapshot; 2]>,
     /// Per coupled part, front to back: the angle of its joint with the part before it,
     /// degrees.
-    #[serde(serialize_with = "round::<2, _, _>")]
+    #[serde(serialize_with = "round::<2, _, _>", deserialize_with = "nullable")]
     pub joints_deg: Vec<f32>,
+}
+
+impl PhysicsSnapshot {
+    /// The body's acceleration along its length, forward positive (`accel`'s y), m/s².
+    pub fn forward_accel(&self) -> f32 {
+        self.accel[1]
+    }
 }
 
 /// One frame of the watched vehicle. Variables are only the ones the tool subscribed to and
@@ -142,6 +158,23 @@ pub enum Command {
     /// Compile the watched vehicle's scripts again from their files, all of them, and put
     /// the result in the running program's place: whole, or not at all.
     ReloadScripts,
+}
+
+impl Command {
+    /// The command as the tools write it for a person (`throttle_in = 1`, `reload
+    /// scripts`), a number as `number` writes it: the panel's notes and the record viewer's
+    /// moments say it alike.
+    pub fn text(&self, number: impl Fn(f32) -> String) -> String {
+        match self {
+            Command::SetVariable { name, value } => match value {
+                VarValue::Float(v) => format!("{name} = {}", number(*v)),
+                VarValue::Text(t) => format!("{name} = \"{t}\""),
+            },
+            Command::Reload { file_index } => format!("reload file {file_index}"),
+            Command::ReloadScripts => "reload scripts".to_string(),
+            Command::Subscribe { names } => format!("subscribe to {} names", names.len()),
+        }
+    }
 }
 
 /// Game to launcher.
