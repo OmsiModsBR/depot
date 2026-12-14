@@ -1,6 +1,8 @@
 //! The body ([`RigidBody`]) and the parts it tows ([`CoupledPart`]), with what reading them gives.
 
-use super::{Engine, EngineState, Impact, RigidWheel, RoadWeather, SteerAxle, SteerState};
+use super::{
+    BeamAxle, Engine, EngineState, Impact, RigidWheel, RoadWeather, SteerAxle, SteerState,
+};
 use glam::{DVec3, Quat, Vec3};
 
 /// A part towed behind the body (the rear section of an articulated bus). The parts follow
@@ -137,6 +139,8 @@ pub struct RigidBody {
     /// the body moves without along its up axis and in pitch and roll; 0 under Classic.
     pub(crate) axle_mass: f32,
     pub(crate) axle_inertia: Vec3,
+    /// `D-11`: the beam axles of the body that carry its entries; none under Classic.
+    pub(crate) beams: Vec<BeamAxle>,
     pub(crate) last_position: DVec3,
     pub(crate) last_orientation: Quat,
 }

@@ -151,3 +151,29 @@ impl Abs {
             .collect()
     }
 }
+
+/// How long (s) the driver takes to straighten the wheel in `bend_and_let_go`.
+pub const RELEASE: f32 = 0.5;
+
+/// The bend and let-go of spec 010 (contract test-bus.md): 10 m/s, the steering turned to 0.25
+/// over the second second, held to 10 s (about 2.8 m/s² on V1), then straightened over `RELEASE`
+/// and driven straight to 15 s. Each frame the first section's bank (deg, positive rolled to the
+/// right) and lateral acceleration (m/s²).
+pub fn bend_and_let_go(defs: &[Vehicle], engine: Engine) -> Vec<(f32, f32)> {
+    let (mut bodies, joints) = build(defs, engine);
+    launch(&mut bodies, 10.0);
+    let brakes: Vec<Vec<f32>> = bodies.iter().map(|b| vec![0.0; b.wheels().len()]).collect();
+    (0..(15.0 / DT) as usize)
+        .map(|i| {
+            let t = i as f32 * DT;
+            let steer = 0.25 * ((t - 1.0).clamp(0.0, 1.0) - ((t - 10.0) / RELEASE).clamp(0.0, 1.0));
+            let torque = hold_speed(&bodies, 10.0);
+            step(&mut bodies, &joints, &brakes, torque, steer);
+            let b = &bodies[0];
+            (
+                b.heading_pitch_bank().2,
+                (b.omega().z * b.forward_speed()).abs(),
+            )
+        })
+        .collect()
+}

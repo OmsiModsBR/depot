@@ -2,6 +2,7 @@
 //! standing tyres (`RigidBody::prepare`); across it OMSI's holding or sliding, solved as an
 //! impulse on each tyre (`RigidBody::lateral_start`, `lateral_pass`, `lateral_end`).
 
+use super::depot;
 use super::engine::AcrossLoad;
 use super::ground::{track_walls, tyre_line};
 use super::wheel::{sign, TyreFrame};
@@ -66,6 +67,9 @@ pub struct Lateral {
     /// infinite: whatever keeps it rolling where it points).
     pub(super) reach: Vec<f32>,
     pub(super) gripped: bool,
+    /// The tyres' hold across rolls the body (its roll arms are kept): not while holding and
+    /// gripped, when the bend's pull alone rolls it.
+    pub(super) tyres_roll: bool,
     pub(super) slipping: bool,
     pub(super) m: f32,
     pub(super) mt: f32,
@@ -456,6 +460,7 @@ impl RigidBody {
             let tyre = rot.inverse().mul_vec3(r);
             rot.mul_vec3(Vec3::new(tyre.x, line, tyre.z))
         }));
+        l.tyres_roll = !(self.holding && gripped);
         let arms = &mut l.arms;
         arms.clear();
         arms.extend(lat.iter().zip(at.iter()).map(|(&k, &r)| {
@@ -658,6 +663,27 @@ impl RigidBody {
         }
         *force += l.slip_force;
         *torque += l.slip_torque;
+        // (`D-11`: a beam axle's tyres push the body sideways at its roll centre, not on the road;
+        // the hold only where it rolls the body, see `Lateral::tyres_roll`)
+        if !self.beams.is_empty() {
+            let across = rot.mul_vec3(Vec3::X);
+            let hold_rolls = if l.tyres_roll { held } else { 0.0 };
+            let hold = lat.iter().enumerate().filter_map(|(q, &k)| {
+                let c = &contacts[k];
+                c.wheel
+                    .map(|i| (i, hold_rolls * j[q] / h * c.right.dot(across)))
+            });
+            let slip = l
+                .slip_tyres
+                .iter()
+                .zip(&l.slip_across)
+                .filter_map(|(&k, &f)| {
+                    let c = &contacts[k];
+                    c.wheel
+                        .map(|i| (i, l.slip_weight * f * c.right.dot(across)))
+                });
+            *torque += depot::beam_axle::roll_centre_torque(&mut self.beams, hold.chain(slip));
+        }
         let slow_across =
             |r: Vec3, right: Vec3| (v + rot.mul_vec3(w).cross(r)).dot(right).abs() < REHOLD_SPEED;
         // (behind a joint, where every tyre may scrub, the section's turning line stands for
@@ -684,6 +710,12 @@ impl RigidBody {
         // the centripetal acceleration)
         if self.holding && gripped && !lat.is_empty() {
             torque.y += held * m * self.cog.z * v_fwd * self.omega.z;
+            // (`D-11`: its share on each beam axle by the axle's load at rest acts at the axle's
+            // roll centre, as the tyres' hold would)
+            if !self.beams.is_empty() {
+                let pull = -held * m * v_fwd * self.omega.z;
+                *torque += depot::beam_axle::bend_pull_torque(&mut self.beams, &self.wheels, pull);
+            }
         }
         if l.jointed {
             s.force += l.joint_p / h;

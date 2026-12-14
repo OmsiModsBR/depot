@@ -321,7 +321,7 @@ impl Renderer {
         // launcher from opening for a minute until Android closed it (#1708, since 0.2.4).
         // What worked on this adapter before is remembered (`fallback_store`) and tried first;
         // after a failure the one most likely to work (no multisampling, basic pipelines).
-        let remembered = fallback_load(&name);
+        let remembered = fallback_load(&name, options.build);
         let mut attempts: Vec<(u32, bool)> = match remembered {
             Some((m, b)) => vec![(m.min(options.msaa).max(1), b), (1, true)],
             // (a phone starts with the basic set: the full one failed on Adreno and the
@@ -373,7 +373,7 @@ impl Renderer {
                             info.name,
                             msaa,
                             if basic {
-                                ", without the snowfall, the lamps in the fog and the street lamps' shadows"
+                                ", without the snowfall, the lamps in the fog, the street lamps' shadows and Enhanced's sun shadows"
                             } else {
                                 ""
                             }
@@ -386,6 +386,7 @@ impl Renderer {
                     {
                         fallback_store(
                             &name,
+                            options.build,
                             (msaa != options.msaa || basic).then_some((msaa, basic)),
                         );
                     }
@@ -426,10 +427,10 @@ impl Renderer {
                     "the graphics device was lost while the pipelines were made: {why}"
                 ));
             }
-            log::warn!("{}: the graphics device was lost while the pipelines were made ({why}); opening it again without the snowfall, the lamps in the fog and the street lamps' shadows", info.name);
+            log::warn!("{}: the graphics device was lost while the pipelines were made ({why}); opening it again without the snowfall, the lamps in the fog, the street lamps' shadows and Enhanced's sun shadows", info.name);
             BASIC_PIPELINES.store(true, std::sync::atomic::Ordering::Relaxed);
             // (and so from the start next time, see `fallback_load`)
-            fallback_store(&name, Some((1, true)));
+            fallback_store(&name, options.build, Some((1, true)));
             return Box::pin(Self::open_on(adapter, surface, asked_format, asked_options)).await;
         }
         made
