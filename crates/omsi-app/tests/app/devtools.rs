@@ -4235,3 +4235,19 @@ fn the_pages_buttons_stand_in_two_rows() {
     assert!(!layout.over_filter(Some(Tab::World), field));
     assert_eq!(click(&t.frame(0.0), field), [DevEvent::FocusFilter(true)]);
 }
+
+/// Names are compared as the compiler compares them: only ASCII letters in any case, so
+/// `Ä` and `ä` are two constants the scripts both use.
+#[test]
+fn the_constants_page_compares_names_as_the_compiler_does() {
+    let consts = [("Ä", 1.0), ("ä", 2.0), ("Max", 3.0), ("max", 4.0)];
+    let files = [const_file("script/a.txt", &consts, &[])];
+    let replaced: Vec<bool> = const_rows(&files)
+        .iter()
+        .filter_map(|r| match r {
+            ConstRow::Const { replaced, .. } => Some(*replaced),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(replaced, [false, false, true, false]);
+}

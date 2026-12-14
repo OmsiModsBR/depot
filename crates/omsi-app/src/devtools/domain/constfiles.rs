@@ -53,12 +53,13 @@ impl ConstRow {
 
 /// The page's lines for `files`: each file's head, then its constants, then its curves,
 /// each followed by its points. A name given again later (in the same file or a later one,
-/// in any case) marks the earlier line as replaced, as the compiler keeps the last value.
+/// its ASCII letters in any case, as the compiler compares names) marks the earlier line as
+/// replaced, as the compiler keeps the last value.
 pub fn const_rows(files: &[ConstFileShown]) -> Vec<ConstRow> {
     let last = |names: &mut dyn Iterator<Item = &str>| {
         let mut last = std::collections::HashMap::new();
         for (i, name) in names.enumerate() {
-            last.insert(name.to_lowercase(), i);
+            last.insert(name.to_ascii_lowercase(), i);
         }
         last
     };
@@ -83,7 +84,7 @@ pub fn const_rows(files: &[ConstFileShown]) -> Vec<ConstRow> {
             rows.push(ConstRow::Const {
                 name: name.clone(),
                 value: *value,
-                replaced: const_last.get(&name.to_lowercase()) != Some(&const_no),
+                replaced: const_last.get(&name.to_ascii_lowercase()) != Some(&const_no),
             });
             const_no += 1;
         }
@@ -91,7 +92,7 @@ pub fn const_rows(files: &[ConstFileShown]) -> Vec<ConstRow> {
             rows.push(ConstRow::Curve {
                 name: name.clone(),
                 points: points.len(),
-                replaced: curve_last.get(&name.to_lowercase()) != Some(&curve_no),
+                replaced: curve_last.get(&name.to_ascii_lowercase()) != Some(&curve_no),
             });
             curve_no += 1;
             rows.extend(points.iter().map(|&(x, y)| ConstRow::Point { x, y }));
