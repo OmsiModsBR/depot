@@ -3,11 +3,14 @@
 
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
+use super::super::domain::file_values::FileSet;
 use super::super::domain::inspect::Target;
 use super::super::domain::performance::MemoryReading;
 use super::super::domain::record::Recording;
 use super::super::domain::text::RecordNote;
-use super::super::domain::tools::{title_of, DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
+use super::super::domain::tools::{
+    title_of, DevEvent, DevFrame, DevTools, KeyAnswer, PhysicsView, Tab,
+};
 use super::super::interface::output::{
     profile_window, records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
 };
@@ -62,10 +65,14 @@ impl DevTools {
     /// and handed to `apply`, which writes it to its object and says what became of it. A
     /// command that does not pass is not handed on. A run in which one was applied is no
     /// 1:1 comparison run: the badge, the log and the run record say so.
-    pub fn begin_frame(&mut self, frame: u64, mut apply: impl FnMut(Target, &Command) -> Outcome) {
+    pub fn begin_frame(
+        &mut self,
+        frame: u64,
+        mut apply: impl FnMut(Target, usize, &Command) -> Outcome,
+    ) {
         for pending in std::mem::take(&mut self.pending) {
             let outcome = match validate_command(&pending.command, 0) {
-                Ok(()) => apply(pending.target, &pending.command),
+                Ok(()) => apply(pending.target, pending.part, &pending.command),
                 Err(_) => Outcome::Invalid,
             };
             let text = command_text(&pending.command);
@@ -194,14 +201,19 @@ impl App {
             && self.dev_layout().zip(self.devtools.as_ref()).is_some_and(
                 |((layout, at), tools)| layout.over_filter(tools.panel.then_some(tools.tab), at),
             );
+        let over_edit = self
+            .dev_units()
+            .zip(self.devtools.as_ref())
+            .is_some_and(|((_, at), tools)| over && tools.over_edit_field(at));
         let Some(tools) = self.devtools.as_mut() else {
             return false;
         };
         if pressed {
             tools.pressed = over;
             // (a click anywhere but in the filter's field lets go of the keyboard, and a
-            // value being typed is dropped: a click on a line starts typing its value)
-            tools.unfocus(over_filter);
+            // value being typed is dropped: a click on a line starts typing its value; a click in the field being typed in
+            // only moves its cursor)
+            tools.unfocus(over_filter, over_edit);
             if !over {
                 return false;
             }
@@ -252,12 +264,26 @@ impl App {
             return;
         };
         let mut toggle_record = false;
-        for e in self.new_ui.take_dev_events() {
+        let mut save = false;
+        let events = self.new_ui.take_dev_events();
+        // (the field says where it stands in every frame it is drawn: a frame without it
+        // has none, as when its line scrolled out of view or the page changed)
+        if !events.iter().any(|e| matches!(e, DevEvent::EditField(_))) {
+            tools.edit_field = None;
+        }
+        for e in events {
             toggle_record ^= e == DevEvent::ToggleRecord;
+            save |= e == DevEvent::SaveFile;
             tools.apply(e);
         }
         if toggle_record {
             self.dev_toggle_record();
+        }
+        if save {
+            self.dev_save_file();
+        }
+        if let Some((list, i)) = self.devtools.as_mut().and_then(|t| t.go_to.take()) {
+            self.dev_go_to_camera(list, i);
         }
         // the GPU times its passes while the Perf page is shown (one frame at a time), and
         // not otherwise; Vanilla's Direct3D 9 renderer does not time them
@@ -403,9 +429,11 @@ impl App {
             self.devtools = Some(tools);
             return;
         }
-        let mut refused = None;
+        let mut refused: Vec<(Command, String)> = Vec::new();
+        // (the file as it is on the disk: kept by the first change, gone back to by a revert)
+        let mut bases = std::mem::take(&mut tools.file_bases);
         let applied = tools.applied;
-        tools.begin_frame(frame, |target, command| match command {
+        tools.begin_frame(frame, |target, part, command| match command {
             Command::ReloadScripts => match self.dev_reload_scripts(target) {
                 Ok(types) => {
                     log::info!(
@@ -415,14 +443,31 @@ impl App {
                 }
                 Err(why) => {
                     log::warn!("developer mode: scripts not reloaded: {why}");
-                    refused = Some(why);
+                    refused.push((command.clone(), why));
+                    Outcome::Refused
+                }
+            },
+            Command::SetFileValue { key, values } => {
+                match self.dev_set_file_value(target, part, key, values, &mut bases) {
+                    Ok(()) => Outcome::Applied,
+                    Err(why) => {
+                        refused.push((command.clone(), why));
+                        Outcome::Refused
+                    }
+                }
+            }
+            Command::RevertFileValues => match self.dev_revert_file_values(target, &bases) {
+                Ok(()) => Outcome::Applied,
+                Err(why) => {
+                    refused.push((command.clone(), why));
                     Outcome::Refused
                 }
             },
             _ => self.dev_apply(target, command),
         });
-        if let Some(why) = refused {
-            tools.command_refused(&Command::ReloadScripts, &why);
+        tools.file_bases = bases;
+        for (command, why) in refused {
+            tools.command_refused(&command, &why);
         }
         // (the Variables page's graph marks when a command changed the simulation)
         if tools.applied > applied {
@@ -467,9 +512,10 @@ impl App {
                 recording.stood_still();
             }
         }
-        // (the Physics page: read while it is shown only, and a few times a second, so
-        // that its numbers can be read)
-        if tools.panel && tools.tab == Tab::Physics {
+        // (the Physics page: its reading read while it is shown only, and a few times a
+        // second, so that its numbers can be read)
+        let physics_page = tools.panel && tools.tab == Tab::Physics;
+        if physics_page && tools.physics_view == PhysicsView::Reading {
             tools.physics_due -= dt;
             if tools.physics_due <= 0.0 || tools.physics.is_none() {
                 tools.physics_due = PHYSICS_EVERY_S;
@@ -478,6 +524,29 @@ impl App {
         } else {
             tools.physics = None;
         }
+        tools.file_parts = self
+            .player
+            .as_ref()
+            .map_or(0, |p| p.vehicle.trailers.len() + 1);
+        // (the file's values, read while the page shows them)
+        let file_set = if physics_page && tools.physics_view == PhysicsView::File {
+            Some(FileSet::Physics)
+        } else {
+            (tools.panel && tools.tab == Tab::Cameras)
+                .then_some(FileSet::Cameras(tools.camera_view))
+        };
+        tools.file = file_set.map(|set| {
+            let mut given = tools.file_given.take();
+            let view = self.dev_file_view(
+                tools.target,
+                &tools.file_bases,
+                &mut given,
+                set,
+                tools.part_in_use(),
+            );
+            tools.file_given = given;
+            view
+        });
         // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
         if tools.panel && tools.tab == Tab::Perf {
             if tools

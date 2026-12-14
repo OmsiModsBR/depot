@@ -671,6 +671,7 @@ fn physics_reading() -> PhysicsReading {
             [wheel(true, 34000.0, true), wheel(true, 33500.0, false)],
         ],
         joints_deg: vec![-12.5],
+        parts: Vec::new(),
     }
 }
 
@@ -1976,7 +1977,9 @@ fn a_typed_value_becomes_a_checked_command() {
         index: 0,
         name: "throttle_in".into(),
         text: String::new(),
+        cursor: 0,
         initial: String::new(),
+        file: None,
     };
     e.type_text("0,8\n\u{7}");
     assert_eq!(e.text, "0,8");
@@ -1993,7 +1996,9 @@ fn a_typed_value_becomes_a_checked_command() {
         index: 0,
         name: "ident".into(),
         text: "B-AB 1234".into(),
+        cursor: 0,
         initial: String::new(),
+        file: None,
     };
     assert_eq!(
         t.command(),
@@ -2106,6 +2111,7 @@ fn a_value_is_typed_and_sent_with_enter() {
     assert_eq!(
         t.pending,
         [Pending {
+            part: 0,
             target: Target::Player,
             label: "Player's vehicle".into(),
             command: set("throttle_in", 0.8),
@@ -2136,7 +2142,7 @@ fn a_value_is_typed_and_sent_with_enter() {
     t.apply(DevEvent::EditText(0));
     assert_eq!(t.edit.as_ref().unwrap().text, "B-AB 1234");
     assert!(t.edit.as_ref().unwrap().text_var);
-    t.unfocus(false);
+    t.unfocus(false, false);
     assert!(t.edit.is_none());
     assert_eq!(t.pending.len(), 1);
     // (a line the list does not have starts nothing)
@@ -2152,6 +2158,7 @@ fn an_applied_command_marks_the_run() {
     t.apply(DevEvent::TogglePanel);
     assert_eq!(t.status().to_string(), "Click a value to change it");
     let pending = Pending {
+        part: 0,
         target: Target::Player,
         label: "Player's vehicle".into(),
         command: set("throttle_in", 0.8),
@@ -2190,12 +2197,13 @@ fn the_frame_s_start_applies_each_waiting_command_to_its_object_only() {
     let mut other = script_test_vehicle(script, "a\nb\n", "label\n");
     let mut t = tools();
     let mut calls = 0;
-    t.begin_frame(1, |_, _| {
+    t.begin_frame(1, |_, _, _| {
         calls += 1;
         Outcome::Applied
     });
     assert_eq!((calls, t.applied), (0, 0));
     let wait = |target, command| Pending {
+        part: 0,
         target,
         label: "x".into(),
         command,
@@ -2216,7 +2224,7 @@ fn the_frame_s_start_applies_each_waiting_command_to_its_object_only() {
         wait(Target::Placed(8), set("a", 0.25)),
     ];
     let mut seen = Vec::new();
-    t.begin_frame(2, |target, command| {
+    t.begin_frame(2, |target, _, command| {
         seen.push(target);
         match target {
             Target::Player => apply_to(&mut player, command),
@@ -2351,7 +2359,7 @@ fn file_vehicle_type(
     let program = omsi_sim::VehicleType::compile_scripts(&dir, &def);
     assert!(program.errors.is_empty(), "{:?}", program.errors);
     let ty = std::sync::Arc::new(omsi_sim::VehicleType {
-        def,
+        def: def.into(),
         model: Default::default(),
         model_dir: dir.clone(),
         program: program.into(),
@@ -2456,7 +2464,7 @@ fn a_reload_reaches_a_type_of_the_file_that_has_no_vehicle_yet() {
     let (player_ty, dir) = file_vehicle_type("held", COUNT_BY_ONE, "count\nstart\n");
     // (the timetable's copy: another type of the same file)
     let timetable_ty = std::sync::Arc::new(omsi_sim::VehicleType {
-        def: player_ty.def.clone(),
+        def: player_ty.def.clone().into(),
         model: Default::default(),
         model_dir: dir.clone(),
         program: omsi_sim::VehicleType::compile_scripts(&dir, &player_ty.def).into(),
@@ -2523,7 +2531,7 @@ fn a_reload_with_one_more_of_a_known_error_is_refused() {
     let known = program.errors.len();
     assert!(known > 0);
     let ty = std::sync::Arc::new(omsi_sim::VehicleType {
-        def,
+        def: def.into(),
         model: Default::default(),
         model_dir: dir.clone(),
         program: program.into(),
@@ -2793,6 +2801,7 @@ fn the_tools_draw_over_the_game_s_picture() {
     shoot("dev-6-editing", Some(t.frame(5.2)));
     t.edit = None;
     let pending = Pending {
+        part: 0,
         target: Target::Player,
         label: "Player's vehicle".into(),
         command: set("Engine_RPM", 1200.0),
@@ -2810,6 +2819,80 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.apply(DevEvent::Tab(Tab::Physics.index()));
     t.physics = Some(physics_reading());
     shoot("dev-10-physics", Some(t.frame(5.2)));
+    // the Physics page's file values: two changed, one being typed
+    let bus = "[mass]\n11.2\n[momentofintertia]\n14\n61\n58\n[cog]\n0\n-1\n0.92\n\
+        [newachse]\nachse_long\n2.75\nachse_maxwidth\n2.5\nachse_minwidth\n1.8\n\
+        achse_raddurchmesser\n1\nachse_feder\n300000\nachse_maxforce\n100000\n\
+        achse_daempfer\n30000\n[newachse]\nachse_long\n-3.25\nachse_feder\n400000\n";
+    let file_def =
+        omsi_vehicle::Vehicle::parse(&omsi_cfg::CfgFile::from_str("MAN_SD200/MAN_SD200.bus", bus));
+    let mut changed = file_def.clone();
+    changed.mass = 11.45;
+    changed.axles[1].spring = 420000.0;
+    let base = openomsi_game::testing::devtools::FileBase {
+        path: file_def.path.clone(),
+        def: file_def,
+    };
+    t.apply(DevEvent::PhysicsView(1));
+    let given = omsi_vehicle::edit::keys_in_file(
+        &omsi_cfg::CfgFile::from_str("MAN_SD200/MAN_SD200.bus", bus),
+        &omsi_vehicle::edit::physics_keys(&changed),
+    );
+    t.file = Some(openomsi_game::testing::devtools::file_view(
+        &changed,
+        Some(&base),
+        Some(&given),
+        openomsi_game::testing::devtools::FileSet::Physics,
+    ));
+    shoot("dev-15-physics-file", Some(t.frame(5.2)));
+    t.apply(DevEvent::EditFile(5));
+    t.edit.as_mut().unwrap().text = "-0.5".into();
+    t.save_note = Some("~/.depot/backups/vehicles/MAN_SD200/2026-12-10_16-05/MAN_SD200.bus".into());
+    shoot("dev-16-physics-file-editing", Some(t.frame(5.2)));
+    t.edit = None;
+    t.save_note = None;
+    t.apply(DevEvent::PhysicsView(0));
+    // the Cameras page: the mirrors, one's heading changed, one's field of view being typed
+    let mirrors = "[add_camera_reflexion]\n-1.2\n5.5\n2\n0\n30\n201\n-2\n\
+        [add_camera_reflexion_2]\n1.2\n5.5\n2\n0\n30\n159\n-2\n0.2\n";
+    let mirror_def = omsi_vehicle::Vehicle::parse(&omsi_cfg::CfgFile::from_str(
+        "MAN_SD200/MAN_SD200.bus",
+        mirrors,
+    ));
+    let mut turned = mirror_def.clone();
+    turned.cameras_reflexion[1].yaw = 157.5;
+    let base = openomsi_game::testing::devtools::FileBase {
+        path: mirror_def.path.clone(),
+        def: mirror_def,
+    };
+    t.apply(DevEvent::Tab(Tab::Cameras.index()));
+    t.file = Some(openomsi_game::testing::devtools::file_view(
+        &turned,
+        Some(&base),
+        None,
+        openomsi_game::testing::devtools::FileSet::Cameras(omsi_vehicle::edit::CameraList::Mirror),
+    ));
+    t.apply(DevEvent::EditFile(11));
+    t.edit.as_mut().unwrap().text = "34".into();
+    shoot("dev-17-mirrors", Some(t.frame(5.2)));
+    t.edit = None;
+    // the Driver view: two driver's cameras, each to look through
+    let cameras = "[add_camera_driver]\n-0.45\n5.2\n1.9\n0\n60\n0\n-8\n\
+        [add_camera_driver]\n0\n3\n2.2\n0\n70\n180\n-20\n";
+    let camera_def = omsi_vehicle::Vehicle::parse(&omsi_cfg::CfgFile::from_str(
+        "MAN_SD200/MAN_SD200.bus",
+        cameras,
+    ));
+    t.apply(DevEvent::CameraView(1));
+    t.file = Some(openomsi_game::testing::devtools::file_view(
+        &camera_def,
+        None,
+        None,
+        openomsi_game::testing::devtools::FileSet::Cameras(omsi_vehicle::edit::CameraList::Driver),
+    ));
+    shoot("dev-18-cameras", Some(t.frame(5.2)));
+    t.apply(DevEvent::CameraView(0));
+    t.file = None;
     t.apply(DevEvent::Tab(Tab::Perf.index()));
     t.perf.show(perf_reading());
     shoot("dev-13-perf", Some(t.frame(5.2)));
@@ -2851,4 +2934,180 @@ fn the_tools_draw_over_the_game_s_picture() {
 /// The name the record gives the player's vehicle in these tests.
 fn player_s() -> String {
     "Player's vehicle".to_string()
+}
+
+/// The Physics page shows every coupled part of an articulated vehicle: the rear section of
+/// an articulated bus, and both of a bi-articulated one, each with its own wheels, whose
+/// axles go on counting from the front part's.
+#[test]
+fn the_physics_page_shows_every_coupled_part() {
+    use openomsi_game::testing::devtools::PartReading;
+    let wheel = |rpm: f32| WheelReading {
+        driven: false,
+        rpm,
+        suspension_m: -0.01,
+        tyre: None,
+    };
+    let part = |first_axle: usize, rigid: bool| PartReading {
+        model: if rigid {
+            BodyModel::Rigid
+        } else {
+            BodyModel::Kinematic
+        },
+        mass_kg: rigid.then_some(7000.0),
+        position: [1.0, 2.0, 3.0],
+        heading_deg: 80.0,
+        pitch_deg: 0.5,
+        bank_deg: -0.25,
+        road_grade: None,
+        skidding: None,
+        first_axle,
+        wheels: if rigid {
+            vec![[wheel(100.0), wheel(101.0)]]
+        } else {
+            Vec::new()
+        },
+    };
+    let mut r = physics_reading();
+    r.joints_deg = vec![-12.5, 4.0];
+    r.parts = vec![part(2, true), part(3, false)];
+    let lines = physics_lines(&r);
+    let heads: Vec<&str> = lines
+        .iter()
+        .filter(|l| l.value.is_empty())
+        .map(|l| l.label.as_str())
+        .collect();
+    assert!(heads.contains(&"Part 2 (behind joint 1)"));
+    assert!(heads.contains(&"Part 3 (behind joint 2)"));
+    // (the second part's axle is the vehicle's third, and the front's two are still there)
+    assert!(heads.contains(&"Axle 3 left"));
+    assert!(heads.contains(&"Axle 3 right"));
+    assert!(heads.contains(&"Axle 1 left") && heads.contains(&"Axle 2 right, driven"));
+    assert_eq!(heads.iter().filter(|h| h.starts_with("Part ")).count(), 2);
+    // (a part that follows its joint has no body: no mass, no wheels, but its motion)
+    let rear = lines
+        .iter()
+        .skip_while(|l| l.label != "Part 3 (behind joint 2)")
+        .collect::<Vec<_>>();
+    assert!(rear
+        .iter()
+        .any(|l| l.label == "Model" && l.value == "Kinematic model"));
+    assert!(rear
+        .iter()
+        .any(|l| l.label == "Heading" && l.value == "80.00°"));
+    assert!(!rear.iter().any(|l| l.label == "Mass"));
+    assert!(!rear.iter().any(|l| l.label.starts_with("Axle")));
+    // (a vehicle with no coupled part shows none)
+    let alone = physics_lines(&physics_reading());
+    assert!(!alone.iter().any(|l| l.label.starts_with("Part ")));
+}
+
+/// A value being typed has a cursor: the arrow keys, Home and End move it, typing goes in
+/// at it, Backspace and Delete take the character before and after it, and a number or a
+/// text that is too long is cut at the limit wherever it goes in.
+#[test]
+fn a_value_being_typed_has_a_cursor() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["throttle_in"]);
+    t.sample
+        .take(&reading(1, &names, &[0.42], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::EditVar(0));
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 4);
+    for _ in 0..2 {
+        assert_eq!(t.key(KeyCode::ArrowLeft, true), KeyAnswer::Taken);
+    }
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 2);
+    assert!(t.type_text("9"));
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.942");
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 3);
+    t.key(KeyCode::Delete, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.92");
+    t.key(KeyCode::Backspace, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.2");
+    t.key(KeyCode::Home, true);
+    t.key(KeyCode::Backspace, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "0.2");
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 0);
+    t.key(KeyCode::ArrowLeft, true);
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 0);
+    t.key(KeyCode::End, true);
+    t.key(KeyCode::ArrowRight, true);
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 3);
+    // (a place past the end, or none at all, is the end)
+    t.apply(DevEvent::EditCursor(1));
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 1);
+    t.apply(DevEvent::EditCursor(99));
+    assert_eq!(t.edit.as_ref().unwrap().cursor, 3);
+    // (the limit holds when typing goes in the middle)
+    t.apply(DevEvent::EditCursor(1));
+    t.type_text(&"7".repeat(100));
+    assert_eq!(t.edit.as_ref().unwrap().text.chars().count(), NUMBER_MAX);
+    // (characters of more than one byte)
+    t.apply(DevEvent::EditVar(0));
+    t.edit.as_mut().unwrap().text = "ação".into();
+    t.apply(DevEvent::EditCursor(2));
+    t.type_text("é");
+    t.key(KeyCode::Delete, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "açéo");
+    t.key(KeyCode::Backspace, true);
+    assert_eq!(t.edit.as_ref().unwrap().text, "aço");
+    // (Enter still sends the whole text, wherever the cursor stands)
+    t.edit.as_mut().unwrap().text = "0.8".into();
+    t.apply(DevEvent::EditCursor(1));
+    t.key(KeyCode::Enter, true);
+    assert_eq!(t.pending.len(), 1);
+}
+
+/// A click in the field a value is typed in moves the cursor and keeps the typing; a click
+/// anywhere else ends it. The field's place is the one the last frame drew.
+#[test]
+fn a_click_in_the_field_moves_the_cursor_and_keeps_the_typing() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["throttle_in"]);
+    t.sample
+        .take(&reading(1, &names, &[0.42], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::EditVar(0));
+    let (inside, outside) = (Vec2::new(30.0, 30.0), Vec2::new(500.0, 500.0));
+    // (the field was not drawn yet: nothing is inside it)
+    assert!(!t.over_edit_field(inside));
+    t.apply(DevEvent::EditField([20, 20, 100, 20]));
+    assert!(t.over_edit_field(inside));
+    assert!(!t.over_edit_field(outside));
+    t.unfocus(false, t.over_edit_field(inside));
+    assert!(t.edit.is_some());
+    t.unfocus(false, t.over_edit_field(outside));
+    assert!(t.edit.is_none());
+    assert!(!t.over_edit_field(inside));
+    // (a drawn field says where it stands and where a press in it puts the cursor)
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["throttle_in"]);
+    t.sample
+        .take(&reading(1, &names, &[0.42], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.apply(DevEvent::EditVar(0));
+    let frame = t.frame(0.0);
+    // (where the field stands is told by the frame itself, away from any line)
+    let first = click(&frame, Vec2::new(0.0, 0.0));
+    let field = first.iter().find_map(|e| match e {
+        DevEvent::EditField(r) => Some(*r),
+        _ => None,
+    });
+    let field = field.expect("the field says where it stands");
+    assert!(field[2] > 0 && field[3] > 0);
+    let inside = Vec2::new(
+        (field[0] + field[2] - 4) as f32,
+        (field[1] + field[3] / 2) as f32,
+    );
+    let events = click(&frame, inside);
+    // (the press puts the cursor where it was, before the text's end or at it)
+    assert!(events.iter().any(|e| matches!(e, DevEvent::EditCursor(_))));
+    assert!(!events.iter().any(|e| matches!(e, DevEvent::EditVar(_))));
 }

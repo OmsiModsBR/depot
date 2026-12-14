@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped on every change of a message. Launcher and game of different versions refuse each
 /// other in the handshake instead of misreading bytes.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// First message of each side after the connection opens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,6 +82,16 @@ pub enum Command {
     /// Compile the watched vehicle's scripts again from their files, all of them, and put
     /// the result in the running program's place: whole, or not at all.
     ReloadScripts,
+    /// Give a value of the watched vehicle's own file (its `.bus`) other numbers, for the
+    /// running vehicle and from the next frame on, as if the file said so; the file itself is
+    /// not written. `key` names the value as the file does (`mass`, `cog`,
+    /// `newachse 2 achse_feder`).
+    SetFileValue {
+        key: String,
+        values: Vec<f32>,
+    },
+    /// Put the watched vehicle's file values back as the file gives them.
+    RevertFileValues,
 }
 
 /// Game to launcher.

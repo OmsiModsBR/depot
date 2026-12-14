@@ -963,7 +963,7 @@ mod scenarios {
             program.declare_var(&n);
         }
         Arc::new(VehicleType {
-            def,
+            def: def.into(),
             model: Model::default(),
             model_dir: PathBuf::new(),
             program: program.into(),

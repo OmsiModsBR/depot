@@ -65,6 +65,29 @@ pub struct WheelReading {
     pub tyre: Option<TyreReading>,
 }
 
+/// A coupled part behind the front one (the rear section of an articulated bus, each
+/// section of a bi-articulated one, a trailer): what the physics left of it after a frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartReading {
+    /// What moves the part: its own rigid body, or the front section's pull.
+    pub model: BodyModel,
+    /// Its own body's mass (a part with none has no mass of its own to show).
+    pub mass_kg: Option<f32>,
+    pub position: [f64; 3],
+    /// Degrees, clockwise from north.
+    pub heading_deg: f64,
+    pub pitch_deg: f32,
+    pub bank_deg: f32,
+    /// The grade of the road under its body, percent (a part with a body of its own).
+    pub road_grade: Option<f32>,
+    pub skidding: Option<bool>,
+    /// The number of its first axle among the whole vehicle's (0 for the front part).
+    pub first_axle: usize,
+    /// Per axle: the left and the right wheel (only a part with a body of its own has any
+    /// to read).
+    pub wheels: Vec<[WheelReading; 2]>,
+}
+
 /// A vehicle's motion after a frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PhysicsReading {
@@ -97,6 +120,8 @@ pub struct PhysicsReading {
     /// Per coupled part, front to back: the heading of the part before it less its own,
     /// degrees (the angle of the joint between them).
     pub joints_deg: Vec<f32>,
+    /// Per coupled part, front to back, the same parts as `joints_deg`: the part itself.
+    pub parts: Vec<PartReading>,
 }
 
 /// The lines the page writes of `r`, each value with its unit.
@@ -142,10 +167,60 @@ pub fn physics_lines(r: &PhysicsReading) -> Vec<InfoLine> {
     {
         all.push(InfoLine::of(*name, format!("{v:.3}")));
     }
-    for (a, axle) in r.wheels.iter().enumerate() {
+    wheel_lines(&mut all, &r.wheels, 0);
+    if !r.joints_deg.is_empty() {
+        all.push(InfoLine::head("Coupled parts"));
+        for (i, angle) in r.joints_deg.iter().enumerate() {
+            all.push(InfoLine::of(
+                format!("Joint {} angle", i + 1),
+                format!("{angle:.2}°"),
+            ));
+        }
+    }
+    for (i, part) in r.parts.iter().enumerate() {
+        all.push(InfoLine::head(format!(
+            "Part {} (behind joint {})",
+            i + 2,
+            i + 1
+        )));
+        all.push(InfoLine::of("Model", part.model.label()));
+        if let Some(mass) = part.mass_kg {
+            all.push(InfoLine::of("Mass", format!("{mass:.0} kg")));
+        }
+        all.push(InfoLine::of(
+            "Position",
+            format!(
+                "{:.2}  {:.2}  {:.2} m",
+                part.position[0], part.position[1], part.position[2]
+            ),
+        ));
+        all.push(InfoLine::of(
+            "Heading",
+            format!("{:.2}°", compass_deg(part.heading_deg)),
+        ));
+        all.push(InfoLine::of("Pitch", format!("{:.2}°", part.pitch_deg)));
+        all.push(InfoLine::of("Bank", format!("{:.2}°", part.bank_deg)));
+        if let Some(grade) = part.road_grade {
+            all.push(InfoLine::of("Road grade", format!("{grade:.1} %")));
+        }
+        if let Some(skidding) = part.skidding {
+            all.push(InfoLine::of("Skidding", yes_no(skidding)));
+        }
+        wheel_lines(&mut all, &part.wheels, part.first_axle);
+    }
+    all
+}
+
+/// The lines of `wheels`, per axle and side; the axles are numbered from `first` (their
+/// place among the whole vehicle's, counted from 0).
+fn wheel_lines(all: &mut Vec<InfoLine>, wheels: &[[WheelReading; 2]], first: usize) {
+    for (a, axle) in wheels.iter().enumerate() {
         for (side, w) in ["left", "right"].iter().zip(axle) {
             let driven = if w.driven { ", driven" } else { "" };
-            all.push(InfoLine::head(format!("Axle {} {side}{driven}", a + 1)));
+            all.push(InfoLine::head(format!(
+                "Axle {} {side}{driven}",
+                first + a + 1
+            )));
             all.push(InfoLine::of("Wheel speed", format!("{:.1} rpm", w.rpm)));
             all.push(InfoLine::of(
                 "Suspension travel",
@@ -165,14 +240,4 @@ pub fn physics_lines(r: &PhysicsReading) -> Vec<InfoLine> {
             }
         }
     }
-    if !r.joints_deg.is_empty() {
-        all.push(InfoLine::head("Coupled parts"));
-        for (i, angle) in r.joints_deg.iter().enumerate() {
-            all.push(InfoLine::of(
-                format!("Joint {} angle", i + 1),
-                format!("{angle:.2}°"),
-            ));
-        }
-    }
-    all
 }
