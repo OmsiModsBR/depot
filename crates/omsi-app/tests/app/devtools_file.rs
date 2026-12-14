@@ -4,9 +4,9 @@
 use omsi_devtools_proto::Command;
 use omsi_vehicle::Vehicle;
 use openomsi_game::testing::devtools::{
-    command_text, file_view, revert_file_values, save_target, set_file_value, write_file,
-    CommandNote, DevEvent, DevTools, FileBase, FileBases, FileView, Outcome, Pending, PhysicsView,
-    Tab, Target,
+    command_text, file_view, revert_file_values, revert_file_values_of_all, save_target,
+    set_file_value, set_file_value_of_all, write_file, CommandNote, DevEvent, DevTools, FileBase,
+    FileBases, FileSet, FileView, Outcome, Pending, PhysicsView, RowGroup, Tab, Target,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -72,7 +72,26 @@ const BUS: &str = "Made-up bus for the tests\r\n\
     achse_daempfer\r\n\
     40000\r\n\
     achse_antrieb\r\n\
-    1\r\n";
+    1\r\n\
+    \r\n\
+    [add_camera_reflexion]\r\n\
+    -1.2\r\n\
+    5.5\r\n\
+    2\r\n\
+    0\r\n\
+    30\r\n\
+    201\r\n\
+    -2\r\n\
+    \r\n\
+    [add_camera_reflexion_2]\r\n\
+    1.2\r\n\
+    5.5\r\n\
+    2\r\n\
+    0\r\n\
+    30\r\n\
+    159\r\n\
+    -2\r\n\
+    0.2\r\n";
 
 /// A folder of its own with the bus file in it; the folder comes with it.
 fn bus_folder(name: &str) -> (PathBuf, PathBuf) {
@@ -113,7 +132,7 @@ fn tools_on_file(def: &Vehicle, base: Option<&FileBase>) -> DevTools {
     t.apply(DevEvent::TogglePanel);
     t.apply(DevEvent::Tab(Tab::Physics.index()));
     t.apply(DevEvent::PhysicsView(PhysicsView::File.index()));
-    t.file = Some(file_view(def, base, None));
+    t.file = Some(file_view(def, base, None, FileSet::Physics));
     t
 }
 
@@ -150,7 +169,8 @@ fn the_page_lists_the_file_s_numbers_in_its_order() {
     let file = omsi_cfg::CfgFile::from_str("bus.bus", BUS);
     let keys = omsi_vehicle::edit::physics_keys(&def);
     let given = omsi_vehicle::edit::keys_in_file(&file, &keys);
-    let FileView::Rows { rows: marked, .. } = file_view(&def, None, Some(&given)) else {
+    let FileView::Rows { rows: marked, .. } = file_view(&def, None, Some(&given), FileSet::Physics)
+    else {
         panic!();
     };
     let defaults: Vec<String> = marked
@@ -214,7 +234,7 @@ fn a_changed_value_reaches_the_running_vehicle_and_a_revert_puts_it_back() {
     let (heading, _, _) = v.rigid().unwrap().heading_pitch_bank();
     assert!((v.mass_kg() - 11200.0).abs() < 0.5);
     let mut bases = FileBases::default();
-    set_file_value(&mut v, "mass", &[12.5], &mut bases).unwrap();
+    assert!(set_file_value(&mut v, "mass", &[12.5], &mut bases).unwrap());
     assert_eq!(v.ty.def.mass, 12.5);
     assert!((v.mass_kg() - 12500.0).abs() < 0.5);
     set_file_value(&mut v, "cog", &[0.0, -0.5, 0.92], &mut bases).unwrap();
@@ -226,7 +246,7 @@ fn a_changed_value_reaches_the_running_vehicle_and_a_revert_puts_it_back() {
     // (the file as it was is kept, once)
     let kept = bases.of(&path).unwrap().clone();
     assert_eq!(kept.def.mass, 11.2);
-    let view = file_view(&v.ty.def, bases.of(&path), None);
+    let view = file_view(&v.ty.def, bases.of(&path), None, FileSet::Physics);
     let FileView::Rows { changed, rows, .. } = &view else {
         panic!("{view:?}");
     };
@@ -326,7 +346,7 @@ fn revert_is_sent_while_a_value_is_changed() {
         path: def.path.clone(),
         def,
     };
-    t.file = Some(file_view(&changed, Some(&base), None));
+    t.file = Some(file_view(&changed, Some(&base), None, FileSet::Physics));
     t.apply(DevEvent::RevertFile);
     t.apply(DevEvent::RevertFile);
     assert_eq!(t.pending.len(), 1);
@@ -371,6 +391,51 @@ fn another_vehicle_of_the_type_reads_the_change_and_its_body_follows() {
     std::fs::remove_dir_all(&dir2).unwrap();
 }
 
+/// The other vehicles of the type are built again only for a value of the physics: a
+/// camera's value, set or put back, leaves their bodies as they are (one whose body still
+/// has the mass the type had before shows it), while the mass reaches them.
+#[test]
+fn a_camera_s_value_builds_no_other_vehicle_s_body_again() {
+    let (dir, path) = bus_folder("shared_camera");
+    let mut v = player_of(&path);
+    let mut other = omsi_sim::VehicleInstance::new(
+        v.ty.clone(),
+        omsi_sim::VehicleHost::new(Default::default()),
+    );
+    other.teleport(glam::DVec3::new(300.0, 200.0, 5.0), 90.0);
+    other.enable_rigid_body();
+    let mut bases = FileBases::default();
+    // (the mass of the type changed for the player's vehicle alone: the other one's body
+    // still has the mass it was built with)
+    set_file_value(&mut v, "mass", &[12.5], &mut bases).unwrap();
+    assert!((other.mass_kg() - 11200.0).abs() < 0.5);
+    set_file_value_of_all(
+        &mut v,
+        [&mut other],
+        "camera_reflexion 2 yaw",
+        &[157.5],
+        &mut bases,
+    )
+    .unwrap();
+    assert_eq!(other.ty.def.cameras_reflexion[1].yaw, 157.5);
+    assert!((other.mass_kg() - 11200.0).abs() < 0.5);
+    // (a revert of the mirror alone does not either; one with the mass does)
+    let mut mirror_only = FileBases::default();
+    mirror_only.keep(&path, &{
+        let mut d = (*v.ty.def).clone();
+        d.cameras_reflexion[1].yaw = 159.0;
+        d
+    });
+    revert_file_values_of_all(&mut v, [&mut other], &mirror_only).unwrap();
+    assert_eq!(other.ty.def.cameras_reflexion[1].yaw, 159.0);
+    assert!((other.mass_kg() - 11200.0).abs() < 0.5);
+    set_file_value_of_all(&mut v, [&mut other], "mass", &[13.0], &mut bases).unwrap();
+    assert!((other.mass_kg() - 13000.0).abs() < 0.5);
+    revert_file_values_of_all(&mut v, [&mut other], &bases).unwrap();
+    assert!((other.mass_kg() - 11200.0).abs() < 0.5);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The files changed are kept apart: a vehicle the player left with changes keeps its own
 /// file as it was, for its Revert and Save, while another vehicle's file is changed.
 #[test]
@@ -385,7 +450,9 @@ fn each_vehicle_file_keeps_its_own_values_as_they_were() {
     set_file_value(&mut a, "mass", &[13.0], &mut bases).unwrap();
     assert_eq!(bases.of(&path_a).unwrap().def.mass, 11.2);
     assert_eq!(bases.of(&path_b).unwrap().def.mass, 11.2);
-    let FileView::Rows { changed, .. } = file_view(&a.ty.def, bases.of(&path_a), None) else {
+    let FileView::Rows { changed, .. } =
+        file_view(&a.ty.def, bases.of(&path_a), None, FileSet::Physics)
+    else {
         panic!();
     };
     assert_eq!(changed, 1);
@@ -426,6 +493,112 @@ fn a_number_no_vehicle_has_changes_nothing() {
     assert_eq!(bases, FileBases::default());
     assert!((v.mass_kg() - 11200.0).abs() < 0.5);
     assert!((v.rigid().unwrap().origin() - at).length() < 1e-9);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The tools with the panel open on the Cameras page, the mirrors of `def`.
+fn tools_on_mirrors(def: &Vehicle, base: Option<&FileBase>) -> DevTools {
+    let mut t = DevTools::for_run(true).unwrap();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Cameras.index()));
+    t.file = Some(file_view(def, base, None, FileSet::Mirrors));
+    t
+}
+
+/// The Cameras page lists the mirrors of the file, a number a line, mirror by mirror in
+/// the file's order (the three kinds of block numbered together); the second kind's one
+/// more value too.
+#[test]
+fn the_cameras_page_lists_the_mirrors_in_the_file_s_order() {
+    let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
+    let t = tools_on_mirrors(&def, None);
+    let values = ["x", "y", "z", "distance", "fov", "yaw", "pitch"];
+    let mut want: Vec<String> = values.iter().map(|v| v.to_string()).collect();
+    want.extend(values.iter().map(|v| v.to_string()));
+    want.push("extra".into());
+    assert_eq!(rows_of(&t), want);
+    let Some(FileView::Rows { rows, .. }) = &t.file else {
+        panic!("{:?}", t.file);
+    };
+    assert_eq!(rows[0].group(), RowGroup::Mirror(1));
+    assert_eq!(rows[7].group(), RowGroup::Mirror(2));
+    assert_eq!(rows[12].value(), 159.0);
+    // (the Physics page does not list them)
+    let t = tools_on_file(&def, None);
+    assert!(!rows_of(&t).iter().any(|l| l == "fov"));
+}
+
+/// A mirror's number is typed on the Cameras page and sent for the player's vehicle; a
+/// field of view no picture can be drawn with is refused before it is sent.
+#[test]
+fn a_mirror_s_number_is_typed_and_sent() {
+    let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
+    let mut t = tools_on_mirrors(&def, None);
+    t.apply(DevEvent::EditFile(11));
+    assert_eq!(t.edit.as_ref().unwrap().text, "30");
+    t.edit.as_mut().unwrap().text = "35".into();
+    t.key(KeyCode::Enter, true);
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].target, Target::Player);
+    assert_eq!(
+        t.pending[0].command,
+        Command::SetFileValue {
+            key: "camera_reflexion 2 fov".into(),
+            values: vec![35.0],
+        }
+    );
+    t.pending.clear();
+    t.apply(DevEvent::EditFile(11));
+    t.edit.as_mut().unwrap().text = "180".into();
+    t.key(KeyCode::Enter, true);
+    assert!(t.pending.is_empty());
+    assert_eq!(
+        t.command_note,
+        Some(CommandNote::FileValue(
+            "camera_reflexion 2 fov: out of range (1.1 to 179.9)".into()
+        ))
+    );
+    // (the game draws a mirror of 1° or less with 50°: none is sent that it would not draw)
+    t.apply(DevEvent::EditFile(11));
+    t.edit.as_mut().unwrap().text = "1".into();
+    t.key(KeyCode::Enter, true);
+    assert!(t.pending.is_empty());
+}
+
+/// A mirror's changed number reaches the running vehicle's type at once (the mirrors are
+/// drawn from it every frame); the body is not made again for it. It counts among the
+/// file's changes on either page, is saved on its own line, and a revert puts it back.
+#[test]
+fn a_mirror_s_change_is_live_saved_and_reverted() {
+    let (dir, path) = bus_folder("mirror");
+    let store = dir.join("backups");
+    let mut v = player_of(&path);
+    let origin = v.rigid().unwrap().origin();
+    let mut bases = FileBases::default();
+    // (false: no value of the physics, so no vehicle of the type builds its body again)
+    assert!(!set_file_value(&mut v, "camera_reflexion 2 yaw", &[157.5], &mut bases).unwrap());
+    assert_eq!(v.ty.def.cameras_reflexion[1].yaw, 157.5);
+    assert_eq!(v.ty.def.cameras_reflexion[0].yaw, 201.0);
+    assert!((v.rigid().unwrap().origin() - origin).length() < 1e-9);
+    assert!(set_file_value(&mut v, "camera_reflexion 1 extra", &[1.0], &mut bases).is_err());
+    assert!(set_file_value(&mut v, "camera_reflexion 3 yaw", &[1.0], &mut bases).is_err());
+    for set in [FileSet::Physics, FileSet::Mirrors] {
+        let FileView::Rows { changed, .. } = file_view(&v.ty.def, bases.of(&path), None, set)
+        else {
+            panic!("{set:?}");
+        };
+        assert_eq!(changed, 1, "{set:?}");
+    }
+    let (n, _) = write_file(&v.ty.def, bases.of(&path).unwrap(), &store, "stamp").unwrap();
+    assert_eq!(n, 1);
+    let want = BUS.replace("159\r\n", "157.5\r\n");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
+    // (and back: a revert to the file as the vehicle was loaded)
+    let loaded = Vehicle::parse(&omsi_cfg::CfgFile::from_str(&path, BUS));
+    let mut bases = FileBases::default();
+    bases.keep(&path, &loaded);
+    assert!(!revert_file_values(&mut v, &bases).unwrap());
+    assert_eq!(v.ty.def.cameras_reflexion[1].yaw, 159.0);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

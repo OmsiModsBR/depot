@@ -2465,6 +2465,7 @@ fn the_tools_draw_over_the_game_s_picture() {
         &changed,
         Some(&base),
         Some(&given),
+        openomsi_game::testing::devtools::FileSet::Physics,
     ));
     shoot("dev-15-physics-file", Some(t.frame(5.2)));
     t.apply(DevEvent::EditFile(5));
@@ -2474,6 +2475,31 @@ fn the_tools_draw_over_the_game_s_picture() {
     t.edit = None;
     t.save_note = None;
     t.apply(DevEvent::PhysicsView(0));
+    // the Cameras page: the mirrors, one's heading changed, one's field of view being typed
+    let mirrors = "[add_camera_reflexion]\n-1.2\n5.5\n2\n0\n30\n201\n-2\n\
+        [add_camera_reflexion_2]\n1.2\n5.5\n2\n0\n30\n159\n-2\n0.2\n";
+    let mirror_def = omsi_vehicle::Vehicle::parse(&omsi_cfg::CfgFile::from_str(
+        "MAN_SD200/MAN_SD200.bus",
+        mirrors,
+    ));
+    let mut turned = mirror_def.clone();
+    turned.cameras_reflexion[1].yaw = 157.5;
+    let base = openomsi_game::testing::devtools::FileBase {
+        path: mirror_def.path.clone(),
+        def: mirror_def,
+    };
+    t.apply(DevEvent::Tab(Tab::Cameras.index()));
+    t.file = Some(openomsi_game::testing::devtools::file_view(
+        &turned,
+        Some(&base),
+        None,
+        openomsi_game::testing::devtools::FileSet::Mirrors,
+    ));
+    t.apply(DevEvent::EditFile(11));
+    t.edit.as_mut().unwrap().text = "34".into();
+    shoot("dev-17-mirrors", Some(t.frame(5.2)));
+    t.edit = None;
+    t.file = None;
     t.apply(DevEvent::Tab(Tab::Perf.index()));
     t.perf.show(perf_reading());
     shoot("dev-13-perf", Some(t.frame(5.2)));

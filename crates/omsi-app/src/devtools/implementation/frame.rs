@@ -3,6 +3,7 @@
 
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::events::left_behind;
+use super::super::domain::file_values::FileSet;
 use super::super::domain::inspect::Target;
 use super::super::domain::record::Recording;
 use super::super::domain::text::RecordNote;
@@ -472,13 +473,17 @@ impl App {
             tools.physics = None;
         }
         // (the file's values, read while the page shows them)
-        if physics_page && tools.physics_view == PhysicsView::File {
-            let mut given = tools.file_given.take();
-            tools.file = Some(self.dev_file_view(tools.target, &tools.file_bases, &mut given));
-            tools.file_given = given;
+        let file_set = if physics_page && tools.physics_view == PhysicsView::File {
+            Some(FileSet::Physics)
         } else {
-            tools.file = None;
-        }
+            (tools.panel && tools.tab == Tab::Cameras).then_some(FileSet::Mirrors)
+        };
+        tools.file = file_set.map(|set| {
+            let mut given = tools.file_given.take();
+            let view = self.dev_file_view(tools.target, &tools.file_bases, &mut given, set);
+            tools.file_given = given;
+            view
+        });
         // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
         if tools.panel && tools.tab == Tab::Perf {
             tools
