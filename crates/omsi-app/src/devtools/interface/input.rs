@@ -6,7 +6,9 @@
 pub use super::super::domain::edit::{
     command_text, parse_number, Edit, FileField, Outcome, Pending, NUMBER_MAX,
 };
-pub use super::super::domain::events::{left_behind, EventLog, EventRow, ScriptEvent, EVENTS_KEPT};
+pub use super::super::domain::events::{
+    left_behind, EventKind, EventLine, EventLog, EventRow, ScriptEvent, EVENTS_KEPT,
+};
 pub use super::super::domain::file_values::{
     changes, file_rows, FileBase, FileBases, FileRow, FileSet, FileView, RowGroup,
 };

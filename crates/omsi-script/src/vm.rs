@@ -138,6 +138,94 @@ pub struct Vm {
     rng: u64,
     /// Macro recursion guard.
     depth: u32,
+    /// What the machine notes of its own run while someone keeps a trace (the developer
+    /// tools, for the object they show; see [`Vm::trace`]). None, as every machine starts:
+    /// nothing is noted, and the blocks run on the path that does not look.
+    trace: Option<Box<Trace>>,
+}
+
+/// A macro that a traced machine ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MacroRun {
+    /// Its block.
+    pub block: BlockId,
+    /// How deep it was called: 1 by a block the engine ran (`{frame}`, a trigger), 2 by a
+    /// macro that one called, and so on.
+    pub depth: u8,
+}
+
+/// Where a [`Trace`] stood at a moment ([`Trace::mark`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TraceMark {
+    len: usize,
+    lost: u32,
+}
+
+/// The most macro runs a trace keeps until they are taken (a trace nobody takes stays
+/// small); those that come after are counted only.
+pub const MACRO_TRACE_MOST: usize = 8192;
+
+/// What a machine notes of its own run while a trace is kept: written as the blocks run,
+/// never read by them, so the scripts compute the same with a trace and without.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Trace {
+    /// The macros run since they were last taken, in order.
+    macros: Vec<MacroRun>,
+    /// Macro runs that came when the list was full.
+    macros_lost: u32,
+    /// How many times the `{frame}` (or `{frame_ai}`) blocks ran since last taken.
+    frames: u32,
+}
+
+impl Trace {
+    /// How many macro runs are kept now.
+    pub fn len(&self) -> usize {
+        self.macros.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.macros.is_empty()
+    }
+
+    /// Where the trace stands now: what is noted after it is taken with
+    /// [`Trace::take_since`].
+    pub fn mark(&self) -> TraceMark {
+        TraceMark {
+            len: self.macros.len(),
+            lost: self.macros_lost,
+        }
+    }
+
+    /// The macro runs noted since `mark` (the trace keeps those before), drained in order,
+    /// and how many more ran since then that could not be kept (the list was full); those
+    /// are no longer counted as lost by the trace itself. The runs leave the trace as the
+    /// iterator is used or dropped; the trace keeps its memory for the next ones.
+    pub fn take_since(&mut self, mark: TraceMark) -> (std::vec::Drain<'_, MacroRun>, u32) {
+        let lost = self.macros_lost.saturating_sub(mark.lost);
+        self.macros_lost -= lost;
+        let from = mark.len.min(self.macros.len());
+        (self.macros.drain(from..), lost)
+    }
+
+    /// Every macro run kept (drained in order), how many could not be kept, and how many
+    /// times the frame's blocks ran, since the last take; the trace starts empty again and
+    /// keeps its memory for the next runs.
+    pub fn take(&mut self) -> (std::vec::Drain<'_, MacroRun>, u32, u32) {
+        let lost = std::mem::take(&mut self.macros_lost);
+        let frames = std::mem::take(&mut self.frames);
+        (self.macros.drain(..), lost, frames)
+    }
+
+    fn macro_ran(&mut self, block: BlockId, depth: u32) {
+        if self.macros.len() < MACRO_TRACE_MOST {
+            self.macros.push(MacroRun {
+                block,
+                depth: depth.min(u32::from(u8::MAX)) as u8,
+            });
+        } else {
+            self.macros_lost = self.macros_lost.saturating_add(1);
+        }
+    }
 }
 
 /// The state every `random` starts from while no session seed is set (tests and tools
@@ -182,6 +270,7 @@ impl Default for Vm {
             stacks: Stacks::default(),
             rng,
             depth: 0,
+            trace: None,
         }
     }
 }
@@ -195,6 +284,26 @@ impl Vm {
 
     pub fn seed(&mut self, seed: u64) {
         self.rng = seed | 1;
+    }
+
+    /// Keep a trace of the run from now on (`on`), or keep none and drop what was noted.
+    /// The blocks compute the same either way: the trace is only written.
+    pub fn trace(&mut self, on: bool) {
+        match (on, self.trace.is_some()) {
+            (true, false) => self.trace = Some(Box::default()),
+            (false, true) => self.trace = None,
+            _ => {}
+        }
+    }
+
+    /// The trace being kept, if one is.
+    pub fn traced(&self) -> Option<&Trace> {
+        self.trace.as_deref()
+    }
+
+    /// The trace being kept, to take from it.
+    pub fn traced_mut(&mut self) -> Option<&mut Trace> {
+        self.trace.as_deref_mut()
     }
 
     #[inline]
@@ -218,6 +327,9 @@ impl Vm {
 
     /// Run the `{frame}` blocks.
     pub fn run_frame(&mut self, p: &Program, state: &mut State, host: &mut dyn Host) {
+        if let Some(t) = self.trace.as_mut() {
+            t.frames = t.frames.saturating_add(1);
+        }
         for &b in &p.frame {
             self.run_top(p, b, state, host);
         }
@@ -225,6 +337,9 @@ impl Vm {
 
     /// Run the `{frame_ai}` blocks (falls back to nothing when absent).
     pub fn run_frame_ai(&mut self, p: &Program, state: &mut State, host: &mut dyn Host) {
+        if let Some(t) = self.trace.as_mut() {
+            t.frames = t.frames.saturating_add(1);
+        }
         for &b in &p.frame_ai {
             self.run_top(p, b, state, host);
         }
@@ -274,6 +389,29 @@ impl Vm {
         state: &mut State,
         host: &mut dyn Host,
     ) {
+        // (two copies of the loop: the one that runs without a trace has nothing added,
+        // the choice is made once per block the engine runs)
+        if self.trace.is_some() {
+            self.run_block_as::<true>(p, block, state, host)
+        } else {
+            self.run_block_as::<false>(p, block, state, host)
+        }
+    }
+
+    /// The machine's loop, compiled twice: `TRACE` false is the loop every machine of a
+    /// game without `--dev` runs, with nothing of the trace in it; `true` notes macros for
+    /// the one traced machine. Two copies double this function's machine code (about
+    /// 4.5 KB each in a release build in December 2026), and it stays out of line so that the size is that of the
+    /// two copies alone and shows as two symbols in a profile or a size report
+    /// (`cargo bloat`, `nm`): if the loop grows much, check the size again.
+    #[inline(never)]
+    fn run_block_as<const TRACE: bool>(
+        &mut self,
+        p: &Program,
+        block: BlockId,
+        state: &mut State,
+        host: &mut dyn Host,
+    ) {
         if self.depth >= MAX_DEPTH {
             log::warn!(
                 "script macro recursion too deep in {}",
@@ -291,7 +429,13 @@ impl Vm {
             match op {
                 Op::Macro(b) => {
                     let b = *b;
-                    self.run_block(p, b, state, host);
+                    // (a macro the depth guard refuses does not run: it is not noted)
+                    if TRACE && self.depth < MAX_DEPTH {
+                        if let Some(t) = self.trace.as_mut() {
+                            t.macro_ran(b, self.depth);
+                        }
+                    }
+                    self.run_block_as::<TRACE>(p, b, state, host);
                 }
                 Op::Random => {
                     // `Random(Abs(Round(x)))` in OMSI: a whole number in [0, n). Scripts
