@@ -140,7 +140,10 @@ pub mod diagnostics {
     pub use crate::gameplay::domain::diagnostics::*;
 }
 pub mod driver {
-    pub use crate::gameplay::driver::lever_grade;
+    pub use crate::gameplay::driver::{driver_choice, lever_grade};
+}
+pub mod head_motion {
+    pub use crate::gameplay::domain::head_motion::*;
 }
 #[cfg(windows)]
 pub mod dinput {
@@ -442,6 +445,7 @@ pub mod settings {
             text.push_str(&format!("windy_trees={}\n", self.windy_trees as u8));
             text.push_str(&format!("sun_glow={}\n", self.sun_glow as u8));
             text.push_str(&format!("storm_clouds={}\n", self.storm_clouds as u8));
+            text.push_str(&format!("sky_map={}\n", self.sky_map as u8));
             text.push_str(&format!(
                 "rain_reflections={}\nhumans_in_rain_reflections={}\n",
                 self.rain_reflections as u8, self.humans_in_rain_reflections as u8

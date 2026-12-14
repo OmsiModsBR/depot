@@ -10,7 +10,9 @@ pub enum InfoTone {
     Dim,
     /// The line number: dark text on the accent.
     Badge,
-    /// The speed limit: dark text on a white sign with a red frame.
+    /// The speed limit: dark text on a white sign with a red frame. With no text (a road
+    /// with no limit) the sign's room is kept empty, so the bar does not change its width
+    /// as the bus drives from a road with a limit onto one without.
     Limit,
     /// A warning value (a tank nearly empty): red text.
     Late,
@@ -44,6 +46,10 @@ pub struct InfoItem {
     /// A long name (the route) is cut short with "…" so that the next stop keeps its room;
     /// its whole is then the tip (drawn as it is when the item is `raw`).
     pub clip: bool,
+    /// The room the item keeps whatever its value (a value with its widest digits: "00:00:00",
+    /// "−00 %"), so that the bar does not change its width as the value changes; the item
+    /// grows past it only when the value is wider.
+    pub wide: Option<String>,
 }
 
 impl InfoItem {
@@ -55,12 +61,19 @@ impl InfoItem {
             icon: None,
             tip: None,
             clip: false,
+            wide: None,
         }
     }
 
     /// With the icon `icon` before it.
     pub(crate) fn with_icon(mut self, icon: &'static str) -> InfoItem {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Kept as wide as `template` (see [`InfoItem::wide`]).
+    pub(crate) fn as_wide_as(mut self, template: impl Into<String>) -> InfoItem {
+        self.wide = Some(template.into());
         self
     }
 

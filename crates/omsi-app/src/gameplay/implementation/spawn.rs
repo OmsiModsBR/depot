@@ -795,7 +795,13 @@ pub(crate) fn spawn_player(
         }
     }
     let driver_started = std::time::Instant::now();
-    p.driver = crate::gameplay::driver::DriverFigure::new(world, renderer, scene, &p.vehicle, 0);
+    p.driver = crate::gameplay::driver::DriverFigure::new(
+        world,
+        renderer,
+        scene,
+        &p.vehicle,
+        crate::gameplay::driver::player_pick(),
+    );
     let driver_secs = driver_started.elapsed().as_secs_f64();
     let transforms_started = std::time::Instant::now();
     p.sync_transforms(
