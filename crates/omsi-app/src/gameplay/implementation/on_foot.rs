@@ -326,8 +326,8 @@ impl App {
         // facing away from the bus
         let away = (pos.truncate() - v.position.truncate()).dot(right).signum();
         let face = (right * away).x.atan2((right * away).y).to_degrees();
-        let kind = match (driver_ty, self.session.humans.as_mut()) {
-            (Some(t), Some(h)) => h.type_index(t) as u64,
+        let kind = match (driver_ty, self.session.humans.as_mut(), self.world.as_ref()) {
+            (Some(t), Some(h), Some(w)) => h.type_index(w, t) as u64,
             _ => self.args.root.to_string_lossy().len() as u64 * 7 + 3,
         };
         // up beside the seat inside, facing where the driver looks, as in OMSI 2 - a second

@@ -261,3 +261,77 @@ fn a_search_answer_reads_as_places_and_junk_as_none() {
     assert!(parse_search("<html>").is_empty());
     assert!(parse_search(r#"{"error":"x"}"#).is_empty());
 }
+
+// One Call (the only service some free keys can use): 3.0 has the weather in `current`, 4.0 in
+// `data[0]`; both have the place's offset in `timezone_offset` and no place name.
+const ONE_CALL_3: &str = r#"{"lat":-23.55,"lon":-46.63,"timezone":"America/Sao_Paulo","timezone_offset":-10800,"current":{"dt":1733850000,"temp":21.3,"pressure":1010,"humidity":90,"clouds":100,"visibility":6000,"wind_speed":5.2,"wind_deg":20,"weather":[{"id":501,"main":"Rain"}],"rain":{"1h":3.2}}}"#;
+const ONE_CALL_4: &str = r#"{"lat":52.5,"lon":13.4,"timezone":"Europe/Berlin","timezone_offset":3600,"data":[{"dt":1733857200,"temp":-3.0,"pressure":1005,"humidity":88,"clouds":100,"visibility":1200,"wind_speed":4.0,"wind_deg":300,"weather":[{"id":601}],"snow":{"1h":1.4}}]}"#;
+const ONE_CALL_401: &str = r#"{"cod":401,"message":"Please note that using One Call 3.0 requires a separate subscription to the One Call by Call plan."}"#;
+
+#[test]
+fn one_call_3_reads_like_the_current_weather_does() {
+    let r = parse_one_call(ONE_CALL_3).unwrap();
+    assert_eq!(r.utc_offset_s, Some(-10800));
+    assert_eq!(r.name, "");
+    assert_eq!(
+        (r.temp_c, r.clouds_pct, r.wind_ms, r.wind_dir),
+        (21.3, 100.0, 5.2, 20.0)
+    );
+    let w = weather_of(&r, "Rio");
+    assert_eq!(w.precip[0], 1.0);
+    assert!(w.precip[1] > 100.0 && w.precip[1] < 150.0);
+    assert_eq!(w.fog.0, 6000.0);
+}
+
+#[test]
+fn one_call_4_reads_the_first_record_of_data() {
+    let r = parse_one_call(ONE_CALL_4).unwrap();
+    assert_eq!(r.utc_offset_s, Some(3600));
+    let w = weather_of(&r, "Berlin");
+    assert_eq!(w.precip[0], 2.0);
+    assert!(w.snow);
+}
+
+#[test]
+fn a_one_call_error_or_empty_answer_is_never_a_clear_day() {
+    assert!(matches!(
+        parse_one_call(ONE_CALL_401),
+        Err(ParseError::Api { cod: 401, .. })
+    ));
+    assert_eq!(parse_one_call("<html>"), Err(ParseError::NotJson));
+    assert_eq!(parse_one_call("{}"), Err(ParseError::Missing("current")));
+    assert_eq!(
+        parse_one_call(r#"{"current":{}}"#),
+        Err(ParseError::Missing("current.temp"))
+    );
+    assert_eq!(
+        parse_one_call(&ONE_CALL_3.replace("-10800", "90000"))
+            .unwrap()
+            .utc_offset_s,
+        None
+    );
+}
+
+#[test]
+fn the_day_budget_stops_below_the_free_limit_and_starts_over_each_utc_day() {
+    assert!(DAILY_LIMIT < 1000);
+    let mut b = Budget::default();
+    for _ in 0..DAILY_LIMIT {
+        assert!(b.spend(20_000));
+    }
+    assert!(!b.spend(20_000));
+    assert_eq!(b.count, DAILY_LIMIT);
+    // the next day starts at zero again
+    assert!(b.spend(20_001));
+    assert_eq!(b.count, 1);
+    assert_eq!(b.on(20_005).count, 0);
+}
+
+#[test]
+fn a_spent_day_waits_an_hour_and_never_stops_the_asking() {
+    let mut t = Throttle::new(600.0);
+    t.record(0.0, Outcome::DayLimit);
+    assert!(!t.stopped());
+    assert!(!t.due(3599.0));
+    assert!(t.due(3600.0));
+}

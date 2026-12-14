@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-09
 
-**Status**: Clarified (session 2026-12-09)
+**Status**: Implemented (phases 1 to 5, 2026-12-12); SC-003 open, SC-009 waits for the in-game checks
 
 **Input**: User description (maintainer, 2026-12-09): "Review the suspension of Project Depot
 Physics: buses on leaf springs, set up with the physics calculator, sway sideways far too hard and
