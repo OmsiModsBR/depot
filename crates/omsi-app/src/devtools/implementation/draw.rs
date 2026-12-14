@@ -19,8 +19,7 @@ use glam::Vec2;
 use omsi_devtools_proto::{Command, CommandError};
 use omsi_ui::paint::Align;
 use omsi_ui::theme::{
-    accent, CONTROL_RADIUS, DANGER, EDGE, FIELD, OK, PANEL, SELECTED, TEXT, TEXT_DIM, TEXT_FAINT,
-    TEXT_SOFT, WARN,
+    accent, DANGER, EDGE, FIELD, OK, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN,
 };
 use omsi_ui::widgets::{id_nth, id_of, ButtonKind, Ui};
 use omsi_ui::{tr, Color, Rect, Weight};

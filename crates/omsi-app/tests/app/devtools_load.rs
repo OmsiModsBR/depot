@@ -220,6 +220,10 @@ fn the_page_has_a_button_for_every_place_and_the_buttons_ask_for_it() {
 fn the_events_change_the_weights_and_the_run_is_marked_changed() {
     let mut t = page(loaded(true));
     assert_eq!(t.applied, 0);
+    // (the weight of the field alone changes nothing in the vehicle)
+    t.apply(DevEvent::LoadKg(100));
+    t.apply(DevEvent::LoadKg(80));
+    assert_eq!(t.applied, 0);
     t.apply(DevEvent::LoadFill);
     assert!(t.applied > 0);
     assert_eq!(t.load.marks().len(), t.load.plan().seats.len());

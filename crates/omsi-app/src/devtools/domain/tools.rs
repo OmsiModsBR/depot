@@ -471,12 +471,10 @@ impl DevTools {
                 self.load_done(done);
             }
             DevEvent::LoadStep(steps) => {
-                let done = self.load.set_kg(self.load.kg + f32::from(steps) * LOAD_KG_STEP);
-                self.load_done(done);
+                self.set_load_kg(self.load.kg + f32::from(steps) * LOAD_KG_STEP);
             }
             DevEvent::LoadKg(kg) => {
-                let done = self.load.set_kg(f32::from(kg));
-                self.load_done(done);
+                self.set_load_kg(f32::from(kg));
             }
             DevEvent::EditLoadKg => {
                 if self.panel && self.load.usable() {
@@ -495,6 +493,14 @@ impl DevTools {
                 }
             }
         }
+    }
+
+    /// The weight in the Load page's field is `kg`. The run counts as changed only when a
+    /// weight in the vehicle changed with it (the field alone is the next weight's).
+    fn set_load_kg(&mut self, kg: f32) {
+        let before = self.load.total_kg();
+        let set = self.load.set_kg(kg);
+        self.load_done(set && self.load.total_kg() != before);
     }
 
     /// A change of the Load page's weights was made (`done`): the run is no 1:1 comparison
@@ -662,8 +668,9 @@ impl DevTools {
         if edit.load {
             let kg = parse_number(&edit.text);
             self.edit = None;
-            let done = kg.is_some_and(|kg| self.load.set_kg(kg));
-            self.load_done(done);
+            if let Some(kg) = kg {
+                self.set_load_kg(kg);
+            }
             return;
         }
         match edit.command() {
