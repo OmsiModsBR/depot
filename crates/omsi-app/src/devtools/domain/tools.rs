@@ -79,6 +79,18 @@ pub struct DevTools {
     pub chosen: Option<TargetInfo>,
     /// What the variables' names are filtered by.
     pub filter: String,
+    /// The names of the variables pinned to the top of the Variables page (lower case), in
+    /// the order they were pinned. They stay for the run, whatever object is chosen: an
+    /// object that has a variable of a pinned name shows it first, filter or not.
+    ///
+    /// The names are compared in lower case on purpose: OMSI's variable names do not tell
+    /// upper case from lower, so `Velocity` and `velocity` are one variable.
+    pinned: Vec<String>,
+    /// Per value of the reading: its variable is pinned. Made when a pin changes or the
+    /// reading turns to other names, not for every picture.
+    pin_mask: Arc<Vec<bool>>,
+    /// The names `pin_mask` was made for.
+    pin_mask_of: Arc<Vec<String>>,
     /// The filter's field has the keyboard.
     pub filter_focus: bool,
     /// Keys the field took: their release is its too.
@@ -134,6 +146,9 @@ impl Default for DevTools {
             physics_due: 0.0,
             chosen: None,
             filter: String::new(),
+            pinned: Vec::new(),
+            pin_mask: Arc::default(),
+            pin_mask_of: Arc::default(),
             filter_focus: false,
             taken: Default::default(),
             pressed: false,
@@ -155,6 +170,9 @@ impl Default for DevTools {
         }
     }
 }
+
+/// The most variables that can be pinned.
+pub const PINS_MOST: usize = 32;
 
 /// The longest filter the field takes.
 pub const FILTER_MAX: usize = 48;
@@ -243,6 +261,19 @@ impl DevTools {
                 }
             }
             DevEvent::ClearFilter => self.filter.clear(),
+            DevEvent::PinVar(i) => {
+                if let (true, Some(name)) = (self.panel, self.sample.names.get(i)) {
+                    let name = name.to_lowercase();
+                    match self.pinned.iter().position(|p| *p == name) {
+                        Some(at) => {
+                            self.pinned.remove(at);
+                        }
+                        None if self.pinned.len() < PINS_MOST => self.pinned.push(name),
+                        None => {}
+                    }
+                    self.make_pin_mask();
+                }
+            }
             DevEvent::ReloadScripts => self.ask_reload(),
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
@@ -468,6 +499,52 @@ impl DevTools {
         }
     }
 
+    /// The names of the pinned variables (lower case), in the order they were pinned.
+    pub fn pinned(&self) -> &[String] {
+        &self.pinned
+    }
+
+    /// Let every pinned variable go.
+    pub fn unpin_all(&mut self) {
+        self.pinned.clear();
+        self.make_pin_mask();
+    }
+
+    /// Which of the reading's names are pinned.
+    fn pin_mask_for(&self, names: &[String]) -> Vec<bool> {
+        if self.pinned.is_empty() {
+            return vec![false; names.len()];
+        }
+        names
+            .iter()
+            .map(|n| self.pinned.contains(&n.to_lowercase()))
+            .collect()
+    }
+
+    /// Make the pins' mask for the reading's names as they are now.
+    fn make_pin_mask(&mut self) {
+        self.pin_mask = Arc::new(self.pin_mask_for(&self.sample.names));
+        self.pin_mask_of = self.sample.names.clone();
+    }
+
+    /// The reading was taken: when it turned to other names (another object, or another
+    /// type of it), the pins' mask is made for them.
+    pub fn reading_taken(&mut self) {
+        if !Arc::ptr_eq(&self.pin_mask_of, &self.sample.names) {
+            self.make_pin_mask();
+        }
+    }
+
+    /// Per value of the reading: its variable is pinned. The kept mask where it is of
+    /// these names (in the game always: [`DevTools::reading_taken`] follows every reading).
+    fn pin_mask(&self) -> Arc<Vec<bool>> {
+        if Arc::ptr_eq(&self.pin_mask_of, &self.sample.names) {
+            self.pin_mask.clone()
+        } else {
+            Arc::new(self.pin_mask_for(&self.sample.names))
+        }
+    }
+
     /// What the overlay draws of the tools this frame, at the run's time `now`.
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
@@ -494,6 +571,7 @@ impl DevTools {
                 filter_focus: self.filter_focus,
                 names: self.sample.names.clone(),
                 values: self.sample.values.clone(),
+                pinned: self.pin_mask(),
                 recent: (0..self.sample.values.len())
                     .map(|i| self.sample.recent(i, now))
                     .collect(),
@@ -539,6 +617,9 @@ pub enum DevEvent {
     /// The filter's field takes or lets go of the keyboard.
     FocusFilter(bool),
     ClearFilter,
+    /// The pin at the left of a numeric variable's line was clicked (its place in the
+    /// values): the variable is pinned to the top of the list, or let go.
+    PinVar(usize),
     /// The Record button: a run record starts, or the one being written ends.
     ToggleRecord,
     /// A numeric variable's line was clicked (its place in the values): its value is typed.
@@ -581,6 +662,8 @@ pub struct PanelFrame {
     pub values: Vec<f32>,
     /// Per value: it changed a moment ago.
     pub recent: Vec<bool>,
+    /// Per value: its variable is pinned to the top of the list.
+    pub pinned: Arc<Vec<bool>>,
     pub strings: Vec<(String, String)>,
     /// The Physics page's lines; none when the chosen object is no vehicle.
     pub physics: Option<Vec<InfoLine>>,
