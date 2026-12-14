@@ -22,7 +22,7 @@ pub use crate::lighting::{
     STORM_REACH, STORM_SHAFT_EDGE, STORM_SHAFT_LEAN, STORM_SHAFT_RADIUS, SUN_GLARE_BRIGHTNESS,
     SUN_GLARE_DISTANCE, SUN_GLARE_SIZE,
 };
-pub use crate::output::{winit_window, SurfaceState};
+pub use crate::output::{winit_window, PassTotal, SurfaceState};
 pub use crate::passes::{SHADOW_RANGE, SHADOW_RANGE_CLOSE, SHADOW_RANGE_FAR};
 pub use crate::renderer::lists::ShadowCaster;
 pub use crate::renderer::{

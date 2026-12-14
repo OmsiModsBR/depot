@@ -268,7 +268,7 @@ impl Renderer {
         Some(FrameClock {
             tset: self.diagnostics.gpu_timers[with_overlays as usize]
                 .as_ref()
-                .filter(|t| !t.waiting && !t.unresolved)
+                .filter(|t| t.on && !t.waiting && !t.unresolved)
                 .map(|t| t.set.clone()),
             timed: Vec::new(),
             // OMSI_PROFILE: time per stage, the mirrors apart from the window's picture

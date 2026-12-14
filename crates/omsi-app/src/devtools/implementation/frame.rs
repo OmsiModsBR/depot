@@ -8,7 +8,7 @@ use super::super::domain::record::Recording;
 use super::super::domain::text::RecordNote;
 use super::super::domain::tools::{DevEvent, DevFrame, DevTools, KeyAnswer, Tab};
 use super::super::interface::output::{
-    profile_window, records_dir, scale_for, App, Area, WinInput, BUILD,
+    profile_window, records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
 };
 use super::draw::Layout;
 use glam::Vec2;
@@ -241,6 +241,17 @@ impl App {
         if toggle_record {
             self.dev_toggle_record();
         }
+        // the GPU times its passes while the Perf page is shown (one frame at a time), and
+        // not otherwise; Vanilla's Direct3D 9 renderer does not time them
+        let timing = self
+            .devtools
+            .as_ref()
+            .is_some_and(|t| t.panel && t.tab == Tab::Perf)
+            && self.game_menu.is_none()
+            && self.output.backend() != Backend::D3d9;
+        if let Some(r) = self.renderer.as_mut() {
+            r.set_pass_timing(timing);
+        }
     }
 
     /// Take what was asked of the traced vehicle since it was last taken: to the Events
@@ -448,9 +459,19 @@ impl App {
         }
         // (the Perf page: the stages' sums the game keeps anyway, read while it is shown)
         if tools.panel && tools.tab == Tab::Perf {
-            tools
+            if tools
                 .perf
-                .frame(&self.profile, now, self.fps, self.fps_low, profile_window);
+                .frame(&self.profile, now, self.fps, self.fps_low, profile_window)
+            {
+                // (the GPU's sums of its passes, which it times while the page is shown)
+                let dx9 = self.output.backend() == Backend::D3d9;
+                let totals = self
+                    .renderer
+                    .as_ref()
+                    .filter(|_| !dx9)
+                    .and_then(|r| r.gpu_pass_totals());
+                tools.perf.gpu(totals, dx9);
+            }
         } else {
             tools.perf.stop();
         }

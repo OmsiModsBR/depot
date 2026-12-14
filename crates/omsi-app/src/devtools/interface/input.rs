@@ -16,7 +16,7 @@ pub use super::super::domain::inspect::{
 };
 pub use super::super::domain::lines::InfoLine;
 pub use super::super::domain::performance::{
-    perf_lines, PerfMeter, PerfReading, PERF_EVERY_S, PERF_STAGES_MOST,
+    gpu_times, perf_lines, GpuTimes, PerfMeter, PerfReading, PERF_EVERY_S, PERF_STAGES_MOST,
 };
 pub use super::super::domain::physics::{
     physics_lines, BodyModel, PhysicsReading, TyreReading, WheelReading,
