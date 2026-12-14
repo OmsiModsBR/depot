@@ -18,6 +18,7 @@ use crate::support::ground::flat;
 use crate::support::vehicles::bus;
 use glam::{DVec3, Vec3};
 use omsi_sim::testing::physics::{Engine, Payload, RigidBody};
+use omsi_vehicle::Vehicle;
 
 /// `kg` carried at the model origin.
 fn kg(kg: f32) -> Payload {
@@ -525,5 +526,63 @@ fn the_body_skids_when_a_tyre_slides_spins_or_locks() {
             !rb.holding()
         });
         assert!(slid && rb.skidding(), "{engine:?} sliding across");
+    }
+}
+
+/// A body refitted to a changed file (the developer tools' file values) takes the new
+/// numbers and keeps going where it was: its place, its motion, its wheels' spin and its
+/// load. A file with another number of axles is refused and the body stays as it was.
+#[test]
+fn a_refitted_body_takes_the_new_file_and_keeps_its_motion() {
+    for engine in [Engine::Classic, Engine::Depot] {
+        let mut rb = rolling(engine, 10.0, 0.0);
+        rb.set_payload(kg(2_000.0));
+        let (origin, speed, spin) = (rb.origin(), rb.forward_speed(), rb.wheels()[1].spin());
+        let mut heavier = bus();
+        heavier.mass = 12.0;
+        heavier.axles[1].spring = 320.0;
+        assert!(rb.refit(&heavier), "{engine:?}");
+        assert_eq!(rb.mass(), 14_000.0, "{engine:?}");
+        assert_eq!(rb.payload(), 2_000.0, "{engine:?}");
+        assert!(rb.origin().distance(origin) < 1e-6, "{engine:?}");
+        assert!((rb.forward_speed() - speed).abs() < 1e-3, "{engine:?}");
+        assert_eq!(rb.wheels()[1].spin(), spin, "{engine:?}");
+        // it drives on from there as a body of the new file
+        let brakes = vec![0.0; rb.wheels().len()];
+        rb.step(1.0 / 60.0, 0.0, &brakes, 0.0, &flat);
+        assert!(rb.origin().distance(origin) > 0.1, "{engine:?}");
+        assert!((rb.forward_speed() - 10.0).abs() < 0.5, "{engine:?}");
+        // three axles are not refitted
+        let mut longer = heavier.clone();
+        longer.axles.push(longer.axles[1].clone());
+        assert!(!rb.refit(&longer), "{engine:?}");
+        assert_eq!(rb.wheels().len(), brakes.len(), "{engine:?}");
+        assert_eq!(rb.mass(), 14_000.0, "{engine:?}");
+        // nor a body the physics cannot step: the body stays as it was
+        let at = rb.origin();
+        for broken in [
+            Vehicle {
+                mass: f32::INFINITY,
+                ..heavier.clone()
+            },
+            Vehicle {
+                moment_of_inertia: [f32::INFINITY, 90.0, 400.0],
+                ..heavier.clone()
+            },
+            {
+                let mut v = heavier.clone();
+                v.axles[0].wheel_diameter = f32::NAN;
+                v
+            },
+            {
+                let mut v = heavier.clone();
+                v.axles[1].long = f32::INFINITY;
+                v
+            },
+        ] {
+            assert!(!rb.refit(&broken), "{engine:?} {broken:?}");
+            assert_eq!(rb.mass(), 14_000.0, "{engine:?}");
+            assert_eq!(rb.origin(), at, "{engine:?}");
+        }
     }
 }

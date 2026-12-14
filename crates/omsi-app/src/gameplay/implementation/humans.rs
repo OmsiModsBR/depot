@@ -1438,6 +1438,17 @@ pub fn map_human_types(root: &Path, list: &[String]) -> Vec<Arc<HumanType>> {
     picked
 }
 
+/// The people's random state at the start: the session's seed (`OMSI_SEED` repeats it)
+/// mixed in, so each session draws other people from the map's `humans.txt`; with no seed
+/// set (tests, tools) the same numbers on every run.
+pub fn session_rng(seed: u64) -> u64 {
+    let fixed = 0x1234_5678_9ABC_DEF1_u64;
+    if seed == 0 {
+        return fixed;
+    }
+    (fixed ^ seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)) | 1
+}
+
 // A malformed/imported population setting must not request millions of rendered agents.
 // Ordinary OMSI budgets (including the default 200) remain unchanged below this ceiling.
 pub const MAX_LOCAL_PEOPLE: usize = 4096;
@@ -1534,7 +1545,7 @@ impl Humans {
         Humans {
             types,
             people: Vec::new(),
-            rng: 0x1234_5678_9ABC_DEF1,
+            rng: session_rng(omsi_script::session_seed()),
             next_id: 1,
             time: 0.0,
             wall_cells: HashMap::new(),
@@ -5549,8 +5560,11 @@ impl Humans {
         Some(train_point(v.position, &v.body_rotation(), &trailers, door))
     }
 
-    /// Put `ty` among the figures (once) and give its index: the player's own figure.
-    pub fn type_index(&mut self, ty: Arc<HumanType>) -> usize {
+    /// Put `ty` among the figures (once) and give its index: the player's own figure. The
+    /// map's `humans.txt` is applied first: applied later, it replaced the figures and the
+    /// index named somebody else (the driver stepped out as another person).
+    pub fn type_index(&mut self, world: &World, ty: Arc<HumanType>) -> usize {
+        self.use_map_humans(world);
         if let Some(i) = self
             .types
             .iter()

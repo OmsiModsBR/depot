@@ -117,3 +117,42 @@ fn the_entries_do_not_end_up_among_the_unknown_keywords() {
     let v = load("[depot_design_travel]\n0.10\n");
     assert!(v.unknown_keywords.is_empty());
 }
+
+/// T10-11 (spec 010): the four roll entries of a beam axle are read in any case and order, each
+/// on its own; without them nothing is set.
+#[test]
+fn the_roll_entries_are_read() {
+    let v = axle(
+        "ACHSE_SPRING_TRACK\n0,97\nachse_roll_centre\n0.7\nachse_antiroll\n120\nAchse_Rebound_Share\n0.75\n",
+    );
+    let roll = v.axles[0].roll;
+    assert_eq!(roll.spring_track, Some(0.97));
+    assert_eq!(roll.roll_centre, Some(0.7));
+    assert_eq!(roll.antiroll, Some(120.0));
+    assert_eq!(roll.rebound_share, Some(0.75));
+    assert_eq!(
+        v.axles[0].spring, 150000.0,
+        "the axle's other parameters still read"
+    );
+    assert_eq!(axle("").axles[0].roll, omsi_vehicle::AxleRoll::default());
+    let one = axle("achse_antiroll\n80\n").axles[0].roll;
+    assert_eq!(one.antiroll, Some(80.0));
+    assert_eq!(one.spring_track, None);
+}
+
+/// T10-11: a value line that is not a number leaves the entry unset (the default applies), and
+/// a second copy of an entry is ignored; neither panics.
+#[test]
+fn a_bad_roll_entry_is_left_unset() {
+    let v = axle("achse_roll_centre\nhigh\nachse_antiroll\n50\nachse_antiroll\n90\n");
+    assert_eq!(v.axles[0].roll.roll_centre, None);
+    assert_eq!(v.axles[0].roll.antiroll, Some(50.0));
+}
+
+/// T10-11: the positional `[newachse]` form is unaffected.
+#[test]
+fn the_positional_axle_has_no_roll_entries() {
+    let v = load("[newachse]\n2.9\n2.4\n1.8\n0.94\n250\n110\n20\n1\n\n[mass]\n12\n");
+    assert_eq!(v.axles[0].roll, omsi_vehicle::AxleRoll::default());
+    assert_eq!(v.axles[0].spring, 250.0);
+}

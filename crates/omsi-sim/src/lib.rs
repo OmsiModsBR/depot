@@ -14,6 +14,7 @@ pub mod particles;
 pub mod people;
 pub mod physics;
 pub mod scenery;
+pub mod slot;
 pub mod textures;
 pub mod traffic;
 pub mod vehicle;
@@ -33,10 +34,11 @@ pub use daylight::Daylight;
 pub use host::VehicleHost;
 pub use input::{engine_action, EngineAction, KeyboardAxes};
 pub use physics::{Controls, Dynamics, KinematicModel, PhysicsState, VehicleMotion};
+pub use slot::Slot;
 pub use textures::{htmltex, scripttex, texttex};
 pub use vehicle::{
-    program_fits, resolve_physics_mode, ProgramSlot, ScriptReloadError, Trolley, VehicleInstance,
-    VehicleType,
+    program_fits, resolve_physics_mode, DefSlot, ProgramSlot, ScriptReloadError, Trolley,
+    VehicleInstance, VehicleType,
 };
 pub use vehicle::{TriggerAsked, TRIGGER_TRACE_MOST};
 

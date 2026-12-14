@@ -699,19 +699,6 @@ fn cloud_layer(d: vec3<f32>, below: vec3<f32>, pix: f32) -> vec4<f32> {
     return vec4<f32>(col, max(max(a, hi_cover), closed));
 }
 
-// Sky radiance towards d without the sun's disc: the table, the clouds, the air.
-fn sky_radiance(d: vec3<f32>, pix: f32) -> vec3<f32> {
-    var col = sky_table(d);
-    let c = cloud_layer(d, col, pix);
-    col = c.rgb;
-    // the weather's fog along the whole way to the horizon (the clear air is in the table
-    // already: taken again, it whitened the whole sky)
-    let h0 = camera.cam_pos.z - enh.fog.z;
-    let dist = 30000.0;
-    let a = air_of(d, dist, h0, h0 + dist * max(d.z, 0.0), 0.0);
-    return col * a.a + a.rgb;
-}
-
 // --- the reflection probe: a cube map of the sky seen from the camera, drawn now and then
 // and blurred into its mip levels for rough surfaces (divided by the table scale, which
 // the main pass multiplies back in).
