@@ -1,6 +1,7 @@
 //! What the physics is about: the objects, their fields and what reading them gives. What they
 //! do is in `implementation`, one module per domain.
 
+mod beam_axle;
 mod body;
 mod ground;
 mod impact;
@@ -13,6 +14,8 @@ mod train;
 mod vehicle;
 mod wheel;
 
+pub use beam_axle::BeamAxle;
+pub(crate) use beam_axle::BeamSide;
 pub use body::{CoupledPart, Payload, RigidBody};
 pub use ground::{Ground, GroundProbe, RoadWeather, WallFace};
 pub use impact::Impact;

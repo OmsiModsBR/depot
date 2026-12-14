@@ -590,6 +590,9 @@ pub fn step_train_with(
                 w.leaf_friction = 0.0;
                 w.spin = 0.0;
             }
+            for beam in b.beams.iter_mut() {
+                beam.lateral = 0.0;
+            }
             b.wheel_impacts.clear();
         }
     }

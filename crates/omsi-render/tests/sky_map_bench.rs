@@ -2,8 +2,8 @@
 //! rasteriser (lavapipe): a street of 48 houses and 24 shelters round the camera, Enhanced at
 //! 640 x 360 with shadows and AO, 32 pictures after 3 to warm up, the camera walking 0.5 m a
 //! picture (the map is drawn anew every 8 pictures, as when driving at 15 m/s at 30 fps).
-//! Run once as it is and once with `OMSI_NO_SKY_MAP=1`, with `-- --ignored --nocapture`, and
-//! compare the two times; they are CPU-rasteriser times, not a GPU's.
+//! Run with `-- --ignored --nocapture`: it times the street with the map and again with it
+//! switched off (`Renderer::set_sky_map`); the times are CPU-rasteriser times, not a GPU's.
 
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use omsi_geometry::MeshData;
@@ -139,15 +139,18 @@ fn enhanced_frame_time_with_the_sky_map() {
         near: 0.3,
         far: 2000.0,
     };
-    for k in 0..3 {
-        let _ = r.render_to_image(&mut scene, 640, 360, &camera(k), &lighting);
+    for on in [true, false] {
+        r.set_sky_map(on);
+        for k in 0..3 {
+            let _ = r.render_to_image(&mut scene, 640, 360, &camera(k), &lighting);
+        }
+        let frames = 32;
+        let start = Instant::now();
+        for k in 0..frames {
+            let _ = r.render_to_image(&mut scene, 640, 360, &camera(3 + k), &lighting);
+        }
+        let ms = start.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+        let map = if on { "with" } else { "without" };
+        println!("BENCH {map} the sky map: {ms:.1} ms a picture");
     }
-    let frames = 32;
-    let start = Instant::now();
-    for k in 0..frames {
-        let _ = r.render_to_image(&mut scene, 640, 360, &camera(3 + k), &lighting);
-    }
-    let ms = start.elapsed().as_secs_f64() * 1000.0 / frames as f64;
-    let map = std::env::var("OMSI_NO_SKY_MAP").map_or("with", |_| "without");
-    println!("BENCH {map} the sky map: {ms:.1} ms a picture");
 }

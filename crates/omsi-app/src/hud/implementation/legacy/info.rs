@@ -16,6 +16,9 @@ struct Piece {
     icon_w: f32,
     /// The text's box: the text, or the badge, the sign or the chip round it.
     body_w: f32,
+    /// The speed limit's sign: its side, centred in the box (0: a road without a limit, the
+    /// box kept empty).
+    sign: f32,
     h: f32,
     /// The tooltip, and whether it is a name drawn as it is.
     tip: Option<(String, bool)>,
@@ -166,6 +169,19 @@ impl Ui {
         }
     }
 
+    /// How wide `template` is drawn at `size` (a label's box, as the item's own text is
+    /// measured, not the advance of its letters): the room an item keeps whatever its value.
+    fn kept(
+        &mut self,
+        r: &Renderer,
+        scene: &mut Scene,
+        template: &str,
+        size: u32,
+        colour: [u8; 4],
+    ) -> f32 {
+        self.text.label_raw(r, scene, template, size, colour).w as f32
+    }
+
     /// One item of the information bar measured (and its text and icon drawn into textures):
     /// `px` the bar's text size, `large` the Essentials layout's speed and sign.
     #[allow(clippy::too_many_arguments)]
@@ -206,20 +222,38 @@ impl Ui {
             self.text.label(r, scene, &text, size, colour)
         };
         let (lw, lh) = (l.w as f32, l.h as f32);
-        let digits = |n: &str, this: &Self| this.text.width_bold(n, (size & !BOLD) as f32);
+
+        // (the room the item keeps whatever its value: the bar does not change its width as
+        // the figures change)
+        // (measured as the text is, drawn: a label's box is not its advance)
+        let lw = match &it.wide {
+            Some(wide) => lw.max(self.kept(r, scene, wide, size, colour)),
+            None => lw,
+        };
+        let mut sign = 0.0;
         let (body_w, h) = match it.tone {
             InfoTone::Badge => ((lw + 14.0 * s).max(30.0 * s), lh + 4.0 * s),
             InfoTone::Limit => {
-                // (round, as the sign is)
-                let d = if large {
+                // (round, as the sign is; the room of a two-figure sign is kept on a road
+                // without a limit too, so the bar keeps its width as the limit comes and goes)
+                let round = |w: f32, h: f32| (w + 8.0 * s).max(h + 6.0 * s);
+                let room = if large {
                     32.0 * s
                 } else {
-                    (lw + 8.0 * s).max(lh + 6.0 * s)
+                    let two = self.text.label(r, scene, "00", size, colour);
+                    round(two.w as f32, two.h as f32)
                 };
+                if !it.text.is_empty() {
+                    sign = if large { room } else { round(lw, lh) };
+                }
+                let d = room.max(sign);
                 (d, d)
             }
-            InfoTone::Speed => (lw.max(digits("000", self)), lh),
-            InfoTone::Delay(_) => (lw.max(digits("+00:00", self)) + 18.0 * s, lh + 4.0 * s),
+            InfoTone::Speed => (lw.max(self.kept(r, scene, "000", size, colour)), lh),
+            InfoTone::Delay(_) => (
+                lw.max(self.kept(r, scene, "+00:00", size, colour)) + 18.0 * s,
+                lh + 4.0 * s,
+            ),
             InfoTone::Fps(_) => (lw + 12.0 * s, lh),
             InfoTone::Pedals(_) => (
                 (PEDAL_BAR_W * 3.0 + PEDAL_BAR_GAP * 2.0) * s,
@@ -250,6 +284,7 @@ impl Ui {
                 icon_side
             },
             body_w,
+            sign,
             h: h.max(if icon.is_some() { icon_px } else { 0.0 }),
             tip,
         }
@@ -280,12 +315,17 @@ impl Ui {
                 );
             }
             InfoTone::Limit => {
-                let d = p.body_w;
+                // (a road without a limit: its room, empty)
+                if p.sign <= 0.0 {
+                    return;
+                }
+                let d = p.sign;
+                let sx = bx + (p.body_w - d) * 0.5;
                 let ring = (d * 0.11).max(2.0 * s);
                 self.text.rounded(
                     r,
                     scene,
-                    [bx, cy - d * 0.5, bx + d, cy + d * 0.5],
+                    [sx, cy - d * 0.5, sx + d, cy + d * 0.5],
                     d * 0.5,
                     [214, 45, 45, 255],
                 );
@@ -293,9 +333,9 @@ impl Ui {
                     r,
                     scene,
                     [
-                        bx + ring,
+                        sx + ring,
                         cy - d * 0.5 + ring,
-                        bx + d - ring,
+                        sx + d - ring,
                         cy + d * 0.5 - ring,
                     ],
                     d * 0.5 - ring,
@@ -470,7 +510,11 @@ impl Ui {
                         self.text
                             .label(r, scene, &it.text, px_i, info_colour(it.tone))
                     };
-                    let w = l.w as f32
+                    // (as `info_piece`: the room the value keeps whatever its figures)
+                    let kept = it.wide.as_ref().map_or(0.0, |wide| {
+                        self.kept(r, scene, wide, px_i, info_colour(it.tone))
+                    });
+                    let w = (l.w as f32).max(kept)
                         + if matches!(it.tone, InfoTone::Fps(_)) {
                             12.0 * s
                         } else {

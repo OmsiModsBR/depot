@@ -5,12 +5,34 @@
 pub(in crate::devtools) use crate::core::app::App;
 pub(in crate::devtools) use crate::core::applog::profile_window;
 pub(in crate::devtools) use crate::core::startup::BUILD;
-pub(in crate::devtools) use crate::gameplay::domain::traffic::Traffic;
+pub(in crate::devtools) use crate::gameplay::player::driver_camera_choice;
+pub(in crate::devtools) use crate::gameplay::traffic::Traffic;
 pub(in crate::devtools) use crate::ui::domain::menu::{scale_for, Area};
 pub(in crate::devtools) use crate::ui::WinInput;
-pub(in crate::devtools) use crate::world::domain::scene::ScriptedObject;
+pub(in crate::devtools) use crate::world::scene::ScriptedObject;
 
 /// The folder the run records go to: the one the game's log is in.
 pub(in crate::devtools) fn records_dir() -> Option<std::path::PathBuf> {
     omsi_cfg::paths::data_dir()
 }
+
+/// Where copies of the vehicle files the tools write are kept, one folder per vehicle:
+/// `~/.depot/backups/vehicles`, never the vehicles' own folders.
+pub(in crate::devtools) fn vehicle_backups_dir() -> Option<std::path::PathBuf> {
+    omsi_cfg::paths::data_dir().map(|d| d.join("backups").join("vehicles"))
+}
+
+/// A copy's folder name for now, as the map editor's backups are named.
+pub(in crate::devtools) fn backup_stamp() -> String {
+    match omsi_launcher_lib::local_now() {
+        Some((y, m, d, h, min)) => omsi_map::backup::stamp(y, m, d, h, min),
+        None => "backup".into(),
+    }
+}
+
+pub(in crate::devtools) use omsi_cfg::{write_atomic, CfgFile};
+pub(in crate::devtools) use omsi_map::backup::writable;
+
+/// Start a run record's file in the folder `dir`: the backend that names the file, keeps
+/// the newest records and writes the lines.
+pub(in crate::devtools) use omsi_devtools_record::start_in as start_record_in;
