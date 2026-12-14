@@ -515,8 +515,7 @@ fn folding_merges_several_variables_the_newest_wins_and_events_are_capped() {
     let mut first = snap(1, &[("a", 1.0), ("b", 1.0)], &[]);
     first.physics = Some(omsi_devtools_proto::PhysicsSnapshot {
         position: [1.0, 2.0, 3.0],
-        velocity: [0.0; 3],
-        wheels: vec![],
+        ..Default::default()
     });
     game.send_snapshot(first);
     for f in 2..(MAX_PENDING_SNAPSHOTS as u64 + 4) {
