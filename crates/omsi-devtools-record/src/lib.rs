@@ -21,11 +21,16 @@
 //!
 //! A record with a `cmd` line is of a run the tool changed: such a run is no 1:1 comparison
 //! run.
+//!
+//! A record handed to someone else is a copy ([`export_redacted`]) whose lines went through
+//! a redaction of the computer's private names, in a folder of its own.
 
+mod export;
 mod line;
 mod sessions;
 mod writer;
 
+pub use export::{export_redacted, redact_line, Exported, EXPORTS_DIR, EXPORT_SUFFIX};
 pub use line::TRUNCATED_LINE;
 pub use sessions::{prune, records_in, start_in, RECORD_EXTENSION, RECORD_PREFIX, SESSIONS_KEPT};
 pub use writer::{RunRecord, RECORD_CAP_BYTES};
