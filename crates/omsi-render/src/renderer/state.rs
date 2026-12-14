@@ -33,6 +33,9 @@ pub struct Renderer {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub adapter_name: String,
+    /// The discrete card's own memory (MiB, as the system tells it); none where it is not
+    /// told or the adapter is no discrete card ([`Renderer::card_memory_mb`]).
+    pub(crate) card_mb: Option<u64>,
     pub pass: PassPipelines,
     /// What only the enhanced mode draws with (its pipelines, the sky of its mirrors, the
     /// lamps' light in the fog); none where it is left out.

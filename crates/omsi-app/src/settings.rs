@@ -1737,6 +1737,8 @@ impl Settings {
             glass_picture: !omsi_cfg::flags::NO_GLASS_PICTURE.is_set(),
             puddle_reflections: !omsi_cfg::flags::NO_PUDDLE_REFLECTIONS.is_set(),
             mirror_enhanced: omsi_cfg::flags::MIRROR_ENHANCED.is_set(),
+            // (the game asks for it in developer mode only, as it opens the renderer)
+            pass_timers: false,
             // (a reduced renderer remembered for the graphics card holds for this build only)
             build: crate::core::startup::BUILD,
         }
