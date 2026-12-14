@@ -18,6 +18,10 @@ pub use super::super::domain::inspect::{
     TargetInfo, RECENT_S,
 };
 pub use super::super::domain::lines::InfoLine;
+pub use super::super::domain::markers::{
+    MarkRow, Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch, HARD_BRAKE_DEFAULT,
+    HARD_BRAKE_MAX, HARD_BRAKE_MIN, MARKS_KEPT, MOVING_MS,
+};
 pub use super::super::domain::performance::{
     gpu_times, mb, perf_lines, GpuTimes, MemoryReading, PerfMeter, PerfReading, PERF_EVERY_S,
     PERF_STAGES_MOST,
@@ -25,7 +29,9 @@ pub use super::super::domain::performance::{
 pub use super::super::domain::physics::{
     physics_lines, BodyModel, PartReading, PhysicsReading, TyreReading, WheelReading,
 };
-pub use super::super::domain::record::{snapshot, Recording};
+pub use super::super::domain::record::{
+    physics_snapshot, snapshot, RecordAt, Recording, PHYSICS_EVERY_MS,
+};
 pub use super::super::domain::text::{
     Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
