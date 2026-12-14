@@ -7,12 +7,13 @@ use super::super::domain::edit::Outcome;
 use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
 };
+use super::super::domain::markers::MarkerInput;
 use super::super::domain::physics::{BodyModel, PhysicsReading, TyreReading, WheelReading};
 use super::super::domain::text::Kind;
 use super::super::domain::world::{
     ahead_m, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,
 };
-use super::super::interface::output::{App, ScriptedObject, Traffic};
+use super::super::interface::output::{App, PlayerDuty, ScriptedObject, Traffic};
 use glam::DVec3;
 use omsi_devtools_proto::{Command, VarValue};
 use std::sync::Arc;
@@ -449,6 +450,37 @@ impl App {
                 .filter(|_| player)
                 .map(|h| h.riding()),
             duty,
+        })
+    }
+
+    /// What the markers' watch reads of `target` after the frame: its speed, its forward
+    /// acceleration and whether it skids (not the whole physics reading), whether a
+    /// passenger door is open (as the passengers see the doors), and for the player's
+    /// vehicle whether it stands at the stop of its duty. None for an object that is no
+    /// vehicle. Reads only.
+    pub(in crate::devtools) fn dev_marker_input(&self, target: Target) -> Option<MarkerInput<'_>> {
+        let v = self.dev_vehicle(target)?;
+        let motion = v.motion();
+        let at_stop = self
+            .session
+            .duty
+            .as_ref()
+            .filter(|_| target == Target::Player)
+            .map(|d| {
+                let stop = d
+                    .trips
+                    .get(d.trip_index)
+                    .and_then(|trip| trip.stops.get(d.next_stop))
+                    .map(|s| s.name.as_str());
+                (d.at_stop, stop)
+            });
+        Some(MarkerInput {
+            speed_ms: motion.speed,
+            // (the body's acceleration: x right, y forward, z up)
+            forward_accel: motion.a_trans.y,
+            skidding: v.rigid().map(|rb| rb.skidding()),
+            doors_open: Some(PlayerDuty::doors_open(v)),
+            at_stop,
         })
     }
 

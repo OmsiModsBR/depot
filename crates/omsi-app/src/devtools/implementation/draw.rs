@@ -4,6 +4,7 @@
 use super::super::domain::edit::{command_text, Outcome};
 use super::super::domain::inspect::{value_text, variable_rows};
 use super::super::domain::lines::InfoLine;
+use super::super::domain::markers::MarkerKind;
 use super::super::domain::text::{
     Badge, CommandNote, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
@@ -26,8 +27,8 @@ const BADGE_PAD: f32 = 10.0;
 pub const BADGE_W_MIN: f32 = 112.0;
 /// Where the panel begins, clear of the information bar.
 const PANEL_TOP: f32 = 72.0;
-/// (wide enough for the pages' buttons side by side)
-const PANEL_W: f32 = 440.0;
+/// (wide enough for the pages' eight buttons side by side)
+const PANEL_W: f32 = 480.0;
 /// The smallest panel worth drawing: below it the panel is not drawn and takes no click.
 const PANEL_MIN: Vec2 = Vec2::new(120.0, 160.0);
 const PAD: f32 = 12.0;
@@ -398,6 +399,7 @@ impl PanelFrame {
             ),
             Tab::Events => self.draw_events(ui, body),
             Tab::Objects => self.draw_targets(ui, body, events),
+            Tab::Record => self.draw_record(ui, body, events),
         }
     }
 
@@ -607,6 +609,119 @@ impl PanelFrame {
             self.world.as_deref(),
             "The object is not in the world now",
         );
+    }
+
+    /// The Record page: which markers the run record gets (a switch a kind, the hard
+    /// braking's deceleration), the Mark button, and the markers of the record, newest
+    /// first.
+    fn draw_record(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+        ui.text_in(
+            "Markers written to the run record",
+            Rect::new(body.x, body.y, body.w, LINE),
+            12.5,
+            Weight::Bold,
+            TEXT,
+            Align::Left,
+        );
+        let mut y = body.y + LINE + 4.0;
+        for (i, kind) in MarkerKind::WATCHED.iter().enumerate() {
+            let line = Rect::new(body.x, y, body.w, 26.0);
+            let mut on = self.markers.watches(*kind);
+            if ui.toggle(&format!("dev-marker-{i}"), line, &mut on, kind.label()) {
+                events.push(DevEvent::ToggleMarker(*kind));
+            }
+            y += 28.0;
+            if *kind == MarkerKind::HardBrake {
+                // (the deceleration from which a braking is hard, a step at a time)
+                let row = Rect::new(body.x + 16.0, y, body.w - 16.0, 24.0);
+                let (plus, rest) = row.cut_right(30.0);
+                let (value, rest) = rest.cut_right(84.0);
+                let (minus, label) = rest.cut_right(30.0);
+                ui.text_in(
+                    "From a deceleration of",
+                    label,
+                    12.0,
+                    Weight::Regular,
+                    TEXT_DIM,
+                    Align::Left,
+                );
+                if ui.button("dev-brake-down", minus, "-", None, ButtonKind::Normal) {
+                    events.push(DevEvent::HardBrake(false));
+                }
+                ui.text_as_is(
+                    &format!("{:.1} m/s²", self.markers.hard_brake_ms2),
+                    Vec2::new(value.center().x, value.center().y + 4.5),
+                    12.5,
+                    Weight::Medium,
+                    TEXT,
+                    Align::Center,
+                );
+                if ui.button("dev-brake-up", plus, "+", None, ButtonKind::Normal) {
+                    events.push(DevEvent::HardBrake(true));
+                }
+                y += 30.0;
+            }
+        }
+        // the Mark button: a marker by hand, while a record is written
+        y += 6.0;
+        let mark = Rect::new(body.x, y, 120.0f32.min(body.w), 26.0);
+        if self.recording {
+            if ui.button("dev-mark", mark, "Mark", None, ButtonKind::Normal) {
+                events.push(DevEvent::Mark);
+            }
+        } else {
+            ui.text_in(
+                "Start a record to write markers",
+                Rect::new(body.x, y, body.w, 26.0),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+        }
+        y += 34.0;
+        let list = Rect::new(body.x, y, body.w, (body.bottom() - y).max(0.0));
+        if self.marks.is_empty() {
+            if self.recording {
+                ui.text_in(
+                    "No marker in this record yet",
+                    Rect::new(list.x, list.y, list.w, LINE),
+                    12.5,
+                    Weight::Regular,
+                    TEXT_DIM,
+                    Align::Left,
+                );
+            }
+            return;
+        }
+        ui.scroll_area("dev-marks", list, &mut |ui, at| {
+            for (k, m) in self.marks.iter().enumerate() {
+                let line = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
+                if !ui.rect_visible(line) {
+                    continue;
+                }
+                let (when, what) = line.pad(4.0, 0.0).cut_right(120.0);
+                let (kind, note) = what.cut_left(what.w * 0.45);
+                ui.text_in(
+                    m.kind.short_label(),
+                    kind,
+                    12.5,
+                    Weight::Medium,
+                    TEXT,
+                    Align::Left,
+                );
+                ui.text_in_as_is(&m.note, note, 12.5, Weight::Regular, TEXT_DIM);
+                ui.text_as_is(
+                    &m.when,
+                    Vec2::new(when.right(), when.center().y + 4.5),
+                    11.5,
+                    Weight::Regular,
+                    TEXT_DIM,
+                    Align::Right,
+                );
+            }
+            self.marks.len() as f32 * LINE
+        });
     }
 
     fn draw_targets(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {

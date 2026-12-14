@@ -23,6 +23,10 @@ use openomsi_game::testing::devtools::{
 };
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
+use openomsi_game::testing::devtools::{
+    Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch, HARD_BRAKE_DEFAULT,
+    HARD_BRAKE_MAX, HARD_BRAKE_MIN,
+};
 use openomsi_game::testing::script_test_vehicle;
 use winit::keyboard::KeyCode;
 
@@ -622,6 +626,7 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
         let (_, verts, _) = ui.finish();
         assert!(verts.len() > 100, "{tab:?}");
     }
+    t.apply(DevEvent::Tab(Tab::Objects.index()));
     t.targets = vec![info(Target::Player, 0.0), info(Target::Traffic(3), 12.0)];
     let frame = t.frame(0.0);
     let panel = panel_rect(SIZE);
@@ -2577,6 +2582,246 @@ fn the_tools_draw_over_the_game_s_picture() {
         },
     ];
     shoot("dev-4-objects", Some(t.frame(5.2)));
+    t.apply(DevEvent::Tab(Tab::Record.index()));
+    shoot("dev-15-record-off", Some(t.frame(5.2)));
+    let dir = std::env::temp_dir().join(format!("depot_dev_shot3_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    t.apply(DevEvent::ToggleMarker(MarkerKind::Skid));
+    let found = [
+        Marker {
+            kind: MarkerKind::Doors,
+            note: "open".into(),
+        },
+        Marker {
+            kind: MarkerKind::Stop,
+            note: "reached: Marktplatz".into(),
+        },
+        Marker {
+            kind: MarkerKind::HardBrake,
+            note: "3.4 m/s² at 42 km/h".into(),
+        },
+        Marker {
+            kind: MarkerKind::Manual,
+            note: "#1".into(),
+        },
+    ];
+    for (i, m) in found.iter().enumerate() {
+        t.marked(
+            std::slice::from_ref(m),
+            5120 + i as u64 * 300,
+            85.3 + i as f64 * 5.0,
+        );
+    }
+    shoot("dev-16-record-markers", Some(t.frame(5.2)));
+    t.recording.take().unwrap().end().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What the markers' watch reads of a vehicle moving at `kmh` with the forward
+/// acceleration `accel`.
+fn motion(kmh: f32, accel: f32) -> MarkerInput<'static> {
+    MarkerInput {
+        speed_ms: kmh / 3.6,
+        forward_accel: accel,
+        ..Default::default()
+    }
+}
+
+/// A hard braking is marked once when it starts, from the set deceleration, and again only
+/// after it eased to half of it; the first reading of a vehicle marks nothing.
+#[test]
+fn a_hard_braking_is_marked_once_when_it_starts() {
+    let settings = MarkerSettings::default();
+    assert_eq!(settings.hard_brake_ms2, HARD_BRAKE_DEFAULT);
+    let mut w = MarkerWatch::default();
+    // (already braking hard when the record starts: no marker)
+    assert!(w.step(&motion(50.0, -4.0), &settings).is_empty());
+    assert!(w.step(&motion(40.0, -1.0), &settings).is_empty());
+    // a braking from 3 m/s² is hard, against the direction of travel
+    assert!(w.step(&motion(40.0, -2.9), &settings).is_empty());
+    let found = w.step(&motion(40.0, -3.4), &settings);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].kind, MarkerKind::HardBrake);
+    assert_eq!(found[0].note, "3.4 m/s² at 40 km/h");
+    // it lasts: no marker again until it eased to half the deceleration
+    assert!(w.step(&motion(30.0, -5.0), &settings).is_empty());
+    assert!(w.step(&motion(25.0, -1.6), &settings).is_empty());
+    assert!(w.step(&motion(20.0, -3.1), &settings).is_empty());
+    assert!(w.step(&motion(20.0, -1.4), &settings).is_empty());
+    assert_eq!(w.step(&motion(18.0, -3.1), &settings).len(), 1);
+    // backwards, the deceleration is a forward acceleration
+    let mut w = MarkerWatch::default();
+    w.step(&motion(-10.0, 0.0), &settings);
+    assert_eq!(w.step(&motion(-10.0, 3.5), &settings).len(), 1);
+    // standing, nothing is a braking; and a kind switched off marks nothing
+    let mut w = MarkerWatch::default();
+    w.step(&motion(0.0, 0.0), &settings);
+    assert!(w.step(&motion(2.0, -6.0), &settings).is_empty());
+    let mut off = settings;
+    off.toggle(MarkerKind::HardBrake);
+    let mut w = MarkerWatch::default();
+    w.step(&motion(40.0, 0.0), &off);
+    assert!(w.step(&motion(40.0, -6.0), &off).is_empty());
+}
+
+/// The hard braking's deceleration moves a step at a time within its bounds.
+#[test]
+fn the_hard_braking_s_deceleration_stays_in_its_bounds() {
+    let mut s = MarkerSettings::default();
+    s.step_hard_brake(true);
+    assert_eq!(s.hard_brake_ms2, 3.5);
+    for _ in 0..40 {
+        s.step_hard_brake(true);
+    }
+    assert_eq!(s.hard_brake_ms2, HARD_BRAKE_MAX);
+    for _ in 0..40 {
+        s.step_hard_brake(false);
+    }
+    assert_eq!(s.hard_brake_ms2, HARD_BRAKE_MIN);
+}
+
+/// A skid, the doors and the stops are marked when they change, not while they last.
+#[test]
+fn skids_doors_and_stops_are_marked_when_they_change() {
+    let settings = MarkerSettings::default();
+    let mut w = MarkerWatch::default();
+    let at = |skid: bool, doors: bool, stop: bool| MarkerInput {
+        speed_ms: if stop { 0.0 } else { 10.0 },
+        skidding: Some(skid),
+        doors_open: Some(doors),
+        at_stop: Some((stop, Some("Marktplatz"))),
+        ..Default::default()
+    };
+    // (doors open at the start: where things stand, no marker)
+    assert!(w.step(&at(false, true, false), &settings).is_empty());
+    let found = w.step(&at(true, false, false), &settings);
+    let kinds: Vec<MarkerKind> = found.iter().map(|m| m.kind).collect();
+    assert_eq!(kinds, [MarkerKind::Skid, MarkerKind::Doors]);
+    assert_eq!(found[0].note, "at 36 km/h");
+    assert_eq!(found[1].note, "closed");
+    assert!(w.step(&at(true, false, false), &settings).is_empty());
+    let found = w.step(&at(false, false, true), &settings);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].note, "reached: Marktplatz");
+    assert_eq!(w.step(&at(false, true, true), &settings)[0].note, "open");
+    w.step(&at(false, false, true), &settings);
+    // (left: named as when it was reached, though the duty names the next one now)
+    let leaving = MarkerInput {
+        at_stop: Some((false, Some("Rathaus"))),
+        ..at(false, false, false)
+    };
+    let found = w.step(&leaving, &settings);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].note, "left: Marktplatz");
+    // a vehicle that has none of these marks none of them
+    let mut w = MarkerWatch::default();
+    w.step(&MarkerInput::default(), &settings);
+    assert!(w.step(&MarkerInput::default(), &settings).is_empty());
+}
+
+/// The markers are `mark` lines of the record, after the object's line, and the Record page
+/// lists them newest first; the Mark button asks for one only while a record is written.
+#[test]
+fn markers_are_lines_of_the_record_and_lines_of_the_page() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_record_mark_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Record.index()));
+    t.apply(DevEvent::Mark);
+    assert!(t.frame(0.0).panel.unwrap().marks.is_empty());
+    t.recording = Some(Recording::start(&dir, "test").unwrap());
+    let mut rec = t.recording.take().unwrap();
+    let settings = t.markers;
+    rec.watch(at(10, 1.0), &motion(50.0, 0.0), &settings)
+        .unwrap();
+    let found = rec
+        .watch(at(11, 1.1), &motion(50.0, -4.0), &settings)
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    t.marked(&found, 11, 1.1);
+    let by_hand = Marker {
+        kind: MarkerKind::Manual,
+        note: "#1".into(),
+    };
+    rec.mark(at(12, 1.2), &by_hand).unwrap();
+    t.marked(&[by_hand], 12, 1.2);
+    // (another object: its first reading only sets where things stand)
+    assert!(rec
+        .watch(
+            RecordAt {
+                target: Target::Traffic(3),
+                label: &|| "AI vehicle: Golf/golf.ovh".to_string(),
+                frame: 13,
+                sim_s: 1.3
+            },
+            &motion(50.0, -4.0),
+            &settings
+        )
+        .unwrap()
+        .is_empty());
+    let path = rec.path.clone();
+    rec.end().unwrap();
+    let lines: Vec<serde_json::Value> = std::fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    assert_eq!(lines[1]["t"], "obj");
+    assert_eq!(
+        lines[2],
+        serde_json::json!({"t": "mark", "frame": 11, "sim_s": 1.1, "kind": "hard_brake",
+            "note": "4.0 m/s² at 50 km/h"})
+    );
+    assert_eq!(lines[3]["kind"], "manual");
+    let p = t.frame(0.0).panel.unwrap();
+    assert_eq!(p.marks.len(), 2);
+    assert_eq!(p.marks[0].kind, MarkerKind::Manual);
+    assert_eq!(p.marks[0].when, "1.20 s · f12");
+    // the page's switches
+    t.apply(DevEvent::ToggleMarker(MarkerKind::Doors));
+    assert!(!t.markers.watches(MarkerKind::Doors));
+    assert!(t.markers.watches(MarkerKind::Manual));
+    t.apply(DevEvent::HardBrake(false));
+    assert_eq!(t.markers.hard_brake_ms2, 2.5);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn another_player_vehicle_starts_the_watch_afresh_and_markers_by_hand_count_on() {
+    let dir = std::env::temp_dir().join(format!("depot_dev_record_swap_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rec = Recording::start(&dir, "test").unwrap();
+    let settings = MarkerSettings::default();
+    let doors = |open: bool| MarkerInput {
+        doors_open: Some(open),
+        ..Default::default()
+    };
+    rec.player_vehicle_is(Some(1));
+    assert!(rec
+        .watch(at(1, 0.1), &doors(false), &settings)
+        .unwrap()
+        .is_empty());
+    // the player takes another vehicle of the same type, whose doors are open: no marker
+    rec.player_vehicle_is(Some(2));
+    assert!(rec
+        .watch(at(2, 0.2), &doors(true), &settings)
+        .unwrap()
+        .is_empty());
+    // the same vehicle on: its doors closing is one
+    rec.player_vehicle_is(Some(2));
+    let found = rec.watch(at(3, 0.3), &doors(false), &settings).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].kind, MarkerKind::Doors);
+    // markers by hand are numbered by the record, past any list of the page
+    for n in 1..=3 {
+        let m = rec.mark_by_hand(at(4, 0.4)).unwrap();
+        assert_eq!(m.note, format!("#{n}"));
+    }
+    rec.end().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The name the record gives the player's vehicle in these tests.
