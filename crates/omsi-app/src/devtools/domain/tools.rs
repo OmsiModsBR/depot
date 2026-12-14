@@ -480,9 +480,12 @@ impl DevTools {
 
     /// The coupled part whose file the page shows: on the Cameras page the driver's and the
     /// passengers' cameras of the part chosen there (the game uses the front part's
-    /// mirrors only), the front part's everywhere else.
+    /// mirrors only), on the Physics page's file values the part chosen there, the front
+    /// part's everywhere else.
     pub fn part_in_use(&self) -> usize {
-        if self.tab == Tab::Cameras && self.camera_view != CameraList::Mirror {
+        let cameras = self.tab == Tab::Cameras && self.camera_view != CameraList::Mirror;
+        let physics = self.tab == Tab::Physics && self.physics_view == PhysicsView::File;
+        if cameras || physics {
             self.file_part.min(self.file_parts.saturating_sub(1))
         } else {
             0
