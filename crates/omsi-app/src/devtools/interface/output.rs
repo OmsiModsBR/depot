@@ -7,7 +7,10 @@ pub(in crate::devtools) use crate::core::applog::profile_window;
 pub(in crate::devtools) use crate::core::startup::BUILD;
 pub(in crate::devtools) use crate::gameplay::player::driver_camera_choice;
 pub(in crate::devtools) use crate::gameplay::humans::BusId;
+/// (whether a vehicle's passenger doors are open, as the passengers see them)
+pub(in crate::devtools) use crate::gameplay::schedule::PlayerDuty;
 pub(in crate::devtools) use crate::gameplay::traffic::Traffic;
+pub(in crate::devtools) use crate::output::Backend;
 pub(in crate::devtools) use omsi_sim::physics::Engine;
 pub(in crate::devtools) use crate::ui::domain::menu::{scale_for, Area};
 pub(in crate::devtools) use crate::ui::WinInput;

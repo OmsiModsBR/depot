@@ -6,9 +6,14 @@
 pub use super::super::domain::edit::{
     command_text, parse_number, Edit, FileField, Outcome, Pending, NUMBER_MAX,
 };
-pub use super::super::domain::events::{left_behind, EventLog, EventRow, ScriptEvent, EVENTS_KEPT};
+pub use super::super::domain::events::{
+    left_behind, EventKind, EventLine, EventLog, EventRow, ScriptEvent, EVENTS_KEPT,
+};
 pub use super::super::domain::file_values::{
     changes, file_rows, FileBase, FileBases, FileRow, FileSet, FileView, RowGroup,
+};
+pub use super::super::domain::history::{
+    Graph, GraphLine, History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S, HISTORY_STEP_S,
 };
 pub use super::super::domain::inspect::{
     order_targets, passes, scenery_key, value_text, variable_rows, Reading, Sample, Target,
@@ -19,13 +24,20 @@ pub use super::super::domain::load::{
     LoadFrame, LoadState, Mark, Plan, PlanSeat, SimLoad, WorldFlag, FREE_HEIGHT_M, LOAD_KG_DEFAULT,
     LOAD_KG_MOST, LOAD_MARKS_MOST,
 };
+pub use super::super::domain::markers::{
+    MarkRow, Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch, HARD_BRAKE_DEFAULT,
+    HARD_BRAKE_MAX, HARD_BRAKE_MIN, MARKS_KEPT, MOVING_MS,
+};
 pub use super::super::domain::performance::{
-    perf_lines, PerfMeter, PerfReading, PERF_EVERY_S, PERF_STAGES_MOST,
+    gpu_times, mb, perf_lines, GpuTimes, MemoryReading, PerfMeter, PerfReading, PERF_EVERY_S,
+    PERF_STAGES_MOST,
 };
 pub use super::super::domain::physics::{
     physics_lines, BodyModel, PartReading, PhysicsReading, TyreReading, WheelReading,
 };
-pub use super::super::domain::record::{snapshot, Recording};
+pub use super::super::domain::record::{
+    physics_snapshot, snapshot, RecordAt, Recording, PHYSICS_EVERY_MS,
+};
 pub use super::super::domain::text::{
     Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
