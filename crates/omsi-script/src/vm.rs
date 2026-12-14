@@ -1,6 +1,6 @@
 //! The virtual machine.
 
-use crate::{compile::Program, BlockId, NameId, Op, SysVar};
+use crate::{compile::Program, BlockId, NameId, Op, StrVarId, SysVar, VarId};
 
 /// The 8-slot float stack, the register file (ten cells, `l0`…`l9` / `s0`…`s9`, like the
 /// original's `TCache`) and the 8-slot string stack.
@@ -154,6 +154,23 @@ pub struct MacroRun {
     pub depth: u8,
 }
 
+/// A place in a program: instruction `op` of block `block` (see `Program::place`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Spot {
+    pub block: BlockId,
+    pub op: u32,
+}
+
+impl Spot {
+    /// No instruction: what a trace's writer tables hold for a variable no store wrote.
+    /// A sentinel and not `Option<Spot>`, so that each slot of those tables (one per
+    /// variable) stays 8 bytes instead of 12.
+    const NONE: Spot = Spot {
+        block: BlockId::MAX,
+        op: u32::MAX,
+    };
+}
+
 /// Where a [`Trace`] stood at a moment ([`Trace::mark`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TraceMark {
@@ -175,6 +192,13 @@ pub struct Trace {
     macros_lost: u32,
     /// How many times the `{frame}` (or `{frame_ai}`) blocks ran since last taken.
     frames: u32,
+    /// For each numeric variable, the instruction that last stored into it while the trace
+    /// was kept ([`Spot::NONE`]: none did).
+    writers: Vec<Spot>,
+    /// The same for each string variable.
+    str_writers: Vec<Spot>,
+    /// The macros run are not noted (only who wrote the variables is wanted).
+    no_macros: bool,
 }
 
 impl Trace {
@@ -216,7 +240,63 @@ impl Trace {
         (self.macros.drain(..), lost, frames)
     }
 
+    /// The instruction that last stored into the numeric variable `var` while the trace
+    /// was kept (none: no script did since).
+    pub fn writer(&self, var: VarId) -> Option<Spot> {
+        self.writers
+            .get(var as usize)
+            .copied()
+            .filter(|s| *s != Spot::NONE)
+    }
+
+    /// The same for the string variable `var`.
+    pub fn str_writer(&self, var: StrVarId) -> Option<Spot> {
+        self.str_writers
+            .get(var as usize)
+            .copied()
+            .filter(|s| *s != Spot::NONE)
+    }
+
+    /// Forget who wrote what (the program was exchanged: its places are another's).
+    pub fn forget_writers(&mut self) {
+        self.writers.clear();
+        self.str_writers.clear();
+    }
+
+    /// Note `op`, instruction `at` of `block`, when it stores into a variable.
+    #[inline]
+    fn wrote(&mut self, op: &Op, block: BlockId, at: u32) {
+        let (list, id) = match op {
+            Op::Store(id) => (&mut self.writers, *id),
+            Op::StoreStr(id) => (&mut self.str_writers, *id),
+            _ => return,
+        };
+        let i = id as usize;
+        if i >= list.len() {
+            list.resize(i + 1, Spot::NONE);
+        }
+        list[i] = Spot { block, op: at };
+    }
+
+    /// Note the macros the machine runs from now on (`on`, as a new trace does), or only
+    /// who writes the variables; switched off, the macros noted go.
+    pub fn note_macros(&mut self, on: bool) {
+        self.no_macros = !on;
+        if !on {
+            self.macros = Vec::new();
+            self.macros_lost = 0;
+        }
+    }
+
+    /// Whether the macros the machine runs are noted.
+    pub fn notes_macros(&self) -> bool {
+        !self.no_macros
+    }
+
     fn macro_ran(&mut self, block: BlockId, depth: u32) {
+        if self.no_macros {
+            return;
+        }
         if self.macros.len() < MACRO_TRACE_MOST {
             self.macros.push(MacroRun {
                 block,
@@ -399,8 +479,8 @@ impl Vm {
     }
 
     /// The machine's loop, compiled twice: `TRACE` false is the loop every machine of a
-    /// game without `--dev` runs, with nothing of the trace in it; `true` notes macros for
-    /// the one traced machine. Two copies double this function's machine code (about
+    /// game without `--dev` runs, with nothing of the trace in it; `true` notes macros and
+    /// stores for the one traced machine. Two copies double this function's machine code (about
     /// 4.5 KB each in a release build in December 2026), and it stays out of line so that the size is that of the
     /// two copies alone and shows as two symbols in a profile or a size report
     /// (`cargo bloat`, `nm`): if the loop grows much, check the size again.
@@ -458,7 +538,14 @@ impl Vm {
                     }
                 }
                 Op::Jump(t) => pc = *t as usize,
-                other => exec_op(&mut self.stacks, other, p, state, host),
+                other => {
+                    if TRACE {
+                        if let Some(t) = self.trace.as_mut() {
+                            t.wrote(other, block, (pc - 1) as u32);
+                        }
+                    }
+                    exec_op(&mut self.stacks, other, p, state, host)
+                }
             }
         }
         self.depth -= 1;
