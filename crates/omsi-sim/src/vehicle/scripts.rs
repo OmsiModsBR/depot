@@ -61,12 +61,26 @@ impl VehicleInstance {
     /// the simulation: the scripts and the physics never read it, so a vehicle runs the
     /// same with it and without.
     pub fn trace_triggers(&mut self, on: bool) {
-        match (on, self.trigger_trace.is_some()) {
+        self.trace_scripts(on, on);
+    }
+
+    /// Keep a trace of this vehicle's scripts (`on`): with `events`, of the triggers asked
+    /// and the macros run, as [`VehicleInstance::trace_triggers`]; without, only of where
+    /// the scripts wrote each variable (no trigger or macro is noted). Off, nothing is
+    /// kept. Like every trace, never read by the scripts or the physics.
+    pub fn trace_scripts(&mut self, on: bool, events: bool) {
+        let events = on && events;
+        match (events, self.trigger_trace.is_some()) {
             (true, false) => self.trigger_trace = Some(Vec::new()),
             (false, true) => self.trigger_trace = None,
             _ => {}
         }
         self.vm.trace(on);
+        if let Some(t) = self.vm.traced_mut() {
+            if t.notes_macros() != events {
+                t.note_macros(events);
+            }
+        }
     }
 
     /// Whether a trace of the triggers is kept.
