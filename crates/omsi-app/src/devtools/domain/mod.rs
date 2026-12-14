@@ -1,4 +1,5 @@
 pub mod edit;
+pub mod events;
 pub mod inspect;
 pub mod physics;
 pub mod record;

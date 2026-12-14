@@ -219,6 +219,17 @@ pub fn reload_scripts(
     Ok(types.len())
 }
 
+/// Where a vehicle the inspector can choose is kept in the game.
+#[derive(Clone, Copy)]
+enum Seat {
+    /// The player's vehicle.
+    Player,
+    /// A vehicle placed in the map, by its place in the list.
+    Placed(usize),
+    /// An AI car, by its place in the traffic's list.
+    Traffic(usize),
+}
+
 /// The AI car `id` of `traffic`: by the traffic's own index of the last tick where it
 /// still holds, and by a search where a car came or went since.
 fn car_index(traffic: &Traffic, id: u64) -> Option<usize> {
@@ -234,36 +245,19 @@ impl App {
     /// Apply `command` to the object `target`. The game calls it at one point only, the
     /// start of a frame, before the input and the scripts of that frame.
     pub(in crate::devtools) fn dev_apply(&mut self, target: Target, command: &Command) -> Outcome {
-        match target {
-            Target::Player => match self.player.as_mut() {
-                Some(p) => apply_to(&mut p.vehicle, command),
+        if let Target::Scenery(key) = target {
+            let Some(w) = self.world.as_ref() else {
+                return Outcome::Gone;
+            };
+            let mut scripted = w.scripted.lock();
+            return match scripted.iter_mut().find(|o| scenery_key(o.pos) == key) {
+                Some(o) => apply_to(&mut o.inst, command),
                 None => Outcome::Gone,
-            },
-            Target::Placed(uid) => match self.placed.iter_mut().find(|p| p.uid == uid) {
-                Some(p) => apply_to(&mut p.vehicle, command),
-                None => Outcome::Gone,
-            },
-            Target::Traffic(id) => {
-                let car = self
-                    .session
-                    .traffic
-                    .as_mut()
-                    .and_then(|t| car_index(t, id).map(|i| &mut t.cars[i]));
-                match car {
-                    Some(car) => apply_to(&mut car.vehicle, command),
-                    None => Outcome::Gone,
-                }
-            }
-            Target::Scenery(key) => {
-                let Some(w) = self.world.as_ref() else {
-                    return Outcome::Gone;
-                };
-                let mut scripted = w.scripted.lock();
-                match scripted.iter_mut().find(|o| scenery_key(o.pos) == key) {
-                    Some(o) => apply_to(&mut o.inst, command),
-                    None => Outcome::Gone,
-                }
-            }
+            };
+        }
+        match self.dev_vehicle_mut(target) {
+            Some(v) => apply_to(v, command),
+            None => Outcome::Gone,
         }
     }
 
@@ -272,22 +266,77 @@ impl App {
         self.dev_vehicle(target).map(read_physics)
     }
 
-    /// The vehicle `target` is, when it is one and still there.
-    fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
+    /// Where the vehicle `target` is kept, when it is a vehicle and still there. The one
+    /// search behind [`App::dev_vehicle`] and [`App::dev_vehicle_mut`].
+    fn dev_seat(&self, target: Target) -> Option<Seat> {
         match target {
-            Target::Player => self.player.as_ref().map(|p| &p.vehicle),
+            Target::Player => self.player.as_ref().map(|_| Seat::Player),
             Target::Placed(uid) => self
                 .placed
                 .iter()
-                .find(|p| p.uid == uid)
-                .map(|p| &p.vehicle),
+                .position(|p| p.uid == uid)
+                .map(Seat::Placed),
             Target::Traffic(id) => self
                 .session
                 .traffic
                 .as_ref()
-                .and_then(|t| t.cars.iter().find(|c| c.id == id))
-                .map(|c| &c.vehicle),
+                .and_then(|t| car_index(t, id))
+                .map(Seat::Traffic),
             Target::Scenery(_) => None,
+        }
+    }
+
+    /// The vehicle `target` is, when it is one and still there.
+    fn dev_vehicle(&self, target: Target) -> Option<&omsi_sim::VehicleInstance> {
+        Some(match self.dev_seat(target)? {
+            Seat::Player => &self.player.as_ref()?.vehicle,
+            Seat::Placed(i) => &self.placed.get(i)?.vehicle,
+            Seat::Traffic(i) => &self.session.traffic.as_ref()?.cars.get(i)?.vehicle,
+        })
+    }
+
+    /// [`App::dev_vehicle`], to write to it: a command's value, or its trace of triggers.
+    fn dev_vehicle_mut(&mut self, target: Target) -> Option<&mut omsi_sim::VehicleInstance> {
+        Some(match self.dev_seat(target)? {
+            Seat::Player => &mut self.player.as_mut()?.vehicle,
+            Seat::Placed(i) => &mut self.placed.get_mut(i)?.vehicle,
+            Seat::Traffic(i) => &mut self.session.traffic.as_mut()?.cars.get_mut(i)?.vehicle,
+        })
+    }
+
+    /// Keep a trace of the triggers of the vehicle `wanted` and of no other: the one of
+    /// `traced` ends when it is another. Which vehicle has the trace now (none when
+    /// `wanted` is not there).
+    pub(in crate::devtools) fn dev_trace(
+        &mut self,
+        traced: Option<Target>,
+        wanted: Option<Target>,
+    ) -> Option<Target> {
+        if traced != wanted {
+            if let Some(v) = traced.and_then(|t| self.dev_vehicle_mut(t)) {
+                v.trace_triggers(false);
+            } else if let (Some(Target::Placed(uid)), Some(p)) = (traced, self.player.as_mut()) {
+                // (the placed vehicle that was traced is the player's now)
+                if p.uid == uid {
+                    p.vehicle.trace_triggers(false);
+                }
+            }
+        }
+        let v = self.dev_vehicle_mut(wanted?)?;
+        // (also when it was on: the player's vehicle may be another one by now)
+        v.trace_triggers(true);
+        wanted
+    }
+
+    /// Move the triggers asked of the vehicle `target` since they were last taken to the
+    /// end of `into`.
+    pub(in crate::devtools) fn dev_take_triggers(
+        &mut self,
+        target: Target,
+        into: &mut Vec<omsi_sim::TriggerAsked>,
+    ) {
+        if let Some(v) = self.dev_vehicle_mut(target) {
+            v.take_trigger_trace(into);
         }
     }
 
@@ -402,24 +451,12 @@ impl App {
         now: f64,
     ) -> bool {
         match target {
-            Target::Player => match self.player.as_ref() {
-                Some(p) => read_vehicle(&p.vehicle, sample, now),
-                // (on foot, or before the vehicle is there: nothing to show, and no other
-                // object to fall back to)
-                None => sample.clear(),
-            },
-            Target::Placed(uid) => match self.placed.iter().find(|p| p.uid == uid) {
-                Some(p) => read_vehicle(&p.vehicle, sample, now),
-                None => return false,
-            },
-            Target::Traffic(id) => {
-                let car = self
-                    .session
-                    .traffic
-                    .as_ref()
-                    .and_then(|t| car_index(t, id).map(|i| &t.cars[i]));
-                match car {
-                    Some(car) => read_vehicle(&car.vehicle, sample, now),
+            Target::Player | Target::Placed(_) | Target::Traffic(_) => {
+                match self.dev_vehicle(target) {
+                    Some(v) => read_vehicle(v, sample, now),
+                    // (on foot, or before the vehicle is there: nothing to show, and no
+                    // other object to fall back to)
+                    None if target == Target::Player => sample.clear(),
                     None => return false,
                 }
             }
