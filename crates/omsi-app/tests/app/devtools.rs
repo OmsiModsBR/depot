@@ -2630,6 +2630,64 @@ fn the_tools_draw_over_the_game_s_picture() {
         },
     ];
     shoot("dev-4-objects", Some(t.frame(5.2)));
+    // the system variables below a vehicle's own, the Constants and the Setvar pages
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["Door_Front_Open", "Engine_RPM", "Velocity", "Matrix_Line"]);
+    t.sample.take(
+        &reading(1, &names, &[1.0, 912.0, 31.4, 92.0], &[], &[]),
+        0.0,
+        |_| String::new(),
+    );
+    t.sample.take_system([
+        ("Timegap", 0.0167),
+        ("GetTime", 1843.2),
+        ("Time", 29700.0),
+        ("PrecipRate", 0.0),
+        ("coll_energy", 0.0),
+        ("Weather_Temperature", 18.5),
+        ("wearlifespan", 1.0),
+        ("AutoClutch", 1.0),
+        ("SunAlt", 0.42),
+    ]);
+    shoot("dev-22-system-variables", Some(t.frame(0.0)));
+    t.consts = ConstPage::default();
+    t.consts.take(Target::Player, 1, || {
+        vec![
+            const_file(
+                "script/engine_OM447.txt",
+                &[("engine_idle_rpm", 600.0), ("engine_max_rpm", 2400.0)],
+                &[(
+                    "engine_torque",
+                    &[(0.0, 0.0), (800.0, 1050.0), (2400.0, 720.0)],
+                )],
+            ),
+            const_file(
+                "script/engine_OM447_hA.txt",
+                &[("engine_max_rpm", 2600.0)],
+                &[],
+            ),
+            const_file(
+                "script/door_constfile.txt",
+                &[("door_speed", 1.5), ("door_kickback", 0.2)],
+                &[],
+            ),
+        ]
+    });
+    t.apply(DevEvent::Tab(Tab::Consts.index()));
+    shoot("dev-23-constants", Some(t.frame(0.0)));
+    t.apply(DevEvent::Tab(Tab::Setvars.index()));
+    t.setvars = Some(SetvarReading {
+        scheme: Some("BVG 3241".into()),
+        schemes: 4,
+        rows: vec![
+            setvar_row("Display_Type", Some(1.0), Some(1.0)),
+            setvar_row("Matrix_Colour", Some(2.0), Some(0.0)),
+            setvar_row("Ticket_Printer", None, Some(1.0)),
+            setvar_row("lost_option", None, None),
+        ],
+    });
+    shoot("dev-24-setvar", Some(t.frame(0.0)));
 }
 
 /// The name the record gives the player's vehicle in these tests.
