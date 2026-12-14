@@ -53,6 +53,13 @@ fn main() -> std::io::Result<()> {
     });
     drop(scratch);
     assert!(p.errors.is_empty(), "{:?}", p.errors);
+    let ops: usize = p.blocks.iter().map(|b| b.ops.len()).sum();
+    let lines: usize = p.blocks.iter().map(|b| b.lines.len()).sum();
+    println!(
+        "instructions: {ops} ({} KiB); line table: {lines} entries ({} KiB)",
+        ops * std::mem::size_of::<omsi_script::Op>() / 1024,
+        lines * std::mem::size_of::<(u32, u32)>() / 1024
+    );
     let frames = 20_000;
     let mut best = f64::MAX;
     for _ in 0..7 {
