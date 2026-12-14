@@ -1497,6 +1497,11 @@ impl Ui {
     ) -> Option<usize> {
         self.p().rounded(r, 6.0, FIELD);
         self.p().rounded_border(r, 6.0, 1.0, EDGE);
+        if chosen.is_none() {
+            // (a row the choice left: the knob comes back at its new place, not sliding
+            // from where it last stood)
+            self.anims.remove(&id);
+        }
         if let Some(chosen) = chosen {
             let at = self.anim(id, chosen as f32, 0.07);
             // (the chosen one lifted a layer, an accent line along its foot)
