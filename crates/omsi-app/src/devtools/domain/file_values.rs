@@ -21,11 +21,11 @@ pub struct FileBase {
 }
 
 /// Which of the file's values a page lists: the body's and the axles' (the Physics page),
-/// or the mirrors' (the Cameras page).
+/// or a list of cameras' (the Cameras page).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileSet {
     Physics,
-    Mirrors,
+    Cameras(CameraList),
 }
 
 impl FileSet {
@@ -33,7 +33,7 @@ impl FileSet {
     pub fn keys(self, def: &Vehicle) -> Vec<FileKey> {
         match self {
             FileSet::Physics => physics_keys(def),
-            FileSet::Mirrors => camera_keys(def, CameraList::Mirror),
+            FileSet::Cameras(list) => camera_keys(def, list),
         }
     }
 }
@@ -44,8 +44,8 @@ pub enum RowGroup {
     Body,
     /// An axle, its number from 1.
     Axle(usize),
-    /// A mirror, its number from 1.
-    Mirror(usize),
+    /// A camera of a list, its number from 1.
+    Camera(CameraList, usize),
 }
 
 /// The files whose values were changed in the run, each as it is on the disk: one for each
@@ -116,7 +116,7 @@ impl FileRow {
     pub fn group(&self) -> RowGroup {
         match self.key {
             FileKey::Axle(i, _) => RowGroup::Axle(i + 1),
-            FileKey::Camera(_, i, _) => RowGroup::Mirror(i + 1),
+            FileKey::Camera(list, i, _) => RowGroup::Camera(list, i + 1),
             _ => RowGroup::Body,
         }
     }

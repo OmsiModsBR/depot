@@ -26,8 +26,8 @@ pub use super::super::domain::text::{
     Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
 pub use super::super::domain::tools::{
-    DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, PhysicsView, Tab, TargetRow, FILTER_MAX,
-    PINS_MOST,
+    camera_view_index, DevEvent, DevFrame, DevTools, KeyAnswer, PanelFrame, PhysicsView, Tab,
+    TargetRow, CAMERA_VIEWS, FILTER_MAX, PINS_MOST,
 };
 pub use super::super::domain::world::{
     ahead_m, world_lines, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,

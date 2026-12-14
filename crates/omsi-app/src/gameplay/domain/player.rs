@@ -192,3 +192,17 @@ pub(crate) struct Look<'a> {
     pub(crate) blockers: Vec<Vec<Option<f32>>>,
     pub(crate) split: HoverSplit,
 }
+
+/// The driver's camera of the file (its place among the `[add_camera_driver]` blocks) that
+/// the choice `choice` of the camera keys shows: the choices count from the file's standard
+/// camera `std`, among `n` driver's cameras (at least 1).
+pub fn driver_camera_shown(std: usize, choice: usize, n: usize) -> usize {
+    (std + choice) % n
+}
+
+/// The choice of the camera keys that shows the file's driver's camera `camera`, among `n`
+/// (at least 1) counted from the standard camera `std`: the inverse of
+/// [`driver_camera_shown`].
+pub fn driver_camera_choice(std: usize, camera: usize, n: usize) -> usize {
+    (camera % n + n - std % n) % n
+}

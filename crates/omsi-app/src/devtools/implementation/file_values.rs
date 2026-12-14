@@ -8,9 +8,9 @@ use super::super::domain::file_values::{
 use super::super::domain::inspect::Target;
 use super::super::domain::text::CommandNote;
 use super::super::interface::output::{
-    backup_stamp, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
+    backup_stamp, driver_camera_choice, vehicle_backups_dir, writable, write_atomic, App, CfgFile,
 };
-use omsi_vehicle::edit::{file_keys, keys_in_file, physics_keys, rewrite, FileKey};
+use omsi_vehicle::edit::{file_keys, keys_in_file, physics_keys, rewrite, CameraList, FileKey};
 use omsi_vehicle::Vehicle;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -308,6 +308,39 @@ impl App {
         }
         let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
         revert_file_values_of_all(player, others, bases)
+    }
+
+    /// Look through the player's vehicle's camera `i` of `list` (the Cameras page's "Look
+    /// through it"): the driver's view at that camera, or the passengers' view at it, as
+    /// the camera keys would choose it. Only the view changes, not the simulation.
+    pub(in crate::devtools) fn dev_go_to_camera(&mut self, list: CameraList, i: usize) {
+        // (on foot the walk owns the camera and would take the view back the next frame)
+        if self.on_foot.is_some() {
+            if let Some(t) = self.devtools.as_mut() {
+                t.command_note = Some(CommandNote::NotOnFoot);
+            }
+            return;
+        }
+        let Some(p) = self.player.as_mut() else {
+            return;
+        };
+        let def = &p.vehicle.ty.def;
+        match list {
+            CameraList::Driver if i < def.cameras_driver.len() => {
+                // (the choice counts from the standard camera)
+                let n = def.cameras_driver.len();
+                // (the way back of the schedule's or the ticket desk's view is kept, as the
+                // camera keys keep it)
+                p.cam_choice.0 = driver_camera_choice(def.camera_std, i, n);
+                self.view = "driver".into();
+            }
+            CameraList::Pax if i < def.cameras_pax.len() => {
+                p.cam_choice.1 = i;
+                self.view = "pax".into();
+            }
+            _ => return,
+        }
+        self.sync_view_look();
     }
 
     /// The Save button: write the player's vehicle's changed file values into its file,

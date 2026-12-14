@@ -65,8 +65,9 @@ click closes it. The panel has eight pages:
   copied once a frame while the page is shown; a scenery object has no physics to show.
   Its **File values** view lists the physics numbers of the player's vehicle's file and
   lets them be changed (see "Changing the vehicle's file values" below).
-- **Cameras**: the mirrors of the player's vehicle's file, to change and save (see "The
-  mirrors" below).
+- **Cameras**: the mirrors, the driver's cameras and the passenger cameras of the player's
+  vehicle's file, to change and save (see "The mirrors" and "The driver's and the
+  passengers' cameras" below).
 - **World**: where the chosen object stands and what is around it, read only: its position
   and tile; the nearest street lane of the traffic's network within 50 m (its number, how far
   along it and away from its line the object is, its width, its speed limit and whether the
@@ -264,6 +265,26 @@ of view, the heading (yaw), the pitch, and the one more value of a
   player's own turning of a mirror (the mirror keys) stays on top of the file's values.
 - A coupled part's mirrors are its own file's and are not listed.
 
+### The driver's and the passengers' cameras
+
+The Cameras page's **Driver** and **Passengers** views list the file's
+`[add_camera_driver]` and `[add_camera_pax]` blocks the same way, each list numbered in the
+file's order, with the same values as a mirror (no extra value), the same ranges, and the
+same live change, Revert and Save. The view of a camera follows its values at the next
+frame drawn.
+
+- **Look through it**, at the head of a camera, puts the game's view at that camera: the
+  driver's view at a driver's camera, as the camera keys would choose it, or the
+  passengers' view at a passenger camera. Only the view changes; it is no command and does
+  not mark the run. From the outside view it moves the view into the vehicle, as the camera
+  keys do; on foot it is refused (the panel's status line says so), since the walk keeps
+  the camera. The way back from the schedule's or the ticket desk's view is kept, as the
+  camera keys keep it, and nothing puts the earlier camera back by itself: the camera keys
+  do.
+- The schedule and ticket desk views (`[view_schedule]`, `[view_ticketselling]`) are
+  driver's cameras and are listed among them; a coupled part's cameras are its own file's
+  and are not listed.
+
 ## What is planned (not in this version)
 
 In order, one change each (see #500):
@@ -275,7 +296,8 @@ In order, one change each (see #500):
    the macro/toggle status bar (the triggers: the Events page above; macros not yet).
 3. Physics view and editor, save to `.bus` with a backup of the original (done: the
    Physics page and "Changing the vehicle's file values" above).
-4. Mirror editor (done: "The mirrors" above), 5. camera editor, 6. hot reload of scripts (done for vehicles: "Reloading
+4. Mirror editor and 5. camera editor (done: "The mirrors" and "The driver's and the
+   passengers' cameras" above), 6. hot reload of scripts (done for vehicles: "Reloading
    a vehicle's scripts" above; scenery objects not yet) and sounds.
 7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
    asks for them.
