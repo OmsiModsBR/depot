@@ -44,7 +44,7 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has eight pages:
+click closes it. The panel has nine pages, their buttons in two rows:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -65,6 +65,15 @@ click closes it. The panel has eight pages:
   variable of the same name, such as `wearlifespan`, has it among its own variables as well,
   with the value the game gave it when the vehicle was made.
 - **Text**: the object's string variables.
+- **Constants**: the constfiles of the chosen object's scripts, in the order its file lists
+  them, each with its `[const]` values and its `[newcurve]` curves (each curve's points
+  below it), read only. They are the values the scripts were compiled with: the files as
+  they were when the vehicle or object was loaded, or at its last **Reload**, not as they
+  are on the disk now. A name another line gives again, later in the same file or in a
+  later file (in any case), is written faint, since the scripts use the later value. A
+  file that could not be read is listed with *Not read*. *Filter by name* narrows the
+  constants and curves as on the Variables page (one filter for both pages). A coupled
+  part runs no scripts of its own, so only the chosen object's constfiles are listed.
 - **Physics**: the chosen vehicle's motion as the physics left it after the frame, read
   only: what moves it (its rigid body or the kinematic model), the physics mode, mass,
   position, heading, pitch, bank, speed, acceleration without gravity, steering angle and the

@@ -54,6 +54,9 @@ pub fn id_of(s: &str) -> Id {
     h
 }
 
+/// The room between two rows of [`Ui::segmented_rows`].
+pub const SEGMENT_ROW_GAP: f32 = 6.0;
+
 /// The id of item `n` of the list `list` (an [`id_of`]): one id per item, without a name.
 pub fn id_nth(list: Id, n: usize) -> Id {
     list ^ (n as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
@@ -1436,29 +1439,83 @@ impl Ui {
         selected: &mut usize,
         labels: &[&str],
     ) -> bool {
-        let n = labels.len().max(1);
-        let id = id_of(name);
+        let w = r.w / labels.len().max(1) as f32;
+        match self.segment_row(id_of(name), r, w, Some(*selected), labels) {
+            Some(k) => {
+                *selected = k;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// [`Ui::segmented`] in rows of `per_row` buttons each, for more buttons than one row
+    /// holds: the rows stand `row_h` high and [`SEGMENT_ROW_GAP`] apart from the top of `r`, as wide as
+    /// `r`, and a button is as wide in every row, so that the buttons stand in columns (a
+    /// last row with fewer buttons is shorter). One of all of them is chosen.
+    pub fn segmented_rows(
+        &mut self,
+        name: &str,
+        r: Rect,
+        selected: &mut usize,
+        labels: &[&str],
+        per_row: usize,
+        row_h: f32,
+    ) -> bool {
+        let per_row = per_row.max(1);
+        let w = r.w / per_row.min(labels.len()).max(1) as f32;
+        let mut changed = false;
+        for (row, row_labels) in labels.chunks(per_row).enumerate() {
+            let first = row * per_row;
+            let cells = Rect::new(
+                r.x,
+                r.y + row as f32 * (row_h + SEGMENT_ROW_GAP),
+                w * row_labels.len() as f32,
+                row_h,
+            );
+            let chosen = selected
+                .checked_sub(first)
+                .filter(|k| *k < row_labels.len());
+            let id = id_nth(id_of(name), row);
+            if let Some(k) = self.segment_row(id, cells, w, chosen, row_labels) {
+                *selected = first + k;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// One row of segmented buttons `w` wide in `r`, `chosen` the one marked (none: the
+    /// row has no chosen button). The button clicked, when it was not the chosen one.
+    fn segment_row(
+        &mut self,
+        id: Id,
+        r: Rect,
+        w: f32,
+        chosen: Option<usize>,
+        labels: &[&str],
+    ) -> Option<usize> {
         self.p().rounded(r, 6.0, FIELD);
         self.p().rounded_border(r, 6.0, 1.0, EDGE);
-        let w = r.w / n as f32;
-        let at = self.anim(id, *selected as f32, 0.07);
-        // (the chosen one lifted a layer, an accent line along its foot)
-        let knob = Rect::new(r.x + 3.0 + w * at, r.y + 3.0, w - 6.0, r.h - 6.0);
-        self.p().rounded(knob, CONTROL_RADIUS, SELECTED);
-        self.p().rounded(
-            Rect::new(knob.x + 1.0, knob.bottom() - 2.0, knob.w - 2.0, 2.0),
-            1.0,
-            accent(),
-        );
-        let mut changed = false;
+        if let Some(chosen) = chosen {
+            let at = self.anim(id, chosen as f32, 0.07);
+            // (the chosen one lifted a layer, an accent line along its foot)
+            let knob = Rect::new(r.x + 3.0 + w * at, r.y + 3.0, w - 6.0, r.h - 6.0);
+            self.p().rounded(knob, CONTROL_RADIUS, SELECTED);
+            self.p().rounded(
+                Rect::new(knob.x + 1.0, knob.bottom() - 2.0, knob.w - 2.0, 2.0),
+                1.0,
+                accent(),
+            );
+        }
+        let mut clicked_one = None;
         for (k, l) in labels.iter().enumerate() {
             let cell = Rect::new(r.x + w * k as f32, r.y, w, r.h);
             let (h, _, clicked) = self.interact(id ^ (k as u64 + 11), cell);
-            if clicked && *selected != k {
-                *selected = k;
-                changed = true;
+            if clicked && chosen != Some(k) {
+                clicked_one = Some(k);
             }
-            let c = if *selected == k {
+            let c = if chosen == Some(k) {
                 TEXT
             } else if h {
                 TEXT_SOFT
@@ -1474,7 +1531,7 @@ impl Ui {
                 Align::Center,
             );
         }
-        changed
+        clicked_one
     }
 
     /// A tooltip for each button of a [`Ui::segmented`] drawn in `r`, in order (after the

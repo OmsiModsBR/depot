@@ -3,6 +3,9 @@
 //! of them (`DevFrame`) and what its clicks ask for (`DevEvent`), and the inspector's
 //! objects and readings.
 
+pub use super::super::domain::constfiles::{
+    const_rows, const_rows_shown, ConstFileShown, ConstPage, ConstRow,
+};
 pub use super::super::domain::edit::{
     command_text, parse_number, Edit, FileField, Outcome, Pending, NUMBER_MAX,
 };

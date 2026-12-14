@@ -21,6 +21,9 @@ use openomsi_game::testing::devtools::{
     Recording, Sample, Status, Tab, Target, TargetInfo, Title, TyreReading, WheelReading,
     BADGE_W_MIN, FILTER_MAX, RECENT_S,
 };
+use openomsi_game::testing::devtools::{
+    const_rows, const_rows_shown, constfiles_of, ConstFileShown, ConstPage, ConstRow,
+};
 use openomsi_game::testing::devtools::{perf_lines, PerfMeter, PerfReading, PERF_STAGES_MOST};
 use openomsi_game::testing::devtools::{system_rows, variable_rows, PINS_MOST};
 use openomsi_game::testing::script_test_vehicle;
@@ -99,8 +102,9 @@ fn a_run_in_developer_mode_shows_the_badge() {
 }
 
 const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
-/// Where a page's body begins below the panel's inside top: its title and its pages' buttons.
-const BODY_TOP: f32 = 92.0;
+/// Where a page's body begins below the panel's inside top: its title and its pages' buttons,
+/// in two rows.
+const BODY_TOP: f32 = 26.0 + 22.0 + 8.0 + 2.0 * 28.0 + 6.0 + 8.0;
 
 /// The badges of a run: plain, recorded, changed, and changed while recorded.
 const BADGE: Badge = Badge {
@@ -2806,4 +2810,161 @@ fn a_click_in_the_field_moves_the_cursor_and_keeps_the_typing() {
     // (the press puts the cursor where it was, before the text's end or at it)
     assert!(events.iter().any(|e| matches!(e, DevEvent::EditCursor(_))));
     assert!(!events.iter().any(|e| matches!(e, DevEvent::EditVar(_))));
+}
+
+fn const_file(
+    file: &str,
+    consts: &[(&str, f32)],
+    curves: &[(&str, &[(f32, f32)])],
+) -> ConstFileShown {
+    ConstFileShown {
+        file: file.to_string(),
+        read: true,
+        consts: consts.iter().map(|(n, v)| (n.to_string(), *v)).collect(),
+        curves: curves
+            .iter()
+            .map(|(n, p)| (n.to_string(), p.to_vec()))
+            .collect(),
+    }
+}
+
+/// The Constants page lists every file with its constants and curves; a name given again
+/// later, in any case, marks the earlier line as replaced, as the scripts use the later.
+#[test]
+fn the_constants_page_lists_each_file_and_marks_what_a_later_line_replaced() {
+    let files = [
+        const_file(
+            "script/engine.txt",
+            &[("idle_rpm", 600.0), ("max_rpm", 2400.0)],
+            &[("torque", &[(0.0, 0.0), (1000.0, 800.0)])],
+        ),
+        const_file(
+            "script/gearbox.txt",
+            &[("MAX_RPM", 2600.0)],
+            &[("torque", &[])],
+        ),
+        ConstFileShown {
+            file: "script/missing.txt".into(),
+            ..Default::default()
+        },
+    ];
+    let rows = const_rows(&files);
+    let konst = |name: &str, value: f32, replaced: bool| ConstRow::Const {
+        name: name.into(),
+        value,
+        replaced,
+    };
+    let file = |file: &str, read: bool| ConstRow::File {
+        file: file.into(),
+        read,
+    };
+    assert_eq!(
+        rows,
+        [
+            file("script/engine.txt", true),
+            konst("idle_rpm", 600.0, false),
+            konst("max_rpm", 2400.0, true),
+            ConstRow::Curve {
+                name: "torque".into(),
+                points: 2,
+                replaced: true,
+            },
+            ConstRow::Point { x: 0.0, y: 0.0 },
+            ConstRow::Point {
+                x: 1000.0,
+                y: 800.0
+            },
+            file("script/gearbox.txt", true),
+            konst("MAX_RPM", 2600.0, false),
+            ConstRow::Curve {
+                name: "torque".into(),
+                points: 0,
+                replaced: false,
+            },
+            file("script/missing.txt", false),
+        ]
+    );
+    // (the filter keeps the lines whose name has it, each under its file, a curve with its
+    // points; an empty filter keeps everything)
+    assert_eq!(const_rows_shown(&rows, "").len(), rows.len());
+    assert_eq!(const_rows_shown(&rows, "max"), [0, 2, 6, 7]);
+    assert_eq!(const_rows_shown(&rows, "TORQUE"), [0, 3, 4, 5, 6, 8]);
+    assert!(const_rows_shown(&rows, "brake").is_empty());
+}
+
+/// The page shows the constfiles the scripts were compiled with, and makes its lines again
+/// only for another object or another program.
+#[test]
+fn the_constants_page_is_made_from_the_compiled_scripts() {
+    let dir = std::env::temp_dir().join(format!("dev_consts_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("script")).unwrap();
+    let path = dir.join("script").join("door.txt");
+    std::fs::write(
+        &path,
+        "[const]\ndoor_speed\n1.5\n\n[newcurve]\npush\n[pnt]\n0\n0\n[pnt]\n1\n2\n",
+    )
+    .unwrap();
+    let program = omsi_script::compile(&omsi_script::CompileInput {
+        constfiles: vec![path],
+        ..Default::default()
+    });
+    let files = constfiles_of(&program);
+    assert_eq!(
+        files,
+        [const_file(
+            "script/door.txt",
+            &[("door_speed", 1.5)],
+            &[("push", &[(0.0, 0.0), (1.0, 2.0)])]
+        )]
+    );
+    let mut page = ConstPage::default();
+    let mut made = 0;
+    page.take(Target::Player, 1, || {
+        made += 1;
+        files.clone()
+    });
+    page.take(Target::Player, 1, || {
+        made += 1;
+        files.clone()
+    });
+    assert_eq!(made, 1);
+    page.take(Target::Traffic(4), 1, || {
+        made += 1;
+        Vec::new()
+    });
+    assert_eq!(made, 2);
+    assert!(page.rows.is_empty());
+    page.clear();
+    assert_eq!(page, ConstPage::default());
+}
+
+/// The pages' buttons stand in two rows; a click on one of the second row chooses it, and
+/// the Constants page has the filter's field.
+#[test]
+fn the_pages_buttons_stand_in_two_rows() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let panel = panel_rect(SIZE);
+    let inner_w = panel.w - 24.0;
+    let per = inner_w / 5.0;
+    // (the title's line, then the first row of buttons 28 high, 6 apart from the second)
+    let row = |r: f32| panel.y + 12.0 + 26.0 + 22.0 + 8.0 + r * 34.0 + 14.0;
+    let button = |col: f32, r: f32| Vec2::new(panel.x + 12.0 + per * (col + 0.5), row(r));
+    let world = Tab::ALL.iter().position(|t| *t == Tab::World).unwrap();
+    assert_eq!(world, 5);
+    assert_eq!(
+        click(&t.frame(0.0), button(0.0, 1.0)),
+        [DevEvent::Tab(world)]
+    );
+    let consts = Tab::Consts.index();
+    assert_eq!(
+        click(&t.frame(0.0), button(2.0, 0.0)),
+        [DevEvent::Tab(consts)]
+    );
+    t.apply(DevEvent::Tab(consts));
+    let field = Vec2::new(panel.center().x, panel.y + 12.0 + BODY_TOP + 14.0);
+    let layout = Layout::new(SIZE);
+    assert!(layout.over_filter(Some(Tab::Consts), field));
+    assert!(!layout.over_filter(Some(Tab::World), field));
+    assert_eq!(click(&t.frame(0.0), field), [DevEvent::FocusFilter(true)]);
 }
