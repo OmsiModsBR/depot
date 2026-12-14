@@ -6,7 +6,7 @@
 mod support;
 
 use glam::DVec3;
-use omsi_sim::physics::{Engine, Payload, RigidBody, RigidWheel};
+use omsi_sim::physics::{Engine, Payload, RigidBody, RigidWheel, SuspensionLaw};
 use omsi_vehicle::{SuspensionType, Vehicle};
 use support::ground::flat;
 use support::model;
@@ -159,17 +159,23 @@ fn leaves_stick_below_breakaway_and_keep_a_loop() {
     }
 }
 
-/// T8-11 (SC-014): an axle without an entry, and one of coil springs, keep the linear law: the
-/// same bus, frame for frame.
+/// T8-11 (SC-014, superseded by spec 010 FR-007/FR-018, T10-8): an axle without an entry runs
+/// as air, frame for frame, at the file's design travel; coil springs keep the linear law.
 #[test]
-fn no_entry_and_coil_are_the_linear_law() {
-    let plain = &v1_typed(None, 1.8, Some(0.08))[0];
-    let coil = &v1_typed(Some(SuspensionType::Coil), 1.8, None)[0];
-    let (a, b) = (settled(plain, 5.0), settled(coil, 5.0));
+fn no_entry_is_air_and_coil_the_linear_law() {
+    let plain = &v1_typed(None, 1.15, Some(0.08))[0];
+    let air = &v1_typed(Some(SuspensionType::Air), 1.15, Some(0.08))[0];
+    let (a, b) = (settled(plain, 5.0), settled(air, 5.0));
     for (wa, wb) in a.wheels().iter().zip(b.wheels()) {
         assert_eq!(wa.compression().to_bits(), wb.compression().to_bits());
+        assert_eq!(wa.law(), SuspensionLaw::Air);
+        assert_eq!(wa.design_travel(), 0.08);
+    }
+    let coil = settled(&v1_typed(Some(SuspensionType::Coil), 1.8, None)[0], 5.0);
+    for w in coil.wheels() {
+        assert_eq!(w.law(), SuspensionLaw::Linear);
         assert_eq!(
-            wa.design_travel(),
+            w.design_travel(),
             0.0,
             "a design travel only acts on air and mixed"
         );

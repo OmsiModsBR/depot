@@ -251,8 +251,14 @@ const BLEACH_RATE: f32 = 0.1;
 // so the street goes soft and every light behind the glass spreads into a glowing patch:
 // that share of the picture averaged over the lobe, from the same misted glass only (the
 // frame and the dashboard beside it keep their edges).
+//
+// The lobe's 24 taps average only what the screen can show (up to `GLARE_WHITE`); the
+// light beyond it comes from the glow (`glow`), which is that light already spread evenly
+// over the picture. Averaged tap by tap, a small glint dozens of times brighter than
+// white - the sun on a far car's windscreen - came out as a disc of sharp copies of
+// itself, one where each tap of the spiral landed on it, instead of a soft patch.
 const MIST_MASK: f32 = 0.24;
-fn misted(uv: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
+fn misted(uv: vec2<f32>, c: vec3<f32>, glow: vec3<f32>) -> vec3<f32> {
     let dims = vec2<f32>(textureDimensions(t_src));
     let px = vec2<i32>(uv * dims);
     let m = textureLoad(t_mask, clamp(px, vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1)), 0).r;
@@ -261,7 +267,8 @@ fn misted(uv: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
     }
     let fog = clamp(m / MIST_MASK, 0.0, 1.0);
     let radius = dims.y * 0.025;
-    var sum = c;
+    let white = vec3<f32>(GLARE_WHITE);
+    var sum = min(c, white);
     var w = 1.0;
     for (var k = 1; k < 24; k = k + 1) {
         let a = f32(k) * 2.3999632;
@@ -269,17 +276,17 @@ fn misted(uv: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
         let q = uv + vec2<f32>(cos(a), sin(a)) * r / dims;
         let qm = textureLoad(t_mask, clamp(vec2<i32>(q * dims), vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1)), 0).r;
         if (qm > 0.004 && qm < 0.5) {
-            sum = sum + clean(textureSampleLevel(t_src, s_lin, q, 0.0).rgb);
+            sum = sum + min(clean(textureSampleLevel(t_src, s_lin, q, 0.0).rgb), white);
             w = w + 1.0;
         }
     }
-    return mix(c, sum / w, 0.5 * fog);
+    return mix(c, sum / w + glow, 0.5 * fog);
 }
 
 // The tone-mapped picture, encoded for the display (gamma), dithered.
 fn graded(in: VsOut) -> vec3<f32> {
-    let hdr = misted(in.uv, clean(textureSampleLevel(t_src, s_lin, in.uv, 0.0).rgb));
     let glow = clean(textureSampleLevel(t_base, s_lin, in.uv, 0.0).rgb);
+    let hdr = misted(in.uv, clean(textureSampleLevel(t_src, s_lin, in.uv, 0.0).rgb), glow);
     // the eye's scattered light of what is brighter than the screen, added
     var c = hdr + glow * p.a.x;
     let metered = textureLoad(t_adapt, vec2<i32>(0, 0), 0).r;

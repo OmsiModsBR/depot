@@ -467,7 +467,14 @@ impl Renderer {
                     && !(m.bounds_radius > 0.0 && m.bounds_radius < 0.1)
                     && in_sky_map(c, r)
                 {
-                    let cull = culls_back_faces(scene, inst) as u8;
+                    // (the code's second bit: only the faces turned down are an underside. So
+                    // for the ground too, which is drawn from both sides but is solid all the
+                    // way down: taken as its own underside, it was a skin as thin as a roof,
+                    // and the sky grid's points under it marched the sky from inside the
+                    // ground - bands of shade a metre of height apart across every slope)
+                    let cull = (culls_back_faces(scene, inst)
+                        || effective_render_phase(inst) == RenderPhase::Terrain)
+                        as u8;
                     if debug_draws {
                         log::info!(
                             "sky map: mesh {} at {:?} r={r:.1} centre {:?} cull {cull} kinds {:?} lod {:?}",
