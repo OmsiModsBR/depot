@@ -235,8 +235,8 @@ fn smooth(t: f32) -> f32 {
 impl DriverFigure {
     /// The driver for the player's bus, when it has a `[drivpos]` and a driver figure is
     /// installed.
-    /// `pick` chooses among the map's drivers (`drivers.txt`): 0 for the player, a vehicle's
-    /// own number for the traffic.
+    /// `pick` chooses among the map's drivers (`drivers.txt`): [`player_pick`] for the
+    /// player, a vehicle's own number for the traffic.
     pub fn new(
         world: &crate::world::scene::World,
         renderer: &Renderer,
@@ -1607,11 +1607,12 @@ fn find_shifter(v: &VehicleInstance, hip: Vec3, heading: f32) -> Option<Shifter>
 
 /// The driver figure: one of the map's `drivers.txt` (the human files OMSI draws at the
 /// wheel of its buses - Spandau and Grundorf name `humans\\axyz\\man01.hum`; OMSI
-/// reads the list with the map, the original), chosen by `pick`; without the list OMSI's own
-/// driver figure `Humans/*/DBC_man04_driver.hum`. Each file is read once.
+/// reads the list with the map, the original), chosen by `pick` mixed with the session's
+/// seed, so a new session seats another driver; without the list OMSI's own driver figure
+/// `Humans/*/DBC_man04_driver.hum`. Each file is read once.
 fn driver_type(world: &crate::world::scene::World, pick: u64) -> Option<Arc<HumanType>> {
     let listed: Vec<std::path::PathBuf> =
-        omsi_map::ailists::load_list(&world.map_dir.join("drivers.txt"))
+        omsi_map::ailists::load_list(&omsi_cfg::resolve_path(&world.map_dir, "drivers.txt"))
             .iter()
             .map(|l| omsi_cfg::resolve_path(&world.root, l))
             .collect();
@@ -1641,9 +1642,28 @@ fn driver_type(world: &crate::world::scene::World, pick: u64) -> Option<Arc<Huma
         });
         found.into_iter().next()?
     } else {
-        listed[(pick % listed.len() as u64) as usize].clone()
+        listed[driver_choice(omsi_script::session_seed(), pick, listed.len())].clone()
     };
     cached_type(&path)
+}
+
+/// The `pick` of the player's next bus: 0, 1, 2 ... for each bus the player takes in this
+/// run, so a bus put down again from the menu may seat another of the map's drivers.
+pub fn player_pick() -> u64 {
+    static PLACED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    PLACED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Which of `len` listed drivers sits at the wheel: `pick` (the player's bus or a
+/// vehicle's number) scrambled with the session's `seed`. The same seed (`OMSI_SEED`)
+/// seats the same drivers again; another session, other ones.
+pub fn driver_choice(seed: u64, pick: u64, len: usize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    let mixed = seed.wrapping_mul(0xD6E8_FEB8_6659_FD93) ^ (seed >> 29);
+    let h = (pick ^ mixed).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33;
+    (h % len as u64) as usize
 }
 
 /// A driver figure's type, read once per file.

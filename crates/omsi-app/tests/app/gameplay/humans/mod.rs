@@ -1530,3 +1530,14 @@ fn a_doorway_is_busy_while_somebody_stands_in_it() {
         (Some(0.0), Some(0.0))
     );
 }
+
+#[test]
+fn people_differ_from_session_to_session() {
+    use openomsi_game::testing::humans::session_rng;
+    // no seed (tests, tools): the same people every run
+    assert_eq!(session_rng(0), session_rng(0));
+    // a session seed changes the start, and the same seed repeats it
+    assert_ne!(session_rng(1), session_rng(2));
+    assert_eq!(session_rng(42), session_rng(42));
+    assert_ne!(session_rng(42), 0);
+}

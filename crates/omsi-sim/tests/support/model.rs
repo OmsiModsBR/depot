@@ -115,7 +115,13 @@ pub fn static_sag_solo(defs: Vec<Vehicle>, engine: Engine) {
     let weight = body.mass() as f64 * G;
     let share = static_share(&axles(def), weight, reference(def, engine));
     for w in body.wheels() {
-        let want = compression(share, w.attach().y as f64);
+        // (an air or mixed side stands at its design travel, its pressure carrying the share:
+        // `D-10`; an axle without a type runs as air, `D-11`; steel sides have none)
+        let want = if w.design_travel() > 0.0 {
+            w.design_travel() as f64
+        } else {
+            compression(share, w.attach().y as f64)
+        };
         assert!(
             (w.compression() as f64 - want).abs() < 0.002,
             "axle at {} m: compression {} m, want {want} m",
