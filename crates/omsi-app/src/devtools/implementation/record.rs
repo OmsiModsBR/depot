@@ -58,26 +58,30 @@ impl Recording {
     }
 
     /// Write the triggers of the object at `at` that ran, as the game took them at the
-    /// start of its frame: an event line each, after the object's line when it is another
-    /// one than before (only then is `at.label` called).
-    pub fn triggers<'a>(
+    /// start of its frame, each with the macros its block ran: an event line each, in order
+    /// (a trigger, then its macros), after the object's line when it is another one than
+    /// before (only then is `at.label` called).
+    pub fn triggers<'a, M: IntoIterator<Item = &'a str>>(
         &mut self,
         at: RecordAt,
-        ran: impl IntoIterator<Item = &'a str>,
+        ran: impl IntoIterator<Item = (&'a str, M)>,
     ) -> std::io::Result<()> {
         let frame = at.frame;
+        let event = |kind, name: &str| Event {
+            frame,
+            kind,
+            name: name.to_string(),
+        };
         let events: Vec<Event> = ran
             .into_iter()
-            .map(|name| Event {
-                frame,
-                kind: EventKind::Trigger,
-                name: name.to_string(),
+            .flat_map(|(name, macros)| {
+                std::iter::once(event(EventKind::Trigger, name))
+                    .chain(macros.into_iter().map(|m| event(EventKind::Macro, m)))
             })
             .collect();
         if events.is_empty() {
             return Ok(());
         }
-        let frame = at.frame;
         self.name(at.target, at.label, frame)?;
         self.record.message(&ToLauncher::Snapshot(Snapshot {
             frame,
