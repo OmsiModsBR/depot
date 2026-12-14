@@ -504,6 +504,7 @@ pub(in crate::hud) fn toggle_now(app: &App, id: &str) -> Option<bool> {
         "windy_trees" => s.windy_trees,
         "sun_glow" => s.sun_glow,
         "storm_clouds" => s.storm_clouds,
+        "sky_map" => s.sky_map,
         "rain_reflections" => s.rain_reflections,
         "humans_in_rain_reflections" => s.humans_in_rain_reflections,
         "fewer_night_lights" => s.fewer_night_lights,
@@ -807,6 +808,13 @@ pub(in crate::hud) fn toggle_set(
             app.settings.storm_clouds = on;
             crate::core::startup::STORM_CLOUDS.store(on, std::sync::atomic::Ordering::Relaxed);
             Some(("storm_clouds", bit))
+        }
+        "sky_map" => {
+            app.settings.sky_map = on;
+            if let Some(r) = app.renderer.as_mut() {
+                r.set_sky_map(app.settings.render_options().sky_map);
+            }
+            Some(("sky_map", bit))
         }
         "rain_reflections" => {
             app.settings.rain_reflections = on;

@@ -111,17 +111,26 @@ pub(in crate::physics) fn fit_axles(body: &mut RigidBody, def: &Vehicle) {
 }
 
 /// Gives every side its strut law from its axle's `achse_suspension` and `achse_steel_share` and
-/// the vehicle's `[depot_design_travel]` (`D-10`). Without a type entry, and on coil springs, the
-/// side keeps the linear law.
+/// the vehicle's `[depot_design_travel]` (`D-10`). `achse_suspension` is required: an axle without
+/// it runs as `air` (reported once per vehicle, `D-11`); coil springs keep the linear law.
 fn fit_laws(body: &mut RigidBody, def: &Vehicle) {
     let t0 = def.design_travel.unwrap_or(DESIGN_TRAVEL_REF);
     let mut logged = None;
+    let untyped: Vec<usize> = (0..def.axles.len())
+        .filter(|&a| def.axles[a].suspension.is_none() && body.wheel_axle.contains(&a))
+        .collect();
+    if !untyped.is_empty() {
+        log::info!(
+            "{}: axles {untyped:?} have no achse_suspension: they run as air",
+            def.path.display()
+        );
+    }
     for (w, &a) in body.wheels.iter_mut().zip(&body.wheel_axle) {
         let Some(x) = def.axles.get(a) else { continue };
         w.law = match x.suspension {
-            None | Some(SuspensionType::Coil) => SuspensionLaw::Linear,
+            Some(SuspensionType::Coil) => SuspensionLaw::Linear,
             Some(SuspensionType::Leaf | SuspensionType::LeafCoil) => SuspensionLaw::Leaf,
-            Some(SuspensionType::Air) => SuspensionLaw::Air,
+            None | Some(SuspensionType::Air) => SuspensionLaw::Air,
             Some(SuspensionType::Mixed) => SuspensionLaw::Mixed {
                 steel_share: x.steel_share.unwrap_or(MIXED_STEEL_SHARE),
             },
