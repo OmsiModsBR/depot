@@ -37,8 +37,8 @@ pub use physics::{Controls, Dynamics, KinematicModel, PhysicsState, VehicleMotio
 pub use slot::Slot;
 pub use textures::{htmltex, scripttex, texttex};
 pub use vehicle::{
-    resolve_physics_mode, DefSlot, ProgramSlot, ScriptReloadError, Trolley, VehicleInstance,
-    VehicleType,
+    program_fits, resolve_physics_mode, DefSlot, ProgramSlot, ScriptReloadError, Trolley,
+    VehicleInstance, VehicleType,
 };
 pub use vehicle::{FrameMacros, MacroCalled, TriggerAsked, MACROS_PER_TRIGGER, TRIGGER_TRACE_MOST};
 
