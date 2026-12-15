@@ -17,6 +17,9 @@ const SKY_FIRST: f32 = 0.25;
 const SKY_GROWTH: f32 = 1.65;
 const SKY_BANDS: u32 = 8u;
 const SKY_PI: f32 = 3.14159265;
+// How far under a column's top a point is left out like one inside a solid (m): more than
+// a grid layer less the 0.3 m the AO reads a surface's sky off it.
+const SKY_SKIN: f32 = 0.75;
 
 // The first layer this pass writes: a constant of each pass's pipeline. (Not the draw's
 // instance: on Direct3D 12 that comes through a root constant, and the grid came out from the
@@ -61,6 +64,30 @@ fn sky_column(c: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(under, top);
 }
 
+// The grid's floor under the map's centre (m, whole layers): SKY_GRID_Z0, or lower when the
+// lowest top within SKY_FLOOR_REACH metres of the centre (the ground round a camera high over
+// it) is less than SKY_FLOOR_MARGIN over that. (From a camera high over a bus, the ground and
+// the bus's roof lay under the grid, and the AO read their sky off its lowest layer, up in
+// the trees' crowns: the shade under a tree came and went as the camera rose and fell.)
+@fragment
+fn fs_sky_floor(in: GridVertex) -> @location(0) vec4<f32> {
+    let unit = p.sky_map[0][0];
+    var low = 1.0e4;
+    for (var j = -SKY_FLOOR_REACH; j <= SKY_FLOOR_REACH; j = j + 1) {
+        for (var i = -SKY_FLOOR_REACH; i <= SKY_FLOOR_REACH; i = i + 1) {
+            let col = sky_column(vec2<f32>(f32(i), f32(j)) * unit);
+            if (col.x <= col.y) {
+                low = min(low, col.y);
+            }
+        }
+    }
+    var floor_z = SKY_GRID_Z0;
+    if (low < 1.0e3) {
+        floor_z = min(floor_z, floor(low - p.sky.y - SKY_FLOOR_MARGIN));
+    }
+    return vec4<f32>(floor_z, 0.0, 0.0, 0.0);
+}
+
 // Each layer's point of this column: rgba the open sky for a surface facing up (r, 0 kept
 // for a point inside a solid, which has no sky of its own) and, for one facing sideways,
 // as a mean (g) and its swing toward +x (b) and +y (a) about one half. A column of the map
@@ -75,11 +102,12 @@ fn fs_sky_grid(in: GridVertex) -> GridOut {
     let unit = p.sky_map[0][0];
     let band = SKY_PI * 0.5 / f32(SKY_BANDS);
     let own = sky_column(at);
+    let floor_z = sky_grid_floor();
     var z: array<f32, 4>;
     var up: array<f32, 4>;
     var side: array<vec4<f32>, 4>;
     for (var l = 0; l < SKY_GRID_PASS; l = l + 1) {
-        z[l] = p.sky.y + SKY_GRID_Z0 + (SKY_GRID_FIRST + f32(l) + 0.5) * SKY_GRID_DZ;
+        z[l] = p.sky.y + floor_z + (SKY_GRID_FIRST + f32(l) + 0.5) * SKY_GRID_DZ;
         up[l] = 0.0;
         side[l] = vec4<f32>(0.0);
     }
@@ -152,7 +180,12 @@ fn fs_sky_grid(in: GridVertex) -> GridOut {
     }
     var res: array<vec4<f32>, 4>;
     for (var l = 0; l < SKY_GRID_PASS; l = l + 1) {
-        let inside = own.x <= own.y && z[l] > own.x && z[l] < own.y;
+        // (left out too: a point less than SKY_SKIN under its column's top. The AO reads a
+        // surface's sky 0.3 m off it from the layers a metre apart round that, so a point
+        // so close under a top is read only for a pixel on that top, which has the sky over
+        // it - and a slab, a car park's or a pavement's, has a bottom: a point under it, not
+        // inside it, sees the sky only past the slab's edge, and its top came out black)
+        let inside = own.x <= own.y && z[l] > min(own.x, own.y - SKY_SKIN) && z[l] < own.y;
         let u = up[l] / (total_up * f32(SKY_AZIMUTHS));
         let s = side[l] / max(total_facing, vec4<f32>(1.0e-4));
         let mean = (s.x + s.y + s.z + s.w) * 0.25;
