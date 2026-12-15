@@ -96,6 +96,9 @@ pub fn validate_command(cmd: &Command, reload_files: u32) -> Result<(), CommandE
             }
             Ok(())
         }
-        Command::Reload { .. } | Command::ReloadScripts | Command::RevertFileValues => Ok(()),
+        Command::Reload { .. }
+        | Command::ReloadScripts
+        | Command::ReloadSounds
+        | Command::RevertFileValues => Ok(()),
     }
 }
