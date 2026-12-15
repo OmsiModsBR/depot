@@ -129,6 +129,9 @@ pub enum CommandNote {
     /// The game would not do the command, and says why: the script compiler's own text (a
     /// file and a line of the content), shown as it is.
     Refused { command: Command, why: String },
+    /// The game made the command and says what it did (a reload: at which frame, and what
+    /// it reloaded), shown as it is.
+    Said { command: Command, text: String },
     /// A file value is none the physics takes: what `omsi_vehicle::edit::FileKey::check`
     /// says (the file's keyword and the range), shown as it is.
     FileValue(String),
@@ -153,6 +156,7 @@ impl fmt::Display for CommandNote {
             CommandNote::NotANumber(text) => write!(f, "\"{text}\" is not a number"),
             CommandNote::NotValid(e) => write!(f, "{e}"),
             CommandNote::Refused { command, why } => write!(f, "{}: {why}", command_text(command)),
+            CommandNote::Said { command, text } => write!(f, "{}: {text}", command_text(command)),
             CommandNote::FileValue(why) => f.write_str(why),
             CommandNote::FileSaved { file } => write!(f, "Saved {file}"),
             CommandNote::FileNotSaved { why } => write!(f, "Not saved: {why}"),
