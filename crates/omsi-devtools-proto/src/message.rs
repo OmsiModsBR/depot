@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped on every change of a message. Launcher and game of different versions refuse each
 /// other in the handshake instead of misreading bytes.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// First message of each side after the connection opens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,6 +158,9 @@ pub enum Command {
     /// Compile the watched vehicle's scripts again from their files, all of them, and put
     /// the result in the running program's place: whole, or not at all.
     ReloadScripts,
+    /// Read the watched object's sound configurations and their sound files again and make
+    /// its sounds anew from them: whole, or not at all.
+    ReloadSounds,
     /// Give a value of the watched vehicle's own file (its `.bus`) other numbers, for the
     /// running vehicle and from the next frame on, as if the file said so; the file itself is
     /// not written. `key` names the value as the file does (`mass`, `cog`,
@@ -182,6 +185,7 @@ impl Command {
             },
             Command::Reload { file_index } => format!("reload file {file_index}"),
             Command::ReloadScripts => "reload scripts".to_string(),
+            Command::ReloadSounds => "reload sounds".to_string(),
             // (a file value as the file gets it: the shortest decimal that reads back alike)
             Command::SetFileValue { key, values } => {
                 let numbers: Vec<String> = values
