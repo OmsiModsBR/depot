@@ -191,6 +191,12 @@ bus's body, and are left out while the Esc menu is open.
   body of their own) has tyre forces; for any other the page says so. The load is the
   vertical force the ground carries; the tyres' forces along and across the road are not
   drawn yet.
+- **Centre of gravity**: for the chosen vehicle on its rigid body, per body (with the coupled
+  parts that have one of their own) where its mass is centred with what it carries (the
+  people aboard), drawn as a dot with the body's three axes through it, a plumb line down to
+  the lowest point its tyres stand on, and its mass in kilograms (as on the
+  Physics page) over it; and, when the load
+  moved it, the empty body's centre (the file's `[cog]`) as a blue dot joined to it.
 
 What holds for every drawing:
 
@@ -446,8 +452,8 @@ In order, one change each (see #500):
    passengers' cameras" above), 6. hot reload of scripts (done for vehicles and scenery
    objects: "Reloading a vehicle's scripts" above) and of sounds (done: "Reloading
    sounds" above).
-7. In-game overlays (wheel forces: done, "Drawings over the world" above; bounding box,
-   axles, centre of gravity, pivots), drawn only when the tool asks for them.
+7. In-game overlays (wheel forces and centre of gravity: done, "Drawings over the world"
+   above; bounding box, axles, pivots), drawn only when the tool asks for them.
 8. The run record (done for script variables, triggers, physics and markers, below, with a
    copy to share and the recorded-session viewer in the launcher), then its other events.
 
