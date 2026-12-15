@@ -290,6 +290,21 @@ impl SoundSet {
             .collect()
     }
 
+    /// The files of this set's fixed clips and of its coupled parts' (developer mode's
+    /// sound reload: what the set was made from).
+    pub fn clip_files(&self) -> Vec<std::path::PathBuf> {
+        let mut files: Vec<std::path::PathBuf> = self
+            .sounds
+            .iter()
+            .filter(|s| s.def.file.trim().parse::<i32>().is_err())
+            .map(|s| omsi_cfg::resolve_path(&self.dir, &s.def.file))
+            .collect();
+        for (_, part) in &self.parts {
+            files.extend(part.clip_files());
+        }
+        files
+    }
+
     /// Load the clips of a sound config; `dir` is the directory of the config file.
     pub fn new(engine: &AudioEngine, cfg: &SoundCfg, dir: &Path) -> SoundSet {
         let sounds = cfg
