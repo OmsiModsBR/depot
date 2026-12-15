@@ -400,7 +400,8 @@ impl DevTools {
                     self.make_pin_mask();
                 }
             }
-            DevEvent::ReloadScripts => self.ask_reload(),
+            DevEvent::ReloadScripts => self.ask_reload(Command::ReloadScripts),
+            DevEvent::ReloadSounds => self.ask_reload(Command::ReloadSounds),
             DevEvent::PhysicsView(i) => {
                 self.physics_view = PhysicsView::ALL.get(i).copied().unwrap_or_default();
                 self.edit = None;
@@ -644,13 +645,13 @@ impl DevTools {
         }
     }
 
-    /// The Reload button: the chosen object's scripts, a vehicle's or a scenery object's,
-    /// are compiled again at the start of the next frame.
-    pub fn ask_reload(&mut self) {
+    /// The Scripts and Sounds buttons (`command`: [`Command::ReloadScripts`] or
+    /// [`Command::ReloadSounds`]): the chosen object's scripts are compiled again, or its
+    /// sounds read again, at the start of the next frame, a vehicle's or a scenery object's.
+    pub fn ask_reload(&mut self, command: Command) {
         if !self.panel {
             return;
         }
-        let command = Command::ReloadScripts;
         // (one reload waits at a time)
         if self.pending.iter().any(|p| p.command == command) {
             return;
@@ -730,6 +731,15 @@ impl DevTools {
         self.command_note = Some(CommandNote::Refused {
             command: command.clone(),
             why: why.to_string(),
+        });
+    }
+
+    /// What the game says of `command` it made (a reload: at which frame, and what it
+    /// reloaded): the status line says it.
+    pub fn command_says(&mut self, command: &Command, text: &str) {
+        self.command_note = Some(CommandNote::Said {
+            command: command.clone(),
+            text: text.to_string(),
         });
     }
 
@@ -1001,8 +1011,11 @@ pub enum DevEvent {
     EditCursor(usize),
     /// A string variable's line was clicked (its place in the strings).
     EditText(usize),
-    /// The Reload button: the chosen vehicle's scripts are compiled again from their files.
+    /// The Scripts button: the chosen object's scripts are compiled again from their files.
     ReloadScripts,
+    /// The Sounds button: the chosen object's sound configurations and sound files are read
+    /// again.
+    ReloadSounds,
     /// The Physics page's view was chosen (its place in [`PhysicsView::ALL`]).
     PhysicsView(usize),
     /// A file value's line was clicked (its place in the rows): its number is typed.
