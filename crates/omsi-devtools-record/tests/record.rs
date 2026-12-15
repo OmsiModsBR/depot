@@ -387,3 +387,33 @@ fn a_file_value_and_its_revert_are_lines_read_back_alike() {
     let other = json!({ "t": "cmd", "frame": 12, "cmd": { "revert": "sounds" } });
     assert_eq!(back(&other), None);
 }
+
+/// A script reload and a sound reload are `cmd` lines `{"reload":"scripts"}` and
+/// `{"reload":"sounds"}`, read back as the same commands and said as the panel says them.
+#[test]
+fn the_reloads_are_lines_read_back_alike() {
+    use omsi_devtools_record::Line;
+    let mut r = record();
+    for (frame, command) in [(7, Command::ReloadScripts), (8, Command::ReloadSounds)] {
+        r.message(&ToLauncher::Applied { frame, command }).unwrap();
+    }
+    let l = lines(r);
+    assert_eq!(
+        l[1],
+        json!({ "t": "cmd", "frame": 7, "cmd": { "reload": "scripts" } })
+    );
+    assert_eq!(
+        l[2],
+        json!({ "t": "cmd", "frame": 8, "cmd": { "reload": "sounds" } })
+    );
+    let back = |v: &serde_json::Value| match serde_json::from_value::<Line>(v.clone()).unwrap() {
+        Line::Cmd { cmd, .. } => cmd.command(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(back(&l[1]), Some(Command::ReloadScripts));
+    assert_eq!(back(&l[2]), Some(Command::ReloadSounds));
+    assert_eq!(
+        Command::ReloadSounds.text(|v| v.to_string()),
+        "reload sounds"
+    );
+}
