@@ -106,6 +106,9 @@ pub mod devtools {
         file_view, revert_file_values, revert_file_values_of_all, save_target, set_file_value,
         set_file_value_of_all, set_part_file_value, write_file,
     };
+    pub use crate::devtools::implementation::sounds::{
+        read_sounds_again, vehicle_sound_files, SoundsReloaded,
+    };
     pub use crate::devtools::implementation::targets::{
         apply_to, give_new_program, read_physics, read_vehicle, recompile_scenery, reload_scripts,
         types_of_files,

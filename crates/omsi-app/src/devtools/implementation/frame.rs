@@ -486,6 +486,7 @@ impl App {
             return;
         }
         let mut refused: Vec<(Command, String)> = Vec::new();
+        let mut said: Vec<(Command, String)> = Vec::new();
         let mut reloaded = false;
         // (the file as it is on the disk: kept by the first change, gone back to by a revert)
         let mut bases = std::mem::take(&mut tools.file_bases);
@@ -500,6 +501,18 @@ impl App {
                 }
                 Err(why) => {
                     log::warn!("developer mode: scripts not reloaded: {why}");
+                    refused.push((command.clone(), why));
+                    Outcome::Refused
+                }
+            },
+            Command::ReloadSounds => match self.dev_reload_sounds(target) {
+                Ok(what) => {
+                    log::info!("developer mode: sounds read again: {what}");
+                    said.push((command.clone(), format!("at frame {frame}, {what}")));
+                    Outcome::Applied
+                }
+                Err(why) => {
+                    log::warn!("developer mode: sounds not reloaded: {why}");
                     refused.push((command.clone(), why));
                     Outcome::Refused
                 }
@@ -525,6 +538,9 @@ impl App {
         tools.file_bases = bases;
         for (command, why) in refused {
             tools.command_refused(&command, &why);
+        }
+        for (command, text) in said {
+            tools.command_says(&command, &text);
         }
         if reloaded {
             if let Some(traced) = tools.traced {
