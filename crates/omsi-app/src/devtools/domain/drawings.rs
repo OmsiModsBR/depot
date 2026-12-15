@@ -5,6 +5,7 @@
 //! simulation: the game hands over copies.
 
 use glam::{DVec2, DVec3, Mat4, Vec2, Vec3, Vec4};
+use omsi_sim::traffic::LaneKind;
 
 /// A drawing the 3D page switches on or off. Its variants are in the order of
 /// [`Drawing::ALL`], so that its number is its place there.
@@ -15,10 +16,13 @@ pub enum Drawing {
     Forces,
     /// The chosen vehicle's centre of gravity, with what it carries and without.
     Mass,
+    /// The traffic's lanes around the camera and the middle lines of the splines they run
+    /// along.
+    Lanes,
 }
 
 impl Drawing {
-    pub const ALL: [Drawing; 2] = [Drawing::Forces, Drawing::Mass];
+    pub const ALL: [Drawing; 3] = [Drawing::Forces, Drawing::Mass, Drawing::Lanes];
 
     /// Its place in [`Drawing::ALL`].
     pub fn index(self) -> usize {
@@ -30,6 +34,7 @@ impl Drawing {
         match self {
             Drawing::Forces => "Wheel forces",
             Drawing::Mass => "Centre of gravity",
+            Drawing::Lanes => "Lanes and splines",
         }
     }
 
@@ -41,6 +46,9 @@ impl Drawing {
             }
             Drawing::Mass => {
                 "Where the body's mass is centred, with its mass; the hollow dot: the empty body's"
+            }
+            Drawing::Lanes => {
+                "Lanes near the camera, arrows the way they run: streets grey, pavements green, rails brown; splines white; the chosen vehicle's lane yellow"
             }
         }
     }
@@ -87,6 +95,18 @@ pub enum Ink {
     Mass,
     /// The empty body's centre of gravity.
     MassEmpty,
+    /// A lane of the streets.
+    Street,
+    /// A lane of the pavements.
+    Pavement,
+    /// A lane of the rails.
+    Rail,
+    /// A flight path.
+    Flight,
+    /// The middle line of a spline.
+    Spline,
+    /// The lane the chosen vehicle is on.
+    ChosenLane,
 }
 
 /// A line in the world, relative to the sketch's origin (m).
@@ -459,4 +479,97 @@ pub fn sketch_masses(sketch: &mut Sketch, bodies: &[BodyMass]) {
 /// A mass as the drawing writes it: in kilograms, as the Physics page does.
 pub fn mass_text(kg: f32) -> String {
     format!("{:.0} kg", kg)
+}
+
+/// A lane of the traffic's network as the Lanes drawing shows it, copied from the network.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneShape {
+    /// Its points, the way it runs, world.
+    pub points: Vec<DVec3>,
+    /// What it is for (its colour).
+    pub kind: LaneKind,
+    /// The chosen vehicle is on it.
+    pub chosen: bool,
+}
+
+/// How far apart the arrows along a lane are, m.
+pub const ARROW_EVERY_M: f64 = 10.0;
+/// How long an arrow's strokes are, m.
+const ARROW_M: f64 = 0.6;
+
+/// The Lanes drawing of `lanes`, nearest first: each a line the way it runs with an arrow
+/// head every [`ARROW_EVERY_M`], and the splines' middle lines `middles` over them.
+pub fn sketch_lanes(sketch: &mut Sketch, lanes: &[LaneShape], middles: &[Vec<DVec3>]) {
+    for m in middles {
+        sketch.polyline(m, Ink::Spline, 1.0);
+    }
+    for l in lanes {
+        let (ink, width) = if l.chosen {
+            (Ink::ChosenLane, 3.0)
+        } else {
+            (
+                match l.kind {
+                    LaneKind::Street => Ink::Street,
+                    LaneKind::Sidewalk => Ink::Pavement,
+                    LaneKind::Rail => Ink::Rail,
+                    LaneKind::Air => Ink::Flight,
+                },
+                1.5,
+            )
+        };
+        sketch.polyline(&l.points, ink, width);
+        // the arrows: one every so many metres along it, the first a half step in
+        let mut next = ARROW_EVERY_M * 0.5;
+        let mut along = 0.0;
+        for w in l.points.windows(2) {
+            let d = w[1] - w[0];
+            let length = d.truncate().length();
+            if length < 1e-6 {
+                continue;
+            }
+            let dir = d / d.length();
+            let side = DVec3::new(dir.y, -dir.x, 0.0).normalize_or_zero();
+            while next <= along + length {
+                let tip = w[0] + d * ((next - along) / length);
+                for s in [-1.0, 1.0] {
+                    sketch.line(
+                        tip,
+                        tip - dir * ARROW_M + side * (ARROW_M * s * 0.6),
+                        ink,
+                        width,
+                    );
+                }
+                next += ARROW_EVERY_M;
+            }
+            along += length;
+        }
+        if sketch.is_full() {
+            return;
+        }
+    }
+}
+
+/// The middle line of the spline a lane was laid along: each of its points moved back
+/// across by the lane's `offset` (m, to the right of the spline's direction), which a lane
+/// that runs against the spline (`reversed`) has to its left. `headings`: the lane's own,
+/// degrees clockwise from north, a point each. Only the place in plan is undone: the
+/// lane's height above the spline (its path's height, the curve's cant) is not kept in the
+/// network, so the line stays at the lane's height.
+pub fn spline_middle(
+    points: &[DVec3],
+    headings: &[f32],
+    offset: f32,
+    reversed: bool,
+) -> Vec<DVec3> {
+    let side = if reversed { -1.0 } else { 1.0 };
+    points
+        .iter()
+        .zip(headings)
+        .map(|(p, h)| {
+            let (s, c) = (*h as f64).to_radians().sin_cos();
+            // (the right of a heading: x east, y north)
+            let right = DVec3::new(c, -s, 0.0);
+            *p - right * (offset as f64 * side)
+        })
+        .collect()
 }
