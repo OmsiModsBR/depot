@@ -2018,4 +2018,152 @@ impl App {
             }
         }
     }
+
+    /// After the people: the player on foot among them, the duty's end of a trip, the money and
+    /// the career, placing vehicles, the map's edits for the other players, the start on foot,
+    /// the developer tools and the watched script variables.
+    pub(crate) fn frame_duty(&mut self, dt: f32) {
+        self.foot_after_humans();
+        if !self.paused {
+            self.tick_service(dt);
+        }
+        let mut finished = None;
+        if let (Some(d), Some(p), Some(w), false) = (
+            self.session.duty.as_mut(),
+            self.player.as_mut(),
+            self.world.as_ref(),
+            self.paused,
+        ) {
+            session::duty_begin(d, p, w);
+            session::duty_update(
+                d,
+                p,
+                self.clock.time,
+                &mut self.session.career,
+                &mut self.session.journey,
+                &self.args.root,
+                w,
+                Some(&self.clock),
+            );
+            // (the trip at its last stop: its report once the doors open there, even
+            // if the duty has moved on to the next trip by then)
+            let done = d
+                .trip_done()
+                .then(|| d.trip().stops.last().and_then(|s| s.position))
+                .flatten();
+            let candidate = done.map(|at| {
+                (
+                    (d.line.clone(), d.tour.clone(), d.first_trip + d.trip_index),
+                    d.trip_index,
+                    at,
+                )
+            });
+            let doors = p.vehicle.motion().velocity_kmh().abs() < 0.36
+                && crate::gameplay::schedule::PlayerDuty::doors_open(&p.vehicle);
+            finished = Some((candidate, p.vehicle.position, doors));
+            session::duty_after(d, p, w);
+        }
+        if let Some((candidate, bus, doors)) = finished {
+            self.trip_watch(candidate, bus, doors);
+        }
+        if let Some(p) = self.player.as_mut() {
+            let riders = self
+                .session
+                .humans
+                .as_ref()
+                .map(|h| h.riding())
+                .unwrap_or(0);
+            // the engine's own variables of the bus (see `update_engine_vars`)
+            p.vehicle.host.humans_count = riders as f32;
+            p.vehicle.host.schedule_active = if self.session.duty.is_some() {
+                1.0
+            } else {
+                0.0
+            };
+            let crash = std::mem::take(&mut p.vehicle.last_crash);
+            // (a frame after the session was written must not start another one)
+            if !self.exiting && !self.paused {
+                self.session.career.tick(dt, &p.vehicle, riders);
+            }
+            if crash > 0.0 {
+                self.session
+                    .career
+                    .crashed(crash, p.vehicle.motion().velocity_kmh() / 3.6);
+                self.service_msg = Some((
+                    omsi_ui::tr("Crash: %{energy} kJ")
+                        .replace("%{energy}", &format!("{:.0}", crash / 1000.0)),
+                    6.0,
+                ));
+            }
+        }
+        if !self.paused {
+            crate::gameplay::teleport::guard_fall(self, dt);
+        }
+        self.placing_frame();
+        // the host sends every edit of the map again now and then (players join)
+        if self.is_lan_host() {
+            self.editor_sync_t -= dt;
+            if self.editor_sync_t <= 0.0 {
+                self.editor_sync_t = 10.0;
+                self.editor_broadcast(true);
+            }
+        }
+        // --on-foot: the bus the start put down goes, the player stands beside it
+        if self.args.on_foot && self.world.is_some() {
+            let entry = crate::world::world_load::spawn_point(&self.args, self.world.as_deref());
+            self.args.on_foot = false;
+            if self.player.is_some() {
+                self.remove_driven_vehicle();
+            } else if let Some(c) = self.camera.as_ref() {
+                // (no bus came - the launcher's "Without bus": at the entry point
+                // chosen, else where the camera stands, on the ground)
+                let p = entry.unwrap_or(c.position);
+                let z = self
+                    .world
+                    .as_ref()
+                    .and_then(|w| w.walk_height(p.x, p.y))
+                    .unwrap_or(p.z - 1.7);
+                let yaw = c.yaw as f64;
+                self.start_on_foot(glam::DVec3::new(p.x, p.y, z), yaw);
+            }
+            let hint = self.on_foot_hint();
+            self.service_msg = Some((hint.into(), 8.0));
+        }
+        // the developer tools read the object they show, the frame's scripts done
+        // (nothing in a game that was not started in developer mode)
+        self.dev_sample(dt);
+        // OMSI_WATCH_VARS=a,b: every change of those variables of the player's bus
+        if let (Some(p), Some(list)) = (self.player.as_ref(), omsi_cfg::flags::WATCH_VARS.text()) {
+            thread_local!(static LAST: std::cell::RefCell<std::collections::HashMap<String, f32>> = Default::default());
+            LAST.with(|last| {
+                let mut last = last.borrow_mut();
+                for n in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                    let v = p.vehicle.var(n).unwrap_or(f32::NAN);
+                    if last.get(n).is_none_or(|&o| o.to_bits() != v.to_bits()) {
+                        log::info!("watch: {n} = {v} at {:.2} s", self.clock.time);
+                        last.insert(n.to_string(), v);
+                    }
+                }
+            });
+        }
+        if let (Some(h), Some(p)) = (self.session.humans.as_mut(), self.player.as_ref()) {
+            self.session.career.tickets = (h.tickets_sold as i32, h.ticket_cash as f64);
+            self.session.career.boarded = h.boarded as i32;
+            self.session.career.served = h.served as i32;
+            self.session.career.stepped_in = h.stepped_in as i32;
+            self.session.career.content = h.content as i32;
+            self.session.career.ticket_requests = h.ticket_requests as i32;
+            self.session.career.ticket_points = h.ticket_points as i32;
+            // the options' [no_collision_pedastrians]: nobody is knocked down
+            let hurt = if self.settings.collision_pedestrians {
+                h.run_over(&p.vehicle)
+            } else {
+                0
+            };
+            if hurt > 0 {
+                self.session.career.crashes[1] += hurt as i32;
+                self.service_msg = Some(("Pedestrian knocked down!".into(), 6.0));
+            }
+        }
+    }
 }
