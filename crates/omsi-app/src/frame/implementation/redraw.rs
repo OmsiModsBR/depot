@@ -4,6 +4,8 @@
 use crate::core::app::App;
 use crate::frame::domain::frame_locals::FrameLocals;
 use crate::frame::domain::pace::{reduced_texture_budget, render_scale_step};
+use glam::DVec3;
+use omsi_render::Camera;
 use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;
 
@@ -210,5 +212,86 @@ impl App {
         let dt = raw_dt.min(0.1);
         self.last = now;
         FrameLocals { now, raw_dt, dt }
+    }
+
+    /// The cursor over the game menu, the input script, and the start menu: while it is
+    /// open only it is drawn. Then the drive's start (`drive_start`). False when this frame
+    /// ends here (the start menu was drawn, or the drive is not ready).
+    pub(crate) fn frame_menu(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        // (the cursor over the game menu: a hand over what can be clicked)
+        if self.game_menu.is_some() {
+            let kind = self.menu_cursor_kind();
+            self.set_cursor_kind(kind);
+        }
+        self.run_input_script(event_loop);
+        if let Some(m) = self.menu.as_ref() {
+            if let Some(limit) = self.args.exit_after {
+                if self.started.elapsed().as_secs_f32() > limit {
+                    log::info!("menu: {} maps, {} vehicles", m.maps.len(), m.vehicles.len());
+                    crate::core::platform::exit(event_loop);
+                }
+            }
+            let lines = m.lines();
+            if let (Some(hud), Some(s), Some(r), Some(scene), Some(win)) = (
+                self.hud.as_mut(),
+                self.surface.as_ref(),
+                self.renderer.as_mut(),
+                self.scene.as_mut(),
+                self.window.as_ref(),
+            ) {
+                hud.update(r, scene, &lines);
+                let (frame, view) = match s.acquire() {
+                    wgpu::CurrentSurfaceTexture::Success(frame)
+                    | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+                        let view = frame.texture.create_view(&Default::default());
+                        (Some(frame), Some(view))
+                    }
+                    // ("DirectX9 (D3D9Ex)": drawn into a stand-in, shown by its device)
+                    wgpu::CurrentSurfaceTexture::Occluded if s.is_shown_elsewhere() => (
+                        None,
+                        Some(crate::core::app::stand_in_view(
+                            &mut self.stand_in,
+                            r,
+                            s.config.width,
+                            s.config.height,
+                        )),
+                    ),
+                    _ => (None, None),
+                };
+                if let Some(view) = view {
+                    let cam = Camera {
+                        position: DVec3::ZERO,
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        roll: 0.0,
+                        fov_deg: 60.0,
+                        near: 0.5,
+                        far: 100.0,
+                    };
+                    let lighting = omsi_render::Lighting {
+                        sky_color: glam::Vec3::new(0.08, 0.10, 0.14),
+                        ..Default::default()
+                    };
+                    r.render(
+                        scene,
+                        &view,
+                        s.config.width,
+                        s.config.height,
+                        &cam,
+                        &lighting,
+                    );
+                    if let Some(frame) = frame {
+                        win.pre_present_notify();
+                        frame.present();
+                    }
+                }
+            }
+            self.output.present();
+            return false;
+        }
+        if !self.drive_start(event_loop) {
+            return false;
+        }
+        true
     }
 }

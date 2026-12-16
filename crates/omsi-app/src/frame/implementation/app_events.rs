@@ -48,7 +48,6 @@ use crate::weather::weather_setup::{
     apply_weather, debug_sound_every, road_wetness, street_condition, weather_lighting,
 };
 use glam::{DVec3, Vec3};
-use omsi_render::Camera;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, ElementState, WindowEvent};
@@ -157,82 +156,7 @@ impl ApplicationHandler for App {
                 }
                 self.frame_output_settings();
                 let FrameLocals { now, raw_dt, dt } = self.frame_timing();
-                // (the cursor over the game menu: a hand over what can be clicked)
-                if self.game_menu.is_some() {
-                    let kind = self.menu_cursor_kind();
-                    self.set_cursor_kind(kind);
-                }
-                self.run_input_script(event_loop);
-                if let Some(m) = self.menu.as_ref() {
-                    if let Some(limit) = self.args.exit_after {
-                        if self.started.elapsed().as_secs_f32() > limit {
-                            log::info!(
-                                "menu: {} maps, {} vehicles",
-                                m.maps.len(),
-                                m.vehicles.len()
-                            );
-                            crate::core::platform::exit(event_loop);
-                        }
-                    }
-                    let lines = m.lines();
-                    if let (Some(hud), Some(s), Some(r), Some(scene), Some(win)) = (
-                        self.hud.as_mut(),
-                        self.surface.as_ref(),
-                        self.renderer.as_mut(),
-                        self.scene.as_mut(),
-                        self.window.as_ref(),
-                    ) {
-                        hud.update(r, scene, &lines);
-                        let (frame, view) = match s.acquire() {
-                            wgpu::CurrentSurfaceTexture::Success(frame)
-                            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
-                                let view = frame.texture.create_view(&Default::default());
-                                (Some(frame), Some(view))
-                            }
-                            // ("DirectX9 (D3D9Ex)": drawn into a stand-in, shown by its device)
-                            wgpu::CurrentSurfaceTexture::Occluded if s.is_shown_elsewhere() => (
-                                None,
-                                Some(crate::core::app::stand_in_view(
-                                    &mut self.stand_in,
-                                    r,
-                                    s.config.width,
-                                    s.config.height,
-                                )),
-                            ),
-                            _ => (None, None),
-                        };
-                        if let Some(view) = view {
-                            let cam = Camera {
-                                position: DVec3::ZERO,
-                                yaw: 0.0,
-                                pitch: 0.0,
-                                roll: 0.0,
-                                fov_deg: 60.0,
-                                near: 0.5,
-                                far: 100.0,
-                            };
-                            let lighting = omsi_render::Lighting {
-                                sky_color: glam::Vec3::new(0.08, 0.10, 0.14),
-                                ..Default::default()
-                            };
-                            r.render(
-                                scene,
-                                &view,
-                                s.config.width,
-                                s.config.height,
-                                &cam,
-                                &lighting,
-                            );
-                            if let Some(frame) = frame {
-                                win.pre_present_notify();
-                                frame.present();
-                            }
-                        }
-                    }
-                    self.output.present();
-                    return;
-                }
-                if !self.drive_start(event_loop) {
+                if !self.frame_menu(event_loop) {
                     return;
                 }
                 let __t = Instant::now();
