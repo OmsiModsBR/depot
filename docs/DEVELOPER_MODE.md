@@ -76,6 +76,17 @@ button is rolled into view. The panel has eleven pages:
   (lowest … highest). A dashed red line across the graph marks a moment a command of the panel
   changed the simulation. The graph is kept from the readings the panel takes anyway, at
   most 60 points a second; another object, or a session loaded again, starts it afresh.
+  Below the object's own variables, under *System variables, read only*, are the values the
+  game keeps itself and the scripts read as `(L.S.name)`: `Timegap`, `GetTime`, `NoSound`,
+  `Pause`, `Time`, `Day`, `Month`, `Year`, `DayOfYear`, `mouse_x`, `mouse_y`, `PrecipType`,
+  `PrecipRate`, `coll_pos_x/y/z`, `coll_energy`, `Weather_Temperature`, `Weather_AbsHum`,
+  `wearlifespan`, `AutoClutch` and `SunAlt`. No varlist declares them. `wearlifespan` says how
+  long the vehicle's wearing parts last (1 normal; the maintenance option sets the player's,
+  every AI vehicle has 1 500 000): the scripts multiply every random part lifetime they draw
+  by it. The filter narrows them too; they cannot be pinned or changed from the page. A
+  vehicle whose varlists (or the game's `program/varlist_roadvehicle.txt`) declare a
+  variable of the same name, such as `wearlifespan`, has it among its own variables as well,
+  with the value the game gave it when the vehicle was made.
 - **Text**: the object's string variables, each with where a script last wrote it, as on
   the Variables page.
 - **Physics**: the chosen vehicle's motion as the physics left it after the frame, read

@@ -22,8 +22,8 @@ pub use super::super::domain::history::{
     Graph, GraphLine, History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S, HISTORY_STEP_S,
 };
 pub use super::super::domain::inspect::{
-    order_targets, passes, scenery_key, value_text, variable_rows, Reading, Sample, Target,
-    TargetInfo, RECENT_S,
+    order_targets, passes, scenery_key, system_rows, value_text, variable_rows, Reading, Sample,
+    Target, TargetInfo, RECENT_S,
 };
 pub use super::super::domain::lines::InfoLine;
 pub use super::super::domain::load::{

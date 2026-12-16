@@ -29,7 +29,7 @@ use openomsi_game::testing::devtools::{
 };
 use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
 use openomsi_game::testing::devtools::{read_sounds_again, vehicle_sound_files, SoundsReloaded};
-use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
+use openomsi_game::testing::devtools::{system_rows, variable_rows, PINS_MOST};
 use openomsi_game::testing::devtools::{History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S};
 use openomsi_game::testing::devtools::{
     Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch, HARD_BRAKE_DEFAULT,
@@ -111,6 +111,8 @@ fn a_run_in_developer_mode_shows_the_badge() {
 }
 
 const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
+/// Where a page's body begins below the panel's inside top: its title and its pages' buttons.
+const BODY_TOP: f32 = 92.0;
 
 /// The badges of a run: plain, recorded, changed, and changed while recorded.
 const BADGE: Badge = Badge {
@@ -511,6 +513,67 @@ fn reading_a_vehicle_changes_nothing_in_it() {
     assert!(s.recent(i, 2.0));
 }
 
+/// The system variables the scripts read (`(L.S.name)`) are in the reading with the game's
+/// values, the vehicle's `wearlifespan` among them, though no varlist declares them.
+#[test]
+fn a_reading_has_the_system_variables_the_scripts_read() {
+    let mut v = script_test_vehicle("{frame}\n{end}\n", "speed\n", "");
+    v.host.wear_lifespan = 0.1;
+    v.host.temperature = 21.5;
+    let mut s = Sample::default();
+    read_vehicle(&v, &mut s, 1.0);
+    let value = |s: &Sample, name: &str| {
+        s.system
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| *v)
+    };
+    assert_eq!(value(&s, "wearlifespan"), Some(0.1));
+    assert_eq!(value(&s, "Weather_Temperature"), Some(21.5));
+    // (none of them is a script variable, and none takes a script variable's place)
+    assert!(!s
+        .names
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case("Weather_Temperature")));
+    assert_eq!(s.names.len(), s.values.len());
+    // (they follow the game: the next reading has the new value)
+    v.host.wear_lifespan = 10.0;
+    read_vehicle(&v, &mut s, 2.0);
+    assert_eq!(value(&s, "wearlifespan"), Some(10.0));
+    // (the filter narrows them as it narrows the script's own)
+    let rows = system_rows(&s.system, "WEAR");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(s.system[rows[0]].0, "wearlifespan");
+    assert_eq!(system_rows(&s.system, "").len(), s.system.len());
+    // (forgetting the object forgets them too)
+    s.clear();
+    assert!(s.system.is_empty());
+}
+
+/// The Variables page lists the system variables below the script's own, read only: a
+/// click on one starts no typing.
+#[test]
+fn the_system_variables_are_listed_read_only() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["Door_Front"]);
+    t.sample
+        .take(&reading(1, &names, &[1.0], &[], &[]), 0.0, |_| {
+            String::new()
+        });
+    t.sample
+        .take_system([("Timegap", 0.02), ("wearlifespan", 1.0)]);
+    let frame = t.frame(0.0);
+    assert_eq!(frame.panel.as_ref().unwrap().system.len(), 2);
+    let list_top = |panel: omsi_ui::Rect| panel.y + 12.0 + BODY_TOP + 28.0 + 8.0;
+    let panel = panel_rect(SIZE);
+    // (line 1 the script's variable, line 2 the heading, line 3 the first system variable)
+    let line = |n: f32| Vec2::new(panel.center().x, list_top(panel) + n * 22.0 + 11.0);
+    assert_eq!(click(&frame, line(0.0)), [DevEvent::EditVar(0)]);
+    assert!(click(&frame, line(2.0)).is_empty());
+    assert!(click(&frame, line(3.0)).is_empty());
+}
+
 #[test]
 fn the_filter_matches_anywhere_in_a_name_in_any_case() {
     assert!(passes("Door_Front_Open", ""));
@@ -671,7 +734,7 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
     let frame = t.frame(0.0);
     let panel = panel_rect(SIZE);
     // (the second line of the list: below the title and the pages' buttons)
-    let second = Vec2::new(panel.center().x, panel.y + 12.0 + 92.0 + 28.0 + 13.0);
+    let second = Vec2::new(panel.center().x, panel.y + 12.0 + BODY_TOP + 28.0 + 13.0);
     assert_eq!(
         click(&frame, second),
         [DevEvent::Select(Target::Traffic(3))]
@@ -1988,7 +2051,7 @@ fn the_pin_and_the_line_take_their_own_clicks() {
     let frame = t.frame(0.0);
     let panel = panel_rect(SIZE);
     // (the first line of the list: below the title, the pages' buttons and the filter)
-    let y = panel.y + 12.0 + 92.0 + 28.0 + 8.0 + 11.0;
+    let y = panel.y + 12.0 + BODY_TOP + 28.0 + 8.0 + 11.0;
     assert_eq!(
         click(&frame, Vec2::new(panel.x + 12.0 + 9.0, y)),
         [DevEvent::PinVar(0)]
@@ -2544,7 +2607,10 @@ fn a_value_is_typed_and_sent_with_enter() {
     );
     // (the second line of the list: below the filter's field)
     let panel = panel_rect(SIZE);
-    let second = Vec2::new(panel.center().x, panel.y + 12.0 + 92.0 + 36.0 + 22.0 + 11.0);
+    let second = Vec2::new(
+        panel.center().x,
+        panel.y + 12.0 + BODY_TOP + 36.0 + 22.0 + 11.0,
+    );
     assert_eq!(click(&t.frame(0.0), second), [DevEvent::EditVar(1)]);
     t.apply(DevEvent::EditVar(1));
     let edit = t.edit.clone().unwrap();

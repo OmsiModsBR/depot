@@ -73,6 +73,7 @@ pub fn read_vehicle(v: &omsi_sim::VehicleInstance, sample: &mut Sample, now: f64
             .unwrap_or_else(|| format!("#{i}"))
     });
     read_writers(&v.vm, program, sample);
+    sample.take_system(system_values(&v.host));
 }
 
 /// Where the scripts last wrote each variable of `sample`, from the trace of the machine
@@ -98,6 +99,13 @@ pub fn written_at(file: &std::path::Path, line: usize) -> String {
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
     format!("{name}:{line}")
+}
+
+/// The system variables as the scripts of an object with the host `host` read them.
+fn system_values(host: &omsi_sim::VehicleHost) -> impl Iterator<Item = (&'static str, f32)> + '_ {
+    omsi_script::SysVar::ALL
+        .iter()
+        .map(|&v| (v.name(), host.system_value(v)))
 }
 
 /// A whole turn folded into -180..180 degrees.
@@ -894,6 +902,7 @@ impl App {
                     };
                     sample.take(&reading, now, |i| format!("#{i}"));
                     read_writers(&o.inst.vm, program, sample);
+                    sample.take_system(system_values(&o.inst.host));
                 });
                 if read.is_none() {
                     return false;
