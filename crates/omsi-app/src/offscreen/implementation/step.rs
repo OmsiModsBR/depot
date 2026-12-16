@@ -12,6 +12,7 @@ use crate::gameplay::traffic_link::{lay_down_poles, traffic_inputs};
 use crate::offscreen::domain::run_inputs::RunInputs;
 use crate::offscreen::implementation::run::{triple_extent, tyre_lows, DRIVE_EXTREMES};
 use crate::output::{follow_camera, follow_id};
+use crate::weather::puddles;
 use crate::weather::weather_setup::{cloud_drift_at, weather_lighting};
 use anyhow::Result;
 use glam::DVec3;
@@ -683,5 +684,45 @@ pub(crate) fn player(
                 }
             }
         }
+    }
+}
+
+/// The tyres' spray, frame by frame as the window throws it (the camera that matters for its
+/// detail: the followed car's, else the player's bus).
+pub(crate) fn spray(
+    inputs: &RunInputs,
+    session: &Session,
+    player: Option<&Player>,
+    spray: &mut puddles::Spray,
+) {
+    let RunInputs {
+        args,
+        world,
+        camera,
+        dt,
+        spray_wet,
+        spray_wind,
+        ..
+    } = *inputs;
+    if spray_wet > 0.0 && !omsi_cfg::flags::NO_SPRAY.is_set() {
+        let eye = session
+            .traffic
+            .as_ref()
+            .and_then(|t| follow_id(args, Some(t)).and_then(|id| follow_camera(Some(t), id)))
+            .map(|c| c.position)
+            .or(player
+                .filter(|_| args.cam.is_none())
+                .map(|p| p.vehicle.position))
+            .unwrap_or(camera.position);
+        let mut vehicles: Vec<(u64, &omsi_sim::VehicleInstance)> = Vec::new();
+        if let Some(p) = player {
+            vehicles.push((0, &p.vehicle));
+        }
+        if let Some(t) = session.traffic.as_ref() {
+            vehicles.extend(t.cars.iter().map(|c| (c.id.wrapping_add(1), &c.vehicle)));
+        }
+        spray.frame(dt, &vehicles, eye, spray_wind, &|x, y| {
+            puddles::water_at(x, y, world.wet_road_at(x, y, spray_wet))
+        });
     }
 }
