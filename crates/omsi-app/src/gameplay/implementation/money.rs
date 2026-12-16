@@ -1,22 +1,76 @@
 //! Money on the cash desk: coins a passenger pays with (`[ticket_sale_money_point]`) and the
-//! change the driver hands out with `GiveChangeCoin` (`[ticket_sale_change_point]`).
+//! change the driver hands out with `GiveChangeCoin` (`[ticket_sale_change_point]`), and the
+//! tickets torn off a ticket block, lying on the desk until the passenger takes them.
+//! Everything on the desk can be clicked: the driver takes the passenger's money, puts change
+//! back into the coin changer, or takes back a ticket torn off by mistake.
 
 use crate::world::scene::World;
 use glam::{DVec3, Mat4, Vec3};
 use hashbrown::HashMap;
 use omsi_content::Currency;
-use omsi_geometry::mesh_from_o3d;
+use omsi_geometry::{mesh_from_o3d, MeshData};
 use omsi_render::{AlphaMode, MaterialId, MeshId, Renderer, Scene};
 use omsi_sim::VehicleInstance;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// A mesh loaded for the desk, with its triangles for the clicks.
+pub type DeskMesh = (MeshId, Vec<MaterialId>, Arc<MeshData>);
+
+/// What lies on the desk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeskKind {
+    /// A coin or note a passenger paid with (the driver takes it).
+    Payment,
+    /// A coin the driver handed out as change (it goes back into the changer).
+    Change,
+    /// A ticket torn off a block (the passenger takes it; the driver may take it back).
+    Ticket,
+}
+
+/// One piece on the desk.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeskItem {
+    pub instance: usize,
+    /// Its place in the bus frame, or in its parent mesh's.
+    pub local: Mat4,
+    /// The coin's index in the currency, or the ticket's type.
+    pub piece: usize,
+    pub kind: DeskKind,
+    /// The `[mesh_ident]` of the mesh it lies on.
+    pub parent: Option<String>,
+    /// Where it was drawn last, relative to the bus position (for the clicks).
+    pub drawn: Mat4,
+}
+
+impl DeskItem {
+    pub fn new(
+        instance: usize,
+        local: Mat4,
+        piece: usize,
+        kind: DeskKind,
+        parent: Option<String>,
+    ) -> DeskItem {
+        DeskItem {
+            instance,
+            local,
+            piece,
+            kind,
+            parent,
+            drawn: local,
+        }
+    }
+}
 
 pub struct Money {
     pub currency: Option<Currency>,
     pub dir: PathBuf,
-    pub meshes: HashMap<usize, (MeshId, Vec<MaterialId>)>,
-    /// (instance, place in the bus frame - or in its parent mesh's -, coin index, is
-    /// change, the `[mesh_ident]` of the mesh it lies on)
-    pub placed: Vec<(usize, Mat4, usize, bool, Option<String>)>,
+    pub meshes: HashMap<usize, DeskMesh>,
+    /// The single tickets of the ticket pack by type (`Ticket_<n>_single.o3d`).
+    pub ticket_meshes: HashMap<usize, Option<DeskMesh>>,
+    pub placed: Vec<DeskItem>,
+    /// Tickets torn off a block, put on the desk at the next sync.
+    pub torn: Vec<usize>,
     pub hidden: Vec<usize>,
     pub rng: u64,
 }
@@ -35,11 +89,21 @@ impl Money {
                 c.bills.len()
             );
         }
+        Money::with_currency(
+            currency,
+            path.parent().map(|p| p.to_path_buf()).unwrap_or_default(),
+        )
+    }
+
+    /// An empty desk for this currency (its coins' files in `dir`).
+    pub fn with_currency(currency: Option<Currency>, dir: PathBuf) -> Money {
         Money {
             currency,
-            dir: path.parent().map(|p| p.to_path_buf()).unwrap_or_default(),
+            dir,
             meshes: HashMap::new(),
+            ticket_meshes: HashMap::new(),
             placed: Vec::new(),
+            torn: Vec::new(),
             hidden: Vec::new(),
             rng: 0x5151_7777,
         }
@@ -157,7 +221,10 @@ impl Money {
 
     /// How many coins lie on the change tray.
     pub fn change_count(&self) -> usize {
-        self.placed.iter().filter(|p| p.3).count()
+        self.placed
+            .iter()
+            .filter(|p| p.kind == DeskKind::Change)
+            .count()
     }
 
     pub fn value_of(&self, coins: &[usize]) -> f32 {
@@ -182,7 +249,7 @@ impl Money {
         renderer: &Renderer,
         scene: &mut Scene,
         coin: usize,
-    ) -> Option<(MeshId, Vec<MaterialId>)> {
+    ) -> Option<DeskMesh> {
         if let Some(m) = self.meshes.get(&coin) {
             return Some(m.clone());
         }
@@ -193,27 +260,38 @@ impl Money {
         } else {
             c.bills.get(coin - n)?.0.clone()
         };
-        let m = omsi_o3d::load_mesh(&omsi_cfg::resolve_path(&self.dir, &file))
-            .map_err(|e| log::warn!("{e}"))
-            .ok()?;
-        let dirs = [
-            self.dir.clone(),
-            omsi_cfg::resolve_path(&world.root, "Texture"),
-        ];
-        let dirs_ref: Vec<&Path> = dirs.iter().map(|p| p.as_path()).collect();
-        let mats: Vec<MaterialId> = m
-            .materials
-            .iter()
-            .map(|mat| {
-                let tex = omsi_texture::find_texture(&mat.texture, &dirs_ref)
-                    .and_then(|p| world.textures.get_gpu_fast(&p))
-                    .map(|(img, _)| renderer.add_texture_data(scene, &img));
-                renderer.add_material(scene, tex, AlphaMode::Opaque, [1.0; 4], false)
-            })
-            .collect();
-        let id = renderer.add_mesh(scene, &mesh_from_o3d(&m));
-        self.meshes.insert(coin, (id, mats.clone()));
-        Some((id, mats))
+        let m = load_desk_mesh(
+            world,
+            renderer,
+            scene,
+            &omsi_cfg::resolve_path(&self.dir, &file),
+            AlphaMode::Opaque,
+        )?;
+        self.meshes.insert(coin, m.clone());
+        Some(m)
+    }
+
+    /// The single ticket of type `n` of the pack in `pack_dir` (`Ticket_<n>_single.o3d`).
+    fn ticket_mesh(
+        &mut self,
+        world: &World,
+        renderer: &Renderer,
+        scene: &mut Scene,
+        pack_dir: &Path,
+        n: usize,
+    ) -> Option<DeskMesh> {
+        if let Some(m) = self.ticket_meshes.get(&n) {
+            return m.clone();
+        }
+        let file = pack_dir.join(format!("Ticket_{n}_single.o3d"));
+        let m = omsi_cfg::vfs::is_file(&file)
+            .then(|| load_desk_mesh(world, renderer, scene, &file, AlphaMode::Test))
+            .flatten();
+        if m.is_none() {
+            log::warn!("ticket pack has no {}", file.display());
+        }
+        self.ticket_meshes.insert(n, m.clone());
+        m
     }
 
     /// Put coins on a point of the cabin as OMSI does: each one flat at the
@@ -236,14 +314,89 @@ impl Money {
         parent: Option<&str>,
     ) {
         for coin in coins {
-            let Some((id, mats)) = self.mesh(world, renderer, scene, *coin) else {
+            let Some((id, mats, _)) = self.mesh(world, renderer, scene, *coin) else {
                 continue;
             };
             let local = Self::coin_place(point, var, [self.rand_f(), self.rand_f(), self.rand_f()]);
             let inst = renderer.add_instance(scene, id, DVec3::ZERO, Mat4::IDENTITY, mats);
-            self.placed
-                .push((inst, local, *coin, change, parent.map(str::to_string)));
+            let kind = if change {
+                DeskKind::Change
+            } else {
+                DeskKind::Payment
+            };
+            self.placed.push(DeskItem::new(
+                inst,
+                local,
+                *coin,
+                kind,
+                parent.map(str::to_string),
+            ));
         }
+    }
+
+    /// Put the tickets torn off since the last call on the desk point, as the coins lie.
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_torn_tickets(
+        &mut self,
+        world: &World,
+        renderer: &Renderer,
+        scene: &mut Scene,
+        pack_dir: &Path,
+        point: Vec3,
+        var: [f32; 2],
+        parent: Option<&str>,
+    ) {
+        for n in std::mem::take(&mut self.torn) {
+            let Some((id, mats, _)) = self.ticket_mesh(world, renderer, scene, pack_dir, n) else {
+                continue;
+            };
+            let local = Self::coin_place(point, var, [self.rand_f(), self.rand_f(), self.rand_f()]);
+            let inst = renderer.add_instance(scene, id, DVec3::ZERO, Mat4::IDENTITY, mats);
+            self.placed.push(DeskItem::new(
+                inst,
+                local,
+                n,
+                DeskKind::Ticket,
+                parent.map(str::to_string),
+            ));
+        }
+    }
+
+    /// The type of the ticket lying on the desk last (torn off and not yet put down counts).
+    pub fn lying_ticket(&self) -> Option<usize> {
+        self.torn.last().copied().or_else(|| {
+            self.placed
+                .iter()
+                .rev()
+                .find(|p| p.kind == DeskKind::Ticket)
+                .map(|p| p.piece)
+        })
+    }
+
+    /// The piece on the desk a ray from `origin` along `dir` hits first, as (index in
+    /// `placed`, distance along the ray).
+    pub fn hit(&self, origin: DVec3, dir: Vec3, bus: &VehicleInstance) -> Option<(usize, f32)> {
+        let o = (origin - bus.position).as_vec3();
+        self.placed
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| {
+                let data = match p.kind {
+                    DeskKind::Ticket => self.ticket_meshes.get(&p.piece)?.as_ref()?.2.clone(),
+                    _ => self.meshes.get(&p.piece)?.2.clone(),
+                };
+                omsi_geometry::ray_mesh(o, dir, &data, &p.drawn).map(|t| (i, t))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// Take piece `i` off the desk (hidden at the next sync).
+    pub fn take(&mut self, i: usize) -> Option<DeskItem> {
+        (i < self.placed.len()).then(|| {
+            let item = self.placed.remove(i);
+            self.hidden.push(item.instance);
+            item
+        })
     }
 
     /// One coin's place on a point from three random numbers in 0..1: x and y (forward) in the
@@ -253,17 +406,26 @@ impl Money {
         Mat4::from_translation(local) * Mat4::from_rotation_z(r[2] * std::f32::consts::TAU)
     }
 
-    /// Remove the payment (driver takes it) or the change (passenger takes it).
+    /// Remove the payment and the tickets (the passenger took the ticket, the driver the
+    /// money) or the change (the passenger takes it).
     pub fn clear(&mut self, change: bool) {
-        let (gone, keep): (Vec<_>, Vec<_>) = self.placed.drain(..).partition(|p| p.3 == change);
-        self.hidden.extend(gone.into_iter().map(|p| p.0));
+        let (gone, keep): (Vec<_>, Vec<_>) = self
+            .placed
+            .drain(..)
+            .partition(|p| (p.kind == DeskKind::Change) == change);
+        self.hidden.extend(gone.into_iter().map(|p| p.instance));
         self.placed = keep;
+        if !change {
+            self.torn.clear();
+        }
     }
 
     /// Remove everything on the desk, payment and change: the driver left this bus, and the
     /// coins stay with it instead of following the player into the next one.
     pub fn clear_all(&mut self) {
-        self.hidden.extend(self.placed.drain(..).map(|p| p.0));
+        self.hidden
+            .extend(self.placed.drain(..).map(|p| p.instance));
+        self.torn.clear();
     }
 
     /// Hide the removed coins now (`sync` does it too, but only while a bus is driven).
@@ -274,7 +436,12 @@ impl Money {
     }
 
     pub fn change_value(&self) -> f32 {
-        let coins: Vec<usize> = self.placed.iter().filter(|p| p.3).map(|p| p.2).collect();
+        let coins: Vec<usize> = self
+            .placed
+            .iter()
+            .filter(|p| p.kind == DeskKind::Change)
+            .map(|p| p.piece)
+            .collect();
         self.value_of(&coins)
     }
 
@@ -294,11 +461,42 @@ impl Money {
                 .and_then(|i| bus.mesh_transforms.get(i).copied())
                 .unwrap_or(Mat4::IDENTITY)
         };
-        for (inst, local, _, _, parent) in &self.placed {
-            let on = parent.as_deref().map(mesh_of).unwrap_or(Mat4::IDENTITY);
-            renderer.set_transform(scene, *inst, bus.position, rot * on * *local);
+        for p in &mut self.placed {
+            let on = p.parent.as_deref().map(mesh_of).unwrap_or(Mat4::IDENTITY);
+            p.drawn = rot * on * p.local;
+            renderer.set_transform(scene, p.instance, bus.position, p.drawn);
         }
     }
+}
+
+/// A mesh of the desk (a coin, a note, a ticket, a ticket block) with its textures from its
+/// own folder or the global `Texture` folder.
+fn load_desk_mesh(
+    world: &World,
+    renderer: &Renderer,
+    scene: &mut Scene,
+    file: &Path,
+    alpha: AlphaMode,
+) -> Option<DeskMesh> {
+    let m = omsi_o3d::load_mesh(file)
+        .map_err(|e| log::warn!("{e}"))
+        .ok()?;
+    let dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
+    let dirs = [dir, omsi_cfg::resolve_path(&world.root, "Texture")];
+    let dirs_ref: Vec<&Path> = dirs.iter().map(|p| p.as_path()).collect();
+    let mats: Vec<MaterialId> = m
+        .materials
+        .iter()
+        .map(|mat| {
+            let tex = omsi_texture::find_texture(&mat.texture, &dirs_ref)
+                .and_then(|p| world.textures.get_gpu_fast(&p))
+                .map(|(img, _)| renderer.add_texture_data(scene, &img));
+            renderer.add_material(scene, tex, alpha, [1.0; 4], false)
+        })
+        .collect();
+    let data = mesh_from_o3d(&m);
+    let id = renderer.add_mesh(scene, &data);
+    Some((id, mats, Arc::new(data)))
 }
 
 /// The tear-off ticket blocks of a bus without a ticket printer: the ticket pack's
@@ -309,7 +507,7 @@ pub struct TicketBlocks {
     /// The bus type and the pack they were made for.
     pub made_for: (PathBuf, PathBuf),
     /// (instance, place in the bus frame, ticket type, the mesh for clicks)
-    blocks: Vec<(usize, Mat4, usize, omsi_geometry::MeshData)>,
+    blocks: Vec<(usize, Mat4, usize, Arc<MeshData>)>,
 }
 
 impl TicketBlocks {
@@ -327,23 +525,11 @@ impl TicketBlocks {
             if !omsi_cfg::vfs::is_file(&file) {
                 continue;
             }
-            let Ok(m) = omsi_o3d::load_mesh(&file).map_err(|e| log::warn!("{e}")) else {
+            let Some((id, mats, data)) =
+                load_desk_mesh(world, renderer, scene, &file, AlphaMode::Test)
+            else {
                 continue;
             };
-            let dirs = [dir.clone(), omsi_cfg::resolve_path(&world.root, "Texture")];
-            let dirs_ref: Vec<&Path> = dirs.iter().map(|p| p.as_path()).collect();
-            let mats: Vec<MaterialId> = m
-                .materials
-                .iter()
-                .map(|mat| {
-                    let tex = omsi_texture::find_texture(&mat.texture, &dirs_ref)
-                        .and_then(|p| world.textures.get_gpu_fast(&p))
-                        .map(|(img, _)| renderer.add_texture_data(scene, &img));
-                    renderer.add_material(scene, tex, AlphaMode::Test, [1.0; 4], false)
-                })
-                .collect();
-            let data = mesh_from_o3d(&m);
-            let id = renderer.add_mesh(scene, &data);
             let inst = renderer.add_instance(scene, id, DVec3::ZERO, Mat4::IDENTITY, mats);
             let local = crate::world::tiles::attachment_matrix(&omsi_scenery::sco::Attachment {
                 ops: a.ops.clone(),
@@ -363,6 +549,13 @@ impl TicketBlocks {
         }
     }
 
+    /// Take the blocks out of the scene for good: their bus was removed or left for another.
+    pub fn remove(self, renderer: &Renderer, scene: &mut Scene) {
+        for (inst, ..) in self.blocks {
+            renderer.remove_instance(scene, inst);
+        }
+    }
+
     pub fn sync(&self, renderer: &Renderer, scene: &mut Scene, bus: &VehicleInstance) {
         let rot = bus.body_rotation();
         for (inst, local, _, _) in &self.blocks {
@@ -370,16 +563,16 @@ impl TicketBlocks {
         }
     }
 
-    /// The ticket type of the block a ray from `origin` along `dir` hits first.
-    pub fn hit(&self, origin: DVec3, dir: Vec3, bus: &VehicleInstance) -> Option<usize> {
+    /// The ticket type of the block a ray from `origin` along `dir` hits first, and the
+    /// distance along the ray.
+    pub fn hit(&self, origin: DVec3, dir: Vec3, bus: &VehicleInstance) -> Option<(usize, f32)> {
         let o = (origin - bus.position).as_vec3();
         let rot = bus.body_rotation();
         self.blocks
             .iter()
             .filter_map(|(_, local, n, data)| {
-                omsi_geometry::ray_mesh(o, dir, data, &(rot * *local)).map(|t| (t, *n))
+                omsi_geometry::ray_mesh(o, dir, data, &(rot * *local)).map(|t| (*n, t))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|x| x.1)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 }

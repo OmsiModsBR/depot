@@ -39,6 +39,7 @@
 //! it, and nobody stands or walks where the ground is not loaded.
 
 pub(crate) use crate::gameplay::domain::humans::*;
+use crate::gameplay::money::DeskKind;
 use crate::gameplay::traffic::Traffic;
 use crate::core::situation::SavedRider;
 use crate::weather::ambience;
@@ -4934,11 +4935,64 @@ impl Humans {
         }
     }
 
-    /// The driven bus is gone (removed, the player on foot): its desk's coins go with it.
+    /// The driven bus is gone (removed, the player on foot): its desk's coins and tickets
+    /// and its ticket blocks go with it.
     pub fn drop_money(&mut self, renderer: &Renderer, scene: &mut Scene) {
         if let Some(m) = self.money.as_mut() {
             m.clear_all();
             m.hide_removed(renderer, scene);
+        }
+        if let Some(b) = self.ticket_blocks.take() {
+            b.remove(renderer, scene);
+        }
+    }
+
+    /// A click on the desk of the player's bus: a ticket block tears off
+    /// a ticket of its type onto the desk (`GivenTicket`), a coin the passenger paid with is
+    /// taken by the driver, a change coin goes back into the changer and a ticket lying
+    /// there is taken back. True when the click was the desk's.
+    pub fn desk_click(&mut self, origin: DVec3, dir: Vec3, bus: &mut VehicleInstance) -> bool {
+        let block = self
+            .ticket_blocks
+            .as_ref()
+            .and_then(|b| b.hit(origin, dir, bus));
+        let item = self.money.as_ref().and_then(|m| m.hit(origin, dir, bus));
+        match (block, item) {
+            (Some((n, tb)), item) if item.is_none_or(|(_, ti)| tb <= ti) => {
+                log::info!("ticket block {n}: a ticket torn off");
+                bus.set_engine_var("GivenTicket", n as f32);
+                bus.host
+                    .fired_triggers
+                    .push("ev_ticketsale_giveticket".into());
+                if let Some(m) = self.money.as_mut() {
+                    m.torn.push(n);
+                }
+                true
+            }
+            (_, Some((i, _))) => {
+                let Some(m) = self.money.as_mut() else {
+                    return false;
+                };
+                let Some(item) = m.take(i) else {
+                    return false;
+                };
+                match item.kind {
+                    DeskKind::Payment => {
+                        log::info!("desk: the driver took a coin paid");
+                        bus.host
+                            .fired_triggers
+                            .push("ev_ticketsale_takemoney".into());
+                    }
+                    DeskKind::Change => log::info!("desk: a change coin back into the changer"),
+                    DeskKind::Ticket => {
+                        log::info!("desk: ticket {} taken back", item.piece);
+                        let left = m.lying_ticket().map_or(-1.0, |n| n as f32);
+                        bus.set_engine_var("GivenTicket", left);
+                    }
+                }
+                true
+            }
+            _ => false,
         }
     }
 
@@ -4981,15 +5035,38 @@ impl Humans {
         scene: &mut Scene,
         bus: &VehicleInstance,
     ) {
+        let pack = self.tickets.as_ref().map(|t| t.path.clone());
+        if let (Some(m), Some(pack)) = (self.money.as_mut(), pack.as_ref()) {
+            let point = self.player_cabin.as_ref().and_then(|c| {
+                c.data
+                    .money_points
+                    .first()
+                    .or(c.data.change_points.first())
+                    .cloned()
+            });
+            if let Some(pt) = point {
+                let dir = pack.parent().map(Path::to_path_buf).unwrap_or_default();
+                m.place_torn_tickets(
+                    world,
+                    renderer,
+                    scene,
+                    &dir,
+                    Vec3::from(pt.pos),
+                    pt.var,
+                    pt.parent.as_deref(),
+                );
+            }
+        }
         if let Some(m) = self.money.as_mut() {
             m.sync(renderer, scene, bus);
         }
-        if let Some(pack) = self.tickets.as_ref().map(|t| t.path.clone()) {
-            let fresh = self
-                .ticket_blocks
-                .as_ref()
-                .is_none_or(|b| b.made_for != (bus.ty.def.path.clone(), pack.clone()));
-            if fresh && !bus.ty.def.attachments.is_empty() {
+        let made_for = pack.map(|pack| (bus.ty.def.path.clone(), pack));
+        if self.ticket_blocks.as_ref().map(|b| &b.made_for) != made_for.as_ref() {
+            // another bus type or pack: the old blocks leave the scene with their bus
+            if let Some(b) = self.ticket_blocks.take() {
+                b.remove(renderer, scene);
+            }
+            if let Some((_, pack)) = made_for.filter(|_| !bus.ty.def.attachments.is_empty()) {
                 self.ticket_blocks = Some(crate::gameplay::money::TicketBlocks::new(
                     world, renderer, scene, bus, &pack,
                 ));
