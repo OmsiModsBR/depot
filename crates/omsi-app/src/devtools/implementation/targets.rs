@@ -241,7 +241,8 @@ fn read_part(part: &omsi_sim::vehicle::TrailerPart) -> PartReading {
     let rigid = part.rigid();
     let wheels = rigid
         .map(|rb| {
-            (0..rb.wheels().len() / 2)
+            // (an odd wheel: its axle is read too, the missing side as no wheel)
+            (0..rb.wheels().len().div_ceil(2))
                 .map(|a| {
                     [0, 1].map(|side| {
                         let rw = rb.wheel(a, side);
@@ -257,6 +258,7 @@ fn read_part(part: &omsi_sim::vehicle::TrailerPart) -> PartReading {
                 .collect()
         })
         .unwrap_or_default();
+    let (pitch_deg, bank_deg) = part.pitch_bank_deg();
     PartReading {
         model: if rigid.is_some() {
             BodyModel::Rigid
@@ -266,8 +268,8 @@ fn read_part(part: &omsi_sim::vehicle::TrailerPart) -> PartReading {
         mass_kg: rigid.map(|rb| rb.mass()),
         position: part.position.to_array(),
         heading_deg: part.heading,
-        pitch_deg: part.pitch_bank_deg().0,
-        bank_deg: part.pitch_bank_deg().1,
+        pitch_deg,
+        bank_deg,
         road_grade: rigid.and_then(|rb| rb.road_grade()),
         skidding: rigid.map(|rb| rb.skidding()),
         first_axle: part.first_axle(),
