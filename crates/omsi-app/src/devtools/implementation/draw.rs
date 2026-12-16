@@ -43,6 +43,16 @@ const PANEL_MIN: Vec2 = Vec2::new(120.0, 160.0);
 const PAD: f32 = 12.0;
 /// A reload button's room in the title's line (with the gap before the next).
 const RELOAD_W: f32 = 72.0;
+/// What stands before the two reload buttons, and what each button of the panel's head
+/// says when the mouse rests on it.
+/// What the Objects page says over its list: which objects it holds.
+pub const OBJECTS_HINT: &str =
+    "What runs scripts: your vehicle, placed and AI vehicles, scripted scenery within 400 m";
+pub const RELOAD_CAPTION: &str = "Reload:";
+pub const RELOAD_SCRIPTS_TIP: &str = "Compile the chosen object's scripts again from their files";
+pub const RELOAD_SOUNDS_TIP: &str = "Read the chosen object's sounds again from their files";
+pub const RECORD_TIP: &str = "Write what the chosen object does to a run record file";
+pub const RECORD_STOP_TIP: &str = "End the run record and close its file";
 /// A line of a list.
 const LINE: f32 = 22.0;
 /// The pin's room at the left of a variable's line.
@@ -438,7 +448,8 @@ impl PanelFrame {
         // (the chosen object's name is the content's own text)
         let (button, title) = Rect::new(rest.x, rest.y, rest.w, 22.0).cut_right(72.0);
         // the reload buttons: the chosen object's scripts compiled again from their files,
-        // and its sounds read again
+        // and its sounds read again. "Reload" stands before the two, and each says what it
+        // does when the mouse rests on it: a button named "Scripts" alone does not.
         let (sounds, title) = title.cut_right(RELOAD_W);
         let sounds = Rect::new(sounds.x, sounds.y, sounds.w - 6.0, sounds.h);
         if ui.button(
@@ -450,11 +461,23 @@ impl PanelFrame {
         ) {
             events.push(DevEvent::ReloadSounds);
         }
+        ui.tooltip(sounds, RELOAD_SOUNDS_TIP);
         let (scripts, title) = title.cut_right(RELOAD_W);
         let scripts = Rect::new(scripts.x, scripts.y, scripts.w - 6.0, scripts.h);
         if ui.button("dev-reload", scripts, "Scripts", None, ButtonKind::Normal) {
             events.push(DevEvent::ReloadScripts);
         }
+        ui.tooltip(scripts, RELOAD_SCRIPTS_TIP);
+        let caption_w = ui.fonts.width(RELOAD_CAPTION, 12.0, Weight::Regular) + 8.0;
+        let (caption, title) = title.cut_right(caption_w);
+        ui.text_in(
+            RELOAD_CAPTION,
+            Rect::new(caption.x, caption.y, caption.w - 8.0, caption.h),
+            12.0,
+            Weight::Regular,
+            TEXT_DIM,
+            Align::Right,
+        );
         ui.text_in_as_is(
             &title_text(&self.title),
             title.pad(0.0, 0.0),
@@ -471,6 +494,14 @@ impl PanelFrame {
         if ui.button("dev-record", button, label, None, kind) {
             events.push(DevEvent::ToggleRecord);
         }
+        ui.tooltip(
+            button,
+            if self.recording {
+                RECORD_STOP_TIP
+            } else {
+                RECORD_TIP
+            },
+        );
         if let Some(note) = &self.record_note {
             // (over the heading's line, at its right: the record's file name)
             ui.text_as_is(
@@ -1442,7 +1473,7 @@ impl PanelFrame {
             CargoState::NotDepot => {
                 return note(
                     ui,
-                    "Weights need Project Depot Physics. This game runs OMSI Classic, which has no weights in the cabin, so none is put",
+                    "Weights need Project Depot Physics. This vehicle runs OMSI Classic, which has no weights in the cabin, so none is put",
                     WARN,
                 )
             }
@@ -1700,6 +1731,17 @@ impl PanelFrame {
     }
 
     fn draw_targets(&self, ui: &mut Ui, body: Rect, events: &mut Drawn) {
+        // (what the list holds, said over it: with only the player's bus listed, nothing
+        // else told which kinds of object belong here)
+        let (hint, body) = body.cut_top(22.0);
+        ui.text_in(
+            OBJECTS_HINT,
+            Rect::new(hint.x + 8.0, hint.y, hint.w - 16.0, 18.0),
+            11.5,
+            Weight::Regular,
+            TEXT_DIM,
+            Align::Left,
+        );
         ui.scroll_area("dev-objects", body, &mut |ui, at| {
             for (k, t) in self.targets.iter().enumerate() {
                 let line = Rect::new(at.x, at.y + k as f32 * 28.0, at.w - 8.0, 26.0);

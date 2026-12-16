@@ -184,7 +184,8 @@ button is rolled into view. The panel has thirteen pages:
   the game's own books of what it handed the device. Draw counts are not on the page yet.
 - **Objects**: what can be chosen, each with its distance from the camera: the player's
   vehicle, the vehicles placed in the world, the 60 nearest vehicles of the AI traffic and the
-  60 nearest scenery objects with scripts within 400 m. A click chooses one and goes back to
+  60 nearest scenery objects with scripts within 400 m. A line over the list says so. People and
+  scenery without scripts run no script and are not listed. A click chooses one and goes back to
   its variables. When the chosen object leaves the world (its tile is unloaded, the AI vehicle
   is removed), the inspector goes back to the player's vehicle.
 - **Recording**: the markers the run record gets (see "Markers" under the run record below):

@@ -742,8 +742,12 @@ fn the_panel_draws_its_pages_and_takes_the_clicks_on_them() {
     t.targets = vec![info(Target::Player, 0.0), info(Target::Traffic(3), 12.0)];
     let frame = t.frame(0.0);
     let panel = panel_rect(SIZE);
-    // (the second line of the list: below the title and the pages' buttons)
-    let second = Vec2::new(panel.center().x, panel.y + 12.0 + BODY_TOP + 28.0 + 13.0);
+    // (the second line of the list: below the title, the pages' buttons and the line that
+    // says what the list holds)
+    let second = Vec2::new(
+        panel.center().x,
+        panel.y + 12.0 + BODY_TOP + 22.0 + 28.0 + 13.0,
+    );
     assert_eq!(
         click(&frame, second),
         [DevEvent::Select(Target::Traffic(3))]
