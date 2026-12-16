@@ -80,7 +80,8 @@ button is rolled into view. The panel has thirteen pages:
   game keeps itself and the scripts read as `(L.S.name)`: `Timegap`, `GetTime`, `NoSound`,
   `Pause`, `Time`, `Day`, `Month`, `Year`, `DayOfYear`, `mouse_x`, `mouse_y`, `PrecipType`,
   `PrecipRate`, `coll_pos_x/y/z`, `coll_energy`, `Weather_Temperature`, `Weather_AbsHum`,
-  `wearlifespan`, `AutoClutch` and `SunAlt`. No varlist declares them. `wearlifespan` says how
+  `wearlifespan`, `AutoClutch` and `SunAlt`. No varlist declares them. The page lists every one
+  of them for every object, whether its scripts read it or not. `wearlifespan` says how
   long the vehicle's wearing parts last (1 normal; the maintenance option sets the player's,
   every AI vehicle has 1 500 000): the scripts multiply every random part lifetime they draw
   by it. The filter narrows them too; they cannot be pinned or changed from the page. A
