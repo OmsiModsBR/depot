@@ -156,44 +156,58 @@ pub fn revert_file_values(
 
 /// Every vehicle of `others` that holds the type `ty` gets its bodies of the type made
 /// again from the definition in use: they read the type's definition as the player's
-/// vehicle does. A body that cannot be made again is left as it was, and logged.
+/// vehicle does. A body that cannot be made again is left as it was, and logged. How many
+/// vehicles kept one: the status line says it ([`kept_text`]).
 fn refit_holders<'a>(
     ty: &Arc<omsi_sim::VehicleType>,
     others: impl IntoIterator<Item = &'a mut omsi_sim::VehicleInstance>,
-) {
+) -> usize {
+    let mut kept = 0;
     for v in others {
         if !v.refit_bodies_of(ty) {
             log::warn!("developer mode: a vehicle of the changed type kept its body");
+            kept += 1;
         }
     }
+    kept
+}
+
+/// What the status line says when `kept` vehicles kept the body they had after a change
+/// of their type's values (None when every body was made again).
+pub fn kept_text(kept: usize) -> Option<String> {
+    (kept > 0).then(|| {
+        format!("done, but {kept} vehicle(s) of the type kept the body they had: it could not be made again")
+    })
 }
 
 /// [`set_file_value`] of `v`, then, for a value of the physics, the bodies of the other
 /// vehicles of its type among `others` made again (a camera's value builds none again).
+/// How many of them kept the body they had.
 pub fn set_file_value_of_all<'a>(
     v: &mut omsi_sim::VehicleInstance,
     others: impl IntoIterator<Item = &'a mut omsi_sim::VehicleInstance>,
     key: &str,
     values: &[f32],
     bases: &mut FileBases,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     if set_file_value(v, key, values, bases)? {
-        refit_holders(&v.ty, others);
+        return Ok(refit_holders(&v.ty, others));
     }
-    Ok(())
+    Ok(0)
 }
 
 /// [`revert_file_values`] of `v`, then, when a value of the physics was put back, the
-/// bodies of the other vehicles of its type among `others` made again.
+/// bodies of the other vehicles of its type among `others` made again. How many of them
+/// kept the body they had.
 pub fn revert_file_values_of_all<'a>(
     v: &mut omsi_sim::VehicleInstance,
     others: impl IntoIterator<Item = &'a mut omsi_sim::VehicleInstance>,
     bases: &FileBases,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     if revert_file_values(v, bases)? {
-        refit_holders(&v.ty, others);
+        return Ok(refit_holders(&v.ty, others));
     }
-    Ok(())
+    Ok(0)
 }
 
 /// The type of part `part` of the vehicle `v` (0: its own, then each coupled part).
@@ -226,21 +240,21 @@ fn changed_in(ty: &omsi_sim::VehicleType, bases: &FileBases) -> bool {
 
 /// [`set_file_value`] for a coupled part's type: the type takes a definition with the
 /// numbers, read by every holder of it. Whether the value was one of the physics (the
-/// bodies of the type are then to be made again, [`App::dev_set_file_value`]); the type as
-/// it was is `before`, to put back when they cannot be.
+/// bodies of the type are then to be made again, [`App::dev_set_file_value`]), and the
+/// definition as it was, to put back when they cannot be.
 pub fn set_part_file_value(
     ty: &omsi_sim::VehicleType,
     key: &str,
     values: &[f32],
     bases: &mut FileBases,
-) -> Result<bool, String> {
+) -> Result<(bool, Vehicle), String> {
     let key = FileKey::parse(key).ok_or("no such file value")?;
     let before = (*ty.def).clone();
     let mut def = before.clone();
     key.set(&mut def, values)?;
     ty.def.replace(def);
     bases.keep(&before.path, &before);
-    Ok(key.is_physics())
+    Ok((key.is_physics(), before))
 }
 
 /// Write into the file of `def` the values it has other numbers for than the file (`base`),
@@ -345,7 +359,7 @@ impl App {
 
     /// [`set_file_value`] of the player's vehicle, the only one whose file is changed here,
     /// then, for a value of the physics, of the other vehicles of its type (a camera's
-    /// value builds no body again).
+    /// value builds no body again). How many of those kept the body they had.
     pub(in crate::devtools) fn dev_set_file_value(
         &mut self,
         target: Target,
@@ -353,15 +367,15 @@ impl App {
         key: &str,
         values: &[f32],
         bases: &mut FileBases,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         if target != Target::Player {
             return Err("only the player's vehicle's file".into());
         }
         let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
         if part > 0 {
             let ty = type_of_part(player, part).ok_or("the vehicle has no such part")?;
-            let before = (*ty.def).clone();
-            if set_part_file_value(&ty, key, values, bases)? {
+            let (physics, before) = set_part_file_value(&ty, key, values, bases)?;
+            if physics {
                 // (the bodies of the part's type, wherever the game holds one, are made
                 // again from it; one that cannot be leaves the type as it was)
                 if !player.refit_bodies_of(&ty) {
@@ -369,26 +383,29 @@ impl App {
                     player.refit_bodies_of(&ty);
                     return Err("the body could not be made again".into());
                 }
-                refit_holders(&ty, others);
+                return Ok(refit_holders(&ty, others));
             }
-            return Ok(());
+            return Ok(0);
         }
         set_file_value_of_all(player, others, key, values, bases)
     }
 
     /// [`revert_file_values`] of the player's vehicle, then, when a value of the physics
-    /// was put back, of the other vehicles of its type.
+    /// was put back, of the other vehicles of its type. How many vehicles (the player's
+    /// with a coupled part among them) kept a body they had: the values are the file's
+    /// again all the same, and the status line says that the bodies are not.
     pub(in crate::devtools) fn dev_revert_file_values(
         &mut self,
         target: Target,
         bases: &FileBases,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         if target != Target::Player {
             return Err("only the player's vehicle's file".into());
         }
         let (player, others) = self.dev_player_and_others().ok_or("no vehicle")?;
         // (the parts' files first, their bodies made again when a physics value was changed)
         let mut any = false;
+        let mut kept = 0;
         let mut others = others;
         for ty in file_types(player).iter().skip(1) {
             if changed_in(ty, bases) {
@@ -399,16 +416,17 @@ impl App {
                 if physics {
                     if !player.refit_bodies_of(ty) {
                         log::warn!("developer mode: a coupled part kept its body");
+                        kept += 1;
                     }
-                    refit_holders(ty, others.iter_mut().map(|v| &mut **v));
+                    kept += refit_holders(ty, others.iter_mut().map(|v| &mut **v));
                 }
                 any = true;
             }
         }
         if any && !changed_in(&player.ty, bases) {
-            return Ok(());
+            return Ok(kept);
         }
-        revert_file_values_of_all(player, others, bases)
+        Ok(kept + revert_file_values_of_all(player, others, bases)?)
     }
 
     /// Look through the player's vehicle's camera `i` of `list` (the Cameras page's "Look

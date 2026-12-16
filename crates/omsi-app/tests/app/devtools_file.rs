@@ -810,12 +810,20 @@ fn a_coupled_part_s_camera_is_changed_in_its_own_type() {
     let part = player_of(&path);
     let mut bases = FileBases::default();
     // (a camera builds no body again)
-    assert!(!set_part_file_value(&part.ty, "camera_pax 1 fov", &[75.0], &mut bases).unwrap());
+    assert!(
+        !set_part_file_value(&part.ty, "camera_pax 1 fov", &[75.0], &mut bases)
+            .unwrap()
+            .0
+    );
     assert_eq!(part.ty.def.cameras_pax[0].fov, 75.0);
     assert!(bases.of(&path).is_some());
     assert_eq!(bases.of(&path).unwrap().def.cameras_pax[0].fov, 70.0);
     // (a physics value does: the part's bodies are made again from the new definition)
-    assert!(set_part_file_value(&part.ty, "mass", &[9.0], &mut bases).unwrap());
+    assert!(
+        set_part_file_value(&part.ty, "mass", &[9.0], &mut bases)
+            .unwrap()
+            .0
+    );
     assert_eq!(part.ty.def.mass, 9.0);
     // (a number the file's key does not take changes nothing)
     assert!(set_part_file_value(&part.ty, "mass", &[-1.0], &mut bases).is_err());

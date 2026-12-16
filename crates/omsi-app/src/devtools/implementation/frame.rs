@@ -15,6 +15,7 @@ use super::super::interface::output::{
     profile_window, records_dir, scale_for, App, Area, Backend, WinInput, BUILD,
 };
 use super::draw::Layout;
+use super::file_values::kept_text;
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
 use omsi_ui::Rect;
@@ -528,7 +529,10 @@ impl App {
             },
             Command::SetFileValue { key, values } => {
                 match self.dev_set_file_value(target, part, key, values, &mut bases) {
-                    Ok(()) => Outcome::Applied,
+                    Ok(kept) => {
+                        said.extend(kept_text(kept).map(|text| (command.clone(), text)));
+                        Outcome::Applied
+                    }
                     Err(why) => {
                         refused.push((command.clone(), why));
                         Outcome::Refused
@@ -536,7 +540,10 @@ impl App {
                 }
             }
             Command::RevertFileValues => match self.dev_revert_file_values(target, &bases) {
-                Ok(()) => Outcome::Applied,
+                Ok(kept) => {
+                    said.extend(kept_text(kept).map(|text| (command.clone(), text)));
+                    Outcome::Applied
+                }
                 Err(why) => {
                     refused.push((command.clone(), why));
                     Outcome::Refused
