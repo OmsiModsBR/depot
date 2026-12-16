@@ -11,13 +11,27 @@ use omsi_vehicle::edit::FileKey;
 /// The longest number the field takes.
 pub const NUMBER_MAX: usize = 32;
 
+/// What a value being typed is of. One at a time, and each page asks only for its own, so
+/// a line of one page is never taken for the same line number of another.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EditTarget {
+    /// A numeric variable, by its place in the reading's list.
+    Number(usize),
+    /// A string variable, by its place in the reading's list.
+    Text(usize),
+    /// A number of the player's vehicle's file, in the row `row` of the page's list.
+    File { row: usize, field: FileField },
+    /// A variable a paint scheme sets, by its row on the Setvar page.
+    Setvar(usize),
+    /// The weight, in kg, of the Cargo page (no variable and no file value: no command).
+    LoadKg,
+}
+
 /// A value being typed into a line of the panel.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edit {
-    /// A string variable's text (else a numeric variable's value).
-    pub text_var: bool,
-    /// The variable's place in its list.
-    pub index: usize,
+    pub target: EditTarget,
+    /// The variable's or the file value's name (a command names it so).
     pub name: String,
     /// What has been typed.
     pub text: String,
@@ -26,10 +40,6 @@ pub struct Edit {
     pub cursor: usize,
     /// What the field held when it opened (the value as the panel writes it).
     pub initial: String,
-    /// A number of the player's vehicle's file (else a variable's value).
-    pub file: Option<FileField>,
-    /// The weight, in kg, of the Load page (a number that is no variable and no file value).
-    pub load: bool,
 }
 
 /// The number of a file value being typed.
@@ -53,6 +63,18 @@ pub fn parse_number(text: &str) -> Option<f32> {
 }
 
 impl Edit {
+    /// A field opened on `target`, named `name`, holding `text` with the cursor at its end.
+    pub fn open(target: EditTarget, name: impl Into<String>, text: impl Into<String>) -> Edit {
+        let text = text.into();
+        Edit {
+            target,
+            name: name.into(),
+            cursor: text.chars().count(),
+            initial: text.clone(),
+            text,
+        }
+    }
+
     /// Nothing was typed: the field holds what it opened with. Sending it would write the
     /// value as the panel shortens it, so there is nothing to send.
     pub fn untouched(&self) -> bool {
@@ -62,7 +84,10 @@ impl Edit {
     /// Take the typed `text` at the cursor (no control characters; a number up to
     /// [`NUMBER_MAX`] characters, a string up to the protocol's limit).
     pub fn type_text(&mut self, text: &str) {
-        let most = if self.text_var { MAX_TEXT } else { NUMBER_MAX };
+        let most = match self.target {
+            EditTarget::Text(_) => MAX_TEXT,
+            _ => NUMBER_MAX,
+        };
         let room = most.saturating_sub(self.text.chars().count());
         let typed: String = text
             .chars()
@@ -113,35 +138,33 @@ impl Edit {
         self.cursor = place.min(self.text.chars().count());
     }
 
-    /// The command that sets the variable to what was typed, or why there is none.
+    /// The command that sets the variable or the file value to what was typed, or why there
+    /// is none. (The Cargo page's weight is no command: [`EditTarget::LoadKg`] gives none.)
     pub fn command(&self) -> Result<Command, CommandNote> {
-        if let Some(field) = &self.file {
-            let number = parse_number(&self.text)
-                .ok_or_else(|| CommandNote::NotANumber(self.text.clone()))?;
-            let mut values = field.values.clone();
-            if let Some(slot) = values.get_mut(field.part) {
-                *slot = number;
+        let number =
+            || parse_number(&self.text).ok_or_else(|| CommandNote::NotANumber(self.text.clone()));
+        let command = match &self.target {
+            EditTarget::File { field, .. } => {
+                let mut values = field.values.clone();
+                if let Some(slot) = values.get_mut(field.part) {
+                    *slot = number()?;
+                }
+                // (the physics' own limits: a mass, a wheel of no size)
+                field.key.check(&values).map_err(CommandNote::FileValue)?;
+                Command::SetFileValue {
+                    key: field.key.name(),
+                    values,
+                }
             }
-            // (the physics' own limits: a mass, a wheel of no size)
-            field.key.check(&values).map_err(CommandNote::FileValue)?;
-            let command = Command::SetFileValue {
-                key: field.key.name(),
-                values,
-            };
-            validate_command(&command, 0).map_err(CommandNote::NotValid)?;
-            return Ok(command);
-        }
-        let value = if self.text_var {
-            VarValue::Text(self.text.clone())
-        } else {
-            VarValue::Float(
-                parse_number(&self.text)
-                    .ok_or_else(|| CommandNote::NotANumber(self.text.clone()))?,
-            )
-        };
-        let command = Command::SetVariable {
-            name: self.name.clone(),
-            value,
+            EditTarget::Text(_) => Command::SetVariable {
+                name: self.name.clone(),
+                value: VarValue::Text(self.text.clone()),
+            },
+            EditTarget::Number(_) | EditTarget::Setvar(_) => Command::SetVariable {
+                name: self.name.clone(),
+                value: VarValue::Float(number()?),
+            },
+            EditTarget::LoadKg => return Err(CommandNote::NotANumber(self.text.clone())),
         };
         // (the protocol's shape check; no file is reloaded from here)
         validate_command(&command, 0).map_err(CommandNote::NotValid)?;

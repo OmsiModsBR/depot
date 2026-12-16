@@ -13,7 +13,7 @@ pub use super::super::domain::drawings::{
     WheelForce, ARROW_EVERY_M, LABELS_MOST, LINES_MOST, LOAD_N_PER_M, PATH_AHEAD_M,
 };
 pub use super::super::domain::edit::{
-    command_text, parse_number, Edit, FileField, Outcome, Pending, NUMBER_MAX,
+    command_text, parse_number, Edit, EditTarget, FileField, Outcome, Pending, NUMBER_MAX,
 };
 pub use super::super::domain::events::{
     left_behind, EventKind, EventLine, EventLog, EventRow, ScriptEvent, EVENTS_KEPT,

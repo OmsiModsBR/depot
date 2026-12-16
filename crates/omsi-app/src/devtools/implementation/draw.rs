@@ -3,7 +3,7 @@
 
 use super::super::domain::constfiles::{const_rows_shown, ConstRow};
 use super::super::domain::drawings::{Drawing, Ink, Picture};
-use super::super::domain::edit::{command_text, Edit, Outcome};
+use super::super::domain::edit::{command_text, Edit, EditTarget, Outcome};
 use super::super::domain::events::EventLine;
 use super::super::domain::file_values::{FileView, RowGroup};
 use super::super::domain::history::{Graph, GRAPHED_MOST};
@@ -393,6 +393,11 @@ fn filter_rect(panel: Rect) -> Rect {
 }
 
 impl PanelFrame {
+    /// The value being typed, when it is `target`'s.
+    fn edit_of(&self, target: &EditTarget) -> Option<&Edit> {
+        self.edit.as_ref().filter(|e| e.target == *target)
+    }
+
     fn draw(&self, ui: &mut Ui, r: Rect, filter: Rect, events: &mut Vec<DevEvent>) {
         if !usable(r) {
             return;
@@ -814,7 +819,7 @@ impl PanelFrame {
                         );
                     }
                 }
-                if let Some(edit) = self.edit.as_ref().filter(|e| !e.text_var && e.index == i) {
+                if let Some(edit) = self.edit_of(&EditTarget::Setvar(i)) {
                     edit_field(ui, now, edit, events);
                     continue;
                 }
@@ -905,7 +910,7 @@ impl PanelFrame {
                 if let Some(at) = self.written_at.get(i).and_then(Option::as_deref) {
                     ui.text_in_as_is(at, writer, 10.5, Weight::Regular, TEXT_FAINT);
                 }
-                if let Some(edit) = self.edit.as_ref().filter(|e| !e.text_var && e.index == i) {
+                if let Some(edit) = self.edit_of(&EditTarget::Number(i)) {
                     edit_field(ui, value, edit, events);
                     continue;
                 }
@@ -972,7 +977,7 @@ impl PanelFrame {
                 if let Some(at) = self.str_written_at.get(k).and_then(Option::as_deref) {
                     ui.text_in_as_is(at, writer, 10.5, Weight::Regular, TEXT_FAINT);
                 }
-                if let Some(edit) = self.edit.as_ref().filter(|e| e.text_var && e.index == k) {
+                if let Some(edit) = self.edit_of(&EditTarget::Text(k)) {
                     edit_field(ui, text_r, edit, events);
                     continue;
                 }
@@ -1357,11 +1362,9 @@ impl PanelFrame {
                         Align::Right,
                     );
                 }
-                if let Some(edit) = self
-                    .edit
-                    .as_ref()
-                    .filter(|e| e.file.is_some() && e.index == i)
-                {
+                let in_row =
+                    |e: &&Edit| matches!(e.target, EditTarget::File { row, .. } if row == i);
+                if let Some(edit) = self.edit.as_ref().filter(in_row) {
                     edit_field(ui, value, edit, events);
                     continue;
                 }
@@ -1432,7 +1435,7 @@ impl PanelFrame {
         }
         let field = Rect::new(minus.right() + 4.0, rest.y, 84.0, 26.0);
         match &self.edit {
-            Some(edit) if edit.load => edit_field(ui, field, edit, events),
+            Some(edit) if edit.target == EditTarget::LoadKg => edit_field(ui, field, edit, events),
             _ => {
                 ui.p().rounded(field, 3.0, FIELD);
                 ui.text_in_as_is(

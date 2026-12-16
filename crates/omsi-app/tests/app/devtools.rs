@@ -12,8 +12,8 @@ use openomsi_game::testing::devtools::{
     LightShowing, WorldReading, EVENTS_KEPT,
 };
 use openomsi_game::testing::devtools::{
-    apply_to, command_text, parse_number, reload_scripts, types_of_files, Edit, Outcome, Pending,
-    NUMBER_MAX,
+    apply_to, command_text, parse_number, reload_scripts, types_of_files, Edit, EditTarget,
+    Outcome, Pending, NUMBER_MAX,
 };
 use openomsi_game::testing::devtools::{
     badge_text, order_targets, passes, physics_lines, physics_snapshot, read_physics, read_vehicle,
@@ -2492,16 +2492,7 @@ fn a_typed_number_takes_a_point_or_a_comma_and_must_be_finite() {
 #[test]
 fn a_typed_value_becomes_a_checked_command() {
     use omsi_devtools_proto::{Command, VarValue};
-    let mut e = Edit {
-        text_var: false,
-        index: 0,
-        name: "throttle_in".into(),
-        text: String::new(),
-        cursor: 0,
-        initial: String::new(),
-        file: None,
-        load: false,
-    };
+    let mut e = Edit::open(EditTarget::Number(0), "throttle_in", "");
     e.type_text("0,8\n\u{7}");
     assert_eq!(e.text, "0,8");
     assert_eq!(e.command(), Ok(set("throttle_in", 0.8)));
@@ -2512,16 +2503,8 @@ fn a_typed_value_becomes_a_checked_command() {
     e.text = "1".into();
     e.name = "../x".into();
     assert!(e.command().is_err());
-    let t = Edit {
-        text_var: true,
-        index: 0,
-        name: "ident".into(),
-        text: "B-AB 1234".into(),
-        cursor: 0,
-        initial: String::new(),
-        file: None,
-        load: false,
-    };
+    let mut t = Edit::open(EditTarget::Text(0), "ident", "");
+    t.type_text("B-AB 1234");
     assert_eq!(
         t.command(),
         Ok(Command::SetVariable {
@@ -2666,7 +2649,7 @@ fn a_value_is_typed_and_sent_with_enter() {
     // a click elsewhere drops a value being typed
     t.apply(DevEvent::EditText(0));
     assert_eq!(t.edit.as_ref().unwrap().text, "B-AB 1234");
-    assert!(t.edit.as_ref().unwrap().text_var);
+    assert_eq!(t.edit.as_ref().unwrap().target, EditTarget::Text(0));
     t.unfocus(false, false);
     assert!(t.edit.is_none());
     assert_eq!(t.pending.len(), 1);
@@ -5460,6 +5443,9 @@ fn a_setvar_is_changed_and_reverted_with_commands() {
     assert!(t.edit.is_none());
     t.apply(DevEvent::EditSetvar(0));
     assert_eq!(t.edit.as_ref().unwrap().text, "2");
+    // (the page's own row, not the variable in that place of the Variables page's list)
+    assert_eq!(t.edit.as_ref().unwrap().target, EditTarget::Setvar(0));
+    assert_ne!(t.edit.as_ref().unwrap().target, EditTarget::Number(0));
     t.key(KeyCode::Backspace, true);
     t.type_text("4");
     t.key(KeyCode::Enter, true);

@@ -3,7 +3,7 @@
 
 use super::constfiles::{ConstPage, ConstRow};
 use super::drawings::{Drawing, Drawings, Picture};
-use super::edit::{parse_number, Edit, FileField, Outcome, Pending};
+use super::edit::{parse_number, Edit, EditTarget, FileField, Outcome, Pending};
 use super::events::{EventKind, EventLog, EventRow, ScriptEvent};
 use super::file_values::{FileBases, FileView};
 use super::history::{Graph, History};
@@ -385,31 +385,17 @@ impl DevTools {
                     self.sample.values.get(i),
                 ) {
                     self.filter_focus = false;
-                    self.edit = Some(Edit {
-                        text_var: false,
-                        index: i,
-                        name: name.clone(),
-                        text: value_text(*v),
-                        cursor: value_text(*v).chars().count(),
-                        initial: value_text(*v),
-                        file: None,
-                        load: false,
-                    });
+                    self.edit = Some(Edit::open(
+                        EditTarget::Number(i),
+                        name.clone(),
+                        value_text(*v),
+                    ));
                 }
             }
             DevEvent::EditText(i) => {
                 if let (true, Some((name, text))) = (self.panel, self.sample.strings.get(i)) {
                     self.filter_focus = false;
-                    self.edit = Some(Edit {
-                        text_var: true,
-                        index: i,
-                        name: name.clone(),
-                        text: text.clone(),
-                        cursor: text.chars().count(),
-                        initial: text.clone(),
-                        file: None,
-                        load: false,
-                    });
+                    self.edit = Some(Edit::open(EditTarget::Text(i), name.clone(), text.clone()));
                 }
             }
             DevEvent::ClearFilter => self.filter.clear(),
@@ -442,21 +428,18 @@ impl DevTools {
                 {
                     if let Some(row) = rows.get(i) {
                         self.filter_focus = false;
-                        let text = omsi_vehicle::edit::value_text(row.value());
-                        self.edit = Some(Edit {
-                            text_var: false,
-                            index: i,
-                            name: row.key.name(),
-                            text: text.clone(),
-                            cursor: text.chars().count(),
-                            initial: text,
-                            file: Some(FileField {
-                                key: row.key,
-                                part: row.part,
-                                values: row.values.clone(),
-                            }),
-                            load: false,
-                        });
+                        self.edit = Some(Edit::open(
+                            EditTarget::File {
+                                row: i,
+                                field: FileField {
+                                    key: row.key,
+                                    part: row.part,
+                                    values: row.values.clone(),
+                                },
+                            },
+                            row.key.name(),
+                            omsi_vehicle::edit::value_text(row.value()),
+                        ));
                     }
                 }
             }
@@ -480,16 +463,11 @@ impl DevTools {
                 if let (true, Some(row)) = (self.panel, row) {
                     if let Some(v) = row.value {
                         self.filter_focus = false;
-                        self.edit = Some(Edit {
-                            text_var: false,
-                            index: i,
-                            name: row.name.clone(),
-                            text: value_text(v),
-                            cursor: value_text(v).chars().count(),
-                            initial: value_text(v),
-                            file: None,
-                            load: false,
-                        });
+                        self.edit = Some(Edit::open(
+                            EditTarget::Setvar(i),
+                            row.name.clone(),
+                            value_text(v),
+                        ));
                     }
                 }
             }
@@ -541,17 +519,11 @@ impl DevTools {
             DevEvent::EditLoadKg => {
                 if self.panel && self.load.usable() {
                     self.filter_focus = false;
-                    let text = value_text(self.load.kg);
-                    self.edit = Some(Edit {
-                        text_var: false,
-                        index: 0,
-                        name: "kg".into(),
-                        cursor: text.chars().count(),
-                        initial: text.clone(),
-                        text,
-                        file: None,
-                        load: true,
-                    });
+                    self.edit = Some(Edit::open(
+                        EditTarget::LoadKg,
+                        "kg",
+                        value_text(self.load.kg),
+                    ));
                 }
             }
         }
@@ -750,8 +722,8 @@ impl DevTools {
             self.edit = None;
             return;
         }
-        // (the Load page's weight is the tools' own: no command, the game reads it next frame)
-        if edit.load {
+        // (the Cargo page's weight is the tools' own: no command, the game reads it next frame)
+        if edit.target == EditTarget::LoadKg {
             let kg = parse_number(&edit.text);
             self.edit = None;
             if let Some(kg) = kg {
@@ -763,15 +735,9 @@ impl DevTools {
             Ok(command) => {
                 self.command_note = Some(CommandNote::Waiting(command.clone()));
                 // (a file value is the player's vehicle's: the page shows no other's)
-                let target = if edit.file.is_some() {
-                    Target::Player
-                } else {
-                    self.target
-                };
-                let part = if edit.file.is_some() {
-                    self.part_in_use()
-                } else {
-                    0
+                let (target, part) = match edit.target {
+                    EditTarget::File { .. } => (Target::Player, self.part_in_use()),
+                    _ => (self.target, 0),
                 };
                 self.pending.push(Pending {
                     target,
