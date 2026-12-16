@@ -19,6 +19,7 @@ mod output;
 #[cfg(unix)]
 mod radio;
 mod screenshot_name;
+mod screenshot_save;
 mod services;
 mod settings;
 mod showroom;
