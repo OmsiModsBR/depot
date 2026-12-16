@@ -384,51 +384,7 @@ impl ApplicationHandler for App {
                     }
                 }
                 *self.profile.entry("lights+rain").or_default() += __t.elapsed().as_secs_f64();
-                let __t = Instant::now();
-                if let (Some(w), Some(r), Some(scene), Some(cam)) = (
-                    self.world.as_ref(),
-                    self.renderer.as_ref(),
-                    self.scene.as_mut(),
-                    self.camera.as_ref(),
-                ) {
-                    let traffic = self.session.traffic.as_ref();
-                    let phase = |c: usize, li: usize| {
-                        traffic
-                            .map(|t| t.light_vars(c, li))
-                            .unwrap_or((omsi_sim::traffic::UNLINKED_PHASE as f32, 0.0))
-                    };
-                    let __tb = Instant::now();
-                    if let Some(p) = self.player.as_mut() {
-                        w.sync_html_departures(&mut p.vehicle.host);
-                    }
-                    match self.session.schedule.as_mut() {
-                        Some(s) => s.update_boards(
-                            w,
-                            traffic,
-                            self.session.duty.as_ref(),
-                            self.player
-                                .as_ref()
-                                .and_then(|p| p.vehicle.host.hof.as_deref()),
-                            &self.clock,
-                        ),
-                        None => w.timetable_boards.lock().clock = Some(self.clock.clone()),
-                    }
-                    *self.profile.entry("scripted.boards").or_default() +=
-                        __tb.elapsed().as_secs_f64();
-                    // the map's own route arrows, with OMSI 2's route arrows
-                    w.show_help_arrows(r, scene, self.settings.nav_arrows);
-                    w.update_scripted(
-                        r,
-                        scene,
-                        dt,
-                        cam.position,
-                        daylight.brightness,
-                        &phase,
-                        self.audio.as_ref(),
-                        self.in_cab,
-                    );
-                }
-                *self.profile.entry("scripted").or_default() += __t.elapsed().as_secs_f64();
+                self.frame_scripted(dt, &daylight);
                 // (an open list is drawn by the new interface beside the Esc menu's column: made
                 // below from the HUD's frame, `ui::domain::pages`; the menu's top level is the new
                 // interface's own)
