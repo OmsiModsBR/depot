@@ -3,6 +3,7 @@
 //! scripts. The readings change nothing; the one write is a command's (`apply_to`), which
 //! the game makes at the start of a frame.
 
+use super::super::domain::constfiles::{ConstFileShown, ConstPage};
 use super::super::domain::edit::Outcome;
 use super::super::domain::inspect::{
     order_targets, scenery_key, Reading, Sample, Target, TargetInfo,
@@ -106,6 +107,32 @@ fn system_values(host: &omsi_sim::VehicleHost) -> impl Iterator<Item = (&'static
     omsi_script::SysVar::ALL
         .iter()
         .map(|&v| (v.name(), host.system_value(v)))
+}
+
+/// The constfiles `program` was compiled with, as the Constants page shows them.
+pub fn constfiles_of(program: &omsi_script::Program) -> Vec<ConstFileShown> {
+    program
+        .constfiles
+        .iter()
+        .map(|f| ConstFileShown {
+            file: file_name(&f.path),
+            read: f.read,
+            consts: f.consts.clone(),
+            curves: program
+                .curves
+                .get(f.curves.start as usize..f.curves.end as usize)
+                .unwrap_or_default()
+                .iter()
+                .map(|c| (c.name.clone(), c.points.clone()))
+                .collect(),
+        })
+        .collect()
+}
+
+/// Make `page` the Constants page of `program`, `target`'s, unless it is already.
+fn read_constfiles(page: &mut ConstPage, target: Target, program: &omsi_script::Program) {
+    let at = program as *const omsi_script::Program as usize;
+    page.take(target, at, || constfiles_of(program));
 }
 
 /// A whole turn folded into -180..180 degrees.
@@ -862,6 +889,26 @@ impl App {
             }
         }
         order_targets(all, MOST_OF_A_KIND)
+    }
+
+    /// Make `page` the Constants page of `target`'s scripts (no lines when it is not
+    /// there). Only a change of the object or of its program makes the lines again.
+    pub(in crate::devtools) fn dev_read_constfiles(&self, target: Target, page: &mut ConstPage) {
+        let read = match target {
+            Target::Scenery(key) => self
+                .dev_scenery(key, |o| read_constfiles(page, target, &o.inst.program))
+                .is_some(),
+            _ => match self.dev_vehicle(target) {
+                Some(v) => {
+                    read_constfiles(page, target, &v.ty.program);
+                    true
+                }
+                None => false,
+            },
+        };
+        if !read {
+            page.clear();
+        }
     }
 
     /// Read `target`'s variables into `sample` at the run's time `now`. False when the

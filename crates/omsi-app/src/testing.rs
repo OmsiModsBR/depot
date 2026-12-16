@@ -156,8 +156,8 @@ pub mod devtools {
         read_sounds_again, vehicle_sound_files, SoundsReloaded,
     };
     pub use crate::devtools::implementation::targets::{
-        apply_to, give_new_program, read_physics, read_vehicle, recompile_scenery, reload_scripts,
-        types_of_files,
+        apply_to, constfiles_of, give_new_program, read_physics, read_vehicle, recompile_scenery,
+        reload_scripts, types_of_files,
     };
     pub use crate::devtools::*;
 }

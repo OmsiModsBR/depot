@@ -1,6 +1,7 @@
 //! The tools' state in a game started in developer mode, and what the overlay draws of
 //! them in a frame.
 
+use super::constfiles::{ConstPage, ConstRow};
 use super::drawings::{Drawing, Drawings, Picture};
 use super::edit::{Edit, FileField, Outcome, Pending};
 use super::events::{EventKind, EventLog, EventRow, ScriptEvent};
@@ -30,6 +31,8 @@ pub enum Tab {
     Variables,
     /// Its string variables.
     Text,
+    /// The constfiles of its scripts, with their values.
+    Consts,
     /// The chosen vehicle's motion as the physics left it.
     Physics,
     /// The player's vehicle's mirrors as its file gives them, to change and save.
@@ -86,9 +89,10 @@ pub fn camera_view_index(list: CameraList) -> usize {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 10] = [
+    pub const ALL: [Tab; 11] = [
         Tab::Variables,
         Tab::Text,
+        Tab::Consts,
         Tab::Physics,
         Tab::Cameras,
         Tab::World,
@@ -98,9 +102,10 @@ impl Tab {
         Tab::Record,
         Tab::Draw,
     ];
-    pub const LABELS: [&'static str; 10] = [
+    pub const LABELS: [&'static str; 11] = [
         "Variables",
         "Text",
+        "Constants",
         "Physics",
         "Cameras",
         "World",
@@ -181,6 +186,9 @@ pub struct DevTools {
     /// The keys of the player's vehicle's file that have a line of their own in it.
     pub(in crate::devtools) file_given:
         Option<(std::path::PathBuf, Vec<omsi_vehicle::edit::FileKey>)>,
+    /// The Constants page's lines of the chosen object's scripts, made again when they are
+    /// another program's.
+    pub consts: ConstPage,
     /// The world around the chosen object after the last frame, while the World page shows
     /// it.
     pub world: Option<WorldReading>,
@@ -256,6 +264,7 @@ impl Default for DevTools {
             file_bases: FileBases::default(),
             save_note: None,
             file_given: None,
+            consts: ConstPage::default(),
             world: None,
             perf: PerfMeter::default(),
             events: EventLog::default(),
@@ -901,6 +910,7 @@ impl DevTools {
                 file_parts: self.file_parts,
                 file: self.file.clone(),
                 file_note: self.save_note.clone(),
+                consts: self.consts.rows.clone(),
                 world: self.world.as_ref().map(world_lines),
                 perf: self.perf.lines(),
                 events: self.event_rows.clone(),
@@ -1041,6 +1051,8 @@ pub struct PanelFrame {
     pub file: Option<FileView>,
     /// Where the last save kept the file as it was.
     pub file_note: Option<String>,
+    /// The Constants page's lines (none: the object has no constfiles, or is not there).
+    pub consts: Arc<Vec<ConstRow>>,
     /// The World page's lines; none when the chosen object is not there.
     pub world: Option<Vec<InfoLine>>,
     /// The Perf page's lines; none until the first numbers are there.

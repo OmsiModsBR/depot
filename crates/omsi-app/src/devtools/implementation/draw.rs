@@ -1,6 +1,7 @@
 //! The tools' drawing, with the interface's own widgets, over the game's picture: the badge
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
+use super::super::domain::constfiles::{const_rows_shown, ConstRow};
 use super::super::domain::drawings::{Drawing, Ink, Picture};
 use super::super::domain::edit::{command_text, Edit, Outcome};
 use super::super::domain::events::EventLine;
@@ -47,6 +48,8 @@ const LINE: f32 = 22.0;
 const PIN_W: f32 = 18.0;
 /// The status line at the panel's foot.
 const STATUS_H: f32 = 16.0;
+/// A curve's point on the Constants page: how far in from the line's left.
+const POINT_INDENT: f32 = 24.0;
 /// The room for where a value was written (`cockpit.osc:1200`), before the value.
 const WRITER_W: f32 = 108.0;
 /// The graph of the pinned variables, above the list, and a line of its legend.
@@ -153,9 +156,11 @@ impl Layout {
     }
 
     /// Whether `p` is over the filter's field, which the panel open on `tab` shows on the
-    /// Variables page only.
+    /// Variables and the Constants pages.
     pub fn over_filter(&self, tab: Option<Tab>, p: Vec2) -> bool {
-        tab == Some(Tab::Variables) && usable(self.panel()) && filter_rect(self.panel()).contains(p)
+        matches!(tab, Some(Tab::Variables | Tab::Consts))
+            && usable(self.panel())
+            && filter_rect(self.panel()).contains(p)
     }
 }
 
@@ -437,6 +442,7 @@ impl PanelFrame {
         match self.tab {
             Tab::Variables => self.draw_variables(ui, body, filter, events),
             Tab::Text => self.draw_strings(ui, body, events),
+            Tab::Consts => self.draw_consts(ui, body, filter, events),
             Tab::Physics => self.draw_physics(ui, body, events),
             Tab::Cameras => self.draw_cameras(ui, body, events),
             Tab::World => self.draw_world(ui, body),
@@ -508,8 +514,8 @@ impl PanelFrame {
         });
     }
 
-    fn draw_variables(&self, ui: &mut Ui, body: Rect, field: Rect, events: &mut Vec<DevEvent>) {
-        // the filter's field: a click gives it the keyboard, the cross empties it
+    /// The filter's field `field`: a click gives it the keyboard, the cross empties it.
+    fn draw_filter(&self, ui: &mut Ui, field: Rect, events: &mut Vec<DevEvent>) {
         ui.p().rounded(field, 4.0, FIELD);
         ui.p().rounded_border(
             field,
@@ -545,6 +551,103 @@ impl PanelFrame {
         if ui.interact(id_of("dev-filter"), text).2 {
             events.push(DevEvent::FocusFilter(true));
         }
+    }
+
+    /// The Constants page: the constfiles of the chosen object's scripts, file by file,
+    /// with each constant's value and each curve's points, as the scripts were compiled
+    /// with them. A value a later line gives again is written faint: the later one is used.
+    fn draw_consts(&self, ui: &mut Ui, body: Rect, field: Rect, events: &mut Vec<DevEvent>) {
+        self.draw_filter(ui, field, events);
+        let list = Rect::new(
+            body.x,
+            field.bottom() + 8.0,
+            body.w,
+            (body.bottom() - field.bottom() - 8.0).max(0.0),
+        );
+        let shown = const_rows_shown(&self.consts, &self.filter);
+        if shown.is_empty() {
+            let note = if self.consts.is_empty() {
+                "The scripts have no constfiles"
+            } else {
+                "No constant matches the filter"
+            };
+            ui.text_in(
+                note,
+                Rect::new(list.x, list.y, list.w, LINE),
+                12.5,
+                Weight::Regular,
+                TEXT_DIM,
+                Align::Left,
+            );
+            return;
+        }
+        ui.scroll_area("dev-consts", list, &mut |ui, at| {
+            for (k, &i) in shown.iter().enumerate() {
+                let line = Rect::new(at.x, at.y + k as f32 * LINE, at.w - 8.0, LINE);
+                if !ui.rect_visible(line) {
+                    continue;
+                }
+                let (value, name) = line.pad(4.0, 0.0).cut_right(110.0);
+                match &self.consts[i] {
+                    ConstRow::File { file, read } => {
+                        let head = if *read { line.pad(4.0, 0.0) } else { name };
+                        ui.text_in_as_is(file, head, 12.5, Weight::Bold, TEXT);
+                        if !read {
+                            ui.text(
+                                "Not read",
+                                Vec2::new(value.right(), value.center().y + 4.5),
+                                11.5,
+                                Weight::Regular,
+                                WARN,
+                                Align::Right,
+                            );
+                        }
+                    }
+                    ConstRow::Const {
+                        name: text,
+                        value: number,
+                        replaced,
+                    } => {
+                        let (_, name) = name.cut_left(PIN_W);
+                        let colour = if *replaced { TEXT_FAINT } else { TEXT_DIM };
+                        ui.text_in_as_is(text, name, 12.5, Weight::Regular, colour);
+                        draw_value(
+                            ui,
+                            value,
+                            *number,
+                            if *replaced { TEXT_FAINT } else { TEXT },
+                        );
+                    }
+                    ConstRow::Curve {
+                        name: text,
+                        points,
+                        replaced,
+                    } => {
+                        let (_, name) = name.cut_left(PIN_W);
+                        let colour = if *replaced { TEXT_FAINT } else { TEXT_DIM };
+                        ui.text_in_as_is(text, name, 12.5, Weight::Medium, colour);
+                        ui.text_as_is(
+                            &filled("%{n} points", "%{n}", &points.to_string()),
+                            Vec2::new(value.right(), value.center().y + 4.5),
+                            11.5,
+                            Weight::Regular,
+                            TEXT_FAINT,
+                            Align::Right,
+                        );
+                    }
+                    ConstRow::Point { x, y } => {
+                        let (_, name) = name.cut_left(PIN_W + POINT_INDENT);
+                        ui.text_in_as_is(&value_text(*x), name, 11.5, Weight::Regular, TEXT_FAINT);
+                        draw_value(ui, value, *y, TEXT_DIM);
+                    }
+                }
+            }
+            shown.len() as f32 * LINE
+        });
+    }
+
+    fn draw_variables(&self, ui: &mut Ui, body: Rect, field: Rect, events: &mut Vec<DevEvent>) {
+        self.draw_filter(ui, field, events);
         // the pinned variables' graph, between the field and the list
         let mut top = field.bottom() + 8.0;
         if let Some(graph) = &self.graph {
