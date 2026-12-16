@@ -235,7 +235,7 @@ pub struct DevTools {
     pub edit: Option<Edit>,
     /// Where the field of that value was drawn last (x, y, width, height in the interface's
     /// units), for a click in it to move the cursor instead of ending the typing.
-    pub(in crate::devtools) edit_field: Option<[i32; 4]>,
+    edit_field: Option<Rect>,
     /// The weights of the Load page.
     pub load: SimLoad,
     /// The weights changed since the run record and the count of commands last took them.
@@ -372,7 +372,6 @@ impl DevTools {
                     self.edit = None;
                 }
             }
-            DevEvent::EditField(rect) => self.edit_field = self.edit.is_some().then_some(rect),
             DevEvent::EditCursor(place) => {
                 if let Some(edit) = self.edit.as_mut() {
                     edit.set_cursor(place);
@@ -701,14 +700,16 @@ impl DevTools {
         }
     }
 
+    /// Where the last frame drew the field a value is being typed in (none: it drew none,
+    /// as when its line scrolled out of view or the page changed).
+    pub fn set_edit_field(&mut self, field: Option<Rect>) {
+        self.edit_field = field.filter(|_| self.edit.is_some());
+    }
+
     /// Whether `p` (the interface's units) is over the field a value is being typed in, as
     /// the last frame drew it.
     pub fn over_edit_field(&self, p: Vec2) -> bool {
-        self.panel
-            && self.edit.is_some()
-            && self.edit_field.is_some_and(|[x, y, w, h]| {
-                p.x >= x as f32 && p.x < (x + w) as f32 && p.y >= y as f32 && p.y < (y + h) as f32
-            })
+        self.panel && self.edit.is_some() && self.edit_field.is_some_and(|r| r.contains(p))
     }
 
     /// Enter in a value's field: the typed value becomes a command that waits for the start
@@ -1116,8 +1117,6 @@ pub enum DevEvent {
     ToggleRecord,
     /// A numeric variable's line was clicked (its place in the values): its value is typed.
     EditVar(usize),
-    /// The field of the value being typed stands here now (x, y, width, height).
-    EditField([i32; 4]),
     /// The field of the value being typed was clicked: the cursor goes to this place among
     /// its characters.
     EditCursor(usize),

@@ -305,12 +305,21 @@ pub fn status_text(status: &Status) -> String {
     }
 }
 
+/// The id of the field a value is typed in.
+const EDIT_FIELD: &str = "dev-edit-field";
+
 impl DevFrame {
     /// The badge's width in `ui`: its text's, in the interface's language, with its room at
     /// each side.
     pub fn badge_width(&self, ui: &Ui) -> f32 {
         let text = badge_text(&self.badge);
         (ui.fonts.width_as_is(&text, BADGE_PX, Weight::Bold) + 2.0 * BADGE_PAD).max(BADGE_W_MIN)
+    }
+
+    /// Where `ui` drew the field a value is being typed in, in this frame's picture (none:
+    /// no value is being typed, or its line is out of view).
+    pub fn edit_field(ui: &Ui) -> Option<Rect> {
+        ui.drawn.get(&id_of(EDIT_FIELD)).copied()
     }
 
     /// Where the tools of this frame stand in a picture of `size`, drawn in `ui`.
@@ -1840,13 +1849,8 @@ fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Vec<DevEvent>) {
         0.0,
         TEXT,
     );
-    events.push(DevEvent::EditField([
-        field.x as i32,
-        field.y as i32,
-        field.w as i32,
-        field.h as i32,
-    ]));
-    let (_, held, _) = ui.interact(id_of("dev-edit-field"), field);
+    // (the interface keeps where it stands, for the game's hit test: `DevFrame::edit_field`)
+    let (_, held, _) = ui.interact(id_of(EDIT_FIELD), field);
     if held {
         let mouse = ui.input.mouse.x - origin;
         let place = cursor_place(&edit.text, mouse, |s| {

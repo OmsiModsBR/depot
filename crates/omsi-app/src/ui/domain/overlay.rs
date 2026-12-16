@@ -46,6 +46,9 @@ pub struct State {
     /// The developer tools' badge as last drawn: its width, which follows its text (none
     /// drawn yet: 0).
     pub(in crate::ui) dev_badge_w: f32,
+    /// The field a value is being typed in, where the developer tools last drew it (none
+    /// when the last frame drew none).
+    pub(in crate::ui) dev_edit_field: Option<omsi_ui::Rect>,
     /// The loading screen, while the first area of the map loads.
     pub loading: Option<crate::ui::LoadingFrame>,
     /// Screenshots decoded on their thread and not yet in the GPU.

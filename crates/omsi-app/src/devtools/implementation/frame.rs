@@ -277,11 +277,9 @@ impl App {
         let mut toggle_record = false;
         let mut save = false;
         let events = self.new_ui.take_dev_events();
-        // (the field says where it stands in every frame it is drawn: a frame without it
-        // has none, as when its line scrolled out of view or the page changed)
-        if !events.iter().any(|e| matches!(e, DevEvent::EditField(_))) {
-            tools.edit_field = None;
-        }
+        // (where the last frame drew the typed value's field; none when it drew none, as when
+        // its line scrolled out of view or the page changed)
+        tools.set_edit_field(self.new_ui.dev_edit_field());
         for e in events {
             toggle_record ^= e == DevEvent::ToggleRecord;
             save |= e == DevEvent::SaveFile;

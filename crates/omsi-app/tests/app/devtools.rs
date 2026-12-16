@@ -5140,7 +5140,10 @@ fn a_click_in_the_field_moves_the_cursor_and_keeps_the_typing() {
     let (inside, outside) = (Vec2::new(30.0, 30.0), Vec2::new(500.0, 500.0));
     // (the field was not drawn yet: nothing is inside it)
     assert!(!t.over_edit_field(inside));
-    t.apply(DevEvent::EditField([20, 20, 100, 20]));
+    t.set_edit_field(Some(omsi_ui::Rect::new(20.0, 20.0, 100.5, 20.0)));
+    // (the field's last part of a pixel is inside it too)
+    assert!(t.over_edit_field(Vec2::new(120.4, 30.0)));
+    assert!(!t.over_edit_field(Vec2::new(120.6, 30.0)));
     assert!(t.over_edit_field(inside));
     assert!(!t.over_edit_field(outside));
     t.unfocus(false, t.over_edit_field(inside));
@@ -5158,18 +5161,15 @@ fn a_click_in_the_field_moves_the_cursor_and_keeps_the_typing() {
         });
     t.apply(DevEvent::EditVar(0));
     let frame = t.frame(0.0);
-    // (where the field stands is told by the frame itself, away from any line)
-    let first = click(&frame, Vec2::new(0.0, 0.0));
-    let field = first.iter().find_map(|e| match e {
-        DevEvent::EditField(r) => Some(*r),
-        _ => None,
-    });
-    let field = field.expect("the field says where it stands");
-    assert!(field[2] > 0 && field[3] > 0);
-    let inside = Vec2::new(
-        (field[0] + field[2] - 4) as f32,
-        (field[1] + field[3] / 2) as f32,
-    );
+    // (where the field stands is what the interface drew, away from any click)
+    let mut ui = omsi_ui::widgets::Ui::new();
+    ui.begin(SIZE, 1.0, 0.016);
+    let drawn = frame.draw(&mut ui, SIZE);
+    let field = DevFrame::edit_field(&ui).expect("the field is drawn");
+    ui.finish();
+    assert!(drawn.is_empty(), "a frame nobody clicks in asks nothing");
+    assert!(field.w > 0.0 && field.h > 0.0);
+    let inside = Vec2::new(field.right() - 4.0, field.center().y);
     let events = click(&frame, inside);
     // (the press puts the cursor where it was, before the text's end or at it)
     assert!(events.iter().any(|e| matches!(e, DevEvent::EditCursor(_))));
