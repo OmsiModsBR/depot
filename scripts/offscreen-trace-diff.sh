@@ -67,7 +67,9 @@ report() {
 run "$root" "${CARGO_TARGET_DIR:-$root/target}" head
 # (a base from before the state trace has nothing to compare with: the run above still
 # shows that the scenario runs and repeats itself)
-if ! git -C "$root" cat-file -e "$base_sha:crates/omsi-app/src/state_trace.rs" 2>/dev/null; then
+# (the trace moved to offscreen/implementation/ in the omsi-app refactoring: either place)
+if ! git -C "$root" cat-file -e "$base_sha:crates/omsi-app/src/offscreen/implementation/state_trace.rs" 2>/dev/null \
+    && ! git -C "$root" cat-file -e "$base_sha:crates/omsi-app/src/state_trace.rs" 2>/dev/null; then
     echo "offscreen-trace-diff: ${base_ref} (${base_sha:0:10}) has no state trace (OMSI_STATE_TRACE) to compare with; the change's own runs agree"
     exit 0
 fi
