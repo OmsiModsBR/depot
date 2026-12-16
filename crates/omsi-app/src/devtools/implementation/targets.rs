@@ -12,6 +12,7 @@ use super::super::domain::markers::MarkerInput;
 use super::super::domain::physics::{
     BodyModel, PartReading, PhysicsReading, TyreReading, WheelReading,
 };
+use super::super::domain::setvars::{setvar_reading, SetvarReading};
 use super::super::domain::text::Kind;
 use super::super::domain::world::{
     ahead_m, DutyReading, LaneReading, LightReading, LightShowing, WorldReading,
@@ -133,6 +134,27 @@ pub fn constfiles_of(program: &omsi_script::Program) -> Vec<ConstFileShown> {
 fn read_constfiles(page: &mut ConstPage, target: Target, program: &omsi_script::Program) {
     let at = program as *const omsi_script::Program as usize;
     page.take(target, at, || constfiles_of(program));
+}
+
+/// The Setvar page of the vehicle `v`: the variables its paint schemes set, what its own
+/// sets each to and what each holds now.
+pub fn read_setvars(v: &omsi_sim::VehicleInstance) -> SetvarReading {
+    // (the scheme the vehicle was made with; a vehicle made before it was known has the
+    // `Colorscheme` its scheme wrote, -1 for the model's own textures)
+    let own = match v.host.paint_scheme {
+        Some(own) => own,
+        None => v
+            .var("Colorscheme")
+            .filter(|c| *c >= 0.0)
+            .map(|c| c as usize),
+    };
+    setvar_reading(
+        v.ty.paint_schemes
+            .iter()
+            .map(|s| (s.name.as_str(), s.set_vars.as_slice())),
+        own,
+        |name| v.var(name),
+    )
 }
 
 /// A whole turn folded into -180..180 degrees.
@@ -889,6 +911,14 @@ impl App {
             }
         }
         order_targets(all, MOST_OF_A_KIND)
+    }
+
+    /// The Setvar page of `target` (none when it is no vehicle, or not there).
+    pub(in crate::devtools) fn dev_read_setvars(&self, target: Target) -> Option<SetvarReading> {
+        match target {
+            Target::Scenery(_) => None,
+            _ => self.dev_vehicle(target).map(read_setvars),
+        }
     }
 
     /// Make `page` the Constants page of `target`'s scripts (no lines when it is not

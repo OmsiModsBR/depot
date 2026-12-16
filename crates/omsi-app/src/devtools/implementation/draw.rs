@@ -443,6 +443,7 @@ impl PanelFrame {
             Tab::Variables => self.draw_variables(ui, body, filter, events),
             Tab::Text => self.draw_strings(ui, body, events),
             Tab::Consts => self.draw_consts(ui, body, filter, events),
+            Tab::Setvars => self.draw_setvars(ui, body, events),
             Tab::Physics => self.draw_physics(ui, body, events),
             Tab::Cameras => self.draw_cameras(ui, body, events),
             Tab::World => self.draw_world(ui, body),
@@ -643,6 +644,166 @@ impl PanelFrame {
                 }
             }
             shown.len() as f32 * LINE
+        });
+    }
+
+    /// The Setvar page: the variables the chosen vehicle's paint schemes set, what its own
+    /// scheme sets each to and what each holds now; a click on a line types a new value, as
+    /// on the Variables page, and Revert gives every one its scheme's value back.
+    fn draw_setvars(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+        let note = |ui: &mut Ui, r: Rect, text: &str| {
+            ui.text_in(text, r, 12.5, Weight::Regular, TEXT_DIM, Align::Left);
+        };
+        let first = Rect::new(body.x, body.y, body.w, LINE);
+        let Some(reading) = &self.setvars else {
+            return note(ui, first, "Only a vehicle has paint schemes");
+        };
+        // the vehicle's own scheme
+        let head = Rect::new(body.x, body.y, body.w, 18.0);
+        match &reading.scheme {
+            Some(name) => {
+                ui.text_in_as_is(
+                    &filled("Paint scheme: %{name}", "%{name}", name),
+                    head.pad(4.0, 0.0),
+                    12.0,
+                    Weight::Medium,
+                    TEXT,
+                );
+            }
+            None => {
+                ui.text_in(
+                    "The model's own textures",
+                    head.pad(4.0, 0.0),
+                    12.0,
+                    Weight::Medium,
+                    TEXT,
+                    Align::Left,
+                );
+            }
+        }
+        let below = Rect::new(body.x, head.bottom() + 6.0, body.w, LINE);
+        if reading.rows.is_empty() {
+            let text = if reading.schemes == 0 {
+                "The vehicle has no paint schemes"
+            } else {
+                "No paint scheme of the vehicle sets a variable"
+            };
+            return note(ui, below, text);
+        }
+        // the columns' heads
+        let columns = |r: Rect| {
+            let (now, rest) = r.pad(4.0, 0.0).cut_right(110.0);
+            let (scheme, name) = rest.cut_right(90.0);
+            (name, scheme, now)
+        };
+        let (name_h, scheme_h, now_h) = columns(below);
+        let base = below.center().y + 4.0;
+        ui.text_in(
+            "Variable",
+            name_h,
+            11.0,
+            Weight::Medium,
+            TEXT_FAINT,
+            Align::Left,
+        );
+        ui.text(
+            "Its scheme",
+            Vec2::new(scheme_h.right(), base),
+            11.0,
+            Weight::Medium,
+            TEXT_FAINT,
+            Align::Right,
+        );
+        ui.text(
+            "Now",
+            Vec2::new(now_h.right(), base),
+            11.0,
+            Weight::Medium,
+            TEXT_FAINT,
+            Align::Right,
+        );
+        // the foot: Revert while a variable holds something else than its scheme set
+        let foot = Rect::new(body.x, body.bottom() - 26.0, body.w, 26.0);
+        if reading.differing().next().is_some() {
+            let revert = Rect::new(foot.x, foot.y, 100.0, 26.0);
+            if ui.button(
+                "dev-setvar-revert",
+                revert,
+                "Revert",
+                None,
+                ButtonKind::Normal,
+            ) {
+                events.push(DevEvent::RevertSetvars);
+            }
+            ui.text_in(
+                "Back to what the scheme sets",
+                Rect::new(revert.right() + 10.0, foot.y, foot.w - 110.0, 26.0),
+                11.5,
+                Weight::Regular,
+                TEXT_FAINT,
+                Align::Left,
+            );
+        } else {
+            ui.text_in(
+                "Changes reach the vehicle at once; no file is written",
+                foot,
+                11.5,
+                Weight::Regular,
+                TEXT_FAINT,
+                Align::Left,
+            );
+        }
+        let list = Rect::new(
+            body.x,
+            below.bottom(),
+            body.w,
+            (foot.y - 6.0 - below.bottom()).max(0.0),
+        );
+        ui.scroll_area("dev-setvars", list, &mut |ui, at| {
+            for (i, row) in reading.rows.iter().enumerate() {
+                let line = Rect::new(at.x, at.y + i as f32 * LINE, at.w - 8.0, LINE);
+                if !ui.rect_visible(line) {
+                    continue;
+                }
+                // (a variable the scripts have: a click types its value)
+                if row.value.is_some() && ui.row_id(id_nth(id_of("dev-setvar"), i), line, false) {
+                    events.push(DevEvent::EditSetvar(i));
+                }
+                let (name, scheme, now) = columns(line);
+                ui.text_in_as_is(&row.name, name, 12.5, Weight::Regular, TEXT_DIM);
+                let y = line.center().y + 4.5;
+                match row.scheme {
+                    Some(v) => draw_value(ui, scheme, v, TEXT_DIM),
+                    None => {
+                        ui.text_as_is(
+                            "\u{2013}",
+                            Vec2::new(scheme.right(), y),
+                            12.5,
+                            Weight::Regular,
+                            TEXT_FAINT,
+                            Align::Right,
+                        );
+                    }
+                }
+                if let Some(edit) = self.edit.as_ref().filter(|e| !e.text_var && e.index == i) {
+                    edit_field(ui, now, edit, events);
+                    continue;
+                }
+                match row.value {
+                    Some(v) => draw_value(ui, now, v, if row.differs() { WARN } else { TEXT }),
+                    None => {
+                        ui.text(
+                            "No variable",
+                            Vec2::new(now.right(), y),
+                            11.5,
+                            Weight::Regular,
+                            TEXT_FAINT,
+                            Align::Right,
+                        );
+                    }
+                }
+            }
+            reading.rows.len() as f32 * LINE
         });
     }
 

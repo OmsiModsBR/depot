@@ -43,6 +43,7 @@ pub use super::super::domain::physics::{
 pub use super::super::domain::record::{
     physics_snapshot, snapshot, RecordAt, Recording, PHYSICS_EVERY_MS,
 };
+pub use super::super::domain::setvars::{setvar_reading, SetvarReading, SetvarRow};
 pub use super::super::domain::text::{
     Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };
