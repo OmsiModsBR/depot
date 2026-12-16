@@ -5,6 +5,7 @@ pub mod events;
 pub mod file_values;
 pub mod history;
 pub mod inspect;
+pub mod load;
 pub mod lines;
 pub mod markers;
 pub mod performance;

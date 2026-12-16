@@ -3,11 +3,12 @@
 
 use super::constfiles::{ConstPage, ConstRow};
 use super::drawings::{Drawing, Drawings, Picture};
-use super::edit::{Edit, FileField, Outcome, Pending};
+use super::edit::{parse_number, Edit, FileField, Outcome, Pending};
 use super::events::{EventKind, EventLog, EventRow, ScriptEvent};
 use super::file_values::{FileBases, FileView};
 use super::history::{Graph, History};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
+use super::load::{LoadFrame, SimLoad, WorldFlag, LOAD_KG_STEP};
 use super::lines::InfoLine;
 use super::markers::{MarkRow, Marker, MarkerKind, MarkerSettings, MARKS_KEPT};
 use super::performance::PerfMeter;
@@ -52,6 +53,8 @@ pub enum Tab {
     Record,
     /// The drawings over the world, switched on and off.
     Draw,
+    /// Weights put in the player's vehicle, as a load of passengers would be.
+    Load,
 }
 
 /// What the Physics page shows.
@@ -92,7 +95,7 @@ pub fn camera_view_index(list: CameraList) -> usize {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 12] = [
+    pub const ALL: [Tab; 13] = [
         Tab::Variables,
         Tab::Text,
         Tab::Consts,
@@ -105,8 +108,9 @@ impl Tab {
         Tab::Objects,
         Tab::Record,
         Tab::Draw,
+        Tab::Load,
     ];
-    pub const LABELS: [&'static str; 12] = [
+    pub const LABELS: [&'static str; 13] = [
         "Variables",
         "Text",
         "Constants",
@@ -119,6 +123,7 @@ impl Tab {
         "Objects",
         "Recording",
         "3D",
+        "Cargo",
     ];
 
     pub fn index(self) -> usize {
@@ -231,6 +236,8 @@ pub struct DevTools {
     /// Where the field of that value was drawn last (x, y, width, height in the interface's
     /// units), for a click in it to move the cursor instead of ending the typing.
     pub(in crate::devtools) edit_field: Option<[i32; 4]>,
+    /// The weights of the Load page.
+    pub load: SimLoad,
     /// The commands that wait for the start of the next frame.
     pub pending: Vec<Pending>,
     /// How many commands the game applied in this run. With any, the run is no 1:1
@@ -288,6 +295,7 @@ impl Default for DevTools {
             mark_asked: false,
             edit: None,
             edit_field: None,
+            load: SimLoad::default(),
             pending: Vec::new(),
             applied: 0,
             command_note: None,
@@ -378,6 +386,7 @@ impl DevTools {
                         cursor: value_text(*v).chars().count(),
                         initial: value_text(*v),
                         file: None,
+                        load: false,
                     });
                 }
             }
@@ -392,6 +401,7 @@ impl DevTools {
                         cursor: text.chars().count(),
                         initial: text.clone(),
                         file: None,
+                        load: false,
                     });
                 }
             }
@@ -438,6 +448,7 @@ impl DevTools {
                                 part: row.part,
                                 values: row.values.clone(),
                             }),
+                            load: false,
                         });
                     }
                 }
@@ -470,6 +481,7 @@ impl DevTools {
                             cursor: value_text(v).chars().count(),
                             initial: value_text(v),
                             file: None,
+                            load: false,
                         });
                     }
                 }
@@ -483,7 +495,78 @@ impl DevTools {
             DevEvent::Mark => self.mark_asked = self.recording.is_some(),
             // (starting and ending a record is the game's: it opens the file)
             DevEvent::ToggleRecord => {}
+            DevEvent::LoadFill => {
+                let done = self.load.fill_all();
+                self.load_done(done);
+            }
+            DevEvent::LoadClear => {
+                let done = self.load.clear();
+                self.load_done(done);
+            }
+            DevEvent::LoadSeat(i) => {
+                let done = self.load.click_seat(i);
+                self.load_done(done);
+            }
+            DevEvent::LoadPut(x, y) => {
+                let done = self.load.put_free(cm_to_m(x, y));
+                self.load_done(done);
+            }
+            DevEvent::LoadMove(id, x, y) => {
+                let done = self.load.move_to(id, cm_to_m(x, y));
+                self.load_done(done);
+            }
+            DevEvent::LoadSelect(id) => {
+                self.load.select(id);
+            }
+            DevEvent::LoadRemove => {
+                let done = self.load.remove_selected();
+                self.load_done(done);
+            }
+            DevEvent::LoadStep(steps) => {
+                self.set_load_kg(self.load.kg + f32::from(steps) * LOAD_KG_STEP);
+            }
+            DevEvent::LoadKg(kg) => {
+                self.set_load_kg(f32::from(kg));
+            }
+            DevEvent::EditLoadKg => {
+                if self.panel && self.load.usable() {
+                    self.filter_focus = false;
+                    let text = value_text(self.load.kg);
+                    self.edit = Some(Edit {
+                        text_var: false,
+                        index: 0,
+                        name: "kg".into(),
+                        cursor: text.chars().count(),
+                        initial: text.clone(),
+                        text,
+                        file: None,
+                        load: true,
+                    });
+                }
+            }
         }
+    }
+
+    /// The weight in the Load page's field is `kg`. The run counts as changed only when a
+    /// weight in the vehicle changed with it (the field alone is the next weight's).
+    fn set_load_kg(&mut self, kg: f32) {
+        let before = self.load.total_kg();
+        let set = self.load.set_kg(kg);
+        self.load_done(set && self.load.total_kg() != before);
+    }
+
+    /// A change of the Load page's weights was made (`done`): the run is no 1:1 comparison
+    /// run any more, as with a command that changed a variable.
+    fn load_done(&mut self, done: bool) {
+        if !done {
+            return;
+        }
+        if self.applied == 0 {
+            log::warn!(
+                "developer mode: a load was put in the vehicle; this run is no 1:1 comparison run"
+            );
+        }
+        self.applied += 1;
     }
 
     /// Whether the start of a frame has nothing to do for the tools: no command waits and
@@ -631,6 +714,15 @@ impl DevTools {
         // (Enter on a value nobody typed over changes nothing and marks nothing)
         if edit.untouched() {
             self.edit = None;
+            return;
+        }
+        // (the Load page's weight is the tools' own: no command, the game reads it next frame)
+        if edit.load {
+            let kg = parse_number(&edit.text);
+            self.edit = None;
+            if let Some(kg) = kg {
+                self.set_load_kg(kg);
+            }
             return;
         }
         match edit.command() {
@@ -983,6 +1075,7 @@ impl DevTools {
                 perf: self.perf.lines(),
                 events: self.event_rows.clone(),
                 events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
+                load: (self.tab == Tab::Load).then(|| self.load.frame()),
                 markers: self.markers,
                 marks: self.marks.iter().rev().cloned().collect(),
                 drawings: self.drawings,
@@ -999,6 +1092,7 @@ impl DevTools {
                     .collect(),
             }),
             clear: None,
+            flags: Vec::new(),
         }
     }
 }
@@ -1064,6 +1158,32 @@ pub enum DevEvent {
     HardBrake(bool),
     /// The Mark button: a marker by hand in the record being written.
     Mark,
+    /// The Load page's "all places": every passenger place takes the weight in the field.
+    LoadFill,
+    /// The Load page's "clear": every weight goes.
+    LoadClear,
+    /// A passenger place of the plan was clicked (its place in the cabin's list).
+    LoadSeat(usize),
+    /// An empty spot of the plan was clicked: a free weight there (x, y in centimetres of the
+    /// cabin's frame: x right, y forward).
+    LoadPut(i32, i32),
+    /// A free weight (by its id) was dragged to this spot (centimetres).
+    LoadMove(u32, i32, i32),
+    /// A weight (by its id) was clicked.
+    LoadSelect(u32),
+    /// The chosen weight goes.
+    LoadRemove,
+    /// The weight's - or + button (steps of ten kg).
+    LoadStep(i8),
+    /// One of the weight's presets (kg).
+    LoadKg(u16),
+    /// The weight's number was clicked: it is typed.
+    EditLoadKg,
+}
+
+/// A place of the plan in metres, from the centimetres an event carries.
+fn cm_to_m(x: i32, y: i32) -> glam::Vec2 {
+    glam::Vec2::new(x as f32, y as f32) / 100.0
 }
 
 /// A line of the objects' list.
@@ -1137,6 +1257,8 @@ pub struct PanelFrame {
     pub events: Arc<Vec<EventRow>>,
     /// The chosen object is a vehicle: only a vehicle's triggers are shown.
     pub events_of_vehicle: bool,
+    /// The Load page's weights, while it is shown.
+    pub load: Option<LoadFrame>,
     /// Which markers the record gets.
     pub markers: MarkerSettings,
     /// The markers of the record, newest first.
@@ -1162,6 +1284,8 @@ pub struct DevFrame {
     /// What the tools stand clear of, in the interface's units: the navigator, so that the
     /// badge and the panel never lie over it.
     pub clear: Option<Rect>,
+    /// The weights of the Load page, where they stand in the picture.
+    pub flags: Vec<WorldFlag>,
 }
 
 /// The object `target` as the panel and the record name it, `chosen` being what the list

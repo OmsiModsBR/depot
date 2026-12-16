@@ -9,6 +9,7 @@ use super::super::domain::file_values::{FileView, RowGroup};
 use super::super::domain::history::{Graph, GRAPHED_MOST};
 use super::super::domain::inspect::{system_rows, value_text, variable_rows};
 use super::super::domain::lines::InfoLine;
+use super::super::domain::load::{LoadFrame, LoadState, WorldFlag};
 use super::super::domain::markers::MarkerKind;
 use super::super::domain::text::{
     Badge, CommandNote, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
@@ -19,7 +20,9 @@ use super::super::domain::tools::{
 use glam::Vec2;
 use omsi_devtools_proto::{Command, CommandError};
 use omsi_ui::paint::Align;
-use omsi_ui::theme::{accent, DANGER, EDGE, FIELD, OK, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
+use omsi_ui::theme::{
+    accent, DANGER, EDGE, FIELD, OK, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN,
+};
 use omsi_ui::widgets::{id_nth, id_of, ButtonKind, Ui};
 use omsi_ui::{tr, Color, Rect, Weight};
 use omsi_vehicle::edit::CameraList;
@@ -343,11 +346,37 @@ impl DevFrame {
         if ui.interact(id_of("dev-badge"), badge).2 {
             events.push(DevEvent::TogglePanel);
         }
+        for flag in &self.flags {
+            draw_flag(ui, flag);
+        }
         if let Some(panel) = &self.panel {
             let r = layout.panel();
             panel.draw(ui, r, filter_rect(r), &mut events);
         }
         events
+    }
+}
+
+/// A weight's flag in the picture: a pole and a pennant over its place, its kg beside it.
+fn draw_flag(ui: &mut Ui, flag: &WorldFlag) {
+    let c = flag.at;
+    let col = if flag.chosen { WARN } else { accent() };
+    ui.p().line(c, c - Vec2::new(0.0, 16.0), 2.0, PANEL);
+    ui.p().line(c, c - Vec2::new(0.0, 16.0), 1.2, col);
+    ui.p().tri(
+        c - Vec2::new(0.0, 16.0),
+        c - Vec2::new(-10.0, 12.0),
+        c - Vec2::new(0.0, 8.0),
+        col,
+        col,
+        col,
+    );
+    if flag.named {
+        let text = format!("{:.0} kg", flag.kg);
+        let w = ui.width(&text, 11.0, Weight::Medium) + 8.0;
+        let plate = Rect::new(c.x + 12.0, c.y - 22.0, w, 15.0);
+        ui.p().rounded(plate, 3.0, PANEL.alpha(0.85));
+        ui.text_in_as_is(&text, plate, 11.0, Weight::Medium, TEXT);
     }
 }
 
@@ -457,6 +486,7 @@ impl PanelFrame {
             Tab::Events => self.draw_events(ui, body),
             Tab::Objects => self.draw_targets(ui, body, events),
             Tab::Record => self.draw_record(ui, body, events),
+            Tab::Load => self.draw_load(ui, body, events),
             Tab::Draw => self.draw_drawings(ui, body, events),
         }
     }
@@ -1353,6 +1383,160 @@ impl PanelFrame {
         });
     }
 
+    /// The Load page: the weight in the field, the plan of the cabin to put weights on, and
+    /// what they come to in each section.
+    fn draw_load(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+        let note = |ui: &mut Ui, text: &str, c: omsi_ui::paint::Color| {
+            ui.paragraph(
+                text,
+                Vec2::new(body.x, body.y),
+                body.w,
+                12.5,
+                Weight::Regular,
+                c,
+            );
+        };
+        let Some(load) = &self.load else {
+            return note(ui, "Reading the cabin", TEXT_DIM);
+        };
+        match load.state {
+            LoadState::NoCabin => {
+                return note(
+                    ui,
+                    "The player's vehicle has no passenger cabin to put weights in",
+                    TEXT_DIM,
+                )
+            }
+            LoadState::NotDepot => {
+                return note(
+                    ui,
+                    "Weights need Project Depot Physics. This game runs OMSI Classic, which has no weights in the cabin, so none is put",
+                    WARN,
+                )
+            }
+            LoadState::Active => {}
+        }
+        // the weight: - [ 80 kg ] + and the presets
+        let row = Rect::new(body.x, body.y, body.w, 26.0);
+        let (label, rest) = row.cut_left(84.0);
+        ui.text_in(
+            "Cargo weight",
+            label,
+            12.5,
+            Weight::Medium,
+            TEXT_DIM,
+            Align::Left,
+        );
+        let minus = Rect::new(rest.x, rest.y, 26.0, 26.0);
+        if ui.button("dev-load-minus", minus, "-", None, ButtonKind::Normal) {
+            events.push(DevEvent::LoadStep(-1));
+        }
+        let field = Rect::new(minus.right() + 4.0, rest.y, 84.0, 26.0);
+        match &self.edit {
+            Some(edit) if edit.load => edit_field(ui, field, edit, events),
+            _ => {
+                ui.p().rounded(field, 3.0, FIELD);
+                ui.text_in_as_is(
+                    &format!("{:.0} kg", load.kg),
+                    field,
+                    12.5,
+                    Weight::Medium,
+                    TEXT,
+                );
+                let (_, _, clicked) = ui.interact(id_of("dev-load-kg"), field);
+                if clicked {
+                    events.push(DevEvent::EditLoadKg);
+                }
+            }
+        }
+        let plus = Rect::new(field.right() + 4.0, rest.y, 26.0, 26.0);
+        if ui.button("dev-load-plus", plus, "+", None, ButtonKind::Normal) {
+            events.push(DevEvent::LoadStep(1));
+        }
+        let mut x = plus.right() + 10.0;
+        for kg in [60u16, 80, 100] {
+            let r = Rect::new(x, rest.y, 38.0, 26.0);
+            if ui.button(
+                &format!("dev-load-{kg}"),
+                r,
+                &kg.to_string(),
+                None,
+                ButtonKind::Normal,
+            ) {
+                events.push(DevEvent::LoadKg(kg));
+            }
+            x = r.right() + 4.0;
+        }
+        // the actions
+        let acts = Rect::new(body.x, row.bottom() + 6.0, body.w, 26.0);
+        let all = Rect::new(acts.x, acts.y, 120.0, 26.0);
+        if ui.button("dev-load-all", all, "All places", None, ButtonKind::Primary) {
+            events.push(DevEvent::LoadFill);
+        }
+        let clear = Rect::new(all.right() + 6.0, acts.y, 80.0, 26.0);
+        if ui.button("dev-load-clear", clear, "Clear", None, ButtonKind::Normal) {
+            events.push(DevEvent::LoadClear);
+        }
+        if load.selected.is_some() {
+            let remove = Rect::new(clear.right() + 6.0, acts.y, 110.0, 26.0);
+            if ui.button(
+                "dev-load-remove",
+                remove,
+                "Remove weight",
+                None,
+                ButtonKind::Normal,
+            ) {
+                events.push(DevEvent::LoadRemove);
+            }
+        }
+        // the plan
+        let plan = Rect::new(body.x, acts.bottom() + 8.0, body.w, 118.0);
+        draw_plan(ui, plan, load, events);
+        // what the weights come to
+        let mut y = plan.bottom() + 6.0;
+        ui.text_in(
+            "Click a place to weigh it, an empty spot for a free weight; drag a free weight to move it",
+            Rect::new(body.x, y, body.w, 16.0),
+            11.0,
+            Weight::Regular,
+            TEXT_FAINT,
+            Align::Left,
+        );
+        y += 24.0;
+        let line = |ui: &mut Ui, y: f32, name: &str, kg: f32, strong: bool| {
+            let r = Rect::new(body.x, y, body.w, 18.0);
+            let (l, v) = r.cut_left(body.w * 0.55);
+            ui.text_in(name, l, 12.0, Weight::Regular, TEXT_DIM, Align::Left);
+            ui.text_in_as_is(
+                &format!("{kg:.0} kg"),
+                v,
+                12.0,
+                if strong {
+                    Weight::Medium
+                } else {
+                    Weight::Regular
+                },
+                TEXT,
+            );
+        };
+        line(ui, y, "Weights in all", load.total_kg, true);
+        y += 18.0;
+        if load.sections_kg.len() > 1 {
+            for (k, kg) in load.sections_kg.iter().enumerate() {
+                if y + 18.0 > body.bottom() {
+                    break;
+                }
+                let name = if k == 0 {
+                    omsi_ui::tr("Front part").into_owned()
+                } else {
+                    omsi_ui::tr("Part %{n}").replace("%{n}", &(k + 1).to_string())
+                };
+                line(ui, y, &name, *kg, false);
+                y += 18.0;
+            }
+        }
+    }
+
     /// The World page: where the chosen object stands and what is around it, read only.
     fn draw_world(&self, ui: &mut Ui, body: Rect) {
         draw_lines(
@@ -1667,6 +1851,109 @@ fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Vec<DevEvent>) {
             ui.fonts.width_as_is(s, 12.5, Weight::Medium)
         });
         events.push(DevEvent::EditCursor(place));
+    }
+}
+
+/// The plan of the cabin seen from above, its front to the right and its right side down: the
+/// passenger places as dots (a seat a square, a standing place a ring), the joints as lines,
+/// the weights as flags. A click on a place weighs it, a click on empty floor puts a free
+/// weight, a free weight is dragged to move it.
+fn draw_plan(ui: &mut Ui, area: Rect, load: &LoadFrame, events: &mut Vec<DevEvent>) {
+    ui.p().rounded(area, 4.0, FIELD);
+    let plan = &load.plan;
+    let (lo, hi) = (plan.min, plan.max);
+    let (len, wid) = ((hi.y - lo.y).max(0.5), (hi.x - lo.x).max(0.5));
+    let inner = area.pad(10.0, 14.0);
+    let scale = (inner.w / len).min(inner.h / wid);
+    let size = Vec2::new(len, wid) * scale;
+    let origin = Vec2::new(
+        inner.x + (inner.w - size.x) / 2.0,
+        inner.y + (inner.h - size.y) / 2.0,
+    );
+    // (cabin frame, metres) <-> (picture, interface units)
+    let to_px = |x: f32, y: f32| origin + Vec2::new((y - lo.y) * scale, (x - lo.x) * scale);
+    let to_cabin = |p: Vec2| {
+        let d = (p - origin) / scale;
+        Vec2::new(lo.x + d.y, lo.y + d.x)
+    };
+    let floor = Rect::new(origin.x, origin.y, size.x, size.y);
+    ui.p().rounded(floor, 6.0, PANEL);
+    ui.p().rounded_border(floor, 6.0, 1.0, EDGE);
+    for joint in &plan.joints {
+        let x = to_px(0.0, *joint).x;
+        ui.p().line(
+            Vec2::new(x, floor.y),
+            Vec2::new(x, floor.bottom()),
+            1.5,
+            TEXT_FAINT,
+        );
+    }
+    // (empty floor first: a place or a weight drawn after it takes the click)
+    let (_, _, clicked) = ui.interact(id_of("dev-load-floor"), floor);
+    if clicked {
+        let at = to_cabin(ui.input.mouse);
+        events.push(DevEvent::LoadPut(
+            (at.x * 100.0).round() as i32,
+            (at.y * 100.0).round() as i32,
+        ));
+    }
+    let accent = accent();
+    for s in &plan.seats {
+        let c = to_px(s.at.x, s.at.y);
+        let loaded = load.marks.iter().any(|m| m.seat == Some(s.index));
+        let spot = Rect::new(c.x - 5.0, c.y - 5.0, 10.0, 10.0);
+        if loaded {
+            ui.p().rounded(spot.inset(-1.0), 2.5, accent);
+        } else if s.seated {
+            ui.p().rounded_border(spot.inset(1.0), 1.5, 1.2, TEXT_DIM);
+        } else {
+            ui.p().circle(c, 3.6, TEXT_FAINT);
+        }
+        let (_, _, clicked) = ui.interact(id_nth(id_of("dev-load-seat"), s.index), spot);
+        if clicked {
+            events.push(DevEvent::LoadSeat(s.index));
+        }
+    }
+    // the free weights: a flag each, its weight over it while it is chosen
+    for m in load.marks.iter().filter(|m| m.seat.is_none()) {
+        let c = to_px(m.at.x, m.at.y);
+        let chosen = load.selected == Some(m.id);
+        let col = if chosen { WARN } else { accent };
+        ui.p().line(c, c - Vec2::new(0.0, 12.0), 1.5, col);
+        ui.p().tri(
+            c - Vec2::new(0.0, 12.0),
+            c - Vec2::new(-8.0, 9.0),
+            c - Vec2::new(0.0, 6.0),
+            col,
+            col,
+            col,
+        );
+        ui.p().circle(c, 2.2, col);
+        let grab = Rect::new(c.x - 7.0, c.y - 14.0, 16.0, 18.0);
+        let id = id_nth(id_of("dev-load-flag"), m.id as usize);
+        if let Some(_moved) = ui.drag(id, grab) {
+            // (pressed on it: it is the chosen weight, and follows the mouse)
+            let at = to_cabin(ui.input.mouse);
+            if load.selected != Some(m.id) {
+                events.push(DevEvent::LoadSelect(m.id));
+            }
+            events.push(DevEvent::LoadMove(
+                m.id,
+                (at.x * 100.0).round() as i32,
+                (at.y * 100.0).round() as i32,
+            ));
+        }
+    }
+    // a weight's number over the one that is chosen
+    if let Some(m) = load.marks.iter().find(|m| load.selected == Some(m.id)) {
+        let c = to_px(m.at.x, m.at.y);
+        ui.text_in_as_is(
+            &format!("{:.0} kg", m.kg),
+            Rect::new(c.x - 30.0, c.y - 28.0, 60.0, 14.0),
+            11.0,
+            Weight::Medium,
+            TEXT,
+        );
     }
 }
 

@@ -28,6 +28,8 @@ pub struct Edit {
     pub initial: String,
     /// A number of the player's vehicle's file (else a variable's value).
     pub file: Option<FileField>,
+    /// The weight, in kg, of the Load page (a number that is no variable and no file value).
+    pub load: bool,
 }
 
 /// The number of a file value being typed.

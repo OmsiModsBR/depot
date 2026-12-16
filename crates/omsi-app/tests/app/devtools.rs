@@ -2499,6 +2499,7 @@ fn a_typed_value_becomes_a_checked_command() {
         cursor: 0,
         initial: String::new(),
         file: None,
+        load: false,
     };
     e.type_text("0,8\n\u{7}");
     assert_eq!(e.text, "0,8");
@@ -2518,6 +2519,7 @@ fn a_typed_value_becomes_a_checked_command() {
         cursor: 0,
         initial: String::new(),
         file: None,
+        load: false,
     };
     assert_eq!(
         t.command(),

@@ -29,6 +29,10 @@ pub use super::super::domain::inspect::{
     Target, TargetInfo, RECENT_S,
 };
 pub use super::super::domain::lines::InfoLine;
+pub use super::super::domain::load::{
+    LoadFrame, LoadState, Mark, Plan, PlanSeat, SimLoad, WorldFlag, FREE_HEIGHT_M, LOAD_KG_DEFAULT,
+    LOAD_KG_MOST, LOAD_MARKS_MOST,
+};
 pub use super::super::domain::markers::{
     MarkRow, Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch, HARD_BRAKE_DEFAULT,
     HARD_BRAKE_MAX, HARD_BRAKE_MIN, MARKS_KEPT, MOVING_MS,

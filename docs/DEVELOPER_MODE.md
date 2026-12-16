@@ -46,7 +46,7 @@ What holds in both cases:
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
 click closes it. The pages' buttons sit on one line that keeps every name whole: where they
 do not all fit, the line rolls sideways with the mouse wheel over it, and the chosen page's
-button is rolled into view. The panel has twelve pages:
+button is rolled into view. The panel has thirteen pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -191,6 +191,25 @@ button is rolled into view. The panel has twelve pages:
   button while a record is written, and the markers of the record, newest first.
 - **3D**: drawings over the world, each switched on by itself (see "Drawings over the
   world" below).
+- **Cargo**: weights put in the player's vehicle to see how it reacts, without a loaded line.
+  The weight in the field (80 kg at first; `-` and `+` change it by 10 kg, 60, 80 and 100 set
+  it, a click on the number types it) goes in every passenger place (*All places*), in the
+  places clicked on the plan of the cabin (seen from above, front to the right; a seat is a
+  square, a standing place a dot), or anywhere inside the cabin (a click on empty floor puts a
+  free weight, a drag moves it). A click on a weighed place or a flag chooses it, and the
+  weight in the field is then its own; *Remove weight* takes it away, *Clear* takes all. Each
+  weight also shows in the picture as a flag over its place, with its kilograms while there are
+  twelve or fewer (the chosen one always). The page adds up the weights in all and in each
+  section of an articulated vehicle.
+  A weight is handled like a person of that mass at that place: it weighs on the section it is
+  in (behind an articulation joint, on the rear section) and moves that section's centre of
+  gravity and inertia, in Project Depot Physics only. On OMSI Classic physics the page says so
+  and puts nothing. It is not written to any vehicle file or save; the weights go with the
+  vehicle (another vehicle has none) and with the run. A change counts as a command that changed
+  the simulation (the badge says *changed*), and it is not yet written to the run record.
+  Where a place is weighed, the weight is centred 0.96 m above a standing place's point and
+  0.22 m above a seat's, as a person's centre of mass; a free weight is centred 0.96 m over the
+  cabin's floor.
 
 What it does and does not do:
 
