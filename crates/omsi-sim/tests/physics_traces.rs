@@ -1167,6 +1167,52 @@ mod scenarios {
         }
     }
 
+    /// The rear section of an articulated bus reversed into a wall is a crash of the bus,
+    /// as the front section's is: the front section never reaches the wall.
+    #[test]
+    fn a_rear_section_backed_into_a_wall_crashes() {
+        let names = var_names(3);
+        let boxed = |mut d: Vehicle| {
+            d.bounding_box = Some([2.5, 10.0, 3.0, 0.0, 0.0, 1.5]);
+            d
+        };
+        let front = vehicle_type(boxed(section(&[(3.2, false), (-2.6, false)], 8.0)), 3);
+        let rear = vehicle_type(boxed(section(&[(-0.4, true)], 7.2)), 3);
+        let mut v = instance(front);
+        v.contact = Some(Arc::new(flat) as Arc<dyn Ground>);
+        v.attach_trailer(rear);
+        v.enable_rigid_body();
+        let mut t = Trace::default();
+        frames(&mut t, &mut v, &names, 60, 1.0 / 60.0, |_| Script {
+            brakeforce: 20_000.0,
+            ..Default::default()
+        });
+        let rear_end = v.trailers[0].position.y - 5.0;
+        let mut wall = Obb::from_box(
+            [20.0, 1.0, 3.0, 0.0, 0.0, 1.5],
+            DVec3::new(v.position.x, rear_end - 8.0, 0.0),
+            0.0,
+        );
+        wall.id = 7;
+        v.dynamic_boxes = vec![wall];
+        assert_eq!(v.crashes, 0);
+        frames(&mut t, &mut v, &names, 600, 1.0 / 60.0, |v| Script {
+            m_wheel: if v.motion().speed > -12.0 / 3.6 {
+                -9000.0
+            } else {
+                0.0
+            },
+            ..Default::default()
+        });
+        assert!(v.crashes > 0, "the rear section went through the wall");
+        assert!(
+            v.trailers[0].position.y - 5.0 > rear_end - 8.0 - 0.6,
+            "rear section at {:.2}, wall face at {:.2}",
+            v.trailers[0].position.y - 5.0,
+            rear_end - 7.5
+        );
+    }
+
     /// A pusher's two sections (`articulation`'s tests' `sections()`): the rear section's
     /// wheels are axle 2 of the vehicle's variables.
     pub fn b2_articulated_vehicle() -> String {

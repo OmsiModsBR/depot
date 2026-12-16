@@ -517,45 +517,63 @@ impl VehicleInstance {
         // bus back where it was and take its speed - held it against whatever it touched:
         // it could not slide along a wall or turn away, and every frame of pushing counted
         // as another crash.
-        let bb = self.ty.def.bounding_box;
+        // the boxes of the body and of the parts coupled behind it, in the order of the bodies
+        // (`step_bodies`): a rear section runs into things as the front one does
+        let boxes: Vec<Option<[f32; 6]>> = std::iter::once(self.ty.def.bounding_box)
+            .chain(self.trailers.iter().map(|t| t.ty.def.bounding_box))
+            .collect();
         let collision = self.collision.clone();
         let dynamic = std::mem::take(&mut self.dynamic_boxes);
         let mut knocked = self.knocked.clone();
         let mut collide = |bodies: &mut [crate::physics::RigidBody], slice: f32| {
-            let Some(bb) = bb else { return };
-            let rb = &mut bodies[0];
-            let me = rb.body_box(bb);
-            let mut obstacles: Vec<crate::collision::Obb> = Vec::new();
-            if let Some(cw) = &collision {
-                let mut probe_box = me;
-                probe_box.half += glam::DVec2::splat(1.0);
-                // the faces of collision meshes only where they are in the body as it
-                // stands: pitched on a ramp, the plan-view box reaches down to its lowest
-                // corner all along its length and ran into the ramp it drove on
-                let solid = rb.body_solid(bb, 0.05);
-                obstacles.extend(cw.obstacles_near_solid(&probe_box, Some(&solid)));
-            }
-            obstacles.extend(dynamic.iter().copied());
-            let impacts = rb.collide(
-                bb,
-                &obstacles,
-                &|i| obstacles[i].id >= 0 && knocked.contains(&obstacles[i].id),
-                slice,
+            let lead = (
+                bodies[0].position,
+                bodies[0].orientation.inverse(),
+                bodies[0].cog,
             );
-            for hit in impacts {
-                let o = obstacles[hit.obstacle];
-                if hit.broke && o.id >= 0 && !knocked.contains(&o.id) {
-                    knocked.push(o.id);
+            for (k, rb) in bodies.iter_mut().enumerate() {
+                let Some(bb) = boxes.get(k).copied().flatten() else {
+                    continue;
+                };
+                let me = rb.body_box(bb);
+                let mut obstacles: Vec<crate::collision::Obb> = Vec::new();
+                if let Some(cw) = &collision {
+                    let mut probe_box = me;
+                    probe_box.half += glam::DVec2::splat(1.0);
+                    // the faces of collision meshes only where they are in the body as it
+                    // stands: pitched on a ramp, the plan-view box reaches down to its lowest
+                    // corner all along its length and ran into the ramp it drove on
+                    let solid = rb.body_solid(bb, 0.05);
+                    obstacles.extend(cw.obstacles_near_solid(&probe_box, Some(&solid)));
                 }
-                // (one hit per obstacle a frame, the hardest, as a single slice gives)
-                match hits.iter_mut().find(
-                    |(_, p): &&mut (crate::physics::Impact, crate::collision::Obb)| {
-                        o.id != -1 && p.id == o.id
-                    },
-                ) {
-                    Some((h, _)) if h.energy >= hit.energy => {}
-                    Some(x) => *x = (hit, o),
-                    None => hits.push((hit, o)),
+                obstacles.extend(dynamic.iter().copied());
+                let impacts = rb.collide(
+                    bb,
+                    &obstacles,
+                    &|i| obstacles[i].id >= 0 && knocked.contains(&obstacles[i].id),
+                    slice,
+                );
+                for mut hit in impacts {
+                    let o = obstacles[hit.obstacle];
+                    if hit.broke && o.id >= 0 && !knocked.contains(&o.id) {
+                        knocked.push(o.id);
+                    }
+                    // a rear section's hit is a crash of the vehicle, told in its frame
+                    if k > 0 {
+                        let world =
+                            rb.position + rb.orientation.mul_vec3(hit.point - rb.cog).as_dvec3();
+                        hit.point = lead.1.mul_vec3((world - lead.0).as_vec3()) + lead.2;
+                    }
+                    // (one hit per obstacle a frame, the hardest, as a single slice gives)
+                    match hits.iter_mut().find(
+                        |(_, p): &&mut (crate::physics::Impact, crate::collision::Obb)| {
+                            o.id != -1 && p.id == o.id
+                        },
+                    ) {
+                        Some((h, _)) if h.energy >= hit.energy => {}
+                        Some(x) => *x = (hit, o),
+                        None => hits.push((hit, o)),
+                    }
                 }
             }
         };
