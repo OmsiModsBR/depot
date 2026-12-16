@@ -1,6 +1,7 @@
 //! The tools' drawing, with the interface's own widgets, over the game's picture: the badge
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
+use super::super::domain::drawings::{Drawing, Ink, Picture};
 use super::super::domain::edit::{command_text, Edit, Outcome};
 use super::super::domain::events::EventLine;
 use super::super::domain::file_values::{FileView, RowGroup};
@@ -41,6 +42,8 @@ const PANEL_W: f32 = 540.0;
 /// The smallest panel worth drawing: below it the panel is not drawn and takes no click.
 const PANEL_MIN: Vec2 = Vec2::new(120.0, 160.0);
 const PAD: f32 = 12.0;
+/// A reload button's room in the title's line (with the gap before the next).
+const RELOAD_W: f32 = 72.0;
 /// A line of a list.
 const LINE: f32 = 22.0;
 /// The pin's room at the left of a variable's line.
@@ -244,6 +247,7 @@ pub fn command_note_text(note: &CommandNote) -> String {
         CommandNote::NotValid(e) => command_error_text(e),
         // (the script compiler's own text, about the content)
         CommandNote::Refused { command, why } => format!("{}: {why}", command_shown(command)),
+        CommandNote::Said { command, text } => format!("{}: {text}", command_shown(command)),
         // (the file's keyword and its range, as the check says them)
         CommandNote::FileValue(why) => why.clone(),
         CommandNote::FileSaved { file } => filled("Saved %{file}", "%{file}", file),
@@ -304,6 +308,10 @@ impl DevFrame {
     /// clicks of this frame asked for.
     pub fn draw(&self, ui: &mut Ui, size: Vec2) -> Vec<DevEvent> {
         let mut events = Vec::new();
+        // the drawings over the world first: the badge and the panel lie over them
+        if let Some(world) = &self.world {
+            draw_picture(ui, world, size);
+        }
         let layout = self.layout(ui, size);
         let badge = layout.badge();
         // (a dark plate under it: the badge is read over any picture, a bright sky included)
@@ -378,10 +386,22 @@ impl PanelFrame {
         let rest = ui.heading(inner, "Developer mode", None);
         // (the chosen object's name is the content's own text)
         let (button, title) = Rect::new(rest.x, rest.y, rest.w, 22.0).cut_right(72.0);
-        // the Reload button: the chosen vehicle's scripts, compiled again from their files
-        let (reload, title) = title.cut_right(78.0);
-        let reload = Rect::new(reload.x, reload.y, reload.w - 6.0, reload.h);
-        if ui.button("dev-reload", reload, "Reload", None, ButtonKind::Normal) {
+        // the reload buttons: the chosen object's scripts compiled again from their files,
+        // and its sounds read again
+        let (sounds, title) = title.cut_right(RELOAD_W);
+        let sounds = Rect::new(sounds.x, sounds.y, sounds.w - 6.0, sounds.h);
+        if ui.button(
+            "dev-reload-sounds",
+            sounds,
+            "Sounds",
+            None,
+            ButtonKind::Normal,
+        ) {
+            events.push(DevEvent::ReloadSounds);
+        }
+        let (scripts, title) = title.cut_right(RELOAD_W);
+        let scripts = Rect::new(scripts.x, scripts.y, scripts.w - 6.0, scripts.h);
+        if ui.button("dev-reload", scripts, "Scripts", None, ButtonKind::Normal) {
             events.push(DevEvent::ReloadScripts);
         }
         ui.text_in_as_is(
@@ -448,7 +468,62 @@ impl PanelFrame {
             Tab::Objects => self.draw_targets(ui, body, events),
             Tab::Record => self.draw_record(ui, body, events),
             Tab::Load => self.draw_load(ui, body, events),
+            Tab::Draw => self.draw_drawings(ui, body, events),
         }
+    }
+
+    /// The 3D page: a switch a drawing, with what it shows under it, and why it shows
+    /// nothing while it is on and does.
+    fn draw_drawings(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+        let intro = Rect::new(body.x, body.y, body.w, 34.0);
+        ui.paragraph(
+            "Drawn over the picture, through walls, from what the simulation left after the frame",
+            Vec2::new(intro.x, intro.y),
+            intro.w,
+            11.5,
+            Weight::Regular,
+            TEXT_DIM,
+        );
+        let list = Rect::new(
+            body.x,
+            intro.bottom() + 6.0,
+            body.w,
+            (body.bottom() - intro.bottom() - 6.0).max(0.0),
+        );
+        const ROW: f32 = 74.0;
+        ui.scroll_area("dev-drawings", list, &mut |ui, at| {
+            for (k, d) in Drawing::ALL.iter().enumerate() {
+                let row = Rect::new(at.x, at.y + k as f32 * ROW, at.w - 8.0, ROW - 6.0);
+                if !ui.rect_visible(row) {
+                    continue;
+                }
+                let mut on = self.drawings.is_on(*d);
+                let switch = Rect::new(row.x + 4.0, row.y, row.w - 8.0, 28.0);
+                if ui.toggle(&format!("dev-draw-{k}"), switch, &mut on, d.label()) {
+                    events.push(DevEvent::Draw(*d));
+                }
+                let note = Rect::new(row.x + 4.0, switch.bottom(), row.w - 8.0, 30.0);
+                ui.paragraph(
+                    d.note(),
+                    Vec2::new(note.x, note.y),
+                    note.w,
+                    11.5,
+                    Weight::Regular,
+                    TEXT_DIM,
+                );
+                if let Some(why) = self.drawn_none.get(k).copied().flatten() {
+                    ui.text_in(
+                        why,
+                        Rect::new(note.x, note.bottom(), note.w, 14.0),
+                        11.0,
+                        Weight::Regular,
+                        WARN,
+                        Align::Left,
+                    );
+                }
+            }
+            Drawing::ALL.len() as f32 * ROW
+        });
     }
 
     fn draw_variables(&self, ui: &mut Ui, body: Rect, field: Rect, events: &mut Vec<DevEvent>) {
@@ -1352,6 +1427,76 @@ fn draw_lines(ui: &mut Ui, body: Rect, id: &str, lines: Option<&[InfoLine]>, non
         }
         lines.len() as f32 * LINE
     });
+}
+
+/// The colour of a drawing's marks.
+pub fn ink_color(ink: Ink) -> Color {
+    match ink {
+        Ink::Grip => Color::hex(0x5fd38a),
+        Ink::Slip => Color::hex(0xf0b13c),
+        Ink::Locked => Color::hex(0xf0584a),
+        Ink::Air => Color::hex(0x9aa0aa),
+        Ink::Rolling => Color::hex(0xf3f4f6),
+        Ink::Mass => Color::hex(0xd77cf2),
+        Ink::MassEmpty => Color::hex(0x8fd3ff),
+        Ink::Street => Color::hex(0xc9ced6),
+        Ink::Pavement => Color::hex(0x7fd67a),
+        Ink::Rail => Color::hex(0xc8935a),
+        Ink::Flight => Color::hex(0x9fa8ff),
+        Ink::Spline => Color::hex(0xffffff).alpha(0.8),
+        Ink::ChosenLane => Color::hex(0xffd23f),
+        Ink::Path => Color::hex(0x4fd1e8).alpha(0.85),
+        Ink::ChosenPath => Color::hex(0x7df9ff),
+        Ink::Wait => Color::hex(0xff4d4d),
+        Ink::Lead => Color::hex(0xffa64d),
+        Ink::Solid => Color::hex(0xe6e8ec).alpha(0.75),
+        Ink::Pole => Color::hex(0xf0b13c),
+        Ink::Vehicle => Color::hex(0x6aa8ff),
+        Ink::Own => Color::hex(0x5fd38a),
+    }
+}
+
+/// The drawings over the world on a picture of `size` (the interface's units): each line
+/// with a dark edge under it, so that it reads over a bright sky and a dark road alike.
+fn draw_picture(ui: &mut Ui, picture: &Picture, size: Vec2) {
+    let at = |p: Vec2| Vec2::new((p.x + 1.0) * 0.5 * size.x, (1.0 - p.y) * 0.5 * size.y);
+    let shade = Color::BLACK.alpha(0.55);
+    let band = |ui: &mut Ui, a: Vec2, b: Vec2, w: f32, c: Color| {
+        let d = (b - a).normalize_or_zero();
+        let n = Vec2::new(-d.y, d.x) * w * 0.5;
+        // (the ends a half width further: the lines of a polyline meet without a notch)
+        let (a, b) = (a - d * w * 0.5, b + d * w * 0.5);
+        ui.p().convex(&[a + n, b + n, b - n, a - n], c);
+    };
+    for l in &picture.lines {
+        band(ui, at(l.a), at(l.b), l.width + 2.0, shade);
+    }
+    for l in &picture.lines {
+        band(ui, at(l.a), at(l.b), l.width, ink_color(l.ink));
+    }
+    for m in &picture.marks {
+        let p = at(m.at);
+        ui.p().circle(p, m.radius + 1.0, shade);
+        ui.p().circle(p, m.radius, ink_color(m.ink));
+        // (the empty body's centre of gravity: a ring)
+        if m.ink == Ink::MassEmpty {
+            ui.p().circle(p, m.radius * 0.5, shade);
+        }
+    }
+    for l in &picture.labels {
+        let p = at(l.at);
+        let w = ui.width(&l.text, 11.0, Weight::Medium) + 8.0;
+        let plate = Rect::new(p.x - w * 0.5, p.y - 16.0, w, 16.0);
+        ui.p().rounded(plate, 3.0, PANEL.alpha(0.85));
+        ui.text_as_is(
+            &l.text,
+            Vec2::new(p.x, plate.bottom() - 4.0),
+            11.0,
+            Weight::Medium,
+            ink_color(l.ink),
+            Align::Center,
+        );
+    }
 }
 
 /// A line of the file values' list: a value's row (its place in the rows), or the head of

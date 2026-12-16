@@ -125,20 +125,30 @@ impl App {
     /// not started in developer mode).
     pub(crate) fn dev_frame(&self) -> Option<DevFrame> {
         let now = self.started.elapsed().as_secs_f64();
-        let mut frame = self.devtools.as_ref().map(|d| d.frame(now))?;
+        let tools = self.devtools.as_ref()?;
+        let mut frame = tools.frame(now);
         frame.clear = self.dev_clear();
         frame.flags = self.dev_load_flags();
         // (the Esc menu and its pages have the mouse while they show: the panel would lie
-        // over them and take no click, so only the badge stays)
+        // over them and take no click, so only the badge stays, and the drawings go too)
         if self.game_menu.is_some() {
             frame.panel = None;
+            return Some(frame);
+        }
+        // the drawings over the world: made only while one is on
+        if tools.drawings.any() {
+            let (world, none) = self.dev_drawings(tools.drawings, tools.target);
+            frame.world = world;
+            if let Some(panel) = frame.panel.as_mut() {
+                panel.drawn_none = none;
+            }
         }
         Some(frame)
     }
 
     /// The picture's size and the cursor in the interface's units, where the tools are
     /// drawn (the centre screen of a triple screen).
-    pub(super) fn dev_units(&self) -> Option<(Vec2, Vec2)> {
+    pub(in crate::devtools) fn dev_units(&self) -> Option<(Vec2, Vec2)> {
         let s = self.surface.as_ref()?;
         let whole = (s.config.width, s.config.height);
         let area = self
@@ -487,6 +497,7 @@ impl App {
             return;
         }
         let mut refused: Vec<(Command, String)> = Vec::new();
+        let mut said: Vec<(Command, String)> = Vec::new();
         let mut reloaded = false;
         // (the file as it is on the disk: kept by the first change, gone back to by a revert)
         let mut bases = std::mem::take(&mut tools.file_bases);
@@ -501,6 +512,18 @@ impl App {
                 }
                 Err(why) => {
                     log::warn!("developer mode: scripts not reloaded: {why}");
+                    refused.push((command.clone(), why));
+                    Outcome::Refused
+                }
+            },
+            Command::ReloadSounds => match self.dev_reload_sounds(target) {
+                Ok(what) => {
+                    log::info!("developer mode: sounds read again: {what}");
+                    said.push((command.clone(), format!("at frame {frame}, {what}")));
+                    Outcome::Applied
+                }
+                Err(why) => {
+                    log::warn!("developer mode: sounds not reloaded: {why}");
                     refused.push((command.clone(), why));
                     Outcome::Refused
                 }
@@ -526,6 +549,9 @@ impl App {
         tools.file_bases = bases;
         for (command, why) in refused {
             tools.command_refused(&command, &why);
+        }
+        for (command, text) in said {
+            tools.command_says(&command, &text);
         }
         if reloaded {
             if let Some(traced) = tools.traced {

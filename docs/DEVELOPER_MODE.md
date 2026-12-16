@@ -46,7 +46,7 @@ What holds in both cases:
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
 click closes it. The pages' buttons sit on one line that keeps every name whole: where they
 do not all fit, the line rolls sideways with the mouse wheel over it, and the chosen page's
-button is rolled into view. The panel has ten pages:
+button is rolled into view. The panel has eleven pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -156,6 +156,8 @@ button is rolled into view. The panel has ten pages:
 - **Recording**: the markers the run record gets (see "Markers" under the run record below):
   a switch for each kind, the deceleration from which a braking is hard, the **Mark**
   button while a record is written, and the markers of the record, newest first.
+- **3D**: drawings over the world, each switched on by itself (see "Drawings over the
+  world" below).
 - **Cargo**: weights put in the player's vehicle to see how it reacts, without a loaded line.
   The weight in the field (80 kg at first; `-` and `+` change it by 10 kg, 60, 80 and 100 set
   it, a click on the number types it) goes in every passenger place (*All places*), in the
@@ -192,6 +194,73 @@ What it does and does not do:
   badge is as wide as its text in that language. The log and the run record keep the English
   of the same messages.
 
+## Drawings over the world
+
+The **3D** page has a switch for each drawing. A drawing that is on stays on with the panel
+closed, for the rest of the run; none is on when a run starts. They are drawn over the
+game's picture with the interface's own drawing, so every graphics mode draws them alike
+(Vanilla's DirectX 9 not yet checked in the game). They are drawn through walls and the
+bus's body, and are left out while the Esc menu is open.
+
+- **Wheel forces**: for the chosen vehicle, per wheel a dot where the tyre stands and a
+  short white line the way the wheel rolls (its steering); while it stands on the ground an
+  arrow up along the body, 1 m for 25 kN of load, with the load written at its tip. Green: the
+  tyre grips; amber: it spins or skids; red: a brake locked it; grey: the wheel is off the
+  ground. Only a vehicle on its rigid body (the player's, and the coupled parts that have a
+  body of their own) has tyre forces; for any other the page says so. The load is the
+  vertical force the ground carries; the tyres' forces along and across the road are not
+  drawn yet.
+- **Centre of gravity**: for the chosen vehicle on its rigid body, per body (with the coupled
+  parts that have one of their own) where its mass is centred with what it carries (the
+  people aboard), drawn as a dot with the body's three axes through it, a plumb line down to
+  the lowest point its tyres stand on, and its mass in kilograms (as on the Physics page)
+  over it; and, when the load moved it, the empty body's centre (the file's `[cog]`) as a
+  blue ring joined to it.
+- **Lanes and splines**: the lanes of the traffic's network with a point within 120 m of
+  the camera (the stretch within reach, nearest first), each a line with an arrow head every
+  10 m the way it runs: streets grey, pavements green, rails brown, flight paths blue. The
+  lane the chosen vehicle is on (an AI vehicle's own; for another vehicle the nearest street
+  lane within 60 m, as on the World page) is thick and yellow. Under them, in white, the
+  middle line of each spline the lanes were laid along, found from its lanes (a lane moved
+  back across by its offset). That puts it in the right place in plan, but at its lane's
+  height: on a banked curve, or from a path laid above the spline, the line can sit a few
+  decimetres high or low (the network keeps neither). A spline without a `[path]`, and an
+  object's paths, have no middle line here; the drawing needs a map with its traffic network
+  loaded.
+- **AI paths**: for the 60 AI vehicles nearest the camera within 150 m, the way each drives
+  next, 90 m ahead of where it is on its lane: its lane on, then the lanes it chose for
+  after it (or its route's, for a timetable bus); during a lane change, the lane it moves
+  over to. A red bar across the way where it waits (the line it gives way at, the light it
+  stopped for), and an orange line to the vehicle it follows. The chosen AI vehicle's way is
+  wider and brighter. Metres are counted as the traffic counts them, along each lane (a
+  gap between one lane's end and the next one's start costs none). The way is its plan as it
+  stands after the frame: the vehicle may change it.
+- **Collision shapes**: the boxes the collisions are tested against within 40 m of the
+  camera (the 800 nearest), each its twelve edges: the scenery objects' boxes and the parts
+  of their collision meshes white, posts that break off when hit amber, the AI vehicles'
+  boxes blue, and the box of the player's vehicle (and of its coupled parts that have a body
+  of their own) green. A post the player's vehicle knocked over is left out, as the vehicle no
+  longer collides with it. A box is drawn upright from its foot to its top, turned as it lies on
+  the ground; a body's pitch and roll are not drawn. The drawing needs a map.
+
+What holds for every drawing:
+
+- **Reading only.** Once a frame, while a drawing is on, what it shows is copied from what
+  the simulation left after the frame and laid onto the picture by the camera's matrix.
+  Nothing is written back; a run with drawings on is still a 1:1 comparison run.
+- **No drawing, no work.** With every switch off nothing is copied or drawn.
+- **One window only.** With three screens or a headset the drawings are not made, and the
+  page says so.
+- **Bounded.** The drawings together hold at most 12 000 lines, 2 000 dots and 64 texts
+  a frame, in the order of the page's switches; a drawing cut short by that says so under
+  its switch. A line is drawn only as far as it shows (cut at the camera and a little past
+  the picture's sides), and a value that is not a number (a vehicle whose physics blew up)
+  is not drawn at all.
+- **Some cost while on.** The drawings are laid onto the picture on the CPU: each line
+  becomes two flat bands of the interface's drawing (its dark edge and its colour), so a
+  picture near the 12 000-line cap adds work to the frame (the Perf page shows it under the
+  interface). With every switch off there is none.
+
 ## Changing a variable
 
 A click on a line of the Variables or the Text page puts its value in a field. Type the new
@@ -227,9 +296,9 @@ value; **Enter** sends it, **Escape** or a click elsewhere drops it.
 
 ## Reloading a vehicle's scripts
 
-The **Reload** button of the panel compiles the chosen vehicle's scripts again from their
+The **Scripts** button of the panel compiles the chosen vehicle's scripts again from their
 files as they are now and puts the result in the running program's place, without loading
-the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next frame runs it.
+the vehicle again. Edit a `.osc` or a constfile, press Scripts, and the next frame runs it.
 
 - **One point of the frame, whole or not at all.** The reload waits for the start of the
   next frame, as a changed variable does. Every program is compiled and checked before any
@@ -264,7 +333,7 @@ the vehicle again. Edit a `.osc` or a constfile, press Reload, and the next fram
 
 ### A scenery object's scripts
 
-With a scripted scenery object chosen (Objects page), the same **Reload** button compiles
+With a scripted scenery object chosen (Objects page), the same **Scripts** button compiles
 the scripts its `.sco` names again and puts them in place, by the same rules: at the start
 of the next frame, whole or not at all, refused for a new script error or for varlists
 that no longer name the same variables in the same order.
@@ -283,6 +352,40 @@ that no longer name the same variables in the same order.
   map loaded again), the model and the sounds. An object that is only in the list for its
   pages (`[htmltexture]`) has no scripts of its own to reload; the status line says so.
 - The `cmd` line of the run record is the same `{"reload":"scripts"}`.
+
+## Reloading sounds
+
+The **Sounds** button of the panel reads the chosen object's sound configurations and the
+sound files they name again, and makes its sounds anew from them, without loading the
+vehicle or the map again. Edit a `sound.cfg` or replace a `.wav`, press Sounds, and the
+next sounds are the new ones.
+
+- **Which files.** For a vehicle: the `[sound]` and `[sound_ai]` configurations of its
+  vehicle file and of its coupled parts' files. For a scenery object: its `.sco`'s
+  `[sound]`. The `.bus` and `.sco` files themselves are not read again (a configuration
+  named anew in them needs the vehicle or the map loaded again).
+- **One point of the frame, whole or not at all.** At the start of the next frame, as a
+  script reload. Everything is read first; nothing is changed when a configuration cannot
+  be read or when a sound file that the game had read cannot be read any more (a broken
+  `.wav`). The status line and `game.log` say why. A file that is not there (missing
+  before, or named anew) does not stand in the way: the game plays on without it, as when
+  it loads the sounds, and the status line says how many are missing and names the first.
+- **Which sounds.** Every loaded holder of one of the configurations: the player's vehicle
+  at once (its sounds stop and start again from the new files), the traffic's vehicles and
+  the scenery objects (scripted objects and traffic light lamps) of the same files the next
+  time they are within earshot, which for those near is the next frame. A sound that is
+  playing stops; a looping one starts again when its conditions hold.
+- **What is not reloaded.** The trolleybus wire sounds and the sounds the game itself plays
+  (the radio, the people). The scripts are not touched, and nothing of the simulation
+  depends on the sounds; the run is still marked as changed, as by every command (the
+  badge, the status line, `game.log`, a `cmd` line `{"reload":"sounds"}` in a run record
+  being written).
+- **The frame waits for the reading.** The configurations and every sound file they name
+  are read on the game's own thread at the start of that frame, so a bus with tens of MB
+  of `.wav` files holds the picture for as long as reading them takes. It is a developer
+  button, pressed by hand; the sounds the game loads in normal play are still read in the
+  background.
+- A game that was not started in developer mode has no sound reload.
 
 ## Changing the vehicle's file values
 
@@ -392,8 +495,10 @@ In order, one change each (see #500):
    Physics page and "Changing the vehicle's file values" above).
 4. Mirror editor and 5. camera editor (done: "The mirrors" and "The driver's and the
    passengers' cameras" above), 6. hot reload of scripts (done for vehicles and scenery
-   objects: "Reloading a vehicle's scripts" above) and sounds.
-7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
+   objects: "Reloading a vehicle's scripts" above) and of sounds (done: "Reloading
+   sounds" above).
+7. In-game overlays (wheel forces, centre of gravity, lanes and splines, AI paths, collision
+   shapes: done, "Drawings over the world" above; axles, pivots), drawn only when the tool
    asks for them.
 8. The run record (done for script variables, triggers, physics and markers, below, with a
    copy to share and the recorded-session viewer in the launcher), then its other events.
@@ -517,7 +622,7 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 | `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (see below). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
 | `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired. For a `trigger`: one asked of the vehicle whose scripts have a block for it, with the frame at whose start the game took it (it ran between the start of the frame before and then); one the vehicle has no block for is not written |
 | `{"t":"mark",...}` | `frame`, `sim_s`, `kind`, `note` | a marker: `hard_brake`, `skid`, `doors`, `stop` or `manual`, at that frame and time, with what it says beyond its kind (`"3.4 m/s² at 42 km/h"`, `"open"`, `"reached: Marktplatz"`, `"#1"`) |
-| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the vehicle's scripts compiled again), `{"file_value":<key>,"values":[<numbers>]}`, `{"revert":"file_values"}`, `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
+| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the object's scripts compiled again), `{"reload":"sounds"}` (its sounds read again), `{"file_value":<key>,"values":[<numbers>]}`, `{"revert":"file_values"}`, `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
 | `{"t":"truncated"}` | | the last line of a record that reached the limit |
 
 After a `cmd` line the next snapshot holds every variable of the object again, so a value

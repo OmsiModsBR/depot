@@ -28,6 +28,7 @@ use openomsi_game::testing::devtools::{
     gpu_times, mb, perf_lines, GpuTimes, MemoryReading, PerfMeter, PerfReading, PERF_STAGES_MOST,
 };
 use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
+use openomsi_game::testing::devtools::{read_sounds_again, vehicle_sound_files, SoundsReloaded};
 use openomsi_game::testing::devtools::{variable_rows, PINS_MOST};
 use openomsi_game::testing::devtools::{History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S};
 use openomsi_game::testing::devtools::{
@@ -3276,6 +3277,265 @@ fn a_scenery_reload_of_unchanged_files_runs_as_no_reload() {
     std::fs::remove_dir_all(&plain_dir).unwrap();
 }
 
+/// A sound file as the game reads one: 16 bit mono PCM, `samples` long.
+fn wav_bytes(samples: &[i16]) -> Vec<u8> {
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut b = Vec::new();
+    b.extend(b"RIFF");
+    b.extend((36 + data.len() as u32).to_le_bytes());
+    b.extend(b"WAVEfmt ");
+    b.extend(16u32.to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(22_050u32.to_le_bytes());
+    b.extend(44_100u32.to_le_bytes());
+    b.extend(2u16.to_le_bytes());
+    b.extend(16u16.to_le_bytes());
+    b.extend(b"data");
+    b.extend((data.len() as u32).to_le_bytes());
+    b.extend(data);
+    b
+}
+
+/// A folder with a sound configuration naming `engine.wav` (there) and `horn.wav`
+/// (missing, as content often has one).
+fn sound_folder(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("depot_dev_sounds_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0, 1000, -1000, 0])).unwrap();
+    let cfg = dir.join("sound.cfg");
+    std::fs::write(&cfg, "[sound]\nengine.wav\n1\n\n[sound]\nhorn.wav\n1\n").unwrap();
+    (dir, cfg)
+}
+
+/// The sounds are read again from the files as they are now: the configuration and the
+/// clips it names, a missing one that was missing before included (as `None`).
+#[test]
+fn a_sound_reload_reads_the_configuration_and_its_files_again() {
+    let (dir, cfg) = sound_folder("ok");
+    let reload = read_sounds_again(std::slice::from_ref(&cfg), |_| false).unwrap();
+    assert_eq!(reload.missing, vec![dir.join("horn.wav")]);
+    assert_eq!(reload.configs.len(), 1);
+    assert_eq!(reload.configs[0].1.sounds.len(), 2);
+    let clip = |name: &str| {
+        reload
+            .clips
+            .iter()
+            .find(|(p, _)| *p == dir.join(name))
+            .map(|(_, c)| c.clone())
+    };
+    assert_eq!(clip("engine.wav").unwrap().unwrap().frames(), 4);
+    assert!(clip("horn.wav").unwrap().is_none());
+    // a sound file changed on disk is read as it is now
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 10])).unwrap();
+    let again = read_sounds_again(std::slice::from_ref(&cfg), |_| false).unwrap();
+    let engine = again
+        .clips
+        .iter()
+        .find(|(p, _)| *p == dir.join("engine.wav"));
+    assert_eq!(engine.unwrap().1.as_ref().unwrap().frames(), 10);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Whole or not at all: a configuration that cannot be read, or a sound file that could be
+/// read before and cannot now, refuses the reload, with the file in the reason. A file
+/// named anew that is not there does not (the game plays on without it, as at load): it is
+/// reported.
+#[test]
+fn a_sound_reload_with_a_file_lost_is_refused() {
+    let (dir, cfg) = sound_folder("lost");
+    // the configuration is gone
+    let why = read_sounds_again(&[dir.join("nothing.cfg")], |_| false)
+        .err()
+        .unwrap();
+    assert!(why.contains("nothing.cfg"), "{why}");
+    // a file the game had read is broken now
+    std::fs::write(dir.join("engine.wav"), b"not a sound").unwrap();
+    let engine = dir.join("engine.wav");
+    let why = read_sounds_again(std::slice::from_ref(&cfg), |p| p == engine)
+        .err()
+        .unwrap();
+    assert!(why.contains("engine.wav"), "{why}");
+    // a file the configuration names anew and that is not there
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 4])).unwrap();
+    std::fs::write(
+        &cfg,
+        "[sound]\nengine.wav\n1\n\n[sound]\nhorn.wav\n1\n\n[sound]\nbell.wav\n1\n",
+    )
+    .unwrap();
+    let reload = read_sounds_again(std::slice::from_ref(&cfg), |p| p == engine).unwrap();
+    assert_eq!(
+        reload.missing,
+        vec![dir.join("horn.wav"), dir.join("bell.wav")]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The clips read anew take the cache's place: a sound set made afterwards plays them,
+/// and names the files it was made from.
+#[test]
+fn reloaded_clips_take_the_cache_s_place() {
+    let (dir, cfg) = sound_folder("cache");
+    let engine = omsi_audio::AudioEngine::silent();
+    let parsed = omsi_vehicle::SoundCfg::load(&cfg).unwrap();
+    let before = omsi_audio::SoundSet::new(&engine, &parsed, &dir);
+    assert_eq!(
+        before.clip_files(),
+        vec![dir.join("engine.wav"), dir.join("horn.wav")]
+    );
+    assert!(engine.has_clip(&dir.join("engine.wav")));
+    assert!(!engine.has_clip(&dir.join("horn.wav")));
+    std::fs::write(dir.join("engine.wav"), wav_bytes(&[0; 8])).unwrap();
+    std::fs::write(dir.join("horn.wav"), wav_bytes(&[0; 6])).unwrap();
+    let reload = read_sounds_again(std::slice::from_ref(&cfg), |p| engine.has_clip(p)).unwrap();
+    // (until it is put in place the cache holds what it had)
+    assert_eq!(
+        engine.load_clip(&dir.join("engine.wav")).unwrap().frames(),
+        4
+    );
+    engine.put_clips(reload.clips);
+    assert_eq!(
+        engine.load_clip(&dir.join("engine.wav")).unwrap().frames(),
+        8
+    );
+    assert!(engine.has_clip(&dir.join("horn.wav")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A clip cached under another spelling of the same file (a folder's letters in another
+/// case, `\` for `/`, as two vehicles on Windows may name it) takes the reloaded clip too.
+#[test]
+fn a_reload_replaces_a_clip_cached_under_another_spelling() {
+    let (dir, _cfg) = sound_folder("spelling");
+    let engine = omsi_audio::AudioEngine::silent();
+    std::fs::write(dir.join("old.wav"), wav_bytes(&[0; 4])).unwrap();
+    std::fs::write(dir.join("new.wav"), wav_bytes(&[0; 8])).unwrap();
+    let old = omsi_audio::mixer::read_clip(&dir.join("old.wav"));
+    let new = omsi_audio::mixer::read_clip(&dir.join("new.wav"));
+    let alias = std::path::PathBuf::from("Vehicles\\Bus\\Sound\\Engine.wav");
+    let real = std::path::PathBuf::from("vehicles/Bus/sound/engine.wav");
+    let other = std::path::PathBuf::from("vehicles/Bus/sound/horn.wav");
+    engine.put_clips(vec![(alias.clone(), old.clone()), (other.clone(), old)]);
+    engine.put_clips(vec![(real.clone(), new)]);
+    assert_eq!(engine.load_clip(&alias).unwrap().frames(), 8);
+    assert_eq!(engine.load_clip(&real).unwrap().frames(), 8);
+    // (another file is left as it was)
+    assert_eq!(engine.load_clip(&other).unwrap().frames(), 4);
+    // (and a file read before under another spelling counts as read before: one that is
+    // unreadable now refuses the reload instead of silencing the other holder)
+    assert!(engine.has_clip(std::path::Path::new("VEHICLES/bus/SOUND/HORN.WAV")));
+    assert!(!engine.has_clip(std::path::Path::new("vehicles/Bus/sound/gone.wav")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A background reading of a file that was started before a reload does not put the
+/// older sound over the one the reload read.
+#[test]
+fn a_background_reading_does_not_undo_a_reload() {
+    let (dir, _cfg) = sound_folder("race");
+    let engine = omsi_audio::AudioEngine::silent();
+    let file = dir.join("big.wav");
+    // (big enough that the reader is still at it when the reload comes)
+    std::fs::write(&file, wav_bytes(&vec![0; 4_000_000])).unwrap();
+    let edited = dir.join("edited.wav");
+    std::fs::write(&edited, wav_bytes(&[0; 3])).unwrap();
+    let fresh = omsi_audio::mixer::read_clip(&edited);
+    assert!(!engine.clips_ready(std::slice::from_ref(&file)));
+    // (the reload's reading of the file as it is now)
+    engine.put_clips(vec![(file.clone(), fresh)]);
+    for _ in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(engine.load_clip(&file).unwrap().frames(), 3);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What a sound reload did reads as one line: the configurations, the files, the missing
+/// ones with the first named, and who made their sounds anew at once.
+#[test]
+fn a_sound_reload_says_what_it_did_in_one_line() {
+    let mut done = SoundsReloaded {
+        configs: vec!["sound.cfg".into(), "sound_ai.cfg".into()],
+        clips: 12,
+        ..Default::default()
+    };
+    assert_eq!(
+        done.to_string(),
+        "sound.cfg, sound_ai.cfg (12 sound file(s))"
+    );
+    done.missing = vec!["horn.wav".into(), "bell.wav".into()];
+    done.made = vec!["the player's vehicle".into(), "3 AI vehicle(s)".into()];
+    assert_eq!(
+        done.to_string(),
+        "sound.cfg, sound_ai.cfg (12 sound file(s), 2 not found: horn.wav), made anew for \
+         the player's vehicle, 3 AI vehicle(s)"
+    );
+}
+
+/// A vehicle's sound configurations: `[sound]` and `[sound_ai]` of it and of its coupled
+/// parts, by their place next to the vehicle file.
+#[test]
+fn a_vehicle_s_sound_files_are_both_of_its_configurations() {
+    let dir = std::path::PathBuf::from("/content/Vehicles/Bus");
+    let def = omsi_vehicle::Vehicle {
+        path: dir.join("bus.bus"),
+        sound: Some("Sound\\sound.cfg".to_string()),
+        sound_ai: Some("Sound\\sound_ai.cfg".to_string()),
+        ..Default::default()
+    };
+    let ty = std::sync::Arc::new(omsi_sim::VehicleType {
+        def: def.into(),
+        model: Default::default(),
+        model_dir: dir.clone(),
+        program: omsi_script::Program::default().into(),
+        meshes: Vec::new(),
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    let files = vehicle_sound_files(&instance(&ty));
+    assert_eq!(files.len(), 2, "{files:?}");
+    assert!(files[0].ends_with("sound.cfg"), "{files:?}");
+    assert!(files[1].ends_with("sound_ai.cfg"), "{files:?}");
+    assert!(files.iter().all(|f| f.starts_with(&dir)), "{files:?}");
+}
+
+/// The Sounds button makes one command that waits for the start of the next frame, for a
+/// vehicle or a scenery object, beside a reload of the scripts; refused by the game, the
+/// status line says why.
+#[test]
+fn the_sounds_button_sends_one_command() {
+    let mut t = tools();
+    t.apply(DevEvent::ReloadSounds);
+    assert!(t.pending.is_empty(), "the panel is closed");
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::ReloadSounds);
+    t.apply(DevEvent::ReloadSounds);
+    t.apply(DevEvent::ReloadScripts);
+    assert_eq!(t.pending.len(), 2);
+    assert_eq!(
+        t.pending[0].command,
+        omsi_devtools_proto::Command::ReloadSounds
+    );
+    assert_eq!(command_text(&t.pending[0].command), "reload sounds");
+    let pending = t.pending.remove(0);
+    t.command_done(&pending, Outcome::Refused, 10);
+    t.command_refused(&pending.command, "engine.wav: not readable");
+    assert_eq!(t.applied, 0);
+    assert!(t.status().to_string().contains("engine.wav"), "{}", t.status());
+    t.pending.clear();
+    let key = scenery_key(glam::DVec3::new(4.0, 5.0, 6.0));
+    t.target = Target::Scenery(key);
+    t.apply(DevEvent::ReloadSounds);
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].target, Target::Scenery(key));
+}
+
 /// A reload is a line of the run record.
 #[test]
 fn a_reload_is_in_the_run_record() {
@@ -3289,17 +3549,34 @@ fn a_reload_is_in_the_run_record() {
         &omsi_devtools_proto::Command::ReloadScripts,
     )
     .unwrap();
-    assert_eq!(rec.commands(), 1);
+    rec.command(
+        Target::Player,
+        "Player's vehicle",
+        43,
+        &omsi_devtools_proto::Command::ReloadSounds,
+    )
+    .unwrap();
+    assert_eq!(rec.commands(), 2);
     let path = rec.path.clone();
     rec.end().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let n = lines.len();
     assert_eq!(
-        last,
-        serde_json::from_str::<serde_json::Value>(
-            r#"{"t":"cmd","frame":42,"cmd":{"reload":"scripts"}}"#
-        )
-        .unwrap()
+        lines[n - 2..],
+        [
+            serde_json::from_str::<serde_json::Value>(
+                r#"{"t":"cmd","frame":42,"cmd":{"reload":"scripts"}}"#
+            )
+            .unwrap(),
+            serde_json::from_str::<serde_json::Value>(
+                r#"{"t":"cmd","frame":43,"cmd":{"reload":"sounds"}}"#
+            )
+            .unwrap()
+        ]
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -3622,6 +3899,778 @@ fn the_tools_draw_over_the_game_s_picture() {
     shoot("dev-16-record-markers", Some(t.frame(5.2)));
     t.recording.take().unwrap().end().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
+    // the 3D page, and the drawings it switches on over the picture: a bus standing ahead
+    // of the camera, its left front tyre slipping and its right rear one locked
+    t.apply(DevEvent::Tab(Tab::Draw.index()));
+    shoot("dev-15-3d-page", Some(t.frame(5.2)));
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Forces,
+    ));
+    let mut bus = openomsi_game::testing::rigid_test_vehicle();
+    bus.position = glam::DVec3::new(1.5, 14.0, 0.0);
+    bus.heading = 300.0;
+    let mut wheels = openomsi_game::testing::devtools::wheel_forces(&bus).unwrap();
+    for (k, w) in wheels.iter_mut().enumerate() {
+        w.on_ground = true;
+        w.load_n = [24_500.0, 26_100.0, 33_800.0, 35_200.0][k];
+        w.slipping = k == 0;
+        w.locked = k == 3;
+    }
+    let mut sketch = openomsi_game::testing::devtools::Sketch::new(camera.position);
+    openomsi_game::testing::devtools::sketch_wheels(&mut sketch, &wheels);
+    let mut frame = t.frame(5.2);
+    frame.world =
+        Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
+    shoot("dev-16-wheel-forces", Some(frame));
+    // the centre of gravity of the same bus, with the wheels' forces
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Mass,
+    ));
+    let mut bodies = openomsi_game::testing::devtools::body_masses(&bus).unwrap();
+    // (people aboard at the back: the loaded centre lies behind and above the empty one's)
+    bodies[0].cog += glam::DVec3::new(0.25, 0.43, 0.08);
+    bodies[0].mass_kg = 15_200.0;
+    let mut sketch = openomsi_game::testing::devtools::Sketch::new(camera.position);
+    openomsi_game::testing::devtools::sketch_wheels(&mut sketch, &wheels);
+    openomsi_game::testing::devtools::sketch_masses(&mut sketch, &bodies);
+    let mut frame = t.frame(5.2);
+    frame.world =
+        Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
+    shoot("dev-17-centre-of-gravity", Some(frame));
+    // the lanes of a road running ahead and bending to the right, with its pavements; the
+    // chosen vehicle on the right-hand lane
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Forces,
+    ));
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Mass,
+    ));
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Lanes,
+    ));
+    use omsi_sim::traffic::LaneKind;
+    use openomsi_game::testing::devtools::LaneShape;
+    let road = |offset: f64| -> Vec<glam::DVec3> {
+        (0..=40)
+            .map(|k| {
+                let s = k as f64 * 3.0;
+                // (straight for 30 m, then a bend of 120 m radius to the right)
+                let (x, y, h) = if s < 30.0 {
+                    (0.0, s + 4.0, 0.0)
+                } else {
+                    let t = (s - 30.0) / 120.0;
+                    (120.0 * (1.0 - t.cos()), 34.0 + 120.0 * t.sin(), t)
+                };
+                glam::DVec3::new(x + offset * h.cos(), y - offset * h.sin(), 0.0)
+            })
+            .collect()
+    };
+    let lanes = vec![
+        LaneShape {
+            points: road(1.75),
+            kind: LaneKind::Street,
+            chosen: true,
+        },
+        LaneShape {
+            points: road(-1.75).into_iter().rev().collect(),
+            kind: LaneKind::Street,
+            chosen: false,
+        },
+        LaneShape {
+            points: road(5.0),
+            kind: LaneKind::Sidewalk,
+            chosen: false,
+        },
+        LaneShape {
+            points: road(-5.0).into_iter().rev().collect(),
+            kind: LaneKind::Sidewalk,
+            chosen: false,
+        },
+    ];
+    let mut sketch = openomsi_game::testing::devtools::Sketch::new(camera.position);
+    openomsi_game::testing::devtools::sketch_lanes(&mut sketch, &lanes, &[road(0.0)]);
+    let mut frame = t.frame(5.2);
+    frame.world =
+        Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
+    shoot("dev-18-lanes", Some(frame));
+    // the AI paths over the same road: two cars ahead in the right-hand lane, the nearer
+    // following the other, which waits at a red light; one coming the other way, chosen
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Lanes,
+    ));
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Paths,
+    ));
+    use openomsi_game::testing::devtools::{wait_point, way_along, AiPath};
+    let lanes = [
+        omsi_sim::traffic::LaneBuilder::polyline(
+            road(1.75),
+            omsi_sim::traffic::LaneKind::Street,
+            3.5,
+        ),
+        omsi_sim::traffic::LaneBuilder::polyline(
+            road(-1.75).into_iter().rev().collect(),
+            omsi_sim::traffic::LaneKind::Street,
+            3.5,
+        ),
+    ];
+    let from = |lane: usize, m: f32| way_along(&lanes, lane, m, &[], 90.0);
+    let first = from(0, 3.0);
+    let second = from(0, 16.0);
+    let paths = vec![
+        AiPath {
+            way: first.clone(),
+            wait: None,
+            lead: Some(second[0]),
+            at: first[0],
+            chosen: false,
+        },
+        AiPath {
+            way: second.clone(),
+            wait: wait_point(&lanes, 0, 16.0, &[], 12.0),
+            lead: None,
+            at: second[0],
+            chosen: false,
+        },
+        AiPath {
+            way: from(1, 50.0),
+            wait: None,
+            lead: None,
+            at: from(1, 50.0)[0],
+            chosen: true,
+        },
+    ];
+    let mut sketch = openomsi_game::testing::devtools::Sketch::new(camera.position);
+    openomsi_game::testing::devtools::sketch_paths(&mut sketch, &paths);
+    let mut frame = t.frame(5.2);
+    frame.world =
+        Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
+    shoot("dev-19-ai-paths", Some(frame));
+    // the collision shapes beside the same road: a shelter and two posts on the pavement,
+    // an AI car ahead and the player's bus box around the camera
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Paths,
+    ));
+    t.apply(DevEvent::Draw(
+        openomsi_game::testing::devtools::Drawing::Collision,
+    ));
+    use openomsi_game::testing::devtools::{sketch_shapes, Shape, ShapeKind};
+    let upright = |x: f64, y: f64, w: f64, l: f64, z1: f64, kind: ShapeKind| Shape {
+        corners: [
+            glam::DVec2::new(x - w / 2.0, y - l / 2.0),
+            glam::DVec2::new(x + w / 2.0, y - l / 2.0),
+            glam::DVec2::new(x + w / 2.0, y + l / 2.0),
+            glam::DVec2::new(x - w / 2.0, y + l / 2.0),
+        ],
+        z0: 0.0,
+        z1,
+        kind,
+    };
+    let shapes = vec![
+        upright(0.0, -2.0, 2.5, 12.0, 3.1, ShapeKind::Own),
+        upright(1.75, 22.0, 1.8, 4.4, 1.5, ShapeKind::Vehicle),
+        upright(7.0, 30.0, 1.6, 4.0, 2.6, ShapeKind::Solid),
+        upright(5.6, 18.0, 0.15, 0.15, 2.4, ShapeKind::Pole),
+        upright(5.6, 40.0, 0.15, 0.15, 2.4, ShapeKind::Pole),
+    ];
+    let mut sketch = openomsi_game::testing::devtools::Sketch::new(camera.position);
+    sketch_shapes(&mut sketch, &shapes);
+    let mut frame = t.frame(5.2);
+    frame.world =
+        Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
+    shoot("dev-20-collision", Some(frame));
+}
+
+mod drawings {
+    use super::{tools, DevEvent, Tab, SIZE};
+    use glam::{DVec2, DVec3, Vec2, Vec3, Vec4};
+    use openomsi_game::testing::devtools::{
+        body_masses, clip_segment, load_arrow_m, mass_text, sketch_masses, sketch_wheels,
+        wheel_forces, wheel_ink, BodyMass, Drawing, Ink, Sketch, WheelForce, LINES_MOST,
+    };
+    use openomsi_game::testing::{rigid_test_vehicle, script_test_vehicle};
+
+    /// A camera at the origin, 2 m up, looking north, as the game makes one.
+    fn camera() -> omsi_render::Camera {
+        omsi_render::Camera {
+            position: DVec3::new(0.0, 0.0, 2.0),
+            yaw: 0.0,
+            pitch: 0.0,
+            roll: 0.0,
+            fov_deg: 60.0,
+            near: 0.1,
+            far: 2000.0,
+        }
+    }
+
+    fn picture_of(sketch: &Sketch) -> openomsi_game::testing::devtools::Picture {
+        let cam = camera();
+        let view_proj = cam.view_proj(SIZE.x / SIZE.y, sketch.origin);
+        sketch.clone().project(view_proj)
+    }
+
+    /// The 3D page's switches: a drawing goes on and off with a click while the panel is
+    /// open, stays on with the panel closed, and none is on at the start of a run.
+    #[test]
+    fn the_3d_page_switches_each_drawing_on_and_off() {
+        let mut t = tools();
+        assert!(!t.drawings.any());
+        // (a click that reaches no open panel switches nothing)
+        t.apply(DevEvent::Draw(Drawing::Forces));
+        assert!(!t.drawings.any());
+        t.apply(DevEvent::TogglePanel);
+        t.apply(DevEvent::Tab(Tab::Draw.index()));
+        assert_eq!(t.tab, Tab::Draw);
+        assert_eq!(Tab::LABELS[Tab::Draw.index()], "3D");
+        t.apply(DevEvent::Draw(Drawing::Forces));
+        assert!(t.drawings.is_on(Drawing::Forces));
+        let panel = t.frame(0.0).panel.unwrap();
+        assert!(panel.drawings.is_on(Drawing::Forces));
+        assert_eq!(panel.drawn_none, vec![None; Drawing::ALL.len()]);
+        // (the tools lay no picture in themselves: the game does, from the world)
+        assert_eq!(t.frame(0.0).world, None);
+        t.apply(DevEvent::TogglePanel);
+        assert!(t.drawings.is_on(Drawing::Forces));
+        t.apply(DevEvent::TogglePanel);
+        t.apply(DevEvent::Draw(Drawing::Forces));
+        assert!(!t.drawings.any());
+    }
+
+    /// The 3D page draws its switches and takes their clicks.
+    #[test]
+    fn the_3d_page_draws_its_switches() {
+        let mut t = tools();
+        t.apply(DevEvent::TogglePanel);
+        t.apply(DevEvent::Tab(Tab::Draw.index()));
+        let draw = |frame: openomsi_game::testing::devtools::DevFrame| {
+            let mut ui = omsi_ui::widgets::Ui::new();
+            ui.begin(SIZE, 1.0, 0.0);
+            assert!(frame.draw(&mut ui, SIZE).is_empty());
+            let (_, verts, _) = ui.finish();
+            verts.len()
+        };
+        let page = draw(t.frame(0.0));
+        assert!(page > 0);
+        // the game's picture of the drawings lies under the panel: more to draw
+        let mut s = Sketch::new(camera().position);
+        sketch_wheels(&mut s, &[wheel(40_000.0, true, false, false)]);
+        let mut frame = t.frame(0.0);
+        let view_proj = camera().view_proj(SIZE.x / SIZE.y, s.origin);
+        frame.world = Some(s.project(view_proj));
+        assert!(!frame.world.as_ref().unwrap().lines.is_empty());
+        assert!(draw(frame) > page);
+    }
+
+    /// A drawing's number is its place in the list of drawings.
+    #[test]
+    fn a_drawing_s_number_is_its_place() {
+        for (i, d) in Drawing::ALL.into_iter().enumerate() {
+            assert_eq!(d.index(), i, "{d:?}");
+        }
+    }
+
+    /// A segment wholly behind the camera is left out, one that crosses the camera's plane
+    /// is cut where it does, one wholly beside the picture is left out too.
+    #[test]
+    fn a_segment_is_cut_at_the_camera() {
+        let ahead = Vec4::new(0.0, 0.0, 0.5, 10.0);
+        let behind = Vec4::new(0.0, 0.0, 0.5, -10.0);
+        assert_eq!(clip_segment(behind, behind * 2.0), None);
+        assert_eq!(clip_segment(ahead, ahead * 2.0), Some((ahead, ahead * 2.0)));
+        let (a, b) = clip_segment(ahead, behind).unwrap();
+        assert_eq!(a, ahead);
+        assert!(b.w > 0.0 && b.w < 0.1, "{b:?}");
+        let (a, _) = clip_segment(behind, ahead).unwrap();
+        assert!(a.w > 0.0 && a.w < 0.1, "{a:?}");
+        let right = Vec4::new(20.0, 0.0, 0.5, 10.0);
+        assert_eq!(
+            clip_segment(right, right + Vec4::new(5.0, 0.0, 0.0, 0.0)),
+            None
+        );
+        // (from one side to the other it crosses the picture)
+        let left = Vec4::new(-20.0, 0.0, 0.5, 10.0);
+        let (a, b) = clip_segment(left, right).unwrap();
+        // (and is cut a little past the picture's sides, not drawn out to them)
+        assert!((a.x / a.w + 1.1).abs() < 1e-5 && (b.x / b.w - 1.1).abs() < 1e-5);
+        // a segment ending just at the camera's plane is kept to there
+        let at_plane = Vec4::new(0.0, 0.0, 0.5, 0.05);
+        let (_, b) = clip_segment(ahead, at_plane).unwrap();
+        assert!((b.w - 0.05).abs() < 1e-6, "{b:?}");
+    }
+
+    /// A line passing a few centimetres in front of the camera far to the side is cut at
+    /// the picture's side: its ends stay within a little of the picture, not thousands of
+    /// pictures away.
+    #[test]
+    fn a_line_close_to_the_camera_stays_near_the_picture() {
+        let close = Vec4::new(500.0, 0.0, 0.5, 0.06);
+        let ahead = Vec4::new(0.0, 0.0, 0.5, 10.0);
+        let (a, b) = clip_segment(close, ahead).unwrap();
+        for p in [a, b] {
+            assert!(p.x.abs() / p.w <= 1.1 + 1e-4, "{p:?}");
+            assert!(p.y.abs() / p.w <= 1.1 + 1e-4, "{p:?}");
+        }
+        assert_eq!(b, ahead);
+        // the same seen through a camera: a lane crossing 6 cm in front of the lens
+        let camera = camera();
+        let view_proj = camera.view_proj(SIZE.x / SIZE.y, camera.position);
+        let mut s = Sketch::new(camera.position);
+        s.line(
+            camera.position + DVec3::new(-40.0, 0.06, 0.0),
+            camera.position + DVec3::new(40.0, 0.06, 0.0),
+            Ink::Grip,
+            2.0,
+        );
+        for l in s.project(view_proj).lines {
+            assert!(l.a.abs().max_element() <= 1.1 + 1e-3, "{l:?}");
+            assert!(l.b.abs().max_element() <= 1.1 + 1e-3, "{l:?}");
+        }
+    }
+
+    /// A value that is not a number or is infinite (a vehicle whose physics blew up) is
+    /// never drawn: no line, no dot, no text.
+    #[test]
+    fn values_that_are_not_numbers_are_not_drawn() {
+        let ahead = Vec4::new(0.0, 0.0, 0.5, 10.0);
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for k in 0..4 {
+                let mut b = Vec4::new(1.0, 1.0, 0.5, 10.0);
+                b[k] = bad;
+                assert_eq!(clip_segment(ahead, b), None, "{b:?}");
+                assert_eq!(clip_segment(b, ahead), None, "{b:?}");
+            }
+        }
+        let camera = camera();
+        let ahead = camera.position + DVec3::new(0.0, 10.0, 0.0);
+        let mut s = Sketch::new(camera.position);
+        for bad in [f64::NAN, f64::INFINITY] {
+            let p = DVec3::new(bad, 10.0, 2.0);
+            s.line(ahead, p, Ink::Grip, 2.0);
+            s.arrow(ahead, p, Ink::Grip, 2.0);
+            s.mark(p, Ink::Grip, 4.0);
+            s.label(p, "x".into(), Ink::Grip);
+        }
+        let picture = s.project(camera.view_proj(SIZE.x / SIZE.y, camera.position));
+        assert!(picture.lines.is_empty(), "{:?}", picture.lines);
+        assert!(picture.marks.is_empty() && picture.labels.is_empty());
+    }
+
+    /// A point straight ahead of the camera lands in the middle of the picture, one above
+    /// it higher up, one to the right to the right; what lies behind is not drawn.
+    #[test]
+    fn the_sketch_lands_where_the_camera_sees_it() {
+        let mut s = Sketch::new(camera().position);
+        s.mark(DVec3::new(0.0, 50.0, 2.0), Ink::Grip, 3.0);
+        s.mark(DVec3::new(5.0, 50.0, 7.0), Ink::Grip, 3.0);
+        s.mark(DVec3::new(0.0, -50.0, 2.0), Ink::Grip, 3.0);
+        s.line(
+            DVec3::new(0.0, -10.0, 2.0),
+            DVec3::new(0.0, 10.0, 2.0),
+            Ink::Grip,
+            2.0,
+        );
+        let p = picture_of(&s);
+        assert_eq!(p.marks.len(), 2);
+        assert!(p.marks[0].at.length() < 1e-3, "{:?}", p.marks[0].at);
+        assert!(
+            p.marks[1].at.x > 0.05 && p.marks[1].at.y > 0.05,
+            "{:?}",
+            p.marks[1].at
+        );
+        // the line from behind to ahead: only its part ahead, which ends in the middle
+        assert_eq!(p.lines.len(), 1);
+        assert!(p.lines[0].b.length() < 1e-3, "{:?}", p.lines[0].b);
+    }
+
+    /// A box is its twelve edges; a sketch takes no line beyond its most.
+    #[test]
+    fn a_box_is_twelve_edges_and_a_sketch_has_a_most() {
+        let mut s = Sketch::new(DVec3::ZERO);
+        let c = [
+            DVec2::new(1.0, 1.0),
+            DVec2::new(-1.0, 1.0),
+            DVec2::new(-1.0, -1.0),
+            DVec2::new(1.0, -1.0),
+        ];
+        s.upright_box(c, 0.0, 2.0, Ink::Grip, 1.0);
+        assert_eq!(s.lines.len(), 12);
+        for _ in 0..LINES_MOST {
+            s.line(DVec3::ZERO, DVec3::X, Ink::Grip, 1.0);
+        }
+        assert_eq!(s.lines.len(), LINES_MOST);
+        assert!(s.is_full());
+    }
+
+    fn wheel(load_n: f32, on_ground: bool, slipping: bool, locked: bool) -> WheelForce {
+        WheelForce {
+            // (in front of the camera of these tests)
+            contact: DVec3::new(1.0, 4.0, 0.0),
+            up: DVec3::Z,
+            rolling: DVec3::Y,
+            load_n,
+            on_ground,
+            slipping,
+            locked,
+        }
+    }
+
+    /// A wheel's arrow is as long as its load (25 kN a metre), its colour says whether the
+    /// tyre grips, slips or is locked, and a wheel in the air has no arrow.
+    #[test]
+    fn a_wheel_s_arrow_is_its_load() {
+        assert_eq!(load_arrow_m(50_000.0), 2.0);
+        assert_eq!(load_arrow_m(-5.0), 0.0);
+        assert_eq!(load_arrow_m(f32::NAN), 0.0);
+        assert_eq!(load_arrow_m(1e9), 6.0);
+        assert_eq!(wheel_ink(&wheel(1.0, true, false, false)), Ink::Grip);
+        assert_eq!(wheel_ink(&wheel(1.0, true, true, false)), Ink::Slip);
+        assert_eq!(wheel_ink(&wheel(1.0, true, true, true)), Ink::Locked);
+        assert_eq!(wheel_ink(&wheel(1.0, false, false, true)), Ink::Air);
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_wheels(&mut s, &[wheel(50_000.0, true, false, false)]);
+        // the way it rolls, the shaft and the two strokes of the head
+        assert_eq!(s.lines.len(), 4);
+        let shaft = s.lines[1];
+        assert_eq!(shaft.a, Vec3::new(1.0, 4.0, 0.0));
+        assert_eq!(shaft.b, Vec3::new(1.0, 4.0, 2.0));
+        assert_eq!(shaft.ink, Ink::Grip);
+        assert_eq!(s.labels.len(), 1);
+        assert_eq!(s.labels[0].text, "50.0 kN");
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_wheels(&mut s, &[wheel(50_000.0, false, false, false)]);
+        assert_eq!((s.lines.len(), s.marks.len(), s.labels.len()), (1, 1, 0));
+        assert_eq!(s.marks[0].ink, Ink::Air);
+    }
+
+    /// The wheels of a vehicle on its rigid body, where its axles are, read without a
+    /// change to it; a vehicle on the kinematic model has none.
+    #[test]
+    fn the_forces_are_read_from_the_rigid_body_only() {
+        assert!(wheel_forces(&script_test_vehicle("{frame}\n{end}\n", "a\n", "b\n")).is_none());
+        let mut v = rigid_test_vehicle();
+        v.position = DVec3::new(100.0, 200.0, 10.0);
+        v.heading = 0.0;
+        let before = (v.position, v.heading, v.pitch, v.bank);
+        let wheels = wheel_forces(&v).unwrap();
+        assert_eq!(before, (v.position, v.heading, v.pitch, v.bank));
+        assert_eq!(wheels.len(), 4);
+        let plan: Vec<Vec2> = wheels
+            .iter()
+            .map(|w| (w.contact - v.position).truncate().as_vec2())
+            .collect();
+        // two per axle, left then right, the front axle first; the tyres a track apart
+        for (w, y) in plan.chunks(2).zip([4.0, -2.0]) {
+            assert!(w[0].x < 0.0 && w[1].x > 0.0, "{w:?}");
+            assert!(
+                (w[0].y - y).abs() < 1e-3 && (w[1].y - y).abs() < 1e-3,
+                "{w:?}"
+            );
+        }
+        for w in &wheels {
+            assert!((w.up - DVec3::Z).length() < 1e-6);
+            assert!((w.rolling - DVec3::Y).length() < 1e-6);
+            // (a tyre stands below the hub, about the model origin's plane)
+            assert!((w.contact.z - v.position.z).abs() < 0.5, "{:?}", w.contact);
+        }
+    }
+
+    /// The centre of gravity of a vehicle on its rigid body: one body, its whole mass,
+    /// above the ground its tyres stand on; the empty body's is the same with nothing aboard.
+    /// A vehicle on the kinematic model has none.
+    #[test]
+    fn the_centre_of_gravity_is_read_from_the_rigid_body_only() {
+        assert!(body_masses(&script_test_vehicle("{frame}\n{end}\n", "a\n", "b\n")).is_none());
+        let mut v = rigid_test_vehicle();
+        v.position = DVec3::new(100.0, 200.0, 10.0);
+        let bodies = body_masses(&v).unwrap();
+        assert_eq!(bodies.len(), 1);
+        let b = bodies[0];
+        assert_eq!(b.mass_kg, 12_000.0);
+        assert!((b.cog - b.empty).length() < 1e-6);
+        assert!(b.ground_z.unwrap() < b.cog.z, "{b:?} {:?}", v.position);
+        // (between the axles, on the body's middle line)
+        let local = b.cog - v.position;
+        assert!(
+            local.x.abs() < 1e-3 && local.y > -2.0 && local.y < 4.0,
+            "{local:?}"
+        );
+        assert!((b.axes[2] - DVec3::Z).length() < 1e-6);
+    }
+
+    /// The drawing of a body's centre: its axes, a plumb line to the ground, its mass; the
+    /// empty body's centre only when the load moved it.
+    #[test]
+    fn the_centre_of_gravity_is_drawn_with_its_mass() {
+        assert_eq!(mass_text(12_345.4), "12345 kg");
+        let body = BodyMass {
+            cog: DVec3::new(0.0, 10.0, 1.2),
+            empty: DVec3::new(0.0, 10.0, 1.2),
+            axes: [DVec3::X, DVec3::Y, DVec3::Z],
+            mass_kg: 12_000.0,
+            ground_z: Some(0.0),
+        };
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_masses(&mut s, &[body]);
+        assert_eq!((s.lines.len(), s.marks.len(), s.labels.len()), (4, 2, 1));
+        assert_eq!(s.labels[0].text, "12000 kg");
+        assert!(s.lines.iter().all(|l| l.ink == Ink::Mass));
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_masses(
+            &mut s,
+            &[BodyMass {
+                empty: DVec3::new(0.0, 9.5, 1.1),
+                ground_z: None,
+                ..body
+            }],
+        );
+        assert_eq!((s.lines.len(), s.marks.len()), (4, 2));
+        assert_eq!(s.marks[0].ink, Ink::MassEmpty);
+    }
+}
+
+mod lane_drawings {
+    use glam::{DVec2, DVec3};
+    use omsi_sim::traffic::LaneKind;
+    use openomsi_game::testing::devtools::{
+        near_stretch, sketch_lanes, spline_middle, Ink, LaneShape, Sketch, ARROW_EVERY_M,
+    };
+
+    /// A lane's middle line of its spline: back across by its offset, to the left of the
+    /// spline's way for a lane to its right, and the other way for one that runs against it.
+    #[test]
+    fn a_spline_s_middle_line_is_its_lane_moved_back_by_its_offset() {
+        // a spline running north along x = 0; a lane 1.75 m to its right runs north at
+        // x = 1.75, the one coming back, 1.75 m to its left, runs south at x = -1.75 and was
+        // laid with an offset of -1.75 (left of the spline's way)
+        let north: Vec<DVec3> = (0..5)
+            .map(|i| DVec3::new(1.75, i as f64 * 3.0, 0.0))
+            .collect();
+        for p in spline_middle(&north, &[0.0; 5], 1.75, false) {
+            assert!(p.x.abs() < 1e-6, "{p:?}");
+        }
+        let south: Vec<DVec3> = (0..5)
+            .rev()
+            .map(|i| DVec3::new(-1.75, i as f64 * 3.0, 0.0))
+            .collect();
+        for p in spline_middle(&south, &[180.0; 5], -1.75, true) {
+            assert!(p.x.abs() < 1e-6, "{p:?}");
+        }
+        // (a spline running east: right of it is south)
+        let east = [DVec3::new(0.0, -2.0, 0.0)];
+        let m = spline_middle(&east, &[90.0], 2.0, false);
+        assert!((m[0] - DVec3::ZERO).length() < 1e-6, "{m:?}");
+    }
+
+    /// Only the stretch of a lane near the camera is drawn, a point beyond at either end.
+    #[test]
+    fn only_the_stretch_near_the_camera_is_drawn() {
+        let pts: Vec<DVec3> = (0..100)
+            .map(|i| DVec3::new(0.0, i as f64 * 10.0, 0.0))
+            .collect();
+        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 500.0), 25.0).0, 47..54);
+        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 0.0), 15.0).0, 0..3);
+        assert_eq!(near_stretch(&pts, DVec2::new(500.0, 0.0), 15.0).0, 0..0);
+        assert_eq!(near_stretch(&pts, DVec2::new(0.0, 990.0), 5.0).0, 98..100);
+        // (with how near the nearest point comes)
+        assert_eq!(near_stretch(&pts, DVec2::new(3.0, 504.0), 25.0).1, 5.0);
+        assert_eq!(near_stretch(&pts, DVec2::new(500.0, 0.0), 15.0).1, 500.0);
+        assert_eq!(near_stretch(&[], DVec2::ZERO, 15.0), (0..0, f64::INFINITY));
+    }
+
+    /// A lane is a line with an arrow head every ten metres the way it runs, in its way's
+    /// colour; the chosen vehicle's lane is drawn in its own; the splines' middle lines
+    /// under them.
+    #[test]
+    fn a_lane_is_drawn_with_arrows_the_way_it_runs() {
+        let lane = LaneShape {
+            points: vec![DVec3::ZERO, DVec3::new(0.0, 25.0, 0.0)],
+            kind: LaneKind::Sidewalk,
+            chosen: false,
+        };
+        let middle = vec![DVec3::new(-2.0, 0.0, 0.0), DVec3::new(-2.0, 25.0, 0.0)];
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_lanes(&mut s, &[lane.clone()], &[middle]);
+        assert_eq!(ARROW_EVERY_M, 10.0);
+        // the middle line, the lane, and at 5, 15 and 25 m two strokes each
+        assert_eq!(s.lines.len(), 1 + 1 + 2 * 3);
+        assert_eq!(s.lines[0].ink, Ink::Spline);
+        assert!(s.lines[1..].iter().all(|l| l.ink == Ink::Pavement));
+        // (a stroke runs back from the tip)
+        let stroke = s.lines[2];
+        assert_eq!(stroke.a.y, 5.0);
+        assert!(stroke.b.y < 5.0);
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_lanes(
+            &mut s,
+            &[LaneShape {
+                chosen: true,
+                ..lane
+            }],
+            &[],
+        );
+        assert!(s
+            .lines
+            .iter()
+            .all(|l| l.ink == Ink::ChosenLane && l.width > 2.0));
+    }
+}
+
+mod path_drawings {
+    use glam::DVec3;
+    use omsi_sim::traffic::{LaneBuilder, LaneKind};
+    use openomsi_game::testing::devtools::{
+        sketch_paths, wait_point, way_along, AiPath, Ink, Sketch,
+    };
+
+    /// A straight lane north along x = `x` from y = `y0`, `n` points 10 m apart.
+    fn north(x: f64, y0: f64, n: usize) -> omsi_sim::traffic::Lane {
+        let pts = (0..n)
+            .map(|i| DVec3::new(x, y0 + i as f64 * 10.0, 0.0))
+            .collect();
+        LaneBuilder::polyline(pts, LaneKind::Street, 3.5)
+    }
+
+    /// An AI vehicle's way starts where it is on its lane, runs on along the lanes it
+    /// chose, and ends as far ahead as is drawn.
+    #[test]
+    fn the_way_ahead_follows_the_lanes_chosen() {
+        let lanes = vec![north(0.0, 0.0, 4), north(0.0, 30.0, 6), north(5.0, 0.0, 2)];
+        let way = way_along(&lanes, 0, 12.5, &[1], 40.0);
+        assert_eq!(way.first().copied(), Some(DVec3::new(0.0, 12.5, 0.0)));
+        assert_eq!(way.last().copied(), Some(DVec3::new(0.0, 52.5, 0.0)));
+        // (the second lane starts where the first ends: no step in between)
+        assert!(way.windows(2).all(|w| w[1].y >= w[0].y));
+        // without lanes after it, it ends with its own
+        let way = way_along(&lanes, 0, 0.0, &[], 500.0);
+        assert_eq!(way.last().copied(), Some(DVec3::new(0.0, 30.0, 0.0)));
+        // a lane that is not there: no way
+        assert!(way_along(&lanes, 9, 0.0, &[1], 40.0).is_empty());
+        // past its end: its last point
+        assert_eq!(
+            way_along(&lanes, 2, 99.0, &[], 40.0),
+            vec![DVec3::new(5.0, 10.0, 0.0)]
+        );
+    }
+
+    /// Metres are counted as the traffic counts them: along each lane, slopes included,
+    /// and nothing for going over from a lane's end to the next one's start.
+    #[test]
+    fn the_way_is_measured_as_the_traffic_measures_it() {
+        // two lanes north with a 2 m gap between them (as `Network::link` joins them)
+        let lanes = vec![north(0.0, 0.0, 4), north(0.0, 32.0, 6)];
+        let way = way_along(&lanes, 0, 0.0, &[1], 50.0);
+        assert!((*way.last().unwrap() - DVec3::new(0.0, 52.0, 0.0)).length() < 1e-9);
+        // a wait 45 m ahead: 30 m on the first lane, 15 m on the second
+        let (at, dir) = wait_point(&lanes, 0, 0.0, &[1], 45.0).unwrap();
+        assert!((at - DVec3::new(0.0, 47.0, 0.0)).length() < 1e-9, "{at:?}");
+        assert!((dir - DVec3::Y).length() < 1e-9);
+        // beyond the lanes' end: no wait point
+        assert!(wait_point(&lanes, 0, 0.0, &[1], 200.0).is_none());
+        // on a slope: 75 m up a 60 m long, 45 m high climb is its top
+        let up = vec![
+            DVec3::ZERO,
+            DVec3::new(0.0, 60.0, 45.0),
+            DVec3::new(0.0, 100.0, 45.0),
+        ];
+        let lanes = vec![LaneBuilder::polyline(up.clone(), LaneKind::Street, 3.5)];
+        assert!((lanes[0].dist[1] - 75.0).abs() < 1e-3);
+        let way = way_along(&lanes, 0, 0.0, &[], 75.0);
+        assert!((*way.last().unwrap() - up[1]).length() < 1e-6);
+        let (at, _) = wait_point(&lanes, 0, 0.0, &[], 75.0).unwrap();
+        assert!((at - up[1]).length() < 1e-6);
+    }
+
+    /// A way is a line, the chosen one wider; where it waits a red bar across it; a line to
+    /// the vehicle it follows.
+    #[test]
+    fn a_path_shows_where_it_waits_and_whom_it_follows() {
+        let path = AiPath {
+            way: vec![DVec3::ZERO, DVec3::new(0.0, 30.0, 0.0)],
+            wait: Some((DVec3::new(0.0, 20.0, 0.0), DVec3::Y)),
+            lead: Some(DVec3::new(0.0, 12.0, 0.0)),
+            at: DVec3::ZERO,
+            chosen: false,
+        };
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_paths(&mut s, &[path.clone()]);
+        let inks: Vec<Ink> = s.lines.iter().map(|l| l.ink).collect();
+        assert_eq!(inks, [Ink::Path, Ink::Wait, Ink::Lead]);
+        // (the bar across the way, 20 m along it)
+        let bar = s.lines[1];
+        assert!((bar.a.y - 20.0).abs() < 1e-4 && (bar.b.y - 20.0).abs() < 1e-4);
+        assert!((bar.a.x - bar.b.x).abs() > 2.0);
+        let mut s = Sketch::new(DVec3::ZERO);
+        sketch_paths(
+            &mut s,
+            &[AiPath {
+                wait: None,
+                lead: None,
+                chosen: true,
+                ..path
+            }],
+        );
+        assert_eq!(s.lines.len(), 1);
+        assert_eq!(s.lines[0].ink, Ink::ChosenPath);
+    }
+}
+
+mod shape_drawings {
+    use glam::{DVec2, DVec3};
+    use omsi_sim::collision::Obb;
+    use openomsi_game::testing::devtools::{
+        shape_of, sketch_shapes, still_collides, Ink, ShapeKind, Sketch,
+    };
+
+    /// A post the player's vehicle knocked over is no longer drawn: the vehicle no longer
+    /// collides with it. A box without a map id (a mesh part, -1) always is.
+    #[test]
+    fn a_knocked_over_post_is_not_drawn() {
+        let mut post = Obb::point(DVec3::ZERO, 0.2);
+        post.id = 7;
+        assert!(still_collides(&post, &[]));
+        assert!(still_collides(&post, &[3, 8]));
+        assert!(!still_collides(&post, &[3, 7]));
+        post.id = -1;
+        assert!(still_collides(&post, &[-1]));
+    }
+
+    /// A collision box is drawn where the collisions have it: its footprint turned with
+    /// its heading, from its floor to its top.
+    #[test]
+    fn a_collision_box_is_drawn_where_the_collisions_have_it() {
+        // a box 2 m across and 4 m long, 3 m high, its middle 1 m ahead of an object at
+        // (10, 20, 5) turned east
+        let b = Obb::from_box(
+            [2.0, 4.0, 3.0, 0.0, 1.0, 1.5],
+            DVec3::new(10.0, 20.0, 5.0),
+            90.0,
+        );
+        let s = shape_of(&b, ShapeKind::Solid);
+        assert_eq!((s.z0, s.z1), (5.0, 8.0));
+        let centre = s.corners.iter().copied().sum::<DVec2>() / 4.0;
+        assert!(
+            (centre - DVec2::new(11.0, 20.0)).length() < 1e-9,
+            "{centre:?}"
+        );
+        // (turned east, it is long along x)
+        let xs: Vec<f64> = s.corners.iter().map(|c| c.x).collect();
+        let span = xs.iter().cloned().fold(f64::MIN, f64::max)
+            - xs.iter().cloned().fold(f64::MAX, f64::min);
+        assert!((span - 4.0).abs() < 1e-9, "{span}");
+        let mut sk = Sketch::new(DVec3::ZERO);
+        sketch_shapes(
+            &mut sk,
+            &[
+                s,
+                shape_of(&b, ShapeKind::Pole),
+                shape_of(&b, ShapeKind::Vehicle),
+                shape_of(&b, ShapeKind::Own),
+            ],
+        );
+        assert_eq!(sk.lines.len(), 4 * 12);
+        let inks: Vec<Ink> = sk.lines.chunks(12).map(|c| c[0].ink).collect();
+        assert_eq!(inks, [Ink::Solid, Ink::Pole, Ink::Vehicle, Ink::Own]);
+    }
 }
 
 /// What the markers' watch reads of a vehicle moving at `kmh` with the forward

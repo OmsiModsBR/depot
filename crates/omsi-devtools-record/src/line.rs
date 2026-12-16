@@ -85,8 +85,8 @@ impl From<&VarLine> for VarValue {
 }
 
 /// A command in its line: `{"set":<name>,"value":<value>}`, `{"subscribe":[<names>]}`,
-/// `{"reload":<file index>}`, `{"reload":"scripts"}`, `{"file_value":<key>,"values":[...]}`
-/// or `{"revert":"file_values"}`.
+/// `{"reload":<file index>}`, `{"reload":"scripts"}`, `{"reload":"sounds"}`,
+/// `{"file_value":<key>,"values":[...]}` or `{"revert":"file_values"}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum CmdLine {
@@ -110,7 +110,7 @@ pub enum CmdLine {
 }
 
 /// What a `reload` command reloads: a file of the vehicle's by its index, or what a name
-/// says (`scripts`).
+/// says (`scripts`, `sounds`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ReloadLine {
@@ -133,6 +133,9 @@ impl From<&Command> for CmdLine {
             },
             Command::ReloadScripts => CmdLine::Reload {
                 reload: ReloadLine::Named("scripts".into()),
+            },
+            Command::ReloadSounds => CmdLine::Reload {
+                reload: ReloadLine::Named("sounds".into()),
             },
             Command::SetFileValue { key, values } => CmdLine::FileValue {
                 file_value: key.clone(),
@@ -166,6 +169,7 @@ impl CmdLine {
                 reload: ReloadLine::Named(name),
             } => match name.as_str() {
                 "scripts" => Command::ReloadScripts,
+                "sounds" => Command::ReloadSounds,
                 _ => return None,
             },
             CmdLine::FileValue { file_value, values } => Command::SetFileValue {
