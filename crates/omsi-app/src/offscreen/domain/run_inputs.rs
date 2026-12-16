@@ -31,4 +31,14 @@ pub(crate) struct RunInputs<'a> {
     pub(crate) view_aspect: f32,
     /// The simulation step, seconds.
     pub(crate) dt: f32,
+    /// The frames the player's bus is driven (`--drive`).
+    pub(crate) drive_frames: usize,
+    /// The script triggers fired at their second of the drive (`--triggers name@s`).
+    pub(crate) timed: &'a [(String, f32)],
+    /// `OMSI_DRIVE_PROFILE`: from each second on, throttle, brake and steering.
+    pub(crate) drive_profile: &'a [[f32; 4]],
+    /// `OMSI_DRIVE_V0`: the bus's speed on the first frame, km/h.
+    pub(crate) drive_v0: Option<f32>,
+    /// `OMSI_DEBUG_PHYSICS`: the pose logged every this many seconds (0: never).
+    pub(crate) physics_log: f32,
 }
