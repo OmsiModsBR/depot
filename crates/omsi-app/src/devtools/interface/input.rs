@@ -30,7 +30,7 @@ pub use super::super::domain::inspect::{
 };
 pub use super::super::domain::lines::InfoLine;
 pub use super::super::domain::load::{
-    LoadFrame, LoadState, Mark, Plan, PlanSeat, SimLoad, WorldFlag, FREE_HEIGHT_M, LOAD_KG_DEFAULT,
+    LoadFrame, LoadState, Mark, Plan, PlanSeat, SimLoad, WorldFlag, LOAD_KG_DEFAULT,
     LOAD_KG_MOST, LOAD_MARKS_MOST,
 };
 pub use super::super::domain::markers::{

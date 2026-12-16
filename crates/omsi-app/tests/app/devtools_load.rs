@@ -38,7 +38,16 @@ pub fn articulated() -> Plan {
         Vec3::new(0.0, -2.0, 0.0),
         Vec3::new(0.0, -8.0, 0.0),
     ];
-    Plan::of(places, path, vec![-2.0])
+    // (a person's centre as the game would give it: 0.96 m over a standing place's point,
+    // 0.22 m over a seat's)
+    let places = places.into_iter().map(|(pos, seated): (Vec3, bool)| {
+        (
+            pos,
+            pos + Vec3::Z * if seated { 0.22 } else { 0.96 },
+            seated,
+        )
+    });
+    Plan::of(places, path, vec![-2.0], 0.96)
 }
 
 fn loaded(depot: bool) -> SimLoad {
@@ -472,4 +481,24 @@ fn the_points_the_game_takes_are_weighed_by_the_peoples_own_rule() {
         "{:?}",
         by[1].centre
     );
+}
+
+/// The people take the tools' weights in kg and weigh them as they weigh a person; people
+/// that were told none yet (a game session made anew) say so, whatever the weights are.
+#[test]
+fn the_people_are_told_the_weights_once_and_weigh_them_in_kg() {
+    use openomsi_game::testing::humans::Humans;
+    let mut h = Humans::new(std::path::Path::new("/nonexistent"));
+    assert!(!h.sim_load_told());
+    assert_eq!(h.player_payload()[0].kg, 0.0);
+    // (no weight is told too: the people know there is none)
+    h.set_sim_load(&[]);
+    assert!(h.sim_load_told());
+    h.set_sim_load(&[
+        (Vec3::new(0.0, 1.0, 1.0), 80.0),
+        (Vec3::new(0.0, 3.0, 1.0), 120.0),
+    ]);
+    let all = h.player_payload();
+    assert!((all[0].kg - 200.0).abs() < 1e-3, "{}", all[0].kg);
+    assert!((all[0].centre.y - 2.2).abs() < 1e-4);
 }

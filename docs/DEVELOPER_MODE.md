@@ -209,9 +209,10 @@ button is rolled into view. The panel has thirteen pages:
   changed the simulation (the badge says *changed*; a drag is one change, counted when the
   weight is let go), and a run record being written gets a `cmd` line with the weights the
   change leaves (`{"load":[[x,y,z,kg],...]}`).
-  Where a place is weighed, the weight is centred 0.96 m above a standing place's point and
-  0.22 m above a seat's, as a person's centre of mass; a free weight is centred 0.96 m over the
-  cabin's floor.
+  Where a place is weighed, the weight is centred where the game centres a passenger kept
+  on it (the body of the map's first kind of person, seated or standing, facing the way the
+  place does); a free weight is centred as high over the cabin's floor as a person standing.
+  On a map without people the weights lie at the places' own points and on the floor.
 
 What it does and does not do:
 

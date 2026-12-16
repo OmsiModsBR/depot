@@ -24,13 +24,6 @@ pub const LOAD_KG_MOST: f32 = 5000.0;
 pub const LOAD_KG_STEP: f32 = 10.0;
 /// The most marks there are at once (a bi-articulated bus has about 250 places).
 pub const LOAD_MARKS_MOST: usize = 512;
-/// How far above the floor the centre of mass of a person standing lies, m (the standing
-/// body's 0.55 of 1.75 m, from the tables the people use: `omsi_sim::people::BodyCom`).
-pub const STAND_COM_M: f32 = 0.96;
-/// How far above a seat's `[passpos]` (the hip) the centre of mass of a person seated lies, m.
-pub const SEAT_COM_M: f32 = 0.22;
-/// How far above the floor a free mark's mass is centred, m (as a person standing).
-pub const FREE_HEIGHT_M: f32 = STAND_COM_M;
 /// How far outside the outermost places and path points of the cabin a free mark may be
 /// put, m: the walls are not known to the tools, the cabin is what they have of the inside.
 pub const FREE_MARGIN_M: f32 = 0.35;
@@ -59,6 +52,9 @@ pub struct Plan {
     pub max: Vec3,
     /// Where the floor of the cabin is (the lowest of its standing places), m.
     pub floor: f32,
+    /// How far above the floor a free mark's mass is centred, m (as a person standing: the
+    /// game says where that is, as it does for the places).
+    pub free_height: f32,
 }
 
 impl Default for Plan {
@@ -70,18 +66,22 @@ impl Default for Plan {
             min: Vec3::splat(f32::INFINITY),
             max: Vec3::splat(f32::NEG_INFINITY),
             floor: 0.0,
+            free_height: 0.0,
         }
     }
 }
 
 impl Plan {
-    /// The plan of a cabin from its places' points (`standing`: the point of the place, the
-    /// person standing on it; else the hip of a seated person), the cabin's path points and
-    /// the joints.
+    /// The plan of a cabin from its places (each one's point, where the game centres the
+    /// mass of a person kept on it, and whether the person sits), the cabin's path points,
+    /// the joints, and how far above the floor the game centres a person standing
+    /// (`free_height`). The tools keep no measure of a person of their own: the people's
+    /// weighing has it.
     pub fn of(
-        places: impl IntoIterator<Item = (Vec3, bool)>,
+        places: impl IntoIterator<Item = (Vec3, Vec3, bool)>,
         path: impl IntoIterator<Item = Vec3>,
         joints: Vec<f32>,
+        free_height: f32,
     ) -> Plan {
         let mut seats = Vec::new();
         let mut floor = f32::INFINITY;
@@ -92,14 +92,13 @@ impl Plan {
                 max = max.max(p);
             }
         };
-        for (index, (pos, seated)) in places.into_iter().enumerate() {
-            if !pos.is_finite() {
+        for (index, (pos, at, seated)) in places.into_iter().enumerate() {
+            if !pos.is_finite() || !at.is_finite() {
                 continue;
             }
             if !seated {
                 floor = floor.min(pos.z);
             }
-            let at = pos + Vec3::Z * if seated { SEAT_COM_M } else { STAND_COM_M };
             grow(at);
             seats.push(PlanSeat { index, at, seated });
         }
@@ -120,6 +119,11 @@ impl Plan {
             min: min - margin,
             max: max + margin,
             floor,
+            free_height: if free_height.is_finite() {
+                free_height
+            } else {
+                0.0
+            },
         }
     }
 
@@ -326,9 +330,10 @@ impl SimLoad {
         if !kg.is_finite() || kg < 1.0 {
             return false;
         }
-        self.kg = kg.min(LOAD_KG_MOST);
+        let kg = kg.min(LOAD_KG_MOST);
+        self.kg = kg;
         if let Some(m) = self.selected.and_then(|id| self.mark_mut(id)) {
-            m.kg = kg.min(LOAD_KG_MOST);
+            m.kg = kg;
             self.changed = true;
         }
         true
@@ -389,7 +394,7 @@ impl SimLoad {
         if !self.usable() || !self.inside(xy) {
             return false;
         }
-        let at = Vec3::new(xy.x, xy.y, self.plan.floor + FREE_HEIGHT_M);
+        let at = Vec3::new(xy.x, xy.y, self.plan.floor + self.plan.free_height);
         self.selected = self.push(None, at);
         self.selected.is_some()
     }

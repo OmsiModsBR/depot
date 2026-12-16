@@ -37,10 +37,17 @@ impl App {
             uid,
             || {
                 let cabin = cabin.as_ref()?;
+                // (where a person's mass is centred is the people's to say, as it is when
+                // they weigh the passengers)
+                let humans = self.session.humans.as_ref()?;
                 Some(Plan::of(
-                    cabin.seats.iter().map(|s| (s.pos, s.seated)),
+                    cabin
+                        .seats
+                        .iter()
+                        .map(|s| (s.pos, humans.weighed_at(s), s.seated)),
                     cabin.graph.points.iter().copied(),
                     cabin.parts.iter().skip(1).map(|p| p.joint_y).collect(),
+                    humans.standing_weighed_height(),
                 ))
             },
             depot,
@@ -49,14 +56,9 @@ impl App {
             log::info!("developer mode: the weights went with the vehicle they were in");
         }
         if let Some(h) = self.session.humans.as_mut() {
-            let wanted = if tools.load.usable() {
-                tools.load.marks().len()
-            } else {
-                0
-            };
-            // (a game session made anew has people that know no weights: they are put again)
-            if tools.load.take_changed() || h.sim_load.len() != wanted {
-                h.set_sim_load(tools.load.points());
+            // (a game session made anew has people that were told no weights: they are told)
+            if tools.load.take_changed() || !h.sim_load_told() {
+                h.set_sim_load(&tools.load.points());
             }
         }
         // (the weights as they are from this frame on: one command in the count and in the
