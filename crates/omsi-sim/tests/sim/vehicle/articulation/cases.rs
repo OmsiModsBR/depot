@@ -124,6 +124,40 @@ fn the_rear_section_is_a_body_of_its_own() {
     );
 }
 
+/// The rear section of the player's articulated bus backed into a wall stops at it, and
+/// the blow is a crash of the bus, as the front section's is (the front section never
+/// reaches the wall).
+#[test]
+fn a_rear_section_backed_into_a_wall_crashes() {
+    let (mut front, mut rear) = sections();
+    for ty in [&mut front, &mut rear] {
+        Arc::get_mut(ty).unwrap().def.bounding_box = Some([2.5, 10.0, 3.0, 0.0, 0.0, 1.5]);
+    }
+    let mut v = VehicleInstance::new(front, VehicleHost::new(Default::default()));
+    v.contact = Some(flat());
+    v.attach_trailer(rear);
+    v.enable_rigid_body();
+    frames(&mut v, 1.0, &|_| 0.0);
+    let rear_end = v.trailers[0].position.y - 5.0;
+    let face = rear_end - 4.0;
+    let mut wall = omsi_sim::collision::Obb::from_box(
+        [20.0, 1.0, 3.0, 0.0, 0.0, 1.5],
+        DVec3::new(v.position.x, face - 0.5, 0.0),
+        0.0,
+    );
+    wall.id = 7;
+    v.dynamic_boxes = vec![wall];
+    assert_eq!(v.crashes, 0);
+    v.set_speed(-4.0);
+    frames(&mut v, 3.0, &|_| 0.0);
+    assert!(v.crashes > 0, "the rear section's blow was no crash");
+    let end = v.trailers[0].position.y - 5.0;
+    assert!(
+        end > face - 0.3,
+        "the rear section at {end:.2} went through the wall at {face:.2}"
+    );
+}
+
 /// A rear section turns about its own `[rot_pnt_long]`, 0 as well: its body does not move
 /// the line to its axle as the kinematic part does.
 #[test]
