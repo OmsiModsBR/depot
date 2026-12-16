@@ -422,7 +422,11 @@ fn a_reading_marks_the_values_that_changed() {
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 10.0, |_| {
         String::new()
     });
-    assert!(s.names.iter().map(|n| &**n).eq(names.iter().map(String::as_str)));
+    assert!(s
+        .names
+        .iter()
+        .map(|n| &**n)
+        .eq(names.iter().map(String::as_str)));
     assert_eq!(s.values, [1.0, 2.0]);
     assert!(!s.recent(0, 10.0) && !s.recent(1, 10.0));
     s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 11.0, |_| {
