@@ -3,6 +3,9 @@
 //! of them (`DevFrame`) and what its clicks ask for (`DevEvent`), and the inspector's
 //! objects and readings.
 
+pub use super::super::domain::constfiles::{
+    const_rows, const_rows_shown, ConstFileShown, ConstPage, ConstRow,
+};
 pub use super::super::domain::drawings::{
     clip_segment, load_arrow_m, mass_text, sketch_lanes, sketch_masses, sketch_paths,
     sketch_shapes, sketch_wheels, spline_middle, wheel_ink, AiPath, BodyMass, Drawing, Drawings,
@@ -44,6 +47,7 @@ pub use super::super::domain::physics::{
 pub use super::super::domain::record::{
     physics_snapshot, snapshot, RecordAt, Recording, PHYSICS_EVERY_MS,
 };
+pub use super::super::domain::setvars::{setvar_reading, SetvarReading, SetvarRow};
 pub use super::super::domain::text::{
     Badge, CommandNote, Kind, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
 };

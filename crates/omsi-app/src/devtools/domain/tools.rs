@@ -1,6 +1,7 @@
 //! The tools' state in a game started in developer mode, and what the overlay draws of
 //! them in a frame.
 
+use super::constfiles::{ConstPage, ConstRow};
 use super::drawings::{Drawing, Drawings, Picture};
 use super::edit::{parse_number, Edit, FileField, Outcome, Pending};
 use super::events::{EventKind, EventLog, EventRow, ScriptEvent};
@@ -13,6 +14,7 @@ use super::markers::{MarkRow, Marker, MarkerKind, MarkerSettings, MARKS_KEPT};
 use super::performance::PerfMeter;
 use super::physics::{physics_lines, PhysicsReading};
 use super::record::Recording;
+use super::setvars::SetvarReading;
 use super::text::{Badge, CommandNote, RecordNote, Status, Title};
 use super::world::{world_lines, WorldReading};
 use glam::Vec2;
@@ -31,6 +33,10 @@ pub enum Tab {
     Variables,
     /// Its string variables.
     Text,
+    /// The constfiles of its scripts, with their values.
+    Consts,
+    /// The variables its paint schemes set (`[setvar]`), to change.
+    Setvars,
     /// The chosen vehicle's motion as the physics left it.
     Physics,
     /// The player's vehicle's mirrors as its file gives them, to change and save.
@@ -89,9 +95,11 @@ pub fn camera_view_index(list: CameraList) -> usize {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 11] = [
+    pub const ALL: [Tab; 13] = [
         Tab::Variables,
         Tab::Text,
+        Tab::Consts,
+        Tab::Setvars,
         Tab::Physics,
         Tab::Cameras,
         Tab::World,
@@ -102,9 +110,11 @@ impl Tab {
         Tab::Draw,
         Tab::Load,
     ];
-    pub const LABELS: [&'static str; 11] = [
+    pub const LABELS: [&'static str; 13] = [
         "Variables",
         "Text",
+        "Constants",
+        "Setvar",
         "Physics",
         "Cameras",
         "World",
@@ -186,6 +196,12 @@ pub struct DevTools {
     /// The keys of the player's vehicle's file that have a line of their own in it.
     pub(in crate::devtools) file_given:
         Option<(std::path::PathBuf, Vec<omsi_vehicle::edit::FileKey>)>,
+    /// The Constants page's lines of the chosen object's scripts, made again when they are
+    /// another program's.
+    pub consts: ConstPage,
+    /// The chosen vehicle's paint schemes' variables after the last frame, while the Setvar
+    /// page shows them (none: the page is not shown, or the object is no vehicle).
+    pub setvars: Option<SetvarReading>,
     /// The world around the chosen object after the last frame, while the World page shows
     /// it.
     pub world: Option<WorldReading>,
@@ -263,6 +279,8 @@ impl Default for DevTools {
             file_bases: FileBases::default(),
             save_note: None,
             file_given: None,
+            consts: ConstPage::default(),
+            setvars: None,
             world: None,
             perf: PerfMeter::default(),
             events: EventLog::default(),
@@ -450,6 +468,25 @@ impl DevTools {
                 }
             }
             DevEvent::RevertFile => self.ask_revert(),
+            DevEvent::EditSetvar(i) => {
+                let row = self.setvars.as_ref().and_then(|s| s.rows.get(i));
+                if let (true, Some(row)) = (self.panel, row) {
+                    if let Some(v) = row.value {
+                        self.filter_focus = false;
+                        self.edit = Some(Edit {
+                            text_var: false,
+                            index: i,
+                            name: row.name.clone(),
+                            text: value_text(v),
+                            cursor: value_text(v).chars().count(),
+                            initial: value_text(v),
+                            file: None,
+                            load: false,
+                        });
+                    }
+                }
+            }
+            DevEvent::RevertSetvars => self.ask_revert_setvars(),
             // (writing the file is the game's: it reads the running vehicle's values)
             DevEvent::SaveFile => {}
             DevEvent::ToggleMarker(kind) => self.markers.toggle(kind),
@@ -755,6 +792,46 @@ impl DevTools {
         });
     }
 
+    /// The Setvar page's Revert button: each variable that holds something else than the
+    /// chosen vehicle's paint scheme set gets the scheme's value back, at the start of the
+    /// next frame, as a changed variable of its own (each is applied, counted, logged and
+    /// recorded as one).
+    pub fn ask_revert_setvars(&mut self) {
+        let Some(reading) = self.setvars.as_ref().filter(|_| self.panel) else {
+            return;
+        };
+        let commands: Vec<Command> = reading
+            .differing()
+            .filter_map(|r| {
+                Some(Command::SetVariable {
+                    name: r.name.clone(),
+                    value: omsi_devtools_proto::VarValue::Float(r.scheme?),
+                })
+            })
+            .collect();
+        let Some(last) = commands.last().cloned() else {
+            return;
+        };
+        self.edit = None;
+        self.command_note = Some(CommandNote::Waiting(last));
+        let label = self.title().to_string();
+        for command in commands {
+            if self
+                .pending
+                .iter()
+                .any(|p| p.target == self.target && p.command == command)
+            {
+                continue;
+            }
+            self.pending.push(Pending {
+                target: self.target,
+                label: label.clone(),
+                part: 0,
+                command,
+            });
+        }
+    }
+
     /// The game refused `command` and says `why`: the status line says it.
     pub fn command_refused(&mut self, command: &Command, why: &str) {
         self.command_note = Some(CommandNote::Refused {
@@ -992,6 +1069,8 @@ impl DevTools {
                 file_parts: self.file_parts,
                 file: self.file.clone(),
                 file_note: self.save_note.clone(),
+                consts: self.consts.rows.clone(),
+                setvars: self.setvars.clone(),
                 world: self.world.as_ref().map(world_lines),
                 perf: self.perf.lines(),
                 events: self.event_rows.clone(),
@@ -1064,6 +1143,12 @@ pub enum DevEvent {
     GoToCamera(usize),
     /// The Revert button: the player's vehicle takes its file's values back.
     RevertFile,
+    /// A line of the Setvar page was clicked (its place in the rows): its variable's value
+    /// is typed.
+    EditSetvar(usize),
+    /// The Setvar page's Revert button: every variable its scheme sets and that holds
+    /// something else now gets the scheme's value back.
+    RevertSetvars,
     /// The Save button: the changed values are written into the player's vehicle's file.
     SaveFile,
     /// A switch of the Record page: the markers of a kind are written or not.
@@ -1160,6 +1245,10 @@ pub struct PanelFrame {
     pub file: Option<FileView>,
     /// Where the last save kept the file as it was.
     pub file_note: Option<String>,
+    /// The Constants page's lines (none: the object has no constfiles, or is not there).
+    pub consts: Arc<Vec<ConstRow>>,
+    /// The Setvar page; none when the chosen object is no vehicle.
+    pub setvars: Option<SetvarReading>,
     /// The World page's lines; none when the chosen object is not there.
     pub world: Option<Vec<InfoLine>>,
     /// The Perf page's lines; none until the first numbers are there.

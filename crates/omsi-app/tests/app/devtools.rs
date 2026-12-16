@@ -25,9 +25,13 @@ use openomsi_game::testing::devtools::{
     WheelReading, BADGE_W_MIN, FILTER_MAX, PHYSICS_EVERY_MS, RECENT_S,
 };
 use openomsi_game::testing::devtools::{
+    const_rows, const_rows_shown, constfiles_of, ConstFileShown, ConstPage, ConstRow,
+};
+use openomsi_game::testing::devtools::{
     gpu_times, mb, perf_lines, GpuTimes, MemoryReading, PerfMeter, PerfReading, PERF_STAGES_MOST,
 };
 use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
+use openomsi_game::testing::devtools::{read_setvars, setvar_reading, SetvarReading, SetvarRow};
 use openomsi_game::testing::devtools::{read_sounds_again, vehicle_sound_files, SoundsReloaded};
 use openomsi_game::testing::devtools::{system_rows, variable_rows, PINS_MOST};
 use openomsi_game::testing::devtools::{History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S};
@@ -4145,6 +4149,64 @@ fn the_tools_draw_over_the_game_s_picture() {
     frame.world =
         Some(sketch.project(camera.view_proj(size.0 as f32 / size.1 as f32, camera.position)));
     shoot("dev-20-collision", Some(frame));
+    // the system variables below a vehicle's own, the Constants and the Setvar pages
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let names = strings(&["Door_Front_Open", "Engine_RPM", "Velocity", "Matrix_Line"]);
+    t.sample.take(
+        &reading(1, &names, &[1.0, 912.0, 31.4, 92.0], &[], &[]),
+        0.0,
+        |_| String::new(),
+    );
+    t.sample.take_system([
+        ("Timegap", 0.0167),
+        ("GetTime", 1843.2),
+        ("Time", 29700.0),
+        ("PrecipRate", 0.0),
+        ("coll_energy", 0.0),
+        ("Weather_Temperature", 18.5),
+        ("wearlifespan", 1.0),
+        ("AutoClutch", 1.0),
+        ("SunAlt", 0.42),
+    ]);
+    shoot("dev-22-system-variables", Some(t.frame(0.0)));
+    t.consts = ConstPage::default();
+    t.consts.take(Target::Player, 1, || {
+        vec![
+            const_file(
+                "script/engine_OM447.txt",
+                &[("engine_idle_rpm", 600.0), ("engine_max_rpm", 2400.0)],
+                &[(
+                    "engine_torque",
+                    &[(0.0, 0.0), (800.0, 1050.0), (2400.0, 720.0)],
+                )],
+            ),
+            const_file(
+                "script/engine_OM447_hA.txt",
+                &[("engine_max_rpm", 2600.0)],
+                &[],
+            ),
+            const_file(
+                "script/door_constfile.txt",
+                &[("door_speed", 1.5), ("door_kickback", 0.2)],
+                &[],
+            ),
+        ]
+    });
+    t.apply(DevEvent::Tab(Tab::Consts.index()));
+    shoot("dev-23-constants", Some(t.frame(0.0)));
+    t.apply(DevEvent::Tab(Tab::Setvars.index()));
+    t.setvars = Some(SetvarReading {
+        scheme: Some("BVG 3241".into()),
+        schemes: 4,
+        rows: vec![
+            setvar_row("Display_Type", Some(1.0), Some(1.0)),
+            setvar_row("Matrix_Colour", Some(2.0), Some(0.0)),
+            setvar_row("Ticket_Printer", None, Some(1.0)),
+            setvar_row("lost_option", None, None),
+        ],
+    });
+    shoot("dev-24-setvar", Some(t.frame(0.0)));
 }
 
 mod drawings {
@@ -5124,4 +5186,307 @@ fn a_click_in_the_field_moves_the_cursor_and_keeps_the_typing() {
     // (the press puts the cursor where it was, before the text's end or at it)
     assert!(events.iter().any(|e| matches!(e, DevEvent::EditCursor(_))));
     assert!(!events.iter().any(|e| matches!(e, DevEvent::EditVar(_))));
+}
+
+fn const_file(
+    file: &str,
+    consts: &[(&str, f32)],
+    curves: &[(&str, &[(f32, f32)])],
+) -> ConstFileShown {
+    ConstFileShown {
+        file: file.to_string(),
+        read: true,
+        consts: consts.iter().map(|(n, v)| (n.to_string(), *v)).collect(),
+        curves: curves
+            .iter()
+            .map(|(n, p)| (n.to_string(), p.to_vec()))
+            .collect(),
+    }
+}
+
+/// The Constants page lists every file with its constants and curves; a name given again
+/// later, in any case, marks the earlier line as replaced, as the scripts use the later.
+#[test]
+fn the_constants_page_lists_each_file_and_marks_what_a_later_line_replaced() {
+    let files = [
+        const_file(
+            "script/engine.txt",
+            &[("idle_rpm", 600.0), ("max_rpm", 2400.0)],
+            &[("torque", &[(0.0, 0.0), (1000.0, 800.0)])],
+        ),
+        const_file(
+            "script/gearbox.txt",
+            &[("MAX_RPM", 2600.0)],
+            &[("torque", &[])],
+        ),
+        ConstFileShown {
+            file: "script/missing.txt".into(),
+            ..Default::default()
+        },
+    ];
+    let rows = const_rows(&files);
+    let konst = |name: &str, value: f32, replaced: bool| ConstRow::Const {
+        name: name.into(),
+        value,
+        replaced,
+    };
+    let file = |file: &str, read: bool| ConstRow::File {
+        file: file.into(),
+        read,
+    };
+    assert_eq!(
+        rows,
+        [
+            file("script/engine.txt", true),
+            konst("idle_rpm", 600.0, false),
+            konst("max_rpm", 2400.0, true),
+            ConstRow::Curve {
+                name: "torque".into(),
+                points: 2,
+                replaced: true,
+            },
+            ConstRow::Point { x: 0.0, y: 0.0 },
+            ConstRow::Point {
+                x: 1000.0,
+                y: 800.0
+            },
+            file("script/gearbox.txt", true),
+            konst("MAX_RPM", 2600.0, false),
+            ConstRow::Curve {
+                name: "torque".into(),
+                points: 0,
+                replaced: false,
+            },
+            file("script/missing.txt", false),
+        ]
+    );
+    // (the filter keeps the lines whose name has it, each under its file, a curve with its
+    // points; an empty filter keeps everything)
+    assert_eq!(const_rows_shown(&rows, "").len(), rows.len());
+    assert_eq!(const_rows_shown(&rows, "max"), [0, 2, 6, 7]);
+    assert_eq!(const_rows_shown(&rows, "TORQUE"), [0, 3, 4, 5, 6, 8]);
+    assert!(const_rows_shown(&rows, "brake").is_empty());
+}
+
+/// The page shows the constfiles the scripts were compiled with, and makes its lines again
+/// only for another object or another program.
+#[test]
+fn the_constants_page_is_made_from_the_compiled_scripts() {
+    let dir = std::env::temp_dir().join(format!("dev_consts_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("script")).unwrap();
+    let path = dir.join("script").join("door.txt");
+    std::fs::write(
+        &path,
+        "[const]\ndoor_speed\n1.5\n\n[newcurve]\npush\n[pnt]\n0\n0\n[pnt]\n1\n2\n",
+    )
+    .unwrap();
+    let program = omsi_script::compile(&omsi_script::CompileInput {
+        constfiles: vec![path],
+        ..Default::default()
+    });
+    let files = constfiles_of(&program);
+    assert_eq!(
+        files,
+        [const_file(
+            "script/door.txt",
+            &[("door_speed", 1.5)],
+            &[("push", &[(0.0, 0.0), (1.0, 2.0)])]
+        )]
+    );
+    let mut page = ConstPage::default();
+    let mut made = 0;
+    page.take(Target::Player, 1, || {
+        made += 1;
+        files.clone()
+    });
+    page.take(Target::Player, 1, || {
+        made += 1;
+        files.clone()
+    });
+    assert_eq!(made, 1);
+    page.take(Target::Traffic(4), 1, || {
+        made += 1;
+        Vec::new()
+    });
+    assert_eq!(made, 2);
+    assert!(page.rows.is_empty());
+    page.clear();
+    assert_eq!(page, ConstPage::default());
+}
+
+/// The Constants page has the filter's field, as the Variables page has.
+#[test]
+fn the_constants_page_has_the_filter() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    let panel = panel_rect(SIZE);
+    t.apply(DevEvent::Tab(Tab::Consts.index()));
+    let field = Vec2::new(panel.center().x, panel.y + 12.0 + BODY_TOP + 14.0);
+    let layout = Layout::new(SIZE);
+    assert!(layout.over_filter(Some(Tab::Consts), field));
+    assert!(!layout.over_filter(Some(Tab::World), field));
+    assert_eq!(click(&t.frame(0.0), field), [DevEvent::FocusFilter(true)]);
+}
+
+fn setvar_row(name: &str, scheme: Option<f32>, value: Option<f32>) -> SetvarRow {
+    SetvarRow {
+        name: name.into(),
+        scheme,
+        value,
+    }
+}
+
+/// The Setvar page lists the variables of the vehicle's own scheme first, then those only
+/// other schemes set, each once in any case; a name the scripts do not have holds nothing.
+#[test]
+fn the_setvar_page_lists_the_own_scheme_first() {
+    let vars = |list: &[(&str, f32)]| -> Vec<(String, f32)> {
+        list.iter().map(|(n, v)| (n.to_string(), *v)).collect()
+    };
+    let bvg = vars(&[("Display_Type", 1.0), ("lost", 0.0)]);
+    let hvl = vars(&[
+        ("display_type", 2.0),
+        ("Display_Type", 3.0),
+        ("Matrix_On", 1.0),
+    ]);
+    let schemes = [("BVG", bvg.as_slice()), ("HVL", hvl.as_slice())];
+    let value_of = |name: &str| match name.to_lowercase().as_str() {
+        "display_type" => Some(2.0),
+        "matrix_on" => Some(0.0),
+        _ => None,
+    };
+    let r = setvar_reading(schemes, Some(1), value_of);
+    assert_eq!(r.scheme.as_deref(), Some("HVL"));
+    assert_eq!(r.schemes, 2);
+    assert_eq!(
+        r.rows,
+        [
+            // (the later line of the own scheme holds, as when the vehicle is made)
+            setvar_row("display_type", Some(3.0), Some(2.0)),
+            setvar_row("Matrix_On", Some(1.0), Some(0.0)),
+            setvar_row("lost", None, None),
+        ]
+    );
+    let differing: Vec<&str> = r.differing().map(|r| r.name.as_str()).collect();
+    assert_eq!(differing, ["display_type", "Matrix_On"]);
+    // (the model's own textures: no scheme of its own, every value only listed)
+    let r = setvar_reading(schemes, None, value_of);
+    assert_eq!(r.scheme, None);
+    assert!(r.rows.iter().all(|row| row.scheme.is_none()));
+    assert_eq!(r.differing().count(), 0);
+    // (a scheme the vehicle lists no more counts as none)
+    assert_eq!(setvar_reading(schemes, Some(7), value_of).scheme, None);
+}
+
+/// Reading a vehicle's Setvar page reads its scheme's lines and its variables, and changes
+/// nothing in it.
+#[test]
+fn reading_a_vehicle_s_setvars_changes_nothing_in_it() {
+    let mut v = script_test_vehicle("{frame}\n{end}\n", "Display_Type\nColorscheme\n", "");
+    std::sync::Arc::get_mut(&mut v.ty).unwrap().paint_schemes = vec![
+        omsi_sim::vehicle::PaintScheme {
+            name: "BVG".into(),
+            set_vars: vec![("Display_Type".into(), 1.0)],
+            ..Default::default()
+        },
+        omsi_sim::vehicle::PaintScheme {
+            name: "HVL".into(),
+            set_vars: vec![("Display_Type".into(), 2.0)],
+            ..Default::default()
+        },
+    ];
+    v.host.paint_scheme = Some(Some(1));
+    v.set_var("Display_Type", 2.0);
+    let before = v.state.vars.clone();
+    let r = read_setvars(&v);
+    assert_eq!(v.state.vars, before);
+    assert_eq!(r.scheme.as_deref(), Some("HVL"));
+    assert_eq!(r.rows, [setvar_row("Display_Type", Some(2.0), Some(2.0))]);
+    // (a vehicle made before its scheme was known: the scheme its `Colorscheme` names)
+    v.host.paint_scheme = None;
+    v.set_var("Colorscheme", 0.0);
+    assert_eq!(read_setvars(&v).scheme.as_deref(), Some("BVG"));
+    v.set_var("Colorscheme", -1.0);
+    assert_eq!(read_setvars(&v).scheme, None);
+}
+
+/// A line of the Setvar page is typed and sent as a variable is; Revert sends the scheme's
+/// value of every variable that holds another, each as a command of its own.
+#[test]
+fn a_setvar_is_changed_and_reverted_with_commands() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.apply(DevEvent::Tab(Tab::Setvars.index()));
+    t.setvars = Some(SetvarReading {
+        scheme: Some("HVL".into()),
+        schemes: 2,
+        rows: vec![
+            setvar_row("Display_Type", Some(2.0), Some(2.0)),
+            setvar_row("Matrix_On", Some(1.0), Some(0.0)),
+            setvar_row("lost", None, None),
+        ],
+    });
+    // (below the scheme's name and the columns' heads: the first line)
+    let panel = panel_rect(SIZE);
+    let line = |n: f32| {
+        Vec2::new(
+            panel.center().x,
+            panel.y + 12.0 + BODY_TOP + 18.0 + 6.0 + 22.0 + n * 22.0 + 11.0,
+        )
+    };
+    let frame = t.frame(0.0);
+    assert_eq!(click(&frame, line(0.0)), [DevEvent::EditSetvar(0)]);
+    // (a name the scripts do not have takes no typing)
+    assert!(click(&frame, line(2.0)).is_empty());
+    t.apply(DevEvent::EditSetvar(2));
+    assert!(t.edit.is_none());
+    t.apply(DevEvent::EditSetvar(0));
+    assert_eq!(t.edit.as_ref().unwrap().text, "2");
+    t.key(KeyCode::Backspace, true);
+    t.type_text("4");
+    t.key(KeyCode::Enter, true);
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].command, set("Display_Type", 4.0));
+    t.pending.clear();
+    t.apply(DevEvent::RevertSetvars);
+    assert_eq!(t.pending.len(), 1);
+    assert_eq!(t.pending[0].command, set("Matrix_On", 1.0));
+    assert_eq!(t.pending[0].target, Target::Player);
+    // (asked again before the frame: it waits once)
+    t.apply(DevEvent::RevertSetvars);
+    assert_eq!(t.pending.len(), 1);
+    // (a scenery object has no paint schemes: nothing to revert)
+    t.setvars = None;
+    t.pending.clear();
+    t.apply(DevEvent::RevertSetvars);
+    assert!(t.pending.is_empty());
+}
+
+/// The game applies a Setvar page's command as any variable's: the vehicle's variable gets
+/// the value, and its paint scheme's files are not touched.
+#[test]
+fn a_setvar_command_writes_only_the_variable() {
+    let mut v = script_test_vehicle("{frame}\n{end}\n", "Display_Type\n", "");
+    assert_eq!(
+        apply_to(&mut v, &set("Display_Type", 3.0)),
+        Outcome::Applied
+    );
+    assert_eq!(v.var("Display_Type"), Some(3.0));
+    assert_eq!(read_setvars(&v).rows, []);
+}
+
+/// Names are compared as the compiler compares them: only ASCII letters in any case, so
+/// `Ä` and `ä` are two constants the scripts both use.
+#[test]
+fn the_constants_page_compares_names_as_the_compiler_does() {
+    let consts = [("Ä", 1.0), ("ä", 2.0), ("Max", 3.0), ("max", 4.0)];
+    let files = [const_file("script/a.txt", &consts, &[])];
+    let replaced: Vec<bool> = const_rows(&files)
+        .iter()
+        .filter_map(|r| match r {
+            ConstRow::Const { replaced, .. } => Some(*replaced),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(replaced, [false, false, true, false]);
 }

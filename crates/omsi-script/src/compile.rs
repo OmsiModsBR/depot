@@ -84,6 +84,10 @@ pub struct Program {
     pub calls_after_definition: Vec<CallAfterDefinition>,
     /// Variables declared in the script set's varlists (lower-case names).
     pub script_vars: hashbrown::HashSet<String>,
+    /// What each constfile gave, in the order the files were read (the developer tools
+    /// list them file by file). Where two files give the same name, the later one's value
+    /// is the one in use, in `consts` and `curves` alike.
+    pub constfiles: Vec<ConstFileRead>,
     /// `[const]` values of the constfiles (lower-case names).
     consts: HashMap<String, f32>,
     var_index: HashMap<String, VarId>,
@@ -371,6 +375,18 @@ impl Program {
     }
 }
 
+/// One constfile as the compiler read it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ConstFileRead {
+    pub path: PathBuf,
+    /// False when the file could not be read (its error is in `Program::errors`).
+    pub read: bool,
+    /// Its `[const]` lines, name and value, in the file's order.
+    pub consts: Vec<(String, f32)>,
+    /// Its `[newcurve]`s: their places in `Program::curves`.
+    pub curves: std::ops::Range<u32>,
+}
+
 /// Everything needed to compile one object type's scripts.
 #[derive(Debug, Default, Clone)]
 pub struct CompileInput {
@@ -434,20 +450,33 @@ pub fn compile(input: &CompileInput) -> Program {
                         message: e,
                     });
                 }
-                for (n, v) in cf.consts {
-                    consts.insert(n.to_ascii_lowercase(), v);
+                for (n, v) in &cf.consts {
+                    consts.insert(n.to_ascii_lowercase(), *v);
                 }
+                let first_curve = p.curves.len() as u32;
                 for c in cf.curves {
                     let id = p.curves.len() as u32;
                     curve_index.insert(c.name.to_ascii_lowercase(), id);
                     p.curves.push(c);
                 }
+                p.constfiles.push(ConstFileRead {
+                    path: path.clone(),
+                    read: true,
+                    consts: cf.consts,
+                    curves: first_curve..p.curves.len() as u32,
+                });
             }
-            Err(e) => errors.push(ScriptError {
-                file: path.clone(),
-                line: 0,
-                message: format!("cannot read constfile: {e}"),
-            }),
+            Err(e) => {
+                errors.push(ScriptError {
+                    file: path.clone(),
+                    line: 0,
+                    message: format!("cannot read constfile: {e}"),
+                });
+                p.constfiles.push(ConstFileRead {
+                    path: path.clone(),
+                    ..Default::default()
+                });
+            }
         }
     }
     p.errors = errors;

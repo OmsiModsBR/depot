@@ -658,6 +658,14 @@ impl App {
         } else {
             tools.perf.stop();
         }
+        // (the Constants page: read while it is shown, made again only for another program)
+        if tools.panel && tools.tab == Tab::Consts {
+            self.dev_read_constfiles(tools.target, &mut tools.consts);
+        }
+        // (the Setvar page: read while it is shown only)
+        tools.setvars = (tools.panel && tools.tab == Tab::Setvars)
+            .then(|| self.dev_read_setvars(tools.target))
+            .flatten();
         // (the World page: read while it is shown only)
         tools.world = (tools.panel && tools.tab == Tab::World)
             .then(|| self.dev_read_world(tools.target))
