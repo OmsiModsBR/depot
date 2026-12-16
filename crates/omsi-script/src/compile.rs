@@ -88,8 +88,10 @@ pub struct Program {
     /// list them file by file). Where two files give the same name, the later one's value
     /// is the one in use, in `consts` and `curves` alike.
     pub constfiles: Vec<ConstFileRead>,
-    /// `[const]` values of the constfiles (lower-case names).
-    consts: HashMap<String, f32>,
+    /// Every `[const]` line of the constfiles, name and value as written, in the order they
+    /// were read: the program's one copy of them ([`Program::constant`] looks a name up
+    /// here, [`Program::consts_of`] gives a file's own lines).
+    const_lines: Vec<(String, f32)>,
     var_index: HashMap<String, VarId>,
     str_var_index: HashMap<String, StrVarId>,
     name_index: HashMap<String, NameId>,
@@ -146,9 +148,23 @@ impl Program {
     pub fn macro_block(&self, name: &str) -> Option<BlockId> {
         with_lower(name, |k| self.macros.get(k).copied())
     }
-    /// A `[const]` of the constfiles, as `(C.L.name)` reads it.
+    /// A `[const]` of the constfiles, as `(C.L.name)` reads it: the last line of that name
+    /// (its ASCII letters in any case). The compiler has its own index while it compiles;
+    /// this is for the few questions asked of a compiled program, so it walks the lines.
     pub fn constant(&self, name: &str) -> Option<f32> {
-        with_lower(name, |k| self.consts.get(k).copied())
+        self.const_lines
+            .iter()
+            .rev()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| *v)
+    }
+
+    /// The `[const]` lines the constfile `file` (one of `constfiles`) gave, name and value,
+    /// in the file's order.
+    pub fn consts_of(&self, file: &ConstFileRead) -> &[(String, f32)] {
+        self.const_lines
+            .get(file.consts.start as usize..file.consts.end as usize)
+            .unwrap_or_default()
     }
 
     /// Declare a variable (idempotent), returning its id.
@@ -381,8 +397,8 @@ pub struct ConstFileRead {
     pub path: PathBuf,
     /// False when the file could not be read (its error is in `Program::errors`).
     pub read: bool,
-    /// Its `[const]` lines, name and value, in the file's order.
-    pub consts: Vec<(String, f32)>,
+    /// Its `[const]` lines: their places among the program's ([`Program::consts_of`]).
+    pub consts: std::ops::Range<u32>,
     /// Its `[newcurve]`s: their places in `Program::curves`.
     pub curves: std::ops::Range<u32>,
 }
@@ -453,6 +469,8 @@ pub fn compile(input: &CompileInput) -> Program {
                 for (n, v) in &cf.consts {
                     consts.insert(n.to_ascii_lowercase(), *v);
                 }
+                let first_const = p.const_lines.len() as u32;
+                p.const_lines.extend(cf.consts);
                 let first_curve = p.curves.len() as u32;
                 for c in cf.curves {
                     let id = p.curves.len() as u32;
@@ -462,7 +480,7 @@ pub fn compile(input: &CompileInput) -> Program {
                 p.constfiles.push(ConstFileRead {
                     path: path.clone(),
                     read: true,
-                    consts: cf.consts,
+                    consts: first_const..p.const_lines.len() as u32,
                     curves: first_curve..p.curves.len() as u32,
                 });
             }
@@ -509,7 +527,6 @@ pub fn compile(input: &CompileInput) -> Program {
     for f in &files {
         c.compile_file(f);
     }
-    p.consts = consts;
     // Resolve macro calls.
     let mut defined_above: BTreeMap<(PathBuf, String), (usize, String)> = BTreeMap::new();
     for (block, op, name) in pending {

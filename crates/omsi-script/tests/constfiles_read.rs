@@ -29,7 +29,7 @@ fn every_constfile_is_kept_with_what_it_gave() {
     assert_eq!(engine.path, first);
     assert!(engine.read);
     assert_eq!(
-        engine.consts,
+        p.consts_of(engine),
         [
             ("idle_rpm".to_string(), 600.0),
             ("max_rpm".to_string(), 2400.0)
@@ -41,13 +41,16 @@ fn every_constfile_is_kept_with_what_it_gave() {
         .collect();
     assert_eq!(torque, ["torque"]);
     let gearbox = &p.constfiles[1];
-    assert_eq!(gearbox.consts, [("max_rpm".to_string(), 2600.0)]);
+    assert_eq!(p.consts_of(gearbox), [("max_rpm".to_string(), 2600.0)]);
     assert_eq!(p.curves[gearbox.curves.start as usize].name, "ratio");
     // (the later file's value of a name is the one in use, as before)
     assert_eq!(p.constant("max_rpm"), Some(2600.0));
+    assert_eq!(p.constant("MAX_RPM"), Some(2600.0));
+    assert_eq!(p.constant("idle_rpm"), Some(600.0));
+    assert_eq!(p.constant("none"), None);
     // (a file that cannot be read is listed, with nothing, and its error is kept)
     assert_eq!(p.constfiles[2].path, missing);
     assert!(!p.constfiles[2].read);
-    assert!(p.constfiles[2].consts.is_empty());
+    assert!(p.consts_of(&p.constfiles[2]).is_empty());
     assert!(p.errors.iter().any(|e| e.file == missing));
 }

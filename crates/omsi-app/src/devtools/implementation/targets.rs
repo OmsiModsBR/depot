@@ -118,7 +118,7 @@ pub fn constfiles_of(program: &omsi_script::Program) -> Vec<ConstFileShown> {
         .map(|f| ConstFileShown {
             file: file_name(&f.path),
             read: f.read,
-            consts: f.consts.clone(),
+            consts: program.consts_of(f).to_vec(),
             curves: program
                 .curves
                 .get(f.curves.start as usize..f.curves.end as usize)
@@ -131,9 +131,8 @@ pub fn constfiles_of(program: &omsi_script::Program) -> Vec<ConstFileShown> {
 }
 
 /// Make `page` the Constants page of `program`, `target`'s, unless it is already.
-fn read_constfiles(page: &mut ConstPage, target: Target, program: &omsi_script::Program) {
-    let at = program as *const omsi_script::Program as usize;
-    page.take(target, at, || constfiles_of(program));
+fn read_constfiles(page: &mut ConstPage, target: Target, program: &Arc<omsi_script::Program>) {
+    page.take(target, program, || constfiles_of(program));
 }
 
 /// The Setvar page of the vehicle `v`: the variables its paint schemes set, what its own
@@ -930,7 +929,7 @@ impl App {
                 .is_some(),
             _ => match self.dev_vehicle(target) {
                 Some(v) => {
-                    read_constfiles(page, target, &v.ty.program);
+                    read_constfiles(page, target, &v.ty.program.current());
                     true
                 }
                 None => false,

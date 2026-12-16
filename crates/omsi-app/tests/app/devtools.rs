@@ -4,14 +4,12 @@
 use clap::{CommandFactory, Parser};
 use glam::Vec2;
 use omsi_render::PassTotal;
-use std::sync::Arc;
 use openomsi_game::testing::core::applog::profile_window;
 use openomsi_game::testing::core::cli::Args;
 use openomsi_game::testing::core::startup::{bare, launcher_process, DEV_FLAG};
 use openomsi_game::testing::devtools::{
-    ahead_m, world_lines, DutyReading, EventKind, EventLine, EventRow, LaneReading,
-    LightReading, LightShowing,
-    WorldReading, EVENTS_KEPT,
+    ahead_m, world_lines, DutyReading, EventKind, EventLine, EventRow, LaneReading, LightReading,
+    LightShowing, WorldReading, EVENTS_KEPT,
 };
 use openomsi_game::testing::devtools::{
     apply_to, command_text, parse_number, reload_scripts, types_of_files, Edit, Outcome, Pending,
@@ -27,10 +25,10 @@ use openomsi_game::testing::devtools::{
 use openomsi_game::testing::devtools::{
     const_rows, const_rows_shown, constfiles_of, ConstFileShown, ConstPage, ConstRow,
 };
+use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
 use openomsi_game::testing::devtools::{
     gpu_times, mb, perf_lines, GpuTimes, MemoryReading, PerfMeter, PerfReading, PERF_STAGES_MOST,
 };
-use openomsi_game::testing::devtools::{give_new_program, recompile_scenery};
 use openomsi_game::testing::devtools::{read_setvars, setvar_reading, SetvarReading, SetvarRow};
 use openomsi_game::testing::devtools::{read_sounds_again, vehicle_sound_files, SoundsReloaded};
 use openomsi_game::testing::devtools::{system_rows, variable_rows, PINS_MOST};
@@ -40,6 +38,7 @@ use openomsi_game::testing::devtools::{
     HARD_BRAKE_MAX, HARD_BRAKE_MIN,
 };
 use openomsi_game::testing::script_test_vehicle;
+use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -374,7 +373,9 @@ fn the_tools_texts_keep_names_and_files_as_they_are() {
     assert_eq!(record_note_text(&odd), "Saved Developer mode");
     let status = Status {
         applied: 2,
-        note: Some(CommandNote::Waiting(omsi_devtools_proto::Command::ReloadScripts)),
+        note: Some(CommandNote::Waiting(
+            omsi_devtools_proto::Command::ReloadScripts,
+        )),
     };
     assert_eq!(
         status_text(&status),
@@ -3597,7 +3598,11 @@ fn the_sounds_button_sends_one_command() {
     t.command_done(&pending, Outcome::Refused, 10);
     t.command_refused(&pending.command, "engine.wav: not readable");
     assert_eq!(t.applied, 0);
-    assert!(t.status().to_string().contains("engine.wav"), "{}", t.status());
+    assert!(
+        t.status().to_string().contains("engine.wav"),
+        "{}",
+        t.status()
+    );
     t.pending.clear();
     let key = scenery_key(glam::DVec3::new(4.0, 5.0, 6.0));
     t.target = Target::Scenery(key);
@@ -4171,7 +4176,7 @@ fn the_tools_draw_over_the_game_s_picture() {
     ]);
     shoot("dev-22-system-variables", Some(t.frame(0.0)));
     t.consts = ConstPage::default();
-    t.consts.take(Target::Player, 1, || {
+    t.consts.take(Target::Player, &Arc::default(), || {
         vec![
             const_file(
                 "script/engine_OM447.txt",
@@ -5293,25 +5298,38 @@ fn the_constants_page_is_made_from_the_compiled_scripts() {
             &[("push", &[(0.0, 0.0), (1.0, 2.0)])]
         )]
     );
+    let program = Arc::new(program);
     let mut page = ConstPage::default();
     let mut made = 0;
-    page.take(Target::Player, 1, || {
+    page.take(Target::Player, &program, || {
         made += 1;
         files.clone()
     });
-    page.take(Target::Player, 1, || {
+    page.take(Target::Player, &program, || {
         made += 1;
         files.clone()
     });
     assert_eq!(made, 1);
-    page.take(Target::Traffic(4), 1, || {
+    // another program in its place (a reload): the lines are made again, also when the
+    // new one is equal in every value
+    let reloaded = Arc::new((*program).clone());
+    page.take(Target::Player, &reloaded, || {
+        made += 1;
+        files.clone()
+    });
+    assert_eq!(made, 2);
+    // (the page holds the program it shows: it cannot be dropped and its place taken)
+    assert_eq!(Arc::strong_count(&reloaded), 2);
+    assert_eq!(Arc::strong_count(&program), 1);
+    page.take(Target::Traffic(4), &reloaded, || {
         made += 1;
         Vec::new()
     });
-    assert_eq!(made, 2);
+    assert_eq!(made, 3);
     assert!(page.rows.is_empty());
     page.clear();
-    assert_eq!(page, ConstPage::default());
+    assert!(page.rows.is_empty());
+    assert_eq!(Arc::strong_count(&reloaded), 1);
 }
 
 /// The Constants page has the filter's field, as the Variables page has.

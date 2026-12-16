@@ -3,6 +3,7 @@
 //! those the scripts were compiled with (the files as they were at the load or the last
 //! reload of the scripts), not the files as they are on the disk now.
 
+use omsi_script::Program;
 use std::sync::Arc;
 
 /// One constfile as the scripts were compiled with it.
@@ -138,25 +139,31 @@ pub fn const_rows_shown(rows: &[ConstRow], filter: &str) -> Vec<usize> {
 }
 
 /// The Constants page's lines of the object last read, and what they are of.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct ConstPage {
-    /// The object and its program (the program's address) the lines were made from:
-    /// another object, or the program a reload put in place, makes them again.
-    pub of: Option<(super::inspect::Target, usize)>,
+    /// The object and its program the lines were made from: another object, or the program
+    /// a reload put in place, makes them again. The program is held, so that it stays the
+    /// one it is while the page shows it (an address alone could be another program's
+    /// after a reload dropped this one).
+    of: Option<(super::inspect::Target, Arc<Program>)>,
     pub rows: Arc<Vec<ConstRow>>,
 }
 
 impl ConstPage {
-    /// The lines of `target`'s program `program` (its address), made by `files` when they
-    /// are not those already kept.
+    /// The lines of `target`'s program `program`, made by `files` when they are not those
+    /// already kept.
     pub fn take(
         &mut self,
         target: super::inspect::Target,
-        program: usize,
+        program: &Arc<Program>,
         files: impl FnOnce() -> Vec<ConstFileShown>,
     ) {
-        if self.of != Some((target, program)) {
-            self.of = Some((target, program));
+        let kept = self
+            .of
+            .as_ref()
+            .is_some_and(|(t, p)| *t == target && Arc::ptr_eq(p, program));
+        if !kept {
+            self.of = Some((target, Arc::clone(program)));
             self.rows = Arc::new(const_rows(&files()));
         }
     }
