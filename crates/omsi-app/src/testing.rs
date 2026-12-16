@@ -63,6 +63,7 @@ pub mod actions {
     pub use crate::input::actions::*;
 }
 pub mod app_events {
+    pub use crate::frame::domain::pace::{reduced_texture_budget, render_scale_step};
     pub use crate::frame::implementation::app_events::*;
 }
 pub mod bus_service {
