@@ -44,7 +44,9 @@ What holds in both cases:
 ## The inspector
 
 A click on the "Developer mode" badge opens a panel down the left side of the picture; another
-click closes it. The panel has eleven pages, their buttons in two rows:
+click closes it. The pages' buttons sit on one line that keeps every name whole: where they
+do not all fit, the line rolls sideways with the mouse wheel over it, and the chosen page's
+button is rolled into view. The panel has twelve pages:
 
 - **Variables**: every numeric script variable of the chosen object, with its value as the
   scripts of the frame left it. *Filter by name* narrows the list (any case, anywhere in the
@@ -187,6 +189,8 @@ click closes it. The panel has eleven pages, their buttons in two rows:
 - **Recording**: the markers the run record gets (see "Markers" under the run record below):
   a switch for each kind, the deceleration from which a braking is hard, the **Mark**
   button while a record is written, and the markers of the record, newest first.
+- **3D**: drawings over the world, each switched on by itself (see "Drawings over the
+  world" below).
 
 What it does and does not do:
 
@@ -203,6 +207,73 @@ What it does and does not do:
   interface's language; a vehicle's, a variable's or a file's name is written as it is. The
   badge is as wide as its text in that language. The log and the run record keep the English
   of the same messages.
+
+## Drawings over the world
+
+The **3D** page has a switch for each drawing. A drawing that is on stays on with the panel
+closed, for the rest of the run; none is on when a run starts. They are drawn over the
+game's picture with the interface's own drawing, so every graphics mode draws them alike
+(Vanilla's DirectX 9 not yet checked in the game). They are drawn through walls and the
+bus's body, and are left out while the Esc menu is open.
+
+- **Wheel forces**: for the chosen vehicle, per wheel a dot where the tyre stands and a
+  short white line the way the wheel rolls (its steering); while it stands on the ground an
+  arrow up along the body, 1 m for 25 kN of load, with the load written at its tip. Green: the
+  tyre grips; amber: it spins or skids; red: a brake locked it; grey: the wheel is off the
+  ground. Only a vehicle on its rigid body (the player's, and the coupled parts that have a
+  body of their own) has tyre forces; for any other the page says so. The load is the
+  vertical force the ground carries; the tyres' forces along and across the road are not
+  drawn yet.
+- **Centre of gravity**: for the chosen vehicle on its rigid body, per body (with the coupled
+  parts that have one of their own) where its mass is centred with what it carries (the
+  people aboard), drawn as a dot with the body's three axes through it, a plumb line down to
+  the lowest point its tyres stand on, and its mass in kilograms (as on the Physics page)
+  over it; and, when the load moved it, the empty body's centre (the file's `[cog]`) as a
+  blue ring joined to it.
+- **Lanes and splines**: the lanes of the traffic's network with a point within 120 m of
+  the camera (the stretch within reach, nearest first), each a line with an arrow head every
+  10 m the way it runs: streets grey, pavements green, rails brown, flight paths blue. The
+  lane the chosen vehicle is on (an AI vehicle's own; for another vehicle the nearest street
+  lane within 60 m, as on the World page) is thick and yellow. Under them, in white, the
+  middle line of each spline the lanes were laid along, found from its lanes (a lane moved
+  back across by its offset). That puts it in the right place in plan, but at its lane's
+  height: on a banked curve, or from a path laid above the spline, the line can sit a few
+  decimetres high or low (the network keeps neither). A spline without a `[path]`, and an
+  object's paths, have no middle line here; the drawing needs a map with its traffic network
+  loaded.
+- **AI paths**: for the 60 AI vehicles nearest the camera within 150 m, the way each drives
+  next, 90 m ahead of where it is on its lane: its lane on, then the lanes it chose for
+  after it (or its route's, for a timetable bus); during a lane change, the lane it moves
+  over to. A red bar across the way where it waits (the line it gives way at, the light it
+  stopped for), and an orange line to the vehicle it follows. The chosen AI vehicle's way is
+  wider and brighter. Metres are counted as the traffic counts them, along each lane (a
+  gap between one lane's end and the next one's start costs none). The way is its plan as it
+  stands after the frame: the vehicle may change it.
+- **Collision shapes**: the boxes the collisions are tested against within 40 m of the
+  camera (the 800 nearest), each its twelve edges: the scenery objects' boxes and the parts
+  of their collision meshes white, posts that break off when hit amber, the AI vehicles'
+  boxes blue, and the box of the player's vehicle (and of its coupled parts that have a body
+  of their own) green. A post the player's vehicle knocked over is left out, as the vehicle no
+  longer collides with it. A box is drawn upright from its foot to its top, turned as it lies on
+  the ground; a body's pitch and roll are not drawn. The drawing needs a map.
+
+What holds for every drawing:
+
+- **Reading only.** Once a frame, while a drawing is on, what it shows is copied from what
+  the simulation left after the frame and laid onto the picture by the camera's matrix.
+  Nothing is written back; a run with drawings on is still a 1:1 comparison run.
+- **No drawing, no work.** With every switch off nothing is copied or drawn.
+- **One window only.** With three screens or a headset the drawings are not made, and the
+  page says so.
+- **Bounded.** The drawings together hold at most 12 000 lines, 2 000 dots and 64 texts
+  a frame, in the order of the page's switches; a drawing cut short by that says so under
+  its switch. A line is drawn only as far as it shows (cut at the camera and a little past
+  the picture's sides), and a value that is not a number (a vehicle whose physics blew up)
+  is not drawn at all.
+- **Some cost while on.** The drawings are laid onto the picture on the CPU: each line
+  becomes two flat bands of the interface's drawing (its dark edge and its colour), so a
+  picture near the 12 000-line cap adds work to the frame (the Perf page shows it under the
+  interface). With every switch off there is none.
 
 ## Changing a variable
 
@@ -440,7 +511,8 @@ In order, one change each (see #500):
    passengers' cameras" above), 6. hot reload of scripts (done for vehicles and scenery
    objects: "Reloading a vehicle's scripts" above) and of sounds (done: "Reloading
    sounds" above).
-7. In-game overlays (bounding box, axles, centre of gravity, pivots), drawn only when the tool
+7. In-game overlays (wheel forces, centre of gravity, lanes and splines, AI paths, collision
+   shapes: done, "Drawings over the world" above; axles, pivots), drawn only when the tool
    asks for them.
 8. The run record (done for script variables, triggers, physics and markers, below, with a
    copy to share and the recorded-session viewer in the launcher), then its other events.

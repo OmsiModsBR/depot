@@ -2,6 +2,7 @@
 //! them in a frame.
 
 use super::constfiles::{ConstPage, ConstRow};
+use super::drawings::{Drawing, Drawings, Picture};
 use super::edit::{Edit, FileField, Outcome, Pending};
 use super::events::{EventKind, EventLog, EventRow, ScriptEvent};
 use super::file_values::{FileBases, FileView};
@@ -49,6 +50,8 @@ pub enum Tab {
     Objects,
     /// The run record's markers: which are written, and those of the record.
     Record,
+    /// The drawings over the world, switched on and off.
+    Draw,
 }
 
 /// What the Physics page shows.
@@ -89,7 +92,7 @@ pub fn camera_view_index(list: CameraList) -> usize {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 11] = [
+    pub const ALL: [Tab; 12] = [
         Tab::Variables,
         Tab::Text,
         Tab::Consts,
@@ -101,8 +104,9 @@ impl Tab {
         Tab::Perf,
         Tab::Objects,
         Tab::Record,
+        Tab::Draw,
     ];
-    pub const LABELS: [&'static str; 11] = [
+    pub const LABELS: [&'static str; 12] = [
         "Variables",
         "Text",
         "Constants",
@@ -114,6 +118,7 @@ impl Tab {
         "Perf",
         "Objects",
         "Recording",
+        "3D",
     ];
 
     pub fn index(self) -> usize {
@@ -233,6 +238,9 @@ pub struct DevTools {
     pub applied: u64,
     /// What the panel's status line says of the last command.
     pub command_note: Option<CommandNote>,
+    /// The drawings over the world that are on (the 3D page). They stay on with the panel
+    /// closed.
+    pub drawings: Drawings,
 }
 
 impl Default for DevTools {
@@ -283,6 +291,7 @@ impl Default for DevTools {
             pending: Vec::new(),
             applied: 0,
             command_note: None,
+            drawings: Drawings::default(),
         }
     }
 }
@@ -402,6 +411,11 @@ impl DevTools {
             }
             DevEvent::ReloadScripts => self.ask_reload(Command::ReloadScripts),
             DevEvent::ReloadSounds => self.ask_reload(Command::ReloadSounds),
+            DevEvent::Draw(drawing) => {
+                if self.panel {
+                    self.drawings.flip(drawing);
+                }
+            }
             DevEvent::PhysicsView(i) => {
                 self.physics_view = PhysicsView::ALL.get(i).copied().unwrap_or_default();
                 self.edit = None;
@@ -921,9 +935,11 @@ impl DevTools {
         }
     }
 
-    /// What the overlay draws of the tools this frame, at the run's time `now`.
+    /// What the overlay draws of the tools this frame, at the run's time `now` (without the
+    /// drawings over the world, which the game lays in: [`DevFrame::world`]).
     pub fn frame(&self, now: f64) -> DevFrame {
         DevFrame {
+            world: None,
             badge: self.badge(),
             panel: self.panel.then(|| PanelFrame {
                 tab: self.tab,
@@ -969,6 +985,8 @@ impl DevTools {
                 events_of_vehicle: !matches!(self.target, Target::Scenery(_)),
                 markers: self.markers,
                 marks: self.marks.iter().rev().cloned().collect(),
+                drawings: self.drawings,
+                drawn_none: vec![None; Drawing::ALL.len()],
                 targets: self
                     .targets
                     .iter()
@@ -1016,6 +1034,8 @@ pub enum DevEvent {
     /// The Sounds button: the chosen object's sound configurations and sound files are read
     /// again.
     ReloadSounds,
+    /// A switch of the 3D page: the drawing goes on, or off.
+    Draw(Drawing),
     /// The Physics page's view was chosen (its place in [`PhysicsView::ALL`]).
     PhysicsView(usize),
     /// A file value's line was clicked (its place in the rows): its number is typed.
@@ -1121,6 +1141,10 @@ pub struct PanelFrame {
     pub markers: MarkerSettings,
     /// The markers of the record, newest first.
     pub marks: Vec<MarkRow>,
+    /// The drawings over the world that are on.
+    pub drawings: Drawings,
+    /// Per drawing (its place in [`Drawing::ALL`]), while it is on and shows nothing: why.
+    pub drawn_none: Vec<Option<&'static str>>,
     pub targets: Vec<TargetRow>,
 }
 
@@ -1128,6 +1152,9 @@ pub struct PanelFrame {
 /// renderer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DevFrame {
+    /// The drawings over the world that are on, on the picture (under the badge and the
+    /// panel).
+    pub world: Option<Picture>,
     /// The badge that says the run is in developer mode.
     pub badge: Badge,
     /// The inspector's panel, while it is open.

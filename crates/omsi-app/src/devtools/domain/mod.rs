@@ -1,4 +1,5 @@
 pub mod constfiles;
+pub mod drawings;
 pub mod edit;
 pub mod events;
 pub mod file_values;
