@@ -352,6 +352,30 @@ fn the_object_watched_has_its_line() {
 /// A file value given and the file values put back are `cmd` lines of their own, read back
 /// as the same commands and said as the panel says them.
 #[test]
+fn a_load_is_a_line_read_back_alike() {
+    use omsi_devtools_record::Line;
+    let mut r = record();
+    let given = Command::SetLoad {
+        weights: vec![[0.2, 3.3, 0.96, 120.0], [-0.9, -3.0, 0.22, 80.0]],
+    };
+    r.message(&ToLauncher::Applied {
+        frame: 10,
+        command: given.clone(),
+    })
+    .unwrap();
+    assert_eq!(r.commands(), 1, "a load marks the run as changed");
+    let l = lines(r);
+    let line = serde_json::from_value::<Line>(l[1].clone()).unwrap();
+    assert_eq!(l[1]["t"], "cmd");
+    assert!(l[1]["cmd"]["load"].is_array());
+    match line {
+        Line::Cmd { cmd, .. } => assert_eq!(cmd.command(), Some(given.clone())),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(given.text(|v| v.to_string()), "load = 200 kg in 2 weights");
+}
+
+#[test]
 fn a_file_value_and_its_revert_are_lines_read_back_alike() {
     use omsi_devtools_record::Line;
     let mut r = record();

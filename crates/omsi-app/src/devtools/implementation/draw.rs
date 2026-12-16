@@ -20,9 +20,7 @@ use super::super::domain::tools::{
 use glam::Vec2;
 use omsi_devtools_proto::{Command, CommandError};
 use omsi_ui::paint::Align;
-use omsi_ui::theme::{
-    accent, DANGER, EDGE, FIELD, OK, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN,
-};
+use omsi_ui::theme::{accent, DANGER, EDGE, FIELD, OK, PANEL, TEXT, TEXT_DIM, TEXT_FAINT, WARN};
 use omsi_ui::widgets::{id_nth, id_of, ButtonKind, Ui};
 use omsi_ui::{tr, Color, Rect, Weight};
 use omsi_vehicle::edit::CameraList;
@@ -249,7 +247,8 @@ fn command_error_text(e: &CommandError) -> String {
         CommandError::NotFinite => tr("The value is not a finite number").into_owned(),
         CommandError::TooManyNames(_)
         | CommandError::UnknownFile(_)
-        | CommandError::FileValues(_) => tr("The game does not take this command").into_owned(),
+        | CommandError::FileValues(_)
+        | CommandError::LoadWeights(_) => tr("The game does not take this command").into_owned(),
     }
 }
 
@@ -1931,17 +1930,19 @@ fn draw_plan(ui: &mut Ui, area: Rect, load: &LoadFrame, events: &mut Vec<DevEven
         ui.p().circle(c, 2.2, col);
         let grab = Rect::new(c.x - 7.0, c.y - 14.0, 16.0, 18.0);
         let id = id_nth(id_of("dev-load-flag"), m.id as usize);
-        if let Some(_moved) = ui.drag(id, grab) {
-            // (pressed on it: it is the chosen weight, and follows the mouse)
-            let at = to_cabin(ui.input.mouse);
+        if let Some(moved) = ui.drag(id, grab) {
+            // (pressed on it: it is the chosen weight; it goes where the mouse goes from
+            // there, so a click alone leaves it where it is)
             if load.selected != Some(m.id) {
                 events.push(DevEvent::LoadSelect(m.id));
             }
-            events.push(DevEvent::LoadMove(
-                m.id,
-                (at.x * 100.0).round() as i32,
-                (at.y * 100.0).round() as i32,
-            ));
+            events.push(DevEvent::LoadHold);
+            // (the picture's x runs along the cabin's y, forward; its y along the cabin's x)
+            let by = Vec2::new(moved.y, moved.x) / scale * 1000.0;
+            let (x, y) = (by.x.round() as i32, by.y.round() as i32);
+            if (x, y) != (0, 0) {
+                events.push(DevEvent::LoadMove(m.id, x, y));
+            }
         }
     }
     // a weight's number over the one that is chosen

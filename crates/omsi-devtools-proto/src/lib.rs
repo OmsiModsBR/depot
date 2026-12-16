@@ -17,6 +17,6 @@ pub use message::{
     VarValue, WheelSnapshot, PROTOCOL_VERSION,
 };
 pub use validate::{
-    check_hello, validate_command, CommandError, HelloError, MAX_FILE_VALUES, MAX_SUBSCRIPTION,
-    MAX_TEXT,
+    check_hello, validate_command, CommandError, HelloError, MAX_FILE_VALUES, MAX_LOAD_WEIGHTS,
+    MAX_SUBSCRIPTION, MAX_TEXT,
 };

@@ -225,7 +225,10 @@ fn the_events_change_the_weights_and_the_run_is_marked_changed() {
     t.apply(DevEvent::LoadKg(80));
     assert_eq!(t.applied, 0);
     t.apply(DevEvent::LoadFill);
-    assert!(t.applied > 0);
+    // (counted and written once the frame takes the weights)
+    assert_eq!(t.applied, 0);
+    assert!(t.load_settled().is_some());
+    assert_eq!(t.applied, 1);
     assert_eq!(t.load.marks().len(), t.load.plan().seats.len());
     t.apply(DevEvent::LoadKg(100));
     t.apply(DevEvent::LoadStep(-2));
@@ -243,6 +246,85 @@ fn the_events_change_the_weights_and_the_run_is_marked_changed() {
     assert!(
         t.pending.is_empty(),
         "the weight is no command of the protocol"
+    );
+}
+
+#[test]
+fn a_change_of_the_weights_is_one_command_with_the_weights_it_leaves() {
+    use omsi_devtools_proto::Command;
+    let mut t = page(loaded(true));
+    assert_eq!(t.load_settled(), None, "nothing changed yet");
+    t.apply(DevEvent::LoadKg(120));
+    t.apply(DevEvent::LoadPut(20, 330));
+    let Some(Command::SetLoad { weights }) = t.load_settled() else {
+        panic!("a weight was put: it is a command");
+    };
+    assert_eq!(weights.len(), 1);
+    assert_eq!(
+        (weights[0][0], weights[0][1], weights[0][3]),
+        (0.2, 3.3, 120.0)
+    );
+    assert_eq!(t.applied, 1);
+    assert_eq!(t.load_settled(), None, "written once");
+    // every weight gone is a command too, with none left
+    t.apply(DevEvent::LoadClear);
+    assert_eq!(t.load_settled(), Some(Command::SetLoad { weights: vec![] }));
+    assert_eq!(t.applied, 2);
+}
+
+#[test]
+fn a_drag_is_one_command_when_the_weight_is_let_go() {
+    use omsi_devtools_proto::Command;
+    let mut t = page(loaded(true));
+    t.apply(DevEvent::LoadPut(20, 330));
+    assert!(t.load_settled().is_some());
+    let id = t.load.selected.unwrap();
+    // a hundred frames of dragging: the weight follows, the count stands
+    for _ in 0..100 {
+        t.apply(DevEvent::LoadHold);
+        t.apply(DevEvent::LoadMove(id, 2, -5));
+        assert_eq!(t.load_settled(), None, "held: not yet a command");
+    }
+    assert_eq!(t.applied, 1);
+    let at = t.load.marks()[0].at;
+    assert!(
+        (at.x - 0.4).abs() < 1e-4 && (at.y - 2.8).abs() < 1e-4,
+        "{at:?}"
+    );
+    // let go: one command, with the weight where it was left
+    let Some(Command::SetLoad { weights }) = t.load_settled() else {
+        panic!("the drag ended: one command");
+    };
+    assert!((weights[0][0] - 0.4).abs() < 1e-4);
+    assert_eq!(t.applied, 2);
+    // a press that moves nothing changes nothing
+    t.apply(DevEvent::LoadHold);
+    assert_eq!(t.load_settled(), None);
+    assert_eq!(t.load_settled(), None);
+    assert_eq!(t.applied, 2);
+}
+
+#[test]
+fn a_click_on_a_weight_s_flag_chooses_it_and_leaves_it_where_it_is() {
+    let mut t = page(loaded(true));
+    t.apply(DevEvent::LoadPut(20, 330));
+    t.apply(DevEvent::LoadPut(-30, 100));
+    let first = t.load.marks()[0].id;
+    let frame = t.frame(0.0);
+    let floor = rect_of(&frame, "dev-load-floor");
+    // (the first weight's flag: found by clicking near where the plan draws it)
+    let plan = t.load.plan().clone();
+    let (len, wid) = (plan.max.y - plan.min.y, plan.max.x - plan.min.x);
+    let scale = (floor.w / len).min(floor.h / wid);
+    let at = Vec2::new(
+        floor.x + (3.3 - plan.min.y) * scale + 5.0,
+        floor.y + (0.2 - plan.min.x) * scale - 9.0,
+    );
+    let events = click_at(&frame, at);
+    assert_eq!(
+        events,
+        [DevEvent::LoadSelect(first), DevEvent::LoadHold],
+        "pressed off the flag's foot, and still no move"
     );
 }
 

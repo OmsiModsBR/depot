@@ -2,7 +2,10 @@
 //! to the people's weighing (`Humans::set_sim_load`), and where the weights stand in the
 //! picture.
 
+use super::super::domain::edit::command_text;
+use super::super::domain::inspect::Target;
 use super::super::domain::load::{Plan, WorldFlag, LOAD_FLAGS_NAMED};
+use super::super::domain::text::Title;
 use super::super::interface::output::{App, BusId, Engine};
 use glam::Vec2;
 
@@ -54,6 +57,21 @@ impl App {
             // (a game session made anew has people that know no weights: they are put again)
             if tools.load.take_changed() || h.sim_load.len() != wanted {
                 h.set_sim_load(tools.load.points());
+            }
+        }
+        // (the weights as they are from this frame on: one command in the count and in the
+        // run record, as every other change of the run is)
+        if let Some(command) = tools.load_settled() {
+            let frame = u64::from(self.total_frames);
+            let label = Title::player().to_string();
+            log::info!(
+                "developer mode: {label}: {} at frame {frame}",
+                command_text(&command)
+            );
+            if let Some(recording) = tools.recording.as_mut() {
+                if let Err(e) = recording.command(Target::Player, &label, frame, &command) {
+                    log::warn!("developer mode: the load was not written to the run record: {e}");
+                }
             }
         }
         self.devtools = Some(tools);

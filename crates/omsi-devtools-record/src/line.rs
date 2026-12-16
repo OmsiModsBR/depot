@@ -107,6 +107,10 @@ pub enum CmdLine {
     Revert {
         revert: String,
     },
+    /// The weights in the vehicle's cabin from here on: `[x, y, z, kg]` each.
+    Load {
+        load: Vec<[f32; 4]>,
+    },
 }
 
 /// What a `reload` command reloads: a file of the vehicle's by its index, or what a name
@@ -144,6 +148,9 @@ impl From<&Command> for CmdLine {
             Command::RevertFileValues => CmdLine::Revert {
                 revert: "file_values".into(),
             },
+            Command::SetLoad { weights } => CmdLine::Load {
+                load: weights.clone(),
+            },
         }
     }
 }
@@ -179,6 +186,9 @@ impl CmdLine {
             CmdLine::Revert { revert } => match revert.as_str() {
                 "file_values" => Command::RevertFileValues,
                 _ => return None,
+            },
+            CmdLine::Load { load } => Command::SetLoad {
+                weights: load.clone(),
             },
         })
     }

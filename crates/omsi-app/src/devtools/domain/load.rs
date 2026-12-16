@@ -394,6 +394,15 @@ impl SimLoad {
         self.selected.is_some()
     }
 
+    /// A free mark moved by `by` (x right, y forward; kept inside the box when it is dragged
+    /// out of it). A mark on a passenger place stays on it.
+    pub fn move_by(&mut self, id: u32, by: Vec2) -> bool {
+        match self.marks.iter().find(|m| m.id == id) {
+            Some(m) if by.is_finite() => self.move_to(id, Vec2::new(m.at.x, m.at.y) + by),
+            _ => false,
+        }
+    }
+
     /// A free mark moved to `xy` (put back inside the box when it was dragged out of it). A
     /// mark on a passenger place stays on it.
     pub fn move_to(&mut self, id: u32, xy: Vec2) -> bool {

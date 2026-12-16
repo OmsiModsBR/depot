@@ -8,8 +8,8 @@ use super::events::{EventKind, EventLog, EventRow, ScriptEvent};
 use super::file_values::{FileBases, FileView};
 use super::history::{Graph, History};
 use super::inspect::{value_text, Sample, Target, TargetInfo};
-use super::load::{LoadFrame, SimLoad, WorldFlag, LOAD_KG_STEP};
 use super::lines::InfoLine;
+use super::load::{LoadFrame, SimLoad, WorldFlag, LOAD_KG_STEP};
 use super::markers::{MarkRow, Marker, MarkerKind, MarkerSettings, MARKS_KEPT};
 use super::performance::PerfMeter;
 use super::physics::{physics_lines, PhysicsReading};
@@ -238,6 +238,11 @@ pub struct DevTools {
     pub(in crate::devtools) edit_field: Option<[i32; 4]>,
     /// The weights of the Load page.
     pub load: SimLoad,
+    /// The weights changed since the run record and the count of commands last took them.
+    load_unwritten: bool,
+    /// The mouse holds a free weight (said every frame it does): the change is one command
+    /// when it lets go, however far the weight was dragged.
+    load_held: bool,
     /// The commands that wait for the start of the next frame.
     pub pending: Vec<Pending>,
     /// How many commands the game applied in this run. With any, the run is no 1:1
@@ -296,6 +301,8 @@ impl Default for DevTools {
             edit: None,
             edit_field: None,
             load: SimLoad::default(),
+            load_unwritten: false,
+            load_held: false,
             pending: Vec::new(),
             applied: 0,
             command_note: None,
@@ -512,9 +519,12 @@ impl DevTools {
                 self.load_done(done);
             }
             DevEvent::LoadMove(id, x, y) => {
-                let done = self.load.move_to(id, cm_to_m(x, y));
+                let by = Vec2::new(x as f32, y as f32) / 1000.0;
+                let done = self.load.move_by(id, by);
+                self.load_held = true;
                 self.load_done(done);
             }
+            DevEvent::LoadHold => self.load_held = true,
             DevEvent::LoadSelect(id) => {
                 self.load.select(id);
             }
@@ -555,18 +565,36 @@ impl DevTools {
         self.load_done(set && self.load.total_kg() != before);
     }
 
-    /// A change of the Load page's weights was made (`done`): the run is no 1:1 comparison
-    /// run any more, as with a command that changed a variable.
+    /// A change of the Load page's weights was made (`done`): it waits to be counted and
+    /// written as one command ([`DevTools::load_settled`]).
     fn load_done(&mut self, done: bool) {
-        if !done {
-            return;
+        self.load_unwritten |= done;
+    }
+
+    /// Once a frame: the weights as a command, when they changed and the mouse holds none of
+    /// them any more (a drag is one change, made when the weight is let go). The run is then
+    /// no 1:1 comparison run any more, as with a command that changed a variable, and the
+    /// caller writes the command to the run record.
+    pub fn load_settled(&mut self) -> Option<Command> {
+        let held = std::mem::take(&mut self.load_held);
+        if held || !self.load_unwritten {
+            return None;
         }
+        self.load_unwritten = false;
         if self.applied == 0 {
             log::warn!(
                 "developer mode: a load was put in the vehicle; this run is no 1:1 comparison run"
             );
         }
         self.applied += 1;
+        Some(Command::SetLoad {
+            weights: self
+                .load
+                .points()
+                .iter()
+                .map(|(at, kg)| [at.x, at.y, at.z, *kg])
+                .collect(),
+        })
     }
 
     /// Whether the start of a frame has nothing to do for the tools: no command waits and
@@ -624,7 +652,13 @@ impl DevTools {
 
     /// The macros the traced vehicle's `{frame}` blocks ran, taken at the start of frame
     /// `frame` (see [`EventLog::frame_macros_taken`]).
-    pub fn frame_macros_taken(&mut self, frame: u64, time_s: f64, names: Vec<Arc<str>>, frames: u32) {
+    pub fn frame_macros_taken(
+        &mut self,
+        frame: u64,
+        time_s: f64,
+        names: Vec<Arc<str>>,
+        frames: u32,
+    ) {
         let seen = self.events.seen;
         self.events.frame_macros_taken(frame, time_s, names, frames);
         if self.events.seen != seen {
@@ -1167,8 +1201,10 @@ pub enum DevEvent {
     /// An empty spot of the plan was clicked: a free weight there (x, y in centimetres of the
     /// cabin's frame: x right, y forward).
     LoadPut(i32, i32),
-    /// A free weight (by its id) was dragged to this spot (centimetres).
+    /// A free weight (by its id) was dragged this far (x right, y forward, millimetres).
     LoadMove(u32, i32, i32),
+    /// The mouse holds a free weight, moved or not (said every frame it does).
+    LoadHold,
     /// A weight (by its id) was clicked.
     LoadSelect(u32),
     /// The chosen weight goes.
