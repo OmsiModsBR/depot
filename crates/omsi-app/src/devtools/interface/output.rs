@@ -5,16 +5,16 @@
 pub(in crate::devtools) use crate::core::app::App;
 pub(in crate::devtools) use crate::core::applog::profile_window;
 pub(in crate::devtools) use crate::core::startup::BUILD;
-pub(in crate::devtools) use crate::gameplay::player::driver_camera_choice;
 pub(in crate::devtools) use crate::gameplay::humans::BusId;
+pub(in crate::devtools) use crate::gameplay::player::driver_camera_choice;
 /// (whether a vehicle's passenger doors are open, as the passengers see them)
 pub(in crate::devtools) use crate::gameplay::schedule::PlayerDuty;
 pub(in crate::devtools) use crate::gameplay::traffic::Traffic;
 pub(in crate::devtools) use crate::output::Backend;
-pub(in crate::devtools) use omsi_sim::physics::Engine;
 pub(in crate::devtools) use crate::ui::domain::menu::{scale_for, Area};
 pub(in crate::devtools) use crate::ui::WinInput;
 pub(in crate::devtools) use crate::world::scene::ScriptedObject;
+pub(in crate::devtools) use omsi_sim::physics::Engine;
 
 /// The folder the run records go to: the one the game's log is in.
 pub(in crate::devtools) fn records_dir() -> Option<std::path::PathBuf> {
@@ -41,3 +41,4 @@ pub(in crate::devtools) use omsi_map::backup::writable;
 /// Start a run record's file in the folder `dir`: the backend that names the file, keeps
 /// the newest records and writes the lines.
 pub(in crate::devtools) use omsi_devtools_record::start_in as start_record_in;
+pub(in crate::devtools) use omsi_devtools_record::RunRecord;

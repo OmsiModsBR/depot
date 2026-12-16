@@ -3,12 +3,45 @@
 use super::super::domain::inspect::{Sample, Target};
 use super::super::domain::markers::{Marker, MarkerInput, MarkerKind, MarkerSettings, MarkerWatch};
 use super::super::domain::physics::PhysicsReading;
-use super::super::domain::record::{physics_snapshot, sim_ms, snapshot, RecordAt, Recording};
-use super::super::interface::output::start_record_in;
+use super::super::domain::record::{
+    physics_snapshot, sim_ms, snapshot, RecordAt, RecordOut, Recording,
+};
+use super::super::interface::output::{start_record_in, RunRecord};
 use omsi_devtools_proto::{
     Command, Event, EventKind, Hello, Snapshot, ToLauncher, PROTOCOL_VERSION,
 };
 use std::path::Path;
+
+/// The run record package's writer is where a record's lines go, whatever it writes to.
+impl<W: std::io::Write> RecordOut for RunRecord<W> {
+    fn message(&mut self, message: &ToLauncher) -> std::io::Result<()> {
+        RunRecord::message(self, message)
+    }
+
+    fn object(&mut self, frame: u64, name: &str) -> std::io::Result<()> {
+        RunRecord::object(self, frame, name)
+    }
+
+    fn marker(&mut self, frame: u64, sim_s: f64, kind: &str, note: &str) -> std::io::Result<()> {
+        RunRecord::marker(self, frame, sim_s, kind, note)
+    }
+
+    fn changed_before(&mut self, frame: u64, commands: u64) -> std::io::Result<()> {
+        RunRecord::changed_before(self, frame, commands)
+    }
+
+    fn commands(&self) -> u64 {
+        RunRecord::commands(self)
+    }
+
+    fn truncated(&self) -> bool {
+        RunRecord::truncated(self)
+    }
+
+    fn finish(self: Box<Self>) -> std::io::Result<()> {
+        RunRecord::finish(*self).map(|_| ())
+    }
+}
 
 impl Recording {
     /// Start a record in the folder `dir` (the one `game.log` is in), of the game build
@@ -20,7 +53,7 @@ impl Recording {
         };
         let (record, path) = start_record_in(dir, &hello, std::time::SystemTime::now())?;
         Ok(Recording {
-            record,
+            record: Box::new(record),
             path,
             target: None,
             whole: false,
@@ -213,6 +246,6 @@ impl Recording {
 
     /// End the record: what is still in memory goes to the file.
     pub fn end(self) -> std::io::Result<()> {
-        self.record.finish().map(|_| ())
+        self.record.finish()
     }
 }

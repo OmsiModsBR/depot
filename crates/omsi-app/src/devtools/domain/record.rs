@@ -4,15 +4,34 @@
 use super::inspect::{Sample, Target};
 use super::markers::MarkerWatch;
 use super::physics::{PhysicsReading, WheelReading};
-use omsi_devtools_proto::{PhysicsSnapshot, Snapshot, TyreState, VarValue, WheelSnapshot};
-use omsi_devtools_record::RunRecord;
-use std::fs::File;
-use std::io::BufWriter;
+use omsi_devtools_proto::{
+    PhysicsSnapshot, Snapshot, ToLauncher, TyreState, VarValue, WheelSnapshot,
+};
 use std::path::PathBuf;
+
+/// Where a record's lines go. The tools' own rules know only this: the file behind it is
+/// opened and written by the game's side (`implementation/record.rs`, on the run record
+/// package's writer).
+pub trait RecordOut {
+    /// A message of the game, as the line or lines the record holds of it.
+    fn message(&mut self, message: &ToLauncher) -> std::io::Result<()>;
+    /// The line of the object the snapshots after it are of, from the frame `frame` on.
+    fn object(&mut self, frame: u64, name: &str) -> std::io::Result<()>;
+    /// A marker's line.
+    fn marker(&mut self, frame: u64, sim_s: f64, kind: &str, note: &str) -> std::io::Result<()>;
+    /// The line of a run that `commands` commands had changed before the record began.
+    fn changed_before(&mut self, frame: u64, commands: u64) -> std::io::Result<()>;
+    /// How many applied commands the record holds.
+    fn commands(&self) -> u64;
+    /// Whether the record reached its size limit.
+    fn truncated(&self) -> bool;
+    /// What is still in memory goes out, and the record ends.
+    fn finish(self: Box<Self>) -> std::io::Result<()>;
+}
 
 /// A record being written.
 pub struct Recording {
-    pub(in crate::devtools) record: RunRecord<BufWriter<File>>,
+    pub(in crate::devtools) record: Box<dyn RecordOut>,
     /// The record's file.
     pub path: PathBuf,
     /// The object the last line written was of (none: no line yet).
