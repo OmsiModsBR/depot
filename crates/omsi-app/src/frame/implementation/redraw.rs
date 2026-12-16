@@ -6,6 +6,7 @@ use crate::frame::domain::frame_locals::FrameLocals;
 use crate::frame::domain::pace::{reduced_texture_budget, render_scale_step};
 use crate::frame::session;
 use crate::gameplay::diagnostics::log_physics;
+use crate::gameplay::humans;
 use crate::gameplay::traffic;
 use crate::gameplay::traffic_link::{lay_down_poles, traffic_inputs};
 use crate::weather::weather_setup::street_condition;
@@ -1490,5 +1491,127 @@ impl App {
                 None => self.radio.stop(a),
             }
         }
+    }
+
+    /// The other players over the network, the player on foot and the other walkers, then the
+    /// people on foot and the passengers (`gameplay::humans`) for a step of `dt` seconds.
+    pub(crate) fn frame_people(&mut self, dt: f32) {
+        let __t = Instant::now();
+        self.tick_lan(dt);
+        // (a stage of its own: a joining player's bus is loaded here, and that frame
+        // was counted as the people's)
+        *self.profile.entry("lan").or_default() += __t.elapsed().as_secs_f64();
+        // the player on foot, and the other players walking about
+        self.tick_on_foot(if self.paused { 0.0 } else { dt });
+        self.sync_remote_walkers();
+        let __t = Instant::now();
+        let sight = self
+            .camera
+            .as_ref()
+            .zip(self.surface.as_ref())
+            .and_then(|(c, s)| self.sight_extent(c, (s.config.width, s.config.height)));
+        if let (Some(h), Some(w), Some(r), Some(scene)) = (
+            self.session.humans.as_mut(),
+            self.world.as_ref(),
+            self.renderer.as_ref(),
+            self.scene.as_mut(),
+        ) {
+            let center = self
+                .player
+                .as_ref()
+                .map(|p| p.vehicle.position)
+                .or(self.camera.as_ref().map(|c| c.position))
+                .unwrap_or(DVec3::ZERO);
+            // (the trips due at the stops soon: once a game minute, #1415)
+            if let (Some(s), Some(t)) = (
+                self.session.schedule.as_ref(),
+                self.session.traffic.as_ref(),
+            ) {
+                if (t.day_time - h.due_at).abs() >= 60.0 {
+                    h.due_dests = Some(s.due_destinations(t.day_time));
+                    h.due_at = t.day_time;
+                }
+            }
+            if h.stop_targets.is_none() {
+                h.stop_targets = self.session.schedule.as_ref().map(|s| s.stop_targets());
+                h.stop_names = self.session.schedule.as_ref().map(|s| s.stop_names());
+                if let Some(t) = &h.stop_targets {
+                    log::info!("people: {} bus stops with timetable targets", t.len());
+                }
+            }
+            // (whom the player's bus takes on: by the duty, or in free drive by its terminus)
+            h.set_duty(self.session.duty.as_ref());
+            // (the riders leave a bus the driver has walked away from)
+            h.driver_away = self.on_foot.as_ref().is_some_and(|f| {
+                let own = Some(crate::gameplay::humans::BusId::Player);
+                f.seat.map(|s| s.0) != own && f.inside.map(|i| i.0) != own
+            });
+            session::people_clock(h, w, &self.settings, &self.clock, self.envir.as_ref());
+            h.delay = self
+                .session
+                .duty
+                .as_ref()
+                .map(|d| d.delay(self.clock.time))
+                .unwrap_or(0.0);
+            self.humans_populate_t -= dt;
+            if self.humans_populate_t <= 0.0 && !self.paused {
+                self.humans_populate_t = 2.0;
+                h.populate(w, r, scene, center);
+            }
+            if let (Some(cam), Some(s)) = (self.camera.as_ref(), self.surface.as_ref()) {
+                h.eye = Some(
+                    humans::Eye::of(cam, s.config.width as f32 / s.config.height.max(1) as f32)
+                        .widened(sight),
+                );
+            }
+            // (the light the player's bus lets in, for its riders)
+            h.set_sky_bodies(
+                self.player
+                    .as_ref()
+                    .map(|p| p.sky_bodies())
+                    .unwrap_or_default(),
+                self.session.traffic.as_ref(),
+            );
+            // (and the vehicles the player placed and left, with their riders)
+            h.set_placed_buses(self.placed.iter().map(|q| (q.uid, &q.vehicle)));
+            h.set_player_next_stop(
+                self.session
+                    .duty
+                    .as_ref()
+                    .and_then(|d| d.trip().stops.get(d.next_stop)),
+            );
+            let took = h.tick(
+                if self.paused { 0.0 } else { dt },
+                w,
+                self.player.as_ref().map(|p| &p.vehicle),
+                self.session.traffic.as_ref(),
+                r,
+                scene,
+            );
+            session::people_after_tick(h, self.player.as_mut(), self.session.traffic.as_mut());
+            if let Some(t) = self.session.traffic.as_mut() {
+                // a bus put back on its route goes back empty
+                for id in t.take_cleared() {
+                    h.evict(crate::gameplay::humans::BusId::Ai(id), w);
+                }
+            }
+            if let Some(m) = h.take_message() {
+                self.service_msg = Some((m, 6.0));
+            }
+            // a loose car went with its tile before the accident was cleared (`KA-11`)
+            if self
+                .session
+                .traffic
+                .as_mut()
+                .is_some_and(|t| t.take_fled() > 0)
+            {
+                let m =
+                    omsi_ui::tr("You left the scene of the accident without calling the police");
+                self.service_msg = Some((m.into_owned(), 6.0));
+            }
+            session::people_handover(h, w, r, scene, self.player.as_mut(), took);
+            h.sync(r, scene, center);
+        }
+        *self.profile.entry("humans").or_default() += __t.elapsed().as_secs_f64();
     }
 }
