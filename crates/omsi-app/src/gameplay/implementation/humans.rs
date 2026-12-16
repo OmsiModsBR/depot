@@ -1552,7 +1552,7 @@ impl Humans {
             wall_key: (0, 0, 0, 0.0),
             cabins: HashMap::new(),
             player_cabin: None,
-            sim_load: None,
+            sim_cargo: None,
             player_next_stop: None,
             seats: HashMap::new(),
             stops: HashMap::new(),
@@ -1954,20 +1954,20 @@ impl Humans {
                     _ => None,
                 })
                 // (the developer tools' weights: a load is a mass at a place, as a person is)
-                .chain(self.sim_load.iter().flatten().copied()),
+                .chain(self.sim_cargo.iter().flatten().copied()),
         )
     }
 
-    /// The weights the developer tools put in the player's bus now (see `sim_load`): each
+    /// The weights the developer tools put in the player's bus now (see `sim_cargo`): each
     /// one's place in the cabin and its weight in kg.
-    pub fn set_sim_load(&mut self, load: &[(Vec3, f32)]) {
-        self.sim_load = Some(load.iter().map(|(at, kg)| (*at, kg / 1000.0)).collect());
+    pub fn set_sim_cargo(&mut self, load: &[(Vec3, f32)]) {
+        self.sim_cargo = Some(load.iter().map(|(at, kg)| (*at, kg / 1000.0)).collect());
     }
 
     /// Whether the developer tools told these people their weights yet (the people of a
     /// game session made anew were not).
-    pub fn sim_load_told(&self) -> bool {
-        self.sim_load.is_some()
+    pub fn sim_cargo_told(&self) -> bool {
+        self.sim_cargo.is_some()
     }
 
     /// Where the mass of a person kept at the place `seat` of a cabin is centred (the

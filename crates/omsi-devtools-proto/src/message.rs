@@ -174,7 +174,7 @@ pub enum Command {
     /// The weights put in the watched vehicle's cabin are these and no others: each one's
     /// place in the cabin's frame (x to the right, y forward, z up, metres) and its weight
     /// in kg. None empties the cabin of them.
-    SetLoad {
+    SetCargo {
         weights: Vec<[f32; 4]>,
     },
 }
@@ -201,9 +201,9 @@ impl Command {
                 format!("{key} = {}", numbers.join(" "))
             }
             Command::RevertFileValues => "file values put back".to_string(),
-            Command::SetLoad { weights } => {
+            Command::SetCargo { weights } => {
                 let kg: f32 = weights.iter().map(|w| w[3]).sum();
-                format!("load = {} kg in {} weights", number(kg), weights.len())
+                format!("cargo = {} kg in {} weights", number(kg), weights.len())
             }
             Command::Subscribe { names } => format!("subscribe to {} names", names.len()),
         }

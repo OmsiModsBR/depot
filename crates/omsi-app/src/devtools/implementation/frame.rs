@@ -129,7 +129,7 @@ impl App {
         let tools = self.devtools.as_ref()?;
         let mut frame = tools.frame(now);
         frame.clear = self.dev_clear();
-        frame.flags = self.dev_load_flags();
+        frame.flags = self.dev_cargo_flags();
         // (the Esc menu and its pages have the mouse while they show: the panel would lie
         // over them and take no click, so only the badge stays, and the drawings go too)
         if self.game_menu.is_some() {

@@ -26,8 +26,8 @@ pub enum CommandError {
     UnknownFile(u32),
     #[error("a file value takes 1 to {0} numbers")]
     FileValues(usize),
-    #[error("more than {0} weights in one load")]
-    LoadWeights(usize),
+    #[error("more than {0} weights in one cargo")]
+    CargoWeights(usize),
 }
 
 const MAX_NAME: usize = 128;
@@ -35,8 +35,8 @@ const MAX_NAME: usize = 128;
 pub const MAX_TEXT: usize = 1024;
 /// Most numbers one file value has (`[boundingbox]`'s six, a camera's eight).
 pub const MAX_FILE_VALUES: usize = 8;
-/// Most weights one load holds.
-pub const MAX_LOAD_WEIGHTS: usize = 512;
+/// Most weights one cargo holds.
+pub const MAX_CARGO_WEIGHTS: usize = 512;
 /// Most variables one subscription may name.
 pub const MAX_SUBSCRIPTION: usize = 512;
 
@@ -100,9 +100,9 @@ pub fn validate_command(cmd: &Command, reload_files: u32) -> Result<(), CommandE
             }
             Ok(())
         }
-        Command::SetLoad { weights } => {
-            if weights.len() > MAX_LOAD_WEIGHTS {
-                return Err(CommandError::LoadWeights(MAX_LOAD_WEIGHTS));
+        Command::SetCargo { weights } => {
+            if weights.len() > MAX_CARGO_WEIGHTS {
+                return Err(CommandError::CargoWeights(MAX_CARGO_WEIGHTS));
             }
             if weights.iter().flatten().any(|v| !v.is_finite()) {
                 return Err(CommandError::NotFinite);

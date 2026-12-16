@@ -108,8 +108,8 @@ pub enum CmdLine {
         revert: String,
     },
     /// The weights in the vehicle's cabin from here on: `[x, y, z, kg]` each.
-    Load {
-        load: Vec<[f32; 4]>,
+    Cargo {
+        cargo: Vec<[f32; 4]>,
     },
 }
 
@@ -148,8 +148,8 @@ impl From<&Command> for CmdLine {
             Command::RevertFileValues => CmdLine::Revert {
                 revert: "file_values".into(),
             },
-            Command::SetLoad { weights } => CmdLine::Load {
-                load: weights.clone(),
+            Command::SetCargo { weights } => CmdLine::Cargo {
+                cargo: weights.clone(),
             },
         }
     }
@@ -187,8 +187,8 @@ impl CmdLine {
                 "file_values" => Command::RevertFileValues,
                 _ => return None,
             },
-            CmdLine::Load { load } => Command::SetLoad {
-                weights: load.clone(),
+            CmdLine::Cargo { cargo } => Command::SetCargo {
+                weights: cargo.clone(),
             },
         })
     }

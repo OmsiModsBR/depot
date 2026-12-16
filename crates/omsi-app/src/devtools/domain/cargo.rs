@@ -1,4 +1,4 @@
-//! The Load page: weights the developer puts in the player's vehicle to see how it reacts
+//! The Cargo page: weights the developer puts in the player's vehicle to see how it reacts
 //! (a full bus, a crowd at the back, one heavy crate in the aisle) without a loaded line.
 //!
 //! A weight is a [`Mark`]: a mass in kg at a place of the cabin, in the cabin's frame (the
@@ -8,22 +8,22 @@
 //! (`omsi_sim::people::payload_by_section`), so a mark behind an articulation joint weighs
 //! on the rear section, and the physics treats it as it treats a person of that mass: the
 //! mass, the centre of gravity and the inertia of each section (`Engine::Depot` only, see
-//! [`LoadState::NotDepot`]).
+//! [`CargoState::NotDepot`]).
 //!
 //! Nothing here is written to a vehicle file or to a save: the marks live in the tools'
-//! state and are gone with the run (or with the vehicle, see [`SimLoad::vehicle_is`]).
+//! state and are gone with the run (or with the vehicle, see [`SimCargo::vehicle_is`]).
 
 use glam::{Vec2, Vec3};
 use std::sync::Arc;
 
 /// The weight of a new mark, in kg (a person).
-pub const LOAD_KG_DEFAULT: f32 = 80.0;
+pub const CARGO_KG_DEFAULT: f32 = 80.0;
 /// The most a mark weighs, kg.
-pub const LOAD_KG_MOST: f32 = 5000.0;
+pub const CARGO_KG_MOST: f32 = 5000.0;
 /// What the weight's +/- buttons change it by, kg.
-pub const LOAD_KG_STEP: f32 = 10.0;
+pub const CARGO_KG_STEP: f32 = 10.0;
 /// The most marks there are at once (a bi-articulated bus has about 250 places).
-pub const LOAD_MARKS_MOST: usize = 512;
+pub const CARGO_MARKS_MOST: usize = 512;
 /// How far outside the outermost places and path points of the cabin a free mark may be
 /// put, m: the walls are not known to the tools, the cabin is what they have of the inside.
 pub const FREE_MARGIN_M: f32 = 0.35;
@@ -40,7 +40,7 @@ pub struct PlanSeat {
     pub seated: bool,
 }
 
-/// The cabin as the Load page needs it: its places, the joints between its sections, and
+/// The cabin as the Cargo page needs it: its places, the joints between its sections, and
 /// the box a free mark may be put in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
@@ -140,7 +140,7 @@ impl Plan {
 
 /// How many weights there may be for each to be named (with its kg) in the picture; more
 /// are shown as flags only, the chosen one named.
-pub const LOAD_FLAGS_NAMED: usize = 12;
+pub const CARGO_FLAGS_NAMED: usize = 12;
 
 /// A weight in the picture of the game: where its flag stands (the interface's units).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -164,7 +164,7 @@ pub struct Mark {
 
 /// Why the weights do or do not reach the vehicle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoadState {
+pub enum CargoState {
     /// The weights weigh on the vehicle.
     Active,
     /// The player is in no vehicle with a passenger cabin.
@@ -176,7 +176,7 @@ pub enum LoadState {
 
 /// The weights of a run.
 #[derive(Clone, Debug)]
-pub struct SimLoad {
+pub struct SimCargo {
     /// The vehicle (`Player::uid`) the weights are in.
     vehicle: Option<u64>,
     plan: Arc<Plan>,
@@ -185,30 +185,30 @@ pub struct SimLoad {
     /// What the weight field shows: the weight of the chosen mark, or of the next one.
     pub kg: f32,
     pub selected: Option<u32>,
-    pub state: LoadState,
+    pub state: CargoState,
     /// Something changed since the game last took the weights.
     changed: bool,
 }
 
-impl Default for SimLoad {
-    fn default() -> SimLoad {
-        SimLoad {
+impl Default for SimCargo {
+    fn default() -> SimCargo {
+        SimCargo {
             vehicle: None,
             plan: Arc::default(),
             marks: Vec::new(),
             next_id: 1,
-            kg: LOAD_KG_DEFAULT,
+            kg: CARGO_KG_DEFAULT,
             selected: None,
-            state: LoadState::NoCabin,
+            state: CargoState::NoCabin,
             changed: false,
         }
     }
 }
 
-/// What the Load page draws.
+/// What the Cargo page draws.
 #[derive(Clone, Debug, PartialEq)]
-pub struct LoadFrame {
-    pub state: LoadState,
+pub struct CargoFrame {
+    pub state: CargoState,
     pub plan: Arc<Plan>,
     pub marks: Vec<Mark>,
     pub kg: f32,
@@ -218,7 +218,7 @@ pub struct LoadFrame {
     pub sections_kg: Vec<f32>,
 }
 
-impl SimLoad {
+impl SimCargo {
     /// The weights are of this vehicle: kept; another vehicle (or none) empties them.
     /// `plan` makes the cabin's plan when the vehicle is a new one. True when the weights
     /// were dropped.
@@ -238,11 +238,11 @@ impl SimLoad {
             self.changed = true;
         }
         let state = if self.plan.is_empty() {
-            LoadState::NoCabin
+            CargoState::NoCabin
         } else if depot {
-            LoadState::Active
+            CargoState::Active
         } else {
-            LoadState::NotDepot
+            CargoState::NotDepot
         };
         if state != self.state {
             self.state = state;
@@ -261,7 +261,7 @@ impl SimLoad {
 
     /// Whether the page lets a weight be put (the cabin is there and the physics takes it).
     pub fn usable(&self) -> bool {
-        self.state == LoadState::Active
+        self.state == CargoState::Active
     }
 
     /// The weights changed since the last call (the game takes them to the vehicle then).
@@ -291,8 +291,8 @@ impl SimLoad {
         by
     }
 
-    pub fn frame(&self) -> LoadFrame {
-        LoadFrame {
+    pub fn frame(&self) -> CargoFrame {
+        CargoFrame {
             state: self.state,
             plan: self.plan.clone(),
             marks: self.marks.clone(),
@@ -308,7 +308,7 @@ impl SimLoad {
     }
 
     fn push(&mut self, seat: Option<usize>, at: Vec3) -> Option<u32> {
-        if self.marks.len() >= LOAD_MARKS_MOST {
+        if self.marks.len() >= CARGO_MARKS_MOST {
             return None;
         }
         let id = self.next_id;
@@ -325,12 +325,12 @@ impl SimLoad {
 
     /// The weight in the field: of the chosen mark at once, else of the next ones. A number
     /// that is no weight (not finite, under 1 kg) is left out; a big one is cut to
-    /// [`LOAD_KG_MOST`].
+    /// [`CARGO_KG_MOST`].
     pub fn set_kg(&mut self, kg: f32) -> bool {
         if !kg.is_finite() || kg < 1.0 {
             return false;
         }
-        let kg = kg.min(LOAD_KG_MOST);
+        let kg = kg.min(CARGO_KG_MOST);
         self.kg = kg;
         if let Some(m) = self.selected.and_then(|id| self.mark_mut(id)) {
             m.kg = kg;

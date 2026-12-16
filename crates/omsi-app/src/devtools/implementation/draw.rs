@@ -1,6 +1,7 @@
 //! The tools' drawing, with the interface's own widgets, over the game's picture: the badge
 //! and the inspector's panel. What a click asks for goes back to the game as events.
 
+use super::super::domain::cargo::{CargoFrame, CargoState, WorldFlag};
 use super::super::domain::constfiles::{const_rows_shown, ConstRow};
 use super::super::domain::drawings::{Drawing, Ink, Picture};
 use super::super::domain::edit::{command_text, Edit, EditTarget, Outcome};
@@ -9,7 +10,6 @@ use super::super::domain::file_values::{FileView, RowGroup};
 use super::super::domain::history::{Graph, GRAPHED_MOST};
 use super::super::domain::inspect::{system_rows, value_text, variable_rows};
 use super::super::domain::lines::InfoLine;
-use super::super::domain::load::{LoadFrame, LoadState, WorldFlag};
 use super::super::domain::markers::MarkerKind;
 use super::super::domain::text::{
     Badge, CommandNote, RecordNote, Status, Title, BADGE, CHANGED, NOT_ONE_TO_ONE, REC,
@@ -248,7 +248,7 @@ fn command_error_text(e: &CommandError) -> String {
         CommandError::TooManyNames(_)
         | CommandError::UnknownFile(_)
         | CommandError::FileValues(_)
-        | CommandError::LoadWeights(_) => tr("The game does not take this command").into_owned(),
+        | CommandError::CargoWeights(_) => tr("The game does not take this command").into_owned(),
     }
 }
 
@@ -499,7 +499,7 @@ impl PanelFrame {
             Tab::Events => self.draw_events(ui, body),
             Tab::Objects => self.draw_targets(ui, body, events),
             Tab::Record => self.draw_record(ui, body, events),
-            Tab::Load => self.draw_load(ui, body, events),
+            Tab::Cargo => self.draw_cargo(ui, body, events),
             Tab::Draw => self.draw_drawings(ui, body, events),
         }
     }
@@ -1394,9 +1394,9 @@ impl PanelFrame {
         });
     }
 
-    /// The Load page: the weight in the field, the plan of the cabin to put weights on, and
+    /// The Cargo page: the weight in the field, the plan of the cabin to put weights on, and
     /// what they come to in each section.
-    fn draw_load(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_cargo(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
         let note = |ui: &mut Ui, text: &str, c: omsi_ui::paint::Color| {
             ui.paragraph(
                 text,
@@ -1407,25 +1407,25 @@ impl PanelFrame {
                 c,
             );
         };
-        let Some(load) = &self.load else {
+        let Some(load) = &self.cargo else {
             return note(ui, "Reading the cabin", TEXT_DIM);
         };
         match load.state {
-            LoadState::NoCabin => {
+            CargoState::NoCabin => {
                 return note(
                     ui,
                     "The player's vehicle has no passenger cabin to put weights in",
                     TEXT_DIM,
                 )
             }
-            LoadState::NotDepot => {
+            CargoState::NotDepot => {
                 return note(
                     ui,
                     "Weights need Project Depot Physics. This game runs OMSI Classic, which has no weights in the cabin, so none is put",
                     WARN,
                 )
             }
-            LoadState::Active => {}
+            CargoState::Active => {}
         }
         // the weight: - [ 80 kg ] + and the presets
         let row = Rect::new(body.x, body.y, body.w, 26.0);
@@ -1439,12 +1439,12 @@ impl PanelFrame {
             Align::Left,
         );
         let minus = Rect::new(rest.x, rest.y, 26.0, 26.0);
-        if ui.button("dev-load-minus", minus, "-", None, ButtonKind::Normal) {
-            events.push(DevEvent::LoadStep(-1));
+        if ui.button("dev-cargo-minus", minus, "-", None, ButtonKind::Normal) {
+            events.push(DevEvent::CargoStep(-1));
         }
         let field = Rect::new(minus.right() + 4.0, rest.y, 84.0, 26.0);
         match &self.edit {
-            Some(edit) if edit.target == EditTarget::LoadKg => edit_field(ui, field, edit, events),
+            Some(edit) if edit.target == EditTarget::CargoKg => edit_field(ui, field, edit, events),
             _ => {
                 ui.p().rounded(field, 3.0, FIELD);
                 ui.text_in_as_is(
@@ -1454,50 +1454,56 @@ impl PanelFrame {
                     Weight::Medium,
                     TEXT,
                 );
-                let (_, _, clicked) = ui.interact(id_of("dev-load-kg"), field);
+                let (_, _, clicked) = ui.interact(id_of("dev-cargo-kg"), field);
                 if clicked {
-                    events.push(DevEvent::EditLoadKg);
+                    events.push(DevEvent::EditCargoKg);
                 }
             }
         }
         let plus = Rect::new(field.right() + 4.0, rest.y, 26.0, 26.0);
-        if ui.button("dev-load-plus", plus, "+", None, ButtonKind::Normal) {
-            events.push(DevEvent::LoadStep(1));
+        if ui.button("dev-cargo-plus", plus, "+", None, ButtonKind::Normal) {
+            events.push(DevEvent::CargoStep(1));
         }
         let mut x = plus.right() + 10.0;
         for kg in [60u16, 80, 100] {
             let r = Rect::new(x, rest.y, 38.0, 26.0);
             if ui.button(
-                &format!("dev-load-{kg}"),
+                &format!("dev-cargo-{kg}"),
                 r,
                 &kg.to_string(),
                 None,
                 ButtonKind::Normal,
             ) {
-                events.push(DevEvent::LoadKg(kg));
+                events.push(DevEvent::CargoKg(kg));
             }
             x = r.right() + 4.0;
         }
         // the actions
         let acts = Rect::new(body.x, row.bottom() + 6.0, body.w, 26.0);
         let all = Rect::new(acts.x, acts.y, 120.0, 26.0);
-        if ui.button("dev-load-all", all, "All places", None, ButtonKind::Primary) {
-            events.push(DevEvent::LoadFill);
+        if ui.button(
+            "dev-cargo-all",
+            all,
+            "All places",
+            None,
+            ButtonKind::Primary,
+        ) {
+            events.push(DevEvent::CargoFill);
         }
         let clear = Rect::new(all.right() + 6.0, acts.y, 80.0, 26.0);
-        if ui.button("dev-load-clear", clear, "Clear", None, ButtonKind::Normal) {
-            events.push(DevEvent::LoadClear);
+        if ui.button("dev-cargo-clear", clear, "Clear", None, ButtonKind::Normal) {
+            events.push(DevEvent::CargoClear);
         }
         if load.selected.is_some() {
             let remove = Rect::new(clear.right() + 6.0, acts.y, 110.0, 26.0);
             if ui.button(
-                "dev-load-remove",
+                "dev-cargo-remove",
                 remove,
                 "Remove weight",
                 None,
                 ButtonKind::Normal,
             ) {
-                events.push(DevEvent::LoadRemove);
+                events.push(DevEvent::CargoRemove);
             }
         }
         // the plan
@@ -1864,7 +1870,7 @@ fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Vec<DevEvent>) {
 /// passenger places as dots (a seat a square, a standing place a ring), the joints as lines,
 /// the weights as flags. A click on a place weighs it, a click on empty floor puts a free
 /// weight, a free weight is dragged to move it.
-fn draw_plan(ui: &mut Ui, area: Rect, load: &LoadFrame, events: &mut Vec<DevEvent>) {
+fn draw_plan(ui: &mut Ui, area: Rect, load: &CargoFrame, events: &mut Vec<DevEvent>) {
     ui.p().rounded(area, 4.0, FIELD);
     let plan = &load.plan;
     let (lo, hi) = (plan.min, plan.max);
@@ -1895,10 +1901,10 @@ fn draw_plan(ui: &mut Ui, area: Rect, load: &LoadFrame, events: &mut Vec<DevEven
         );
     }
     // (empty floor first: a place or a weight drawn after it takes the click)
-    let (_, _, clicked) = ui.interact(id_of("dev-load-floor"), floor);
+    let (_, _, clicked) = ui.interact(id_of("dev-cargo-floor"), floor);
     if clicked {
         let at = to_cabin(ui.input.mouse);
-        events.push(DevEvent::LoadPut(
+        events.push(DevEvent::CargoPut(
             (at.x * 100.0).round() as i32,
             (at.y * 100.0).round() as i32,
         ));
@@ -1915,9 +1921,9 @@ fn draw_plan(ui: &mut Ui, area: Rect, load: &LoadFrame, events: &mut Vec<DevEven
         } else {
             ui.p().circle(c, 3.6, TEXT_FAINT);
         }
-        let (_, _, clicked) = ui.interact(id_nth(id_of("dev-load-seat"), s.index), spot);
+        let (_, _, clicked) = ui.interact(id_nth(id_of("dev-cargo-seat"), s.index), spot);
         if clicked {
-            events.push(DevEvent::LoadSeat(s.index));
+            events.push(DevEvent::CargoSeat(s.index));
         }
     }
     // the free weights: a flag each, its weight over it while it is chosen
@@ -1936,19 +1942,19 @@ fn draw_plan(ui: &mut Ui, area: Rect, load: &LoadFrame, events: &mut Vec<DevEven
         );
         ui.p().circle(c, 2.2, col);
         let grab = Rect::new(c.x - 7.0, c.y - 14.0, 16.0, 18.0);
-        let id = id_nth(id_of("dev-load-flag"), m.id as usize);
+        let id = id_nth(id_of("dev-cargo-flag"), m.id as usize);
         if let Some(moved) = ui.drag(id, grab) {
             // (pressed on it: it is the chosen weight; it goes where the mouse goes from
             // there, so a click alone leaves it where it is)
             if load.selected != Some(m.id) {
-                events.push(DevEvent::LoadSelect(m.id));
+                events.push(DevEvent::CargoSelect(m.id));
             }
-            events.push(DevEvent::LoadHold);
+            events.push(DevEvent::CargoHold);
             // (the picture's x runs along the cabin's y, forward; its y along the cabin's x)
             let by = Vec2::new(moved.y, moved.x) / scale * 1000.0;
             let (x, y) = (by.x.round() as i32, by.y.round() as i32);
             if (x, y) != (0, 0) {
-                events.push(DevEvent::LoadMove(m.id, x, y));
+                events.push(DevEvent::CargoMove(m.id, x, y));
             }
         }
     }

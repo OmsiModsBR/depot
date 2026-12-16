@@ -124,11 +124,11 @@ fn a_file_value_takes_finite_numbers_and_no_path() {
     };
     assert!(validate_command(&file("cog", vec![0.0, 5.4, 0.92]), 0).is_ok());
     assert!(validate_command(&Command::RevertFileValues, 0).is_ok());
-    let load = |weights| Command::SetLoad { weights };
-    assert!(validate_command(&load(vec![]), 0).is_ok());
-    assert!(validate_command(&load(vec![[0.0, 1.0, 0.9, 80.0]]), 0).is_ok());
-    assert!(validate_command(&load(vec![[0.0, f32::NAN, 0.9, 80.0]]), 0).is_err());
-    assert!(validate_command(&load(vec![[0.0; 4]; 513]), 0).is_err());
+    let cargo = |weights| Command::SetCargo { weights };
+    assert!(validate_command(&cargo(vec![]), 0).is_ok());
+    assert!(validate_command(&cargo(vec![[0.0, 1.0, 0.9, 80.0]]), 0).is_ok());
+    assert!(validate_command(&cargo(vec![[0.0, f32::NAN, 0.9, 80.0]]), 0).is_err());
+    assert!(validate_command(&cargo(vec![[0.0; 4]; 513]), 0).is_err());
     assert_eq!(
         validate_command(&file("mass", vec![]), 0),
         Err(CommandError::FileValues(MAX_FILE_VALUES))

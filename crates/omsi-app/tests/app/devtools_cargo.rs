@@ -4,7 +4,7 @@
 use glam::{Vec2, Vec3};
 use omsi_ui::widgets::{id_of, Ui};
 use openomsi_game::testing::devtools::{
-    DevEvent, DevFrame, DevTools, LoadState, Plan, SimLoad, Tab, LOAD_KG_DEFAULT, LOAD_KG_MOST,
+    CargoState, DevEvent, DevFrame, DevTools, Plan, SimCargo, Tab, CARGO_KG_DEFAULT, CARGO_KG_MOST,
 };
 
 const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
@@ -50,8 +50,8 @@ pub fn articulated() -> Plan {
     Plan::of(places, path, vec![-2.0], 0.96)
 }
 
-fn loaded(depot: bool) -> SimLoad {
-    let mut l = SimLoad::default();
+fn loaded(depot: bool) -> SimCargo {
+    let mut l = SimCargo::default();
     l.vehicle_is(Some(1), || Some(articulated()), depot);
     l
 }
@@ -59,10 +59,10 @@ fn loaded(depot: bool) -> SimLoad {
 #[test]
 fn every_place_takes_the_weight_in_the_field() {
     let mut l = loaded(true);
-    assert_eq!(l.state, LoadState::Active);
+    assert_eq!(l.state, CargoState::Active);
     assert!(l.fill_all());
     assert_eq!(l.marks().len(), l.plan().seats.len());
-    assert_eq!(l.total_kg(), LOAD_KG_DEFAULT * l.marks().len() as f32);
+    assert_eq!(l.total_kg(), CARGO_KG_DEFAULT * l.marks().len() as f32);
     // (a seat's weight is centred above its point, as a person sits)
     let seat = l.plan().seats[0];
     assert!(seat.at.z > 0.55);
@@ -130,9 +130,9 @@ fn no_weight_is_no_number_and_a_big_one_is_cut() {
     assert!(!l.set_kg(f32::NAN));
     assert!(!l.set_kg(0.0));
     assert!(!l.set_kg(-4.0));
-    assert_eq!(l.kg, LOAD_KG_DEFAULT);
+    assert_eq!(l.kg, CARGO_KG_DEFAULT);
     assert!(l.set_kg(1.0e9));
-    assert_eq!(l.kg, LOAD_KG_MOST);
+    assert_eq!(l.kg, CARGO_KG_MOST);
 }
 
 #[test]
@@ -152,20 +152,20 @@ fn the_weights_go_with_the_vehicle() {
 #[test]
 fn on_classic_physics_nothing_is_put_and_nothing_weighs() {
     let mut l = loaded(false);
-    assert_eq!(l.state, LoadState::NotDepot);
+    assert_eq!(l.state, CargoState::NotDepot);
     assert!(!l.fill_all() && !l.click_seat(0) && !l.put_free(Vec2::new(0.0, 0.0)));
     assert!(l.points().is_empty());
     // no cabin: the same
-    let mut none = SimLoad::default();
+    let mut none = SimCargo::default();
     none.vehicle_is(None, || None, true);
-    assert_eq!(none.state, LoadState::NoCabin);
+    assert_eq!(none.state, CargoState::NoCabin);
 }
 
-fn page(l: SimLoad) -> DevTools {
+fn page(l: SimCargo) -> DevTools {
     let mut t = DevTools::for_run(true).unwrap();
-    t.load = l;
+    t.cargo = l;
     t.apply(DevEvent::TogglePanel);
-    t.apply(DevEvent::Tab(Tab::Load.index()));
+    t.apply(DevEvent::Tab(Tab::Cargo.index()));
     t
 }
 
@@ -207,19 +207,19 @@ fn rect_of(frame: &DevFrame, name: &str) -> omsi_ui::Rect {
 fn the_page_has_a_button_for_every_place_and_the_buttons_ask_for_it() {
     let t = page(loaded(true));
     let frame = t.frame(0.0);
-    let all = rect_of(&frame, "dev-load-all").center();
-    assert_eq!(click_at(&frame, all), [DevEvent::LoadFill]);
-    let plus = rect_of(&frame, "dev-load-plus").center();
-    assert_eq!(click_at(&frame, plus), [DevEvent::LoadStep(1)]);
-    let preset = rect_of(&frame, "dev-load-100").center();
-    assert_eq!(click_at(&frame, preset), [DevEvent::LoadKg(100)]);
+    let all = rect_of(&frame, "dev-cargo-all").center();
+    assert_eq!(click_at(&frame, all), [DevEvent::CargoFill]);
+    let plus = rect_of(&frame, "dev-cargo-plus").center();
+    assert_eq!(click_at(&frame, plus), [DevEvent::CargoStep(1)]);
+    let preset = rect_of(&frame, "dev-cargo-100").center();
+    assert_eq!(click_at(&frame, preset), [DevEvent::CargoKg(100)]);
     // a place of the plan and the empty floor
-    let seat = rect_of(&frame, "dev-load-floor");
+    let seat = rect_of(&frame, "dev-cargo-floor");
     let events = click_at(&frame, seat.center());
     assert!(
         matches!(
             events.as_slice(),
-            [DevEvent::LoadPut(..)] | [DevEvent::LoadSeat(_)]
+            [DevEvent::CargoPut(..)] | [DevEvent::CargoSeat(_)]
         ),
         "{events:?}"
     );
@@ -230,28 +230,28 @@ fn the_events_change_the_weights_and_the_run_is_marked_changed() {
     let mut t = page(loaded(true));
     assert_eq!(t.applied, 0);
     // (the weight of the field alone changes nothing in the vehicle)
-    t.apply(DevEvent::LoadKg(100));
-    t.apply(DevEvent::LoadKg(80));
+    t.apply(DevEvent::CargoKg(100));
+    t.apply(DevEvent::CargoKg(80));
     assert_eq!(t.applied, 0);
-    t.apply(DevEvent::LoadFill);
+    t.apply(DevEvent::CargoFill);
     // (counted and written once the frame takes the weights)
     assert_eq!(t.applied, 0);
-    assert!(t.load_settled().is_some());
+    assert!(t.cargo_settled().is_some());
     assert_eq!(t.applied, 1);
-    assert_eq!(t.load.marks().len(), t.load.plan().seats.len());
-    t.apply(DevEvent::LoadKg(100));
-    t.apply(DevEvent::LoadStep(-2));
-    assert_eq!(t.load.kg, 80.0);
-    t.apply(DevEvent::LoadPut(20, 330));
-    assert_eq!(t.load.marks().last().unwrap().seat, None);
-    t.apply(DevEvent::LoadRemove);
-    t.apply(DevEvent::LoadClear);
-    assert!(t.load.marks().is_empty());
+    assert_eq!(t.cargo.marks().len(), t.cargo.plan().seats.len());
+    t.apply(DevEvent::CargoKg(100));
+    t.apply(DevEvent::CargoStep(-2));
+    assert_eq!(t.cargo.kg, 80.0);
+    t.apply(DevEvent::CargoPut(20, 330));
+    assert_eq!(t.cargo.marks().last().unwrap().seat, None);
+    t.apply(DevEvent::CargoRemove);
+    t.apply(DevEvent::CargoClear);
+    assert!(t.cargo.marks().is_empty());
     // typing the weight
-    t.apply(DevEvent::EditLoadKg);
+    t.apply(DevEvent::EditCargoKg);
     t.edit.as_mut().unwrap().text = "120".into();
     t.commit_edit();
-    assert_eq!(t.load.kg, 120.0);
+    assert_eq!(t.cargo.kg, 120.0);
     assert!(
         t.pending.is_empty(),
         "the weight is no command of the protocol"
@@ -262,10 +262,10 @@ fn the_events_change_the_weights_and_the_run_is_marked_changed() {
 fn a_change_of_the_weights_is_one_command_with_the_weights_it_leaves() {
     use omsi_devtools_proto::Command;
     let mut t = page(loaded(true));
-    assert_eq!(t.load_settled(), None, "nothing changed yet");
-    t.apply(DevEvent::LoadKg(120));
-    t.apply(DevEvent::LoadPut(20, 330));
-    let Some(Command::SetLoad { weights }) = t.load_settled() else {
+    assert_eq!(t.cargo_settled(), None, "nothing changed yet");
+    t.apply(DevEvent::CargoKg(120));
+    t.apply(DevEvent::CargoPut(20, 330));
+    let Some(Command::SetCargo { weights }) = t.cargo_settled() else {
         panic!("a weight was put: it is a command");
     };
     assert_eq!(weights.len(), 1);
@@ -274,10 +274,13 @@ fn a_change_of_the_weights_is_one_command_with_the_weights_it_leaves() {
         (0.2, 3.3, 120.0)
     );
     assert_eq!(t.applied, 1);
-    assert_eq!(t.load_settled(), None, "written once");
+    assert_eq!(t.cargo_settled(), None, "written once");
     // every weight gone is a command too, with none left
-    t.apply(DevEvent::LoadClear);
-    assert_eq!(t.load_settled(), Some(Command::SetLoad { weights: vec![] }));
+    t.apply(DevEvent::CargoClear);
+    assert_eq!(
+        t.cargo_settled(),
+        Some(Command::SetCargo { weights: vec![] })
+    );
     assert_eq!(t.applied, 2);
 }
 
@@ -285,44 +288,44 @@ fn a_change_of_the_weights_is_one_command_with_the_weights_it_leaves() {
 fn a_drag_is_one_command_when_the_weight_is_let_go() {
     use omsi_devtools_proto::Command;
     let mut t = page(loaded(true));
-    t.apply(DevEvent::LoadPut(20, 330));
-    assert!(t.load_settled().is_some());
-    let id = t.load.selected.unwrap();
+    t.apply(DevEvent::CargoPut(20, 330));
+    assert!(t.cargo_settled().is_some());
+    let id = t.cargo.selected.unwrap();
     // a hundred frames of dragging: the weight follows, the count stands
     for _ in 0..100 {
-        t.apply(DevEvent::LoadHold);
-        t.apply(DevEvent::LoadMove(id, 2, -5));
-        assert_eq!(t.load_settled(), None, "held: not yet a command");
+        t.apply(DevEvent::CargoHold);
+        t.apply(DevEvent::CargoMove(id, 2, -5));
+        assert_eq!(t.cargo_settled(), None, "held: not yet a command");
     }
     assert_eq!(t.applied, 1);
-    let at = t.load.marks()[0].at;
+    let at = t.cargo.marks()[0].at;
     assert!(
         (at.x - 0.4).abs() < 1e-4 && (at.y - 2.8).abs() < 1e-4,
         "{at:?}"
     );
     // let go: one command, with the weight where it was left
-    let Some(Command::SetLoad { weights }) = t.load_settled() else {
+    let Some(Command::SetCargo { weights }) = t.cargo_settled() else {
         panic!("the drag ended: one command");
     };
     assert!((weights[0][0] - 0.4).abs() < 1e-4);
     assert_eq!(t.applied, 2);
     // a press that moves nothing changes nothing
-    t.apply(DevEvent::LoadHold);
-    assert_eq!(t.load_settled(), None);
-    assert_eq!(t.load_settled(), None);
+    t.apply(DevEvent::CargoHold);
+    assert_eq!(t.cargo_settled(), None);
+    assert_eq!(t.cargo_settled(), None);
     assert_eq!(t.applied, 2);
 }
 
 #[test]
 fn a_click_on_a_weight_s_flag_chooses_it_and_leaves_it_where_it_is() {
     let mut t = page(loaded(true));
-    t.apply(DevEvent::LoadPut(20, 330));
-    t.apply(DevEvent::LoadPut(-30, 100));
-    let first = t.load.marks()[0].id;
+    t.apply(DevEvent::CargoPut(20, 330));
+    t.apply(DevEvent::CargoPut(-30, 100));
+    let first = t.cargo.marks()[0].id;
     let frame = t.frame(0.0);
-    let floor = rect_of(&frame, "dev-load-floor");
+    let floor = rect_of(&frame, "dev-cargo-floor");
     // (the first weight's flag: found by clicking near where the plan draws it)
-    let plan = t.load.plan().clone();
+    let plan = t.cargo.plan().clone();
     let (len, wid) = (plan.max.y - plan.min.y, plan.max.x - plan.min.x);
     let scale = (floor.w / len).min(floor.h / wid);
     let at = Vec2::new(
@@ -332,7 +335,7 @@ fn a_click_on_a_weight_s_flag_chooses_it_and_leaves_it_where_it_is() {
     let events = click_at(&frame, at);
     assert_eq!(
         events,
-        [DevEvent::LoadSelect(first), DevEvent::LoadHold],
+        [DevEvent::CargoSelect(first), DevEvent::CargoHold],
         "pressed off the flag's foot, and still no move"
     );
 }
@@ -344,7 +347,7 @@ fn a_game_with_no_weights_has_nothing_to_draw_of_them() {
     let mut t = t;
     t.apply(DevEvent::TogglePanel);
     // (the page's frame is made only while the page is shown)
-    assert!(t.frame(0.0).panel.unwrap().load.is_none());
+    assert!(t.frame(0.0).panel.unwrap().cargo.is_none());
 }
 
 /// The page and the flags over a picture, to look at: `DEPOT_DEV_PNG=<dir> cargo test ...
@@ -414,15 +417,15 @@ fn the_cargo_page_draws_over_the_picture() {
     };
     // all the places
     let mut t = page(loaded(true));
-    t.apply(DevEvent::LoadFill);
+    t.apply(DevEvent::CargoFill);
     shoot("carga-1-todos-os-lugares", t.frame(0.0));
     // a crowd at the back, one free weight chosen
-    t.apply(DevEvent::LoadClear);
+    t.apply(DevEvent::CargoClear);
     for seat in 16..25 {
-        t.apply(DevEvent::LoadSeat(seat));
+        t.apply(DevEvent::CargoSeat(seat));
     }
-    t.apply(DevEvent::LoadKg(120));
-    t.apply(DevEvent::LoadPut(-20, 410));
+    t.apply(DevEvent::CargoKg(120));
+    t.apply(DevEvent::CargoPut(-20, 410));
     let mut frame = t.frame(0.0);
     frame.flags = vec![
         WorldFlag {
@@ -456,7 +459,7 @@ fn the_cargo_page_draws_over_the_picture() {
     shoot("carga-3-classic", t.frame(0.0));
     // typing the weight
     let mut t = page(loaded(true));
-    t.apply(DevEvent::EditLoadKg);
+    t.apply(DevEvent::EditCargoKg);
     t.edit.as_mut().unwrap().text = "1200".into();
     shoot("carga-4-digitando", t.frame(0.0));
 }
@@ -489,12 +492,12 @@ fn the_points_the_game_takes_are_weighed_by_the_peoples_own_rule() {
 fn the_people_are_told_the_weights_once_and_weigh_them_in_kg() {
     use openomsi_game::testing::humans::Humans;
     let mut h = Humans::new(std::path::Path::new("/nonexistent"));
-    assert!(!h.sim_load_told());
+    assert!(!h.sim_cargo_told());
     assert_eq!(h.player_payload()[0].kg, 0.0);
     // (no weight is told too: the people know there is none)
-    h.set_sim_load(&[]);
-    assert!(h.sim_load_told());
-    h.set_sim_load(&[
+    h.set_sim_cargo(&[]);
+    assert!(h.sim_cargo_told());
+    h.set_sim_cargo(&[
         (Vec3::new(0.0, 1.0, 1.0), 80.0),
         (Vec3::new(0.0, 3.0, 1.0), 120.0),
     ]);

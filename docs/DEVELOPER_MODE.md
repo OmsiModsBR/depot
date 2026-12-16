@@ -208,7 +208,7 @@ button is rolled into view. The panel has thirteen pages:
   vehicle (another vehicle has none) and with the run. A change counts as one command that
   changed the simulation (the badge says *changed*; a drag is one change, counted when the
   weight is let go), and a run record being written gets a `cmd` line with the weights the
-  change leaves (`{"load":[[x,y,z,kg],...]}`).
+  change leaves (`{"cargo":[[x,y,z,kg],...]}`).
   Where a place is weighed, the weight is centred where the game centres a passenger kept
   on it (the body of the map's first kind of person, seated or standing, facing the way the
   place does); a free weight is centred as high over the cabin's floor as a person standing.
@@ -658,7 +658,7 @@ its panel was on, kept as a file to open later as graphs. The game writes it, wi
 | `{"t":"snap",...}` | `frame`, `sim_s`, `vars`, `phys` | a snapshot: the variables that changed since the previous one, by name (a number or a text; a number that is not finite is `null`), and the physics after the last substep of the frame (see below). `vars` and `phys` are left out when the snapshot has none; a snapshot with neither writes no line |
 | `{"t":"ev",...}` | `frame`, `kind`, `name` | a `macro`, `trigger` or `toggle` that fired. For a `trigger`: one asked of the vehicle whose scripts have a block for it, with the frame at whose start the game took it (it ran between the start of the frame before and then); one the vehicle has no block for is not written |
 | `{"t":"mark",...}` | `frame`, `sim_s`, `kind`, `note` | a marker: `hard_brake`, `skid`, `doors`, `stop` or `manual`, at that frame and time, with what it says beyond its kind (`"3.4 m/s² at 42 km/h"`, `"open"`, `"reached: Marktplatz"`, `"#1"`) |
-| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the object's scripts compiled again), `{"reload":"sounds"}` (its sounds read again), `{"file_value":<key>,"values":[<numbers>]}`, `{"revert":"file_values"}`, `{"load":[[x,y,z,kg],...]}` (the weights the Cargo page leaves in the vehicle, each one's place in the cabin in metres and its weight; an empty list when the last one goes), `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
+| `{"t":"cmd",...}` | `frame`, `cmd` | a command the game applied at that frame: `{"set":<name>,"value":<value>}`, `{"reload":"scripts"}` (the object's scripts compiled again), `{"reload":"sounds"}` (its sounds read again), `{"file_value":<key>,"values":[<numbers>]}`, `{"revert":"file_values"}`, `{"cargo":[[x,y,z,kg],...]}` (the weights the Cargo page leaves in the vehicle, each one's place in the cabin in metres and its weight; an empty list when the last one goes), `{"reload":<file index>}` or `{"subscribe":[<names>]}` |
 | `{"t":"truncated"}` | | the last line of a record that reached the limit |
 
 After a `cmd` line the next snapshot holds every variable of the object again, so a value

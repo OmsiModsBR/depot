@@ -374,7 +374,7 @@ pub struct Humans {
     /// Weights the developer tools put in the player's bus (cabin frame; t, as the people's
     /// `[mass]` is), on top of the people aboard. None until the tools tell them, so in
     /// every game that was not started in developer mode.
-    pub(crate) sim_load: Option<Vec<(Vec3, f32)>>,
+    pub(crate) sim_cargo: Option<Vec<(Vec3, f32)>>,
     pub player_next_stop: Option<RequestStop>,
     /// Which places of each bus are taken.
     pub(crate) seats: HashMap<BusId, Vec<bool>>,

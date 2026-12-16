@@ -24,7 +24,7 @@ pub enum EditTarget {
     /// A variable a paint scheme sets, by its row on the Setvar page.
     Setvar(usize),
     /// The weight, in kg, of the Cargo page (no variable and no file value: no command).
-    LoadKg,
+    CargoKg,
 }
 
 /// A value being typed into a line of the panel.
@@ -139,7 +139,7 @@ impl Edit {
     }
 
     /// The command that sets the variable or the file value to what was typed, or why there
-    /// is none. (The Cargo page's weight is no command: [`EditTarget::LoadKg`] gives none.)
+    /// is none. (The Cargo page's weight is no command: [`EditTarget::CargoKg`] gives none.)
     pub fn command(&self) -> Result<Command, CommandNote> {
         let number =
             || parse_number(&self.text).ok_or_else(|| CommandNote::NotANumber(self.text.clone()));
@@ -164,7 +164,7 @@ impl Edit {
                 name: self.name.clone(),
                 value: VarValue::Float(number()?),
             },
-            EditTarget::LoadKg => return Err(CommandNote::NotANumber(self.text.clone())),
+            EditTarget::CargoKg => return Err(CommandNote::NotANumber(self.text.clone())),
         };
         // (the protocol's shape check; no file is reloaded from here)
         validate_command(&command, 0).map_err(CommandNote::NotValid)?;
