@@ -225,11 +225,11 @@ impl Drop for GameLink {
 
 /// `old` is about to be dropped: what it said that `next` does not say is moved into `next`.
 fn fold(old: Snapshot, next: &mut Snapshot, lost: &mut Lost) {
-    let newer: HashSet<&str> = next.vars.iter().map(|(k, _)| k.as_str()).collect();
+    let newer: HashSet<&str> = next.vars.iter().map(|(k, _)| &**k).collect();
     let mut vars: Vec<_> = old
         .vars
         .into_iter()
-        .filter(|(k, _)| !newer.contains(k.as_str()))
+        .filter(|(k, _)| !newer.contains(&**k))
         .collect();
     vars.append(&mut next.vars);
     next.vars = vars;

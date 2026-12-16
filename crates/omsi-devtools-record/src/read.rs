@@ -328,11 +328,13 @@ pub fn read_record(input: impl BufRead) -> std::io::Result<RecordView> {
                 p.to_s = t;
                 for (name, value) in vars {
                     match value {
-                        VarLine::Text(text) => p.texts.entry(name).or_default().push((t, text)),
+                        VarLine::Text(text) => {
+                            p.texts.entry(name.to_string()).or_default().push((t, text))
+                        }
                         // (a number that is none is written as null)
                         VarLine::Number(x) => p
                             .vars
-                            .entry(name)
+                            .entry(name.to_string())
                             .or_default()
                             .push(t, x.map_or(f32::NAN, |x| x as f32)),
                     }

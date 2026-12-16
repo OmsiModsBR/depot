@@ -44,7 +44,7 @@ pub struct History {
     marks: VecDeque<f64>,
     /// The names the series were found in (the sample's own: another set of names is
     /// another object, and the graph starts afresh).
-    names: Option<Arc<Vec<String>>>,
+    names: Option<Arc<Vec<Arc<str>>>>,
     /// The pins the series were chosen by.
     pins: Vec<String>,
     /// Which vehicle the player's readings were of (`Player::uid`): two vehicles of one
@@ -101,7 +101,7 @@ impl History {
     }
 
     /// The series for `pinned` among `names`: those kept keep their points.
-    fn choose(&mut self, pinned: &[String], names: &[String]) {
+    fn choose(&mut self, pinned: &[String], names: &[Arc<str>]) {
         self.pins = pinned.to_vec();
         let mut wanted: Vec<(usize, usize)> = Vec::new(); // (pin's place, value's place)
                                                           // (nothing pinned: the names are not gone through)
@@ -123,7 +123,7 @@ impl History {
                 |(_, index)| match old.iter().position(|s| s.index == index) {
                     Some(k) => old.swap_remove(k),
                     None => Series {
-                        name: names[index].clone(),
+                        name: names[index].to_string(),
                         index,
                         points: VecDeque::new(),
                     },

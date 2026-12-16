@@ -422,7 +422,7 @@ fn a_reading_marks_the_values_that_changed() {
     s.take(&reading(1, &names, &[1.0, 2.0], &[], &[]), 10.0, |_| {
         String::new()
     });
-    assert_eq!(*s.names, names);
+    assert!(s.names.iter().map(|n| &**n).eq(names.iter().map(String::as_str)));
     assert_eq!(s.values, [1.0, 2.0]);
     assert!(!s.recent(0, 10.0) && !s.recent(1, 10.0));
     s.take(&reading(1, &names, &[1.0, 3.0], &[], &[]), 11.0, |_| {
@@ -468,10 +468,10 @@ fn another_object_starts_the_reading_afresh() {
         3.0,
         |i| format!("extra{i}"),
     );
-    assert_eq!(*s.names, strings(&["x", "extra1"]));
+    assert!(s.names.iter().map(|n| &**n).eq(["x", "extra1"]));
     assert_eq!(s.values, [5.0, 6.0]);
     assert!(!s.recent(0, 3.0) && !s.recent(1, 3.0));
-    assert_eq!(s.strings, [("ident".to_string(), "B-AB 1234".to_string())]);
+    assert_eq!(s.strings, [("ident".into(), "B-AB 1234".to_string())]);
     let texts = strings(&["B-CD 5678"]);
     s.take(
         &reading(2, &other, &[5.0, 6.0], &text_names, &texts),
@@ -1294,7 +1294,7 @@ fn the_inspector_says_where_a_value_was_written() {
     read_vehicle(&v, &mut s, 2.0);
     assert_eq!(s.written_at[speed].as_deref(), Some("ibis.osc:7"));
     assert_eq!(s.written_at[other], None);
-    let label = s.strings.iter().position(|(n, _)| n == "label").unwrap();
+    let label = s.strings.iter().position(|(n, _)| &**n == "label").unwrap();
     assert_eq!(s.str_written_at[label].as_deref(), Some("ibis.osc:3"));
     v.trigger("knock");
     read_vehicle(&v, &mut s, 3.0);
@@ -2162,9 +2162,9 @@ fn a_record_s_snapshot_holds_what_changed() {
     assert_eq!(
         all.vars,
         [
-            ("a".to_string(), VarValue::Float(1.0)),
-            ("b".to_string(), VarValue::Float(2.0)),
-            ("label".to_string(), VarValue::Text("92".into())),
+            ("a".into(), VarValue::Float(1.0)),
+            ("b".into(), VarValue::Float(2.0)),
+            ("label".into(), VarValue::Text("92".into())),
         ]
     );
     assert!(snapshot(&s, 10, 0.5, false).vars.is_empty());
@@ -2177,8 +2177,8 @@ fn a_record_s_snapshot_holds_what_changed() {
     assert_eq!(
         snapshot(&s, 11, 0.6, false).vars,
         [
-            ("b".to_string(), VarValue::Float(5.0)),
-            ("label".to_string(), VarValue::Text("N92".into())),
+            ("b".into(), VarValue::Float(5.0)),
+            ("label".into(), VarValue::Text("N92".into())),
         ]
     );
     // (nothing changed in the next reading: nothing to write)

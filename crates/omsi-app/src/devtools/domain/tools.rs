@@ -161,7 +161,7 @@ pub struct DevTools {
     /// reading turns to other names, not for every picture.
     pin_mask: Arc<Vec<bool>>,
     /// The names `pin_mask` was made for.
-    pin_mask_of: Arc<Vec<String>>,
+    pin_mask_of: Arc<Vec<Arc<str>>>,
     /// The pinned variables' values over the last seconds, for the Variables page's graph.
     pub history: History,
     /// The filter's field has the keyboard.
@@ -386,7 +386,7 @@ impl DevTools {
                     self.filter_focus = false;
                     self.edit = Some(Edit::open(
                         EditTarget::Number(i),
-                        name.clone(),
+                        name.to_string(),
                         value_text(*v),
                     ));
                 }
@@ -394,7 +394,11 @@ impl DevTools {
             DevEvent::EditText(i) => {
                 if let (true, Some((name, text))) = (self.panel, self.sample.strings.get(i)) {
                     self.filter_focus = false;
-                    self.edit = Some(Edit::open(EditTarget::Text(i), name.clone(), text.clone()));
+                    self.edit = Some(Edit::open(
+                        EditTarget::Text(i),
+                        name.to_string(),
+                        text.clone(),
+                    ));
                 }
             }
             DevEvent::ClearFilter => self.filter.clear(),
@@ -994,7 +998,7 @@ impl DevTools {
     }
 
     /// Which of the reading's names are pinned.
-    fn pin_mask_for(&self, names: &[String]) -> Vec<bool> {
+    fn pin_mask_for(&self, names: &[Arc<str>]) -> Vec<bool> {
         if self.pinned.is_empty() {
             return vec![false; names.len()];
         }
@@ -1215,7 +1219,7 @@ pub struct PanelFrame {
     pub changed: bool,
     pub filter: String,
     pub filter_focus: bool,
-    pub names: Arc<Vec<String>>,
+    pub names: Arc<Vec<Arc<str>>>,
     pub values: Vec<f32>,
     /// Per value: it changed a moment ago.
     pub recent: Vec<bool>,
@@ -1226,7 +1230,7 @@ pub struct PanelFrame {
     pub graph: Option<Graph>,
     /// Per value: the graph's line it is drawn as (its colour), if any.
     pub graphed: Vec<Option<usize>>,
-    pub strings: Vec<(String, String)>,
+    pub strings: Vec<(Arc<str>, String)>,
     /// The system variables, name and value, below the script's own on the Variables page.
     pub system: Vec<(&'static str, f32)>,
     /// Per value: where a script last wrote it (`cockpit.osc:120`), when that is known.

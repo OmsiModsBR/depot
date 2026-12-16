@@ -1,5 +1,6 @@
 use crate::round::{nullable, round};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Bumped on every change of a message. Launcher and game of different versions refuse each
 /// other in the handshake instead of misreading bytes.
@@ -133,7 +134,8 @@ impl PhysicsSnapshot {
 pub struct Snapshot {
     pub frame: u64,
     pub sim_time_s: f64,
-    pub vars: Vec<(String, VarValue)>,
+    /// (a name is shared with the game's reading of the object: a snapshot copies none)
+    pub vars: Vec<(Arc<str>, VarValue)>,
     pub events: Vec<Event>,
     pub physics: Option<PhysicsSnapshot>,
 }

@@ -84,7 +84,7 @@ fn snap(frame: u64, vars: &[(&str, f32)], events: &[&str]) -> Snapshot {
         sim_time_s: frame as f64 / 60.0,
         vars: vars
             .iter()
-            .map(|(k, v)| (k.to_string(), VarValue::Float(*v)))
+            .map(|(k, v)| ((*k).into(), VarValue::Float(*v)))
             .collect(),
         events: events
             .iter()
@@ -538,7 +538,7 @@ fn folding_merges_several_variables_the_newest_wins_and_events_are_capped() {
             if let ToLauncher::Snapshot(s) = m {
                 assert!(s.events.len() <= MAX_EVENTS_PER_SNAPSHOT);
                 for (k, v) in s.vars {
-                    state.insert(k, v);
+                    state.insert(k.to_string(), v);
                 }
                 physics = s.physics.or(physics.take());
                 done |= s.frame == MAX_PENDING_SNAPSHOTS as u64 + 3;

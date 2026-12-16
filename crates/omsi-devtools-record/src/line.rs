@@ -5,6 +5,7 @@
 use omsi_devtools_proto::{Command, Event, EventKind, Hello, PhysicsSnapshot, Snapshot, VarValue};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The last line of a record that reached its cap.
@@ -32,7 +33,7 @@ pub enum Line {
         frame: u64,
         sim_s: f64,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        vars: BTreeMap<String, VarLine>,
+        vars: BTreeMap<Arc<str>, VarLine>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         phys: Option<PhysicsSnapshot>,
     },

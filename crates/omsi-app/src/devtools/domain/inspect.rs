@@ -2,8 +2,8 @@
 //! choose from ([`TargetInfo`]) and the chosen one's script variables as they stood after
 //! the scripts of the last frame ([`Sample`]).
 
-use omsi_script::Spot;
 use super::text::{Kind, Title};
+use omsi_script::Spot;
 use std::sync::Arc;
 
 /// An object of the running game whose scripts the inspector can show.
@@ -95,12 +95,12 @@ pub const RECENT_S: f64 = 1.0;
 pub struct Sample {
     program: usize,
     /// The numeric variables' names, in the order of `values`.
-    pub names: Arc<Vec<String>>,
+    pub names: Arc<Vec<Arc<str>>>,
     pub values: Vec<f32>,
     /// When each value last changed (the run's seconds); negative: not since it is watched.
     pub changed_at: Vec<f64>,
     /// The string variables: name and text.
-    pub strings: Vec<(String, String)>,
+    pub strings: Vec<(Arc<str>, String)>,
     /// When each string last changed, as `changed_at`.
     pub str_changed_at: Vec<f64>,
     /// The system variables as the object's scripts read them (`(L.S.name)`), name and
@@ -158,10 +158,15 @@ impl Sample {
         let same = self.program == reading.program && self.values.len() == n;
         self.reading_no = if same { self.reading_no + 1 } else { 1 };
         if !same {
-            let mut names = reading.names.to_vec();
-            names.truncate(n);
+            // (each name is kept once, shared with the panel's frame and the run record)
+            let mut names: Vec<Arc<str>> = reading
+                .names
+                .iter()
+                .take(n)
+                .map(|name| Arc::from(name.as_str()))
+                .collect();
             for i in names.len()..n {
-                names.push(extra_name(i));
+                names.push(Arc::from(extra_name(i)));
             }
             self.names = Arc::new(names);
             self.program = reading.program;
@@ -184,7 +189,12 @@ impl Sample {
         let m = reading.str_names.len().min(reading.str_values.len());
         if self.strings.len() != m || !same {
             self.strings = (0..m)
-                .map(|i| (reading.str_names[i].clone(), reading.str_values[i].clone()))
+                .map(|i| {
+                    (
+                        Arc::from(reading.str_names[i].as_str()),
+                        reading.str_values[i].clone(),
+                    )
+                })
                 .collect();
             self.str_changed_at = vec![-1.0; m];
             self.str_changed_in = vec![0; m];
@@ -274,7 +284,12 @@ pub fn system_rows(system: &[(&'static str, f32)], filter: &str) -> Vec<usize> {
 /// The lines of the Variables page, as places in the values: the pinned variables first, in
 /// the values' order and whatever the filter says, then the others that pass `filter`.
 /// `names[i]` names value `i` of `values` many; `pinned[i]` says it is pinned.
-pub fn variable_rows(names: &[String], pinned: &[bool], filter: &str, values: usize) -> Vec<usize> {
+pub fn variable_rows(
+    names: &[Arc<str>],
+    pinned: &[bool],
+    filter: &str,
+    values: usize,
+) -> Vec<usize> {
     let n = values.min(names.len());
     let is_pinned = |i: usize| pinned.get(i).copied().unwrap_or(false);
     let mut rows: Vec<usize> = (0..n).filter(|&i| is_pinned(i)).collect();
