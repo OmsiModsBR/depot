@@ -777,16 +777,13 @@ impl App {
                     self.dragging = false;
                     return;
                 }
-                // a tear-off ticket block: a ticket of its type torn off for the passenger
-                if let Some(n) = self
+                // the desk: a ticket torn off a block, money taken, change or a ticket back
+                if self
                     .session
                     .humans
-                    .as_ref()
-                    .and_then(|h| h.ticket_blocks.as_ref())
-                    .and_then(|b| b.hit(o, d, &p.vehicle))
+                    .as_mut()
+                    .is_some_and(|h| h.desk_click(o, d, &mut p.vehicle))
                 {
-                    log::info!("ticket block {n}: a ticket torn off");
-                    p.vehicle.set_engine_var("GivenTicket", n as f32);
                     self.dragging = false;
                     return;
                 }

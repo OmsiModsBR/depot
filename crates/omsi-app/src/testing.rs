@@ -106,6 +106,7 @@ pub mod actions {
     pub use crate::input::actions::*;
 }
 pub mod app_events {
+    pub use crate::frame::domain::pace::{reduced_texture_budget, render_scale_step};
     pub use crate::frame::implementation::app_events::*;
 }
 pub mod bus_service {
@@ -580,7 +581,9 @@ pub mod tr_fill {
     }
 }
 pub mod traffic {
+    pub use crate::gameplay::domain::player_signals::*;
     pub use crate::gameplay::domain::traffic::*;
+    pub use crate::gameplay::implementation::player_signals::lane_wish;
     pub use crate::gameplay::traffic::*;
 }
 pub mod traffic_density {

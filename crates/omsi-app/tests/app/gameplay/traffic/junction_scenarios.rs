@@ -343,6 +343,7 @@ pub(super) fn traffic_over(net: Network, lights: Vec<TrafficLightController>) ->
         player_blinker: 0,
         player_signal_age: f32::MAX,
         player_signalling: 0.0,
+        signals: Default::default(),
         way_users: Vec::new(),
         others: Vec::new(),
         drivers: HashMap::new(),

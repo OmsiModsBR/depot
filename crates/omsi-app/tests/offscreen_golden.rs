@@ -366,7 +366,9 @@ fn window_and_offscreen_differ_in_the_rail_given_to_signal_aspects() {
     let read = |p: &str| squash(&std::fs::read_to_string(src.join(p)).unwrap());
     let session = read("frame/implementation/session.rs");
     let offscreen = read("offscreen/implementation/run.rs");
-    let window = read("frame/implementation/app_events.rs");
+    // (the window's frame: its events, and the redraw's phases)
+    let window =
+        read("frame/implementation/app_events.rs") + &read("frame/implementation/redraw.rs");
     let calls = |s: &str, what: &str| s.matches(what).count();
     // the one call of `signal_aspects`, in the shared step, with the rail it is given
     assert_eq!(calls(&session, ".signal_aspects("), 1);

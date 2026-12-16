@@ -195,6 +195,12 @@ pub(crate) fn indicator(v: &omsi_sim::VehicleInstance) -> u8 {
     }
 }
 
+/// The vehicle's high beam is lit (`lights_fern`, the lamp the scripts light for the high
+/// beam switch and for the headlight flasher alike).
+pub(crate) fn high_beam(v: &omsi_sim::VehicleInstance) -> bool {
+    v.var("lights_fern").is_some_and(|x| x > 0.5)
+}
+
 /// Take the current random AI traffic off the road. Timetable buses are kept, and the
 /// configured random traffic target will populate the roads again normally.
 pub(crate) fn clear_ai_traffic(app: &mut App) {
