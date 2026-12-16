@@ -308,18 +308,33 @@ pub fn status_text(status: &Status) -> String {
 /// The id of the field a value is typed in.
 const EDIT_FIELD: &str = "dev-edit-field";
 
+/// What drawing the tools leaves besides the picture: what the clicks asked for, and where
+/// the field a value is typed in stands. The pages push their events as into a list.
+#[derive(Default)]
+struct Drawn {
+    events: Vec<DevEvent>,
+    edit_field: Option<Rect>,
+}
+
+impl std::ops::Deref for Drawn {
+    type Target = Vec<DevEvent>;
+    fn deref(&self) -> &Vec<DevEvent> {
+        &self.events
+    }
+}
+
+impl std::ops::DerefMut for Drawn {
+    fn deref_mut(&mut self) -> &mut Vec<DevEvent> {
+        &mut self.events
+    }
+}
+
 impl DevFrame {
     /// The badge's width in `ui`: its text's, in the interface's language, with its room at
     /// each side.
     pub fn badge_width(&self, ui: &Ui) -> f32 {
         let text = badge_text(&self.badge);
         (ui.fonts.width_as_is(&text, BADGE_PX, Weight::Bold) + 2.0 * BADGE_PAD).max(BADGE_W_MIN)
-    }
-
-    /// Where `ui` drew the field a value is being typed in, in this frame's picture (none:
-    /// no value is being typed, or its line is out of view).
-    pub fn edit_field(ui: &Ui) -> Option<Rect> {
-        ui.drawn.get(&id_of(EDIT_FIELD)).copied()
     }
 
     /// Where the tools of this frame stand in a picture of `size`, drawn in `ui`.
@@ -332,7 +347,13 @@ impl DevFrame {
     /// Draw the tools in a picture of `size` (in the interface's units). Returns what the
     /// clicks of this frame asked for.
     pub fn draw(&self, ui: &mut Ui, size: Vec2) -> Vec<DevEvent> {
-        let mut events = Vec::new();
+        self.draw_with_field(ui, size).0
+    }
+
+    /// [`Self::draw`], and where the field a value is being typed in was drawn (none: no
+    /// value is being typed, or its line is out of view): the game's hit test asks it.
+    pub fn draw_with_field(&self, ui: &mut Ui, size: Vec2) -> (Vec<DevEvent>, Option<Rect>) {
+        let mut events = Drawn::default();
         // the drawings over the world first: the badge and the panel lie over them
         if let Some(world) = &self.world {
             draw_picture(ui, world, size);
@@ -361,7 +382,7 @@ impl DevFrame {
             let r = layout.panel();
             panel.draw(ui, r, filter_rect(r), &mut events);
         }
-        events
+        (events.events, events.edit_field)
     }
 }
 
@@ -407,7 +428,7 @@ impl PanelFrame {
         self.edit.as_ref().filter(|e| e.target == *target)
     }
 
-    fn draw(&self, ui: &mut Ui, r: Rect, filter: Rect, events: &mut Vec<DevEvent>) {
+    fn draw(&self, ui: &mut Ui, r: Rect, filter: Rect, events: &mut Drawn) {
         if !usable(r) {
             return;
         }
@@ -506,7 +527,7 @@ impl PanelFrame {
 
     /// The 3D page: a switch a drawing, with what it shows under it, and why it shows
     /// nothing while it is on and does.
-    fn draw_drawings(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_drawings(&self, ui: &mut Ui, body: Rect, events: &mut Drawn) {
         let intro = Rect::new(body.x, body.y, body.w, 34.0);
         ui.paragraph(
             "Drawn over the picture, through walls, from what the simulation left after the frame",
@@ -559,7 +580,7 @@ impl PanelFrame {
     }
 
     /// The filter's field `field`: a click gives it the keyboard, the cross empties it.
-    fn draw_filter(&self, ui: &mut Ui, field: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_filter(&self, ui: &mut Ui, field: Rect, events: &mut Drawn) {
         ui.p().rounded(field, 4.0, FIELD);
         ui.p().rounded_border(
             field,
@@ -600,7 +621,7 @@ impl PanelFrame {
     /// The Constants page: the constfiles of the chosen object's scripts, file by file,
     /// with each constant's value and each curve's points, as the scripts were compiled
     /// with them. A value a later line gives again is written faint: the later one is used.
-    fn draw_consts(&self, ui: &mut Ui, body: Rect, field: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_consts(&self, ui: &mut Ui, body: Rect, field: Rect, events: &mut Drawn) {
         self.draw_filter(ui, field, events);
         let list = Rect::new(
             body.x,
@@ -693,7 +714,7 @@ impl PanelFrame {
     /// The Setvar page: the variables the chosen vehicle's paint schemes set, what its own
     /// scheme sets each to and what each holds now; a click on a line types a new value, as
     /// on the Variables page, and Revert gives every one its scheme's value back.
-    fn draw_setvars(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_setvars(&self, ui: &mut Ui, body: Rect, events: &mut Drawn) {
         let note = |ui: &mut Ui, r: Rect, text: &str| {
             ui.text_in(text, r, 12.5, Weight::Regular, TEXT_DIM, Align::Left);
         };
@@ -850,7 +871,7 @@ impl PanelFrame {
         });
     }
 
-    fn draw_variables(&self, ui: &mut Ui, body: Rect, field: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_variables(&self, ui: &mut Ui, body: Rect, field: Rect, events: &mut Drawn) {
         self.draw_filter(ui, field, events);
         // the pinned variables' graph, between the field and the list
         let mut top = field.bottom() + 8.0;
@@ -959,7 +980,7 @@ impl PanelFrame {
         });
     }
 
-    fn draw_strings(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_strings(&self, ui: &mut Ui, body: Rect, events: &mut Drawn) {
         if self.strings.is_empty() {
             ui.text_in(
                 "This object has no string variables",
@@ -1085,7 +1106,7 @@ impl PanelFrame {
 
     /// The Physics page: the chosen vehicle's motion, a line a value, read only; or the
     /// player's vehicle's file values, to change.
-    fn draw_physics(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_physics(&self, ui: &mut Ui, body: Rect, events: &mut Drawn) {
         let mut view = self.physics_view.index();
         let views = Rect::new(body.x, body.y, body.w.min(280.0), 26.0);
         if ui.segmented("dev-physics-view", views, &mut view, &PhysicsView::LABELS) {
@@ -1122,7 +1143,7 @@ impl PanelFrame {
         ui: &mut Ui,
         body: Rect,
         top: f32,
-        events: &mut Vec<DevEvent>,
+        events: &mut Drawn,
     ) -> f32 {
         if self.file_parts <= 1 {
             return top;
@@ -1152,7 +1173,7 @@ impl PanelFrame {
 
     /// The Cameras page: the player's vehicle's mirrors, driver's or passengers' cameras as
     /// its file gives them, to change and save as the Physics page's file values.
-    fn draw_cameras(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_cameras(&self, ui: &mut Ui, body: Rect, events: &mut Drawn) {
         let mut view = camera_view_index(self.camera_view);
         let views = Rect::new(body.x, body.y, body.w.min(330.0), 26.0);
         if ui.segmented("dev-camera-view", views, &mut view, &CAMERA_VIEW_LABELS) {
@@ -1181,7 +1202,7 @@ impl PanelFrame {
     /// The player's vehicle's file values: a line a number, in the file's order, the ones
     /// the running vehicle has other numbers for marked with the file's; Save and Revert
     /// below them while any is changed. `none` is said when the page has no value to show.
-    fn draw_file(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>, none: &str) {
+    fn draw_file(&self, ui: &mut Ui, body: Rect, events: &mut Drawn, none: &str) {
         let note = |ui: &mut Ui, text: &str| {
             ui.text_in(
                 text,
@@ -1396,7 +1417,7 @@ impl PanelFrame {
 
     /// The Cargo page: the weight in the field, the plan of the cabin to put weights on, and
     /// what they come to in each section.
-    fn draw_cargo(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_cargo(&self, ui: &mut Ui, body: Rect, events: &mut Drawn) {
         let note = |ui: &mut Ui, text: &str, c: omsi_ui::paint::Color| {
             ui.paragraph(
                 text,
@@ -1568,7 +1589,7 @@ impl PanelFrame {
     /// The Record page: which markers the run record gets (a switch a kind, the hard
     /// braking's deceleration), the Mark button, and the markers of the record, newest
     /// first.
-    fn draw_record(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_record(&self, ui: &mut Ui, body: Rect, events: &mut Drawn) {
         ui.text_in(
             "Markers written to the run record",
             Rect::new(body.x, body.y, body.w, LINE),
@@ -1678,7 +1699,7 @@ impl PanelFrame {
         });
     }
 
-    fn draw_targets(&self, ui: &mut Ui, body: Rect, events: &mut Vec<DevEvent>) {
+    fn draw_targets(&self, ui: &mut Ui, body: Rect, events: &mut Drawn) {
         ui.scroll_area("dev-objects", body, &mut |ui, at| {
             for (k, t) in self.targets.iter().enumerate() {
                 let line = Rect::new(at.x, at.y + k as f32 * 28.0, at.w - 8.0, 26.0);
@@ -1829,7 +1850,7 @@ fn value_short(v: f32) -> String {
 
 /// The field a value is typed into, in place of the value on its line. A press in it puts
 /// the cursor where it was (and holding the button moves it along).
-fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Vec<DevEvent>) {
+fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Drawn) {
     let field = Rect::new(r.x, r.y + 1.0, r.w, r.h - 2.0);
     ui.p().rounded(field, 3.0, FIELD);
     ui.p().rounded_border(field, 3.0, 1.0, WARN);
@@ -1855,7 +1876,8 @@ fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Vec<DevEvent>) {
         0.0,
         TEXT,
     );
-    // (the interface keeps where it stands, for the game's hit test: `DevFrame::edit_field`)
+    // (where it stands is kept for the game's hit test: `DevFrame::draw_with_field`)
+    events.edit_field = Some(field);
     let (_, held, _) = ui.interact(id_of(EDIT_FIELD), field);
     if held {
         let mouse = ui.input.mouse.x - origin;
@@ -1870,7 +1892,7 @@ fn edit_field(ui: &mut Ui, r: Rect, edit: &Edit, events: &mut Vec<DevEvent>) {
 /// passenger places as dots (a seat a square, a standing place a ring), the joints as lines,
 /// the weights as flags. A click on a place weighs it, a click on empty floor puts a free
 /// weight, a free weight is dragged to move it.
-fn draw_plan(ui: &mut Ui, area: Rect, load: &CargoFrame, events: &mut Vec<DevEvent>) {
+fn draw_plan(ui: &mut Ui, area: Rect, load: &CargoFrame, events: &mut Drawn) {
     ui.p().rounded(area, 4.0, FIELD);
     let plan = &load.plan;
     let (lo, hi) = (plan.min, plan.max);

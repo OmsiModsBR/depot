@@ -5168,8 +5168,8 @@ fn a_click_in_the_field_moves_the_cursor_and_keeps_the_typing() {
     // (where the field stands is what the interface drew, away from any click)
     let mut ui = omsi_ui::widgets::Ui::new();
     ui.begin(SIZE, 1.0, 0.016);
-    let drawn = frame.draw(&mut ui, SIZE);
-    let field = DevFrame::edit_field(&ui).expect("the field is drawn");
+    let (drawn, field) = frame.draw_with_field(&mut ui, SIZE);
+    let field = field.expect("the field is drawn");
     ui.finish();
     assert!(drawn.is_empty(), "a frame nobody clicks in asks nothing");
     assert!(field.w > 0.0 && field.h > 0.0);

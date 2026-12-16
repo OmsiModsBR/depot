@@ -368,9 +368,8 @@ impl Overlay {
         }
         // (the developer tools stand over every screen of a run in developer mode)
         if let Some(dev) = dev {
-            let e = dev.draw(&mut self.ui, size);
+            let (e, field) = dev.draw_with_field(&mut self.ui, size);
             let badge_w = dev.badge_width(&self.ui);
-            let field = crate::devtools::DevFrame::edit_field(&self.ui);
             // (the shared state is locked only for events, a new width or a field that
             // moved, not every frame)
             let new_w = badge_w != self.dev_badge_w;
