@@ -610,11 +610,14 @@ impl App {
         // (the Physics page: its reading read while it is shown only, and a few times a
         // second, so that its numbers can be read)
         let physics_page = tools.panel && tools.tab == Tab::Physics;
+        // (whether the page's reading is of this frame: only then is it the record's too)
+        let mut physics_now = false;
         if physics_page && tools.physics_view == PhysicsView::Reading {
             tools.physics_due -= dt;
             if tools.physics_due <= 0.0 || tools.physics.is_none() {
                 tools.physics_due = PHYSICS_EVERY_S;
                 tools.physics = self.dev_read_physics(tools.target);
+                physics_now = true;
             }
         } else {
             tools.physics = None;
@@ -695,13 +698,14 @@ impl App {
                 let sim_s = self.clock.run_time;
                 let frame = u64::from(self.total_frames);
                 // (the vehicle's physics, ten times a second: the Physics page's reading
-                // when it has one of this frame)
+                // when it has one of this frame, never the one it keeps from a frame before)
                 let physics = recording
                     .physics_due(target, sim_s)
                     .then(|| {
                         tools
                             .physics
                             .clone()
+                            .filter(|_| physics_now)
                             .or_else(|| self.dev_read_physics(target))
                     })
                     .flatten();
