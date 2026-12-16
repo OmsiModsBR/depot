@@ -6,7 +6,7 @@ use super::super::domain::edit::{command_text, Edit, Outcome};
 use super::super::domain::events::EventLine;
 use super::super::domain::file_values::{FileView, RowGroup};
 use super::super::domain::history::{Graph, GRAPHED_MOST};
-use super::super::domain::inspect::{value_text, variable_rows};
+use super::super::domain::inspect::{system_rows, value_text, variable_rows};
 use super::super::domain::lines::InfoLine;
 use super::super::domain::markers::MarkerKind;
 use super::super::domain::text::{
@@ -157,6 +157,18 @@ impl Layout {
     pub fn over_filter(&self, tab: Option<Tab>, p: Vec2) -> bool {
         tab == Some(Tab::Variables) && usable(self.panel()) && filter_rect(self.panel()).contains(p)
     }
+}
+
+/// A variable's value at the right of its line `value`, in `colour`.
+fn draw_value(ui: &mut Ui, value: Rect, number: f32, colour: omsi_ui::Color) {
+    ui.text_as_is(
+        &value_text(number),
+        Vec2::new(value.right(), value.center().y + 4.5),
+        12.5,
+        Weight::Medium,
+        colour,
+        Align::Right,
+    );
 }
 
 /// Whether the panel `r` is large enough to be drawn (and so to take clicks).
@@ -546,8 +558,9 @@ impl PanelFrame {
         let list = Rect::new(body.x, top, body.w, (body.bottom() - top).max(0.0));
         let is_pinned = |i: usize| self.pinned.get(i).copied().unwrap_or(false);
         let rows = variable_rows(&self.names, &self.pinned, &self.filter, self.values.len());
-        if rows.is_empty() {
-            let note = if self.values.is_empty() {
+        let system = system_rows(&self.system, &self.filter);
+        if rows.is_empty() && system.is_empty() {
+            let note = if self.values.is_empty() && self.system.is_empty() {
                 "This object has no script variables"
             } else {
                 "No variable matches the filter"
@@ -604,17 +617,38 @@ impl PanelFrame {
                     continue;
                 }
                 let recent = self.recent.get(i).copied().unwrap_or(false);
-                let base = value.center().y + 4.5;
-                ui.text_as_is(
-                    &value_text(self.values[i]),
-                    Vec2::new(value.right(), base),
-                    12.5,
+                draw_value(ui, value, self.values[i], if recent { WARN } else { TEXT });
+            }
+            let mut height = rows.len() as f32 * LINE;
+            if system.is_empty() {
+                return height;
+            }
+            // the system variables below the script's own: the game's values the scripts
+            // read, shown read only
+            let head = Rect::new(at.x, at.y + height, at.w - 8.0, LINE);
+            if ui.rect_visible(head) {
+                ui.text_in(
+                    "System variables, read only",
+                    head.pad(4.0, 0.0),
+                    11.5,
                     Weight::Medium,
-                    if recent { WARN } else { TEXT },
-                    Align::Right,
+                    TEXT_FAINT,
+                    Align::Left,
                 );
             }
-            rows.len() as f32 * LINE
+            height += LINE;
+            for (k, &i) in system.iter().enumerate() {
+                let line = Rect::new(at.x, at.y + height + k as f32 * LINE, at.w - 8.0, LINE);
+                if !ui.rect_visible(line) {
+                    continue;
+                }
+                let (_, line) = line.cut_left(PIN_W);
+                let (value, name) = line.pad(4.0, 0.0).cut_right(110.0);
+                let (system_name, number) = self.system[i];
+                ui.text_in_as_is(system_name, name, 12.5, Weight::Regular, TEXT_DIM);
+                draw_value(ui, value, number, TEXT);
+            }
+            height + system.len() as f32 * LINE
         });
     }
 

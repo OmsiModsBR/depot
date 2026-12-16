@@ -180,6 +180,48 @@ fn ambient_weather() -> Option<(f32, f32)> {
 }
 
 impl VehicleHost {
+    /// The system variable `v` as a script's `(L.S.x)` reads it now. Reading it changes
+    /// nothing, so the developer tools can show it beside the script's own variables.
+    pub fn system_value(&self, v: SysVar) -> f32 {
+        match v {
+            SysVar::Timegap => self.clock.timegap,
+            SysVar::GetTime => self.clock.run_time as f32,
+            SysVar::NoSound => self.no_sound,
+            SysVar::Pause => {
+                if self.clock.paused {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            // seconds since midnight ("Time in seconds", says the stock clock object): every
+            // script divides it by 3600 for the hour (IBIS and ticket printer clocks) or
+            // compares it with 28800/72000 (the Citaro's door chime by day). Handing out hours
+            // made every clock read 00:00 and the day-time checks think it was night.
+            SysVar::Time => self.clock.time as f32,
+            SysVar::Day => self.clock.day_month().0 as f32,
+            SysVar::Month => self.clock.day_month().1 as f32,
+            SysVar::Year => self.clock.year as f32,
+            SysVar::DayOfYear => self.clock.day_of_year as f32,
+            SysVar::MouseX => self.mouse.0,
+            SysVar::MouseY => self.mouse.1,
+            SysVar::PrecipType => self.precip_type,
+            SysVar::PrecipRate => self.precip_rate,
+            SysVar::CollPosX => self.coll_pos[0],
+            SysVar::CollPosY => self.coll_pos[1],
+            SysVar::CollPosZ => self.coll_pos[2],
+            // Read as often as the block likes: the stock collision block adds it to the
+            // general damage and then again to the engine's, and a value gone after the
+            // first read left the engine and the drivetrain whole after any crash.
+            SysVar::CollEnergy => self.coll_energy,
+            SysVar::WeatherTemperature => self.temperature,
+            SysVar::WeatherAbsHum => self.abs_humidity,
+            SysVar::WearLifespan => self.wear_lifespan,
+            SysVar::AutoClutch => self.auto_clutch,
+            SysVar::SunAlt => self.sun_alt,
+        }
+    }
+
     /// A page asked for the departures of stop `key` (trimmed, lower case). The game keeps the
     /// stops asked most recently: one asked again moves to the back, a new one past the limit
     /// pushes out the one asked longest ago. (A fixed first-come list stayed full for good, and
@@ -352,43 +394,7 @@ pub(crate) fn arg_idx(v: f32) -> usize {
 
 impl Host for VehicleHost {
     fn sys_var(&mut self, v: SysVar) -> f32 {
-        match v {
-            SysVar::Timegap => self.clock.timegap,
-            SysVar::GetTime => self.clock.run_time as f32,
-            SysVar::NoSound => self.no_sound,
-            SysVar::Pause => {
-                if self.clock.paused {
-                    1.0
-                } else {
-                    0.0
-                }
-            }
-            // seconds since midnight ("Time in seconds", says the stock clock object): every
-            // script divides it by 3600 for the hour (IBIS and ticket printer clocks) or
-            // compares it with 28800/72000 (the Citaro's door chime by day). Handing out hours
-            // made every clock read 00:00 and the day-time checks think it was night.
-            SysVar::Time => self.clock.time as f32,
-            SysVar::Day => self.clock.day_month().0 as f32,
-            SysVar::Month => self.clock.day_month().1 as f32,
-            SysVar::Year => self.clock.year as f32,
-            SysVar::DayOfYear => self.clock.day_of_year as f32,
-            SysVar::MouseX => self.mouse.0,
-            SysVar::MouseY => self.mouse.1,
-            SysVar::PrecipType => self.precip_type,
-            SysVar::PrecipRate => self.precip_rate,
-            SysVar::CollPosX => self.coll_pos[0],
-            SysVar::CollPosY => self.coll_pos[1],
-            SysVar::CollPosZ => self.coll_pos[2],
-            // Read as often as the block likes: the stock collision block adds it to the
-            // general damage and then again to the engine's, and a value gone after the
-            // first read left the engine and the drivetrain whole after any crash.
-            SysVar::CollEnergy => self.coll_energy,
-            SysVar::WeatherTemperature => self.temperature,
-            SysVar::WeatherAbsHum => self.abs_humidity,
-            SysVar::WearLifespan => self.wear_lifespan,
-            SysVar::AutoClutch => self.auto_clutch,
-            SysVar::SunAlt => self.sun_alt,
-        }
+        self.system_value(v)
     }
 
     /// `(S.S.x)`: OMSI writes through the system variable's pointer into the engine's

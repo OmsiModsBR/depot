@@ -891,6 +891,7 @@ impl DevTools {
                     .flatten(),
                 graphed: self.graphed(),
                 strings: self.sample.strings.clone(),
+                system: self.sample.system.clone(),
                 written_at: self.sample.written_at.clone(),
                 str_written_at: self.sample.str_written_at.clone(),
                 physics: self.physics.as_ref().map(physics_lines),
@@ -1021,6 +1022,8 @@ pub struct PanelFrame {
     /// Per value: the graph's line it is drawn as (its colour), if any.
     pub graphed: Vec<Option<usize>>,
     pub strings: Vec<(String, String)>,
+    /// The system variables, name and value, below the script's own on the Variables page.
+    pub system: Vec<(&'static str, f32)>,
     /// Per value: where a script last wrote it (`cockpit.osc:120`), when that is known.
     pub written_at: Vec<Option<Arc<str>>>,
     /// Per string: the same.
