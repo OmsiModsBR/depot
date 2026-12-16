@@ -442,6 +442,17 @@ fn advanced_graphics_is_an_area_of_graphics_with_the_shadows_and_reflections() {
     assert_eq!(place("night_brightness"), (GRAPHICS, "View"));
 }
 
+/// On the Graphics page View stays in the left column under Picture, so Effects heads the
+/// right one; a search's mixed list and the other cards keep the shorter-column rule.
+#[test]
+fn graphics_view_card_stays_in_the_left_column() {
+    assert!(left_column_card(GRAPHICS, false, "View"));
+    assert!(!left_column_card(GRAPHICS, false, "Picture"));
+    assert!(!left_column_card(GRAPHICS, false, "Effects"));
+    assert!(!left_column_card(GRAPHICS, true, "View"));
+    assert!(!left_column_card(SIMULATION, false, "View"));
+}
+
 /// Every option of the Graphics and Advanced graphics sections, VR and the triple screen has a
 /// row in the graphics modes' table (spec 001, FR-020).
 #[test]

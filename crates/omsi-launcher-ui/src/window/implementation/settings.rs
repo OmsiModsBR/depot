@@ -393,7 +393,7 @@ pub fn section_body(
             );
             return 30.0;
         }
-        // (a card goes under the shorter column; a wide one across both)
+        // (a card goes under the shorter column, a pinned one in the left; a wide one across both)
         let cols = if narrow { 1 } else { 2 };
         let cw = (w - GAP * (cols - 1) as f32) / cols as f32;
         let mut tops = vec![v.y; cols];
@@ -405,7 +405,9 @@ pub fn section_body(
                     tops.iter_mut().for_each(|t| *t = top + h + GAP);
                     Rect::new(v.x, top, w, h)
                 } else {
-                    let k = if tops[1] < tops[0] { 1 } else { 0 };
+                    let left =
+                        matches!(c, Card::Group(t, _) if left_column_card(sec, mixed, t));
+                    let k = if !left && tops[1] < tops[0] { 1 } else { 0 };
                     let r = Rect::new(v.x + k as f32 * (cw + GAP), tops[k], cw, h);
                     tops[k] += h + GAP;
                     r
