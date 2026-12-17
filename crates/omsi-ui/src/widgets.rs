@@ -20,6 +20,46 @@ pub type Id = u64;
 /// whole shows in a tooltip, quicker to read).
 const SLIDE_MOST: f32 = 1.5;
 
+/// The room a tab of [`Ui::tab_strip`] keeps on each side of its label.
+pub const TAB_PAD: f32 = 10.0;
+
+/// Where the tabs of a [`Ui::tab_strip`] stand along its line, from the width of each one's
+/// label (`label_w`, the padding not counted): `(x, width)` from the line's left. Each tab
+/// is as wide as its label and its padding. When they all fit in `view_w`, the room left over
+/// is shared out among them, and the line fills the view as a segmented control does.
+pub fn tab_places(label_w: &[f32], view_w: f32) -> Vec<(f32, f32)> {
+    let widths: Vec<f32> = label_w.iter().map(|w| w + 2.0 * TAB_PAD).collect();
+    let sum: f32 = widths.iter().sum();
+    let extra = if widths.is_empty() {
+        0.0
+    } else {
+        (view_w - sum).max(0.0) / widths.len() as f32
+    };
+    let mut x = 0.0;
+    widths
+        .into_iter()
+        .map(|w| {
+            let at = (x, w + extra);
+            x += w + extra;
+            at
+        })
+        .collect()
+}
+
+/// How far a line `view_w` wide that is rolled `roll` must be rolled so that the stretch
+/// `x..x + w` of it shows (with `margin` to spare where the line goes on), within `0..=max`.
+/// A stretch that already shows leaves the roll as it is.
+pub fn roll_to_show(roll: f32, x: f32, w: f32, view_w: f32, max: f32, margin: f32) -> f32 {
+    let r = if x - margin < roll {
+        x - margin
+    } else if x + w + margin > roll + view_w {
+        x + w + margin - view_w
+    } else {
+        roll
+    };
+    r.clamp(0.0, max.max(0.0))
+}
+
 /// How far left a cut text `over` points too wide has slid after the mouse rested on it for
 /// `t` seconds: still for a moment, then to its end at a reading pace, a rest there, and back
 /// twice as fast; again and again while the mouse stays.
@@ -52,6 +92,11 @@ pub fn id_of(s: &str) -> Id {
         h = h.wrapping_mul(0x100000001b3);
     }
     h
+}
+
+/// The id of item `n` of the list `list` (an [`id_of`]): one id per item, without a name.
+pub fn id_nth(list: Id, n: usize) -> Id {
+    list ^ (n as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }
 
 /// Keys the widgets care about.
@@ -1472,6 +1517,116 @@ impl Ui {
         changed
     }
 
+    /// A row of tabs on one line that rolls sideways when they do not all fit in `r`: each
+    /// tab keeps its whole label (translated, as [`Ui::segmented`] does), the wheel over the
+    /// line rolls it (either way the wheel turns), the chosen tab is rolled into view when it
+    /// changes, and a soft edge shows on a side where more tabs lie. When they all fit it
+    /// looks like [`Ui::segmented`]. Returns whether a click chose another tab.
+    pub fn tab_strip(
+        &mut self,
+        name: &str,
+        r: Rect,
+        selected: &mut usize,
+        labels: &[&str],
+    ) -> bool {
+        const PX: f32 = 12.5;
+        let id = id_of(name);
+        self.p().rounded(r, 6.0, FIELD);
+        self.p().rounded_border(r, 6.0, 1.0, EDGE);
+        let view = Rect::new(r.x + 3.0, r.y, (r.w - 6.0).max(0.0), r.h);
+        let label_w: Vec<f32> = labels
+            .iter()
+            .map(|l| self.width(l, PX, Weight::Medium))
+            .collect();
+        let places = tab_places(&label_w, view.w);
+        let line = places.last().map_or(0.0, |(x, w)| x + w);
+        let max = (line - view.w).max(0.0);
+        let (k_roll, k_aim, k_shown) = (id ^ 0x7ab0, id ^ 0x7ab1, id ^ 0x7ab2);
+        let roll = self.scroll.get(&k_roll).copied().unwrap_or(0.0);
+        let mut aim = self.scroll.get(&k_aim).copied().unwrap_or(roll);
+        // (a tab chosen from elsewhere, or the first frame: rolled into view)
+        let sel = (*selected).min(places.len().saturating_sub(1));
+        if self.scroll.get(&k_shown).copied() != Some(sel as f32) {
+            if let Some(&(x, w)) = places.get(sel) {
+                aim = roll_to_show(aim, x, w, view.w, max, 24.0);
+            }
+            self.scroll.insert(k_shown, sel as f32);
+        }
+        let wheel = self.input.wheel;
+        if max > 0.0 && self.hover(r) && wheel != Vec2::ZERO && !self.wheel_taken {
+            let turn = if wheel.x.abs() > wheel.y.abs() {
+                wheel.x
+            } else {
+                wheel.y
+            };
+            aim -= turn * 42.0;
+            self.wheel_taken = true;
+        }
+        let aim = aim.clamp(0.0, max);
+        self.scroll.insert(k_aim, aim);
+        let k = 1.0 - (-self.dt / 0.07).exp();
+        let roll = if (aim - roll).abs() < 0.3 {
+            aim
+        } else {
+            roll + (aim - roll) * k
+        };
+        self.scroll.insert(k_roll, roll);
+
+        self.push_clip(view, 4.0);
+        // (the chosen one lifted a layer, an accent line along its foot)
+        if let Some(&(x, w)) = places.get(sel) {
+            let at = self.anim(id, x, 0.07);
+            let aw = self.anim(id ^ 1, w, 0.07);
+            let knob = Rect::new(view.x + at - roll, r.y + 3.0, aw, r.h - 6.0);
+            self.p().rounded(knob, CONTROL_RADIUS, SELECTED);
+            self.p().rounded(
+                Rect::new(knob.x + 1.0, knob.bottom() - 2.0, knob.w - 2.0, 2.0),
+                1.0,
+                accent(),
+            );
+        }
+        let mut changed = false;
+        for (n, (l, &(x, w))) in labels.iter().zip(&places).enumerate() {
+            let cell = Rect::new(view.x + x - roll, r.y, w, r.h);
+            if cell.right() <= view.x || cell.x >= view.right() {
+                continue;
+            }
+            // (only the part of a tab inside the line takes a click)
+            let (h, _, clicked) = self.interact(id ^ (n as u64 + 11), intersect(cell, view));
+            if clicked && *selected != n {
+                *selected = n;
+                changed = true;
+            }
+            let c = if *selected == n {
+                TEXT
+            } else if h {
+                TEXT_SOFT
+            } else {
+                TEXT_DIM
+            };
+            self.text_in(
+                l,
+                cell.pad(TAB_PAD - 2.0, 0.0),
+                PX,
+                Weight::Medium,
+                c,
+                Align::Center,
+            );
+        }
+        // (a soft edge on a side where more tabs lie)
+        let fade = 22.0;
+        if roll > 0.5 {
+            let e = Rect::new(view.x, r.y + 1.0, fade, r.h - 2.0);
+            self.p().gradient_h(e, FIELD, FIELD.alpha(0.0));
+        }
+        if roll < max - 0.5 {
+            let e = Rect::new(view.right() - fade, r.y + 1.0, fade, r.h - 2.0);
+            self.p().gradient_h(e, FIELD.alpha(0.0), FIELD);
+        }
+        self.pop_clip();
+        changed
+    }
+
     /// A tooltip for each button of a [`Ui::segmented`] drawn in `r`, in order (after the
     /// mouse rests on it, as every tooltip).
     pub fn segmented_tips(&mut self, r: Rect, tips: &[&str]) {
@@ -2128,7 +2283,12 @@ impl Ui {
 
     /// A row of a list: hover highlight, the chosen one marked. Returns clicked.
     pub fn row(&mut self, name: &str, r: Rect, selected: bool) -> bool {
-        let id = id_of(name);
+        self.row_id(id_of(name), r, selected)
+    }
+
+    /// [`Ui::row`] by an id the caller made: a long list numbers its rows with
+    /// [`id_nth`] and builds no name for each.
+    pub fn row_id(&mut self, id: Id, r: Rect, selected: bool) -> bool {
         let (h, _, clicked) = self.interact_key(id, r);
         let t = self.anim(id, if h { 1.0 } else { 0.0 }, 0.08);
         let s = self.anim(id ^ 4, if selected { 1.0 } else { 0.0 }, 0.1);

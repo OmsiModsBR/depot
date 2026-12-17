@@ -5,7 +5,8 @@
 //! run, and every entry of this package starts by asking for it, so a game started without
 //! the parameter does none of this package's work. Nothing else switches them on (no
 //! setting, no `env.txt`, no variable), and nothing here is kept for the next run. They are
-//! not drawn by Vanilla's Direct3D 9 renderer.
+//! the same in every graphics mode: Vanilla's Direct3D 9 renderer draws them as it draws
+//! the rest of the interface.
 //!
 //! In three parts: `domain/` holds the tools' state and what they show in a frame,
 //! `interface/` what the game calls (`input`) and what the tools take from the rest of the

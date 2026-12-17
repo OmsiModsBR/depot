@@ -43,7 +43,7 @@ pub(crate) fn vehicle(
         def: Default::default(),
         model: Default::default(),
         model_dir: dir.clone(),
-        program: Arc::new(program),
+        program: program.into(),
         meshes: Vec::new(),
         paint_schemes: Vec::new(),
         texchanges: Vec::new(),
@@ -107,7 +107,8 @@ fn automatic_and_unrelated_actions_keep_their_existing_dispatch() {
     assert_eq!(action(&mut v, "horn", true, true), None);
     let ty = Arc::get_mut(&mut v.ty).unwrap();
     let gate = ty.program.trigger("kw_s_1").unwrap();
-    Arc::make_mut(&mut ty.program)
+    ty.program
+        .make_mut()
         .triggers
         .insert("automatic_d".into(), gate);
     assert!(!v.ty.program.manual_gearbox());
@@ -118,9 +119,7 @@ fn automatic_and_unrelated_actions_keep_their_existing_dispatch() {
 fn gate_off_is_retained_when_the_bus_has_no_neutral_trigger() {
     let mut v = vehicle(true, false, true);
     let ty = Arc::get_mut(&mut v.ty).unwrap();
-    Arc::make_mut(&mut ty.program)
-        .triggers
-        .remove("kw_s_n_fest");
+    ty.program.make_mut().triggers.remove("kw_s_n_fest");
     action(&mut v, "kw_s_1_fest", true, true);
     action(&mut v, "kw_s_1_fest", false, true);
     assert_eq!(v.var("gate_held"), Some(0.0));

@@ -3,6 +3,21 @@
 mod paint_schemes;
 
 pub use paint_schemes::{load_paint_schemes, PaintScheme};
+mod script_fit;
+pub use script_fit::{program_fits, ScriptReloadError};
+
+/// A type's definition (its `.bus` file as read), which the developer mode's file values
+/// (`omsi_vehicle::edit`) can put changed values in the place of between two frames.
+pub type DefSlot = crate::slot::Slot<omsi_vehicle::Vehicle>;
+/// A type's compiled scripts, which the developer mode's script reload can exchange for a
+/// newer build of the same files between two frames.
+pub type ProgramSlot = crate::slot::Slot<std::sync::Arc<omsi_script::Program>>;
+
+impl From<omsi_script::Program> for ProgramSlot {
+    fn from(program: omsi_script::Program) -> Self {
+        Self::new(std::sync::Arc::new(program))
+    }
+}
 
 use super::builtins::{builtin_str_vars, builtin_vars};
 use super::winding::{winding_pack, WindingVotes};
@@ -15,7 +30,7 @@ use omsi_model::{MaterialDef, Model};
 use omsi_script::{compile, CompileInput, Program};
 use omsi_vehicle::Vehicle;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 /// A bone of a `[smoothskin]` mesh: the model mesh whose animation moves it (`[setbone]
 /// name id`, the id counting the meshes of the model's first level of detail - the GN92's and
@@ -91,10 +106,13 @@ impl VehicleMesh {
 }
 
 pub struct VehicleType {
-    pub def: Vehicle,
+    /// The `.bus` file as read (see [`DefSlot`]: the developer mode can put changed values
+    /// in its place).
+    pub def: DefSlot,
     pub model: Model,
     pub model_dir: PathBuf,
-    pub program: Arc<Program>,
+    /// The compiled scripts (see [`ProgramSlot`]).
+    pub program: ProgramSlot,
     pub meshes: Vec<VehicleMesh>,
     /// Paint schemes / adverts from the `[CTC]` folders' `.cti` files.
     pub paint_schemes: Vec<PaintScheme>,
@@ -178,6 +196,36 @@ struct LodMeshes {
 }
 
 impl VehicleType {
+    /// The scripts of the vehicle `def`, compiled from their files (the builtin variables
+    /// from the game folder `root`).
+    pub fn compile_scripts(root: &Path, def: &Vehicle) -> Program {
+        let mut input = CompileInput {
+            builtin_vars: builtin_vars(root),
+            builtin_str_vars: builtin_str_vars(root),
+            ..Default::default()
+        };
+        input.varlists = def.scripts.varlists.clone();
+        input.stringvarlists = def.scripts.stringvarlists.clone();
+        input.constfiles = def.scripts.constfiles.clone();
+        input.scripts = def.scripts.scripts.clone();
+        compile(&input)
+    }
+
+    /// The type's scripts compiled again from their files as they are now (the files the
+    /// vehicle named when it was loaded), when the result can take the place of the running
+    /// program: no error the running program does not have, and the same variables in the
+    /// same order, so that every running vehicle's values keep their meaning. Nothing is
+    /// changed: [`ProgramSlot::replace`] puts the result in use.
+    pub fn recompiled_scripts(&self, root: &Path) -> Result<Program, ScriptReloadError> {
+        self.fitting(Self::compile_scripts(root, &self.def))
+    }
+
+    /// `new` when it can take the place of the running program (see `recompiled_scripts`
+    /// and [`program_fits`]).
+    pub fn fitting(&self, new: Program) -> Result<Program, ScriptReloadError> {
+        program_fits(&self.program, new)
+    }
+
     pub fn load(root: &Path, bus_file: &Path) -> Result<VehicleType> {
         Self::load_with(root, bus_file, true)
     }
@@ -253,16 +301,7 @@ impl VehicleType {
             .parent()
             .map(|p| p.to_path_buf())
             .unwrap_or_default();
-        let mut input = CompileInput {
-            builtin_vars: builtin_vars(root),
-            builtin_str_vars: builtin_str_vars(root),
-            ..Default::default()
-        };
-        input.varlists = def.scripts.varlists.clone();
-        input.stringvarlists = def.scripts.stringvarlists.clone();
-        input.constfiles = def.scripts.constfiles.clone();
-        input.scripts = def.scripts.scripts.clone();
-        let program = compile(&input);
+        let program = Self::compile_scripts(root, &def);
         for e in &program.errors {
             log::warn!("{e}");
         }
@@ -286,10 +325,10 @@ impl VehicleType {
             Self::release_rigid_vertices(&mut meshes);
         }
         Ok(VehicleType {
-            def,
+            def: def.into(),
             model,
             model_dir,
-            program: Arc::new(program),
+            program: program.into(),
             meshes,
             paint_schemes,
             texchanges,

@@ -154,6 +154,10 @@ impl ApplicationHandler for App {
                 if !self.frame_menu(event_loop) {
                     return;
                 }
+                // the developer tools' commands, before this frame's input and scripts (a game
+                // that was not started in developer mode has none)
+                self.dev_begin_frame();
+                self.dev_cargo_sync();
                 self.frame_traffic(dt);
                 // The player's vehicle moves before the passengers are placed: they sit in
                 // the bus frame, and placing them on the pose of the frame before made everyone

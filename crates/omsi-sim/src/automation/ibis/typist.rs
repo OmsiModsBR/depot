@@ -72,7 +72,7 @@ impl Typist {
         operable: &dyn Fn(&str) -> bool,
         background: bool,
     ) -> Typist {
-        let p = v.ty.program.clone();
+        let p = v.ty.program.current();
         let unit = Unit::learn(&p, operable);
         if debug() {
             log::info!("IBIS unit: {}; target {target:?}", unit.describe(&p));

@@ -22,10 +22,37 @@ impl std::fmt::Display for ScriptError {
 /// A compiled block of instructions.
 #[derive(Debug, Clone, Default)]
 pub struct Block {
-    pub name: String,
+    /// Shared, so a trace can name a block every frame without copying the text.
+    pub name: std::sync::Arc<str>,
     pub ops: Vec<Op>,
     pub file: PathBuf,
     pub line: usize,
+    /// Where the instructions were written: `(first instruction, line)`, one entry per
+    /// line of the file that gave the block instructions, in order. The instructions from
+    /// one entry's up to the next one's come from its line.
+    pub lines: Vec<(u32, u32)>,
+}
+
+impl Block {
+    /// The line of the block's file that instruction `op` was compiled from (the block's
+    /// own line when the block has no table, as one built by hand).
+    pub fn line_of(&self, op: u32) -> usize {
+        match self.lines.partition_point(|&(first, _)| first <= op) {
+            0 => self.line,
+            k => self.lines[k - 1].1 as usize,
+        }
+    }
+
+    /// The instructions compiled from here on come from line `line`.
+    fn at_line(&mut self, line: usize) {
+        let (op, line) = (self.ops.len() as u32, line as u32);
+        match self.lines.last_mut() {
+            Some(&mut (_, l)) if l == line => {}
+            // (no instruction came from the line before: it is this one's entry now)
+            Some(last) if last.0 == op => last.1 = line,
+            _ => self.lines.push((op, line)),
+        }
+    }
 }
 
 /// Calls of one macro, in one script file, that come after every definition of it.
@@ -57,8 +84,14 @@ pub struct Program {
     pub calls_after_definition: Vec<CallAfterDefinition>,
     /// Variables declared in the script set's varlists (lower-case names).
     pub script_vars: hashbrown::HashSet<String>,
-    /// `[const]` values of the constfiles (lower-case names).
-    consts: HashMap<String, f32>,
+    /// What each constfile gave, in the order the files were read (the developer tools
+    /// list them file by file). Where two files give the same name, the later one's value
+    /// is the one in use, in `consts` and `curves` alike.
+    pub constfiles: Vec<ConstFileRead>,
+    /// Every `[const]` line of the constfiles, name and value as written, in the order they
+    /// were read: the program's one copy of them ([`Program::constant`] looks a name up
+    /// here, [`Program::consts_of`] gives a file's own lines).
+    const_lines: Vec<(String, f32)>,
     var_index: HashMap<String, VarId>,
     str_var_index: HashMap<String, StrVarId>,
     name_index: HashMap<String, NameId>,
@@ -115,9 +148,23 @@ impl Program {
     pub fn macro_block(&self, name: &str) -> Option<BlockId> {
         with_lower(name, |k| self.macros.get(k).copied())
     }
-    /// A `[const]` of the constfiles, as `(C.L.name)` reads it.
+    /// A `[const]` of the constfiles, as `(C.L.name)` reads it: the last line of that name
+    /// (its ASCII letters in any case). The compiler has its own index while it compiles;
+    /// this is for the few questions asked of a compiled program, so it walks the lines.
     pub fn constant(&self, name: &str) -> Option<f32> {
-        with_lower(name, |k| self.consts.get(k).copied())
+        self.const_lines
+            .iter()
+            .rev()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| *v)
+    }
+
+    /// The `[const]` lines the constfile `file` (one of `constfiles`) gave, name and value,
+    /// in the file's order.
+    pub fn consts_of(&self, file: &ConstFileRead) -> &[(String, f32)] {
+        self.const_lines
+            .get(file.consts.start as usize..file.consts.end as usize)
+            .unwrap_or_default()
     }
 
     /// Declare a variable (idempotent), returning its id.
@@ -152,6 +199,13 @@ impl Program {
         self.str_var_names.push(name.trim().to_string());
         self.str_var_index.insert(key, id);
         id
+    }
+
+    /// Where the instruction `at` was written: the block's file, the line, and the block's
+    /// name. None for a place the program does not have.
+    pub fn place(&self, at: crate::vm::Spot) -> Option<(&Path, usize, &str)> {
+        let b = self.blocks.get(at.block as usize)?;
+        ((at.op as usize) < b.ops.len()).then(|| (b.file.as_path(), b.line_of(at.op), &*b.name))
     }
 
     /// Whether any block of the program stores into `var`.
@@ -337,6 +391,18 @@ impl Program {
     }
 }
 
+/// One constfile as the compiler read it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ConstFileRead {
+    pub path: PathBuf,
+    /// False when the file could not be read (its error is in `Program::errors`).
+    pub read: bool,
+    /// Its `[const]` lines: their places among the program's ([`Program::consts_of`]).
+    pub consts: std::ops::Range<u32>,
+    /// Its `[newcurve]`s: their places in `Program::curves`.
+    pub curves: std::ops::Range<u32>,
+}
+
 /// Everything needed to compile one object type's scripts.
 #[derive(Debug, Default, Clone)]
 pub struct CompileInput {
@@ -400,20 +466,35 @@ pub fn compile(input: &CompileInput) -> Program {
                         message: e,
                     });
                 }
-                for (n, v) in cf.consts {
-                    consts.insert(n.to_ascii_lowercase(), v);
+                for (n, v) in &cf.consts {
+                    consts.insert(n.to_ascii_lowercase(), *v);
                 }
+                let first_const = p.const_lines.len() as u32;
+                p.const_lines.extend(cf.consts);
+                let first_curve = p.curves.len() as u32;
                 for c in cf.curves {
                     let id = p.curves.len() as u32;
                     curve_index.insert(c.name.to_ascii_lowercase(), id);
                     p.curves.push(c);
                 }
+                p.constfiles.push(ConstFileRead {
+                    path: path.clone(),
+                    read: true,
+                    consts: first_const..p.const_lines.len() as u32,
+                    curves: first_curve..p.curves.len() as u32,
+                });
             }
-            Err(e) => errors.push(ScriptError {
-                file: path.clone(),
-                line: 0,
-                message: format!("cannot read constfile: {e}"),
-            }),
+            Err(e) => {
+                errors.push(ScriptError {
+                    file: path.clone(),
+                    line: 0,
+                    message: format!("cannot read constfile: {e}"),
+                });
+                p.constfiles.push(ConstFileRead {
+                    path: path.clone(),
+                    ..Default::default()
+                });
+            }
         }
     }
     p.errors = errors;
@@ -446,7 +527,6 @@ pub fn compile(input: &CompileInput) -> Program {
     for f in &files {
         c.compile_file(f);
     }
-    p.consts = consts;
     // Resolve macro calls.
     let mut defined_above: BTreeMap<(PathBuf, String), (usize, String)> = BTreeMap::new();
     for (block, op, name) in pending {
@@ -458,7 +538,7 @@ pub fn compile(input: &CompileInput) -> Program {
                     let caller = &p.blocks[block];
                     defined_above
                         .entry((caller.file.clone(), name.clone()))
-                        .or_insert((0, caller.name.clone()))
+                        .or_insert((0, caller.name.to_string()))
                         .0 += 1;
                 }
                 p.blocks[block].ops[op] = Op::Macro(id)
@@ -689,7 +769,19 @@ impl<'a> Compiler<'a> {
             );
         }
         for (line_no, toks) in lines {
+            // the line the token stands on: a logical line holds more than one when a string
+            // goes on over the next lines (its line breaks are the only ones in it), and
+            // what follows the string's closing quote is on its last line
+            let mut at = line_no;
             for t in toks {
+                // (each instruction's line, for the developer tools to say where a value
+                // was written)
+                if let Some((_, block, _)) = cur.as_mut() {
+                    block.at_line(at);
+                }
+                if let Tok::Str(s) = &t {
+                    at += s.matches('\n').count();
+                }
                 match t {
                     Tok::Brace(b) => {
                         let bl = b.to_ascii_lowercase();
@@ -732,7 +824,7 @@ impl<'a> Compiler<'a> {
                                         cur = Some((
                                             vec![kind],
                                             Block {
-                                                name,
+                                                name: name.into(),
                                                 file: f.path.clone(),
                                                 line: line_no,
                                                 ..Default::default()
@@ -744,7 +836,7 @@ impl<'a> Compiler<'a> {
                                         cur = Some((
                                             vec![kind],
                                             Block {
-                                                name,
+                                                name: name.into(),
                                                 file: f.path.clone(),
                                                 line: line_no,
                                                 ..Default::default()
@@ -906,7 +998,9 @@ impl<'a> Compiler<'a> {
         self.pending.push((block_idx, op_idx, name));
     }
 
-    fn finish_block(&mut self, kinds: Vec<BlockKind>, block: Block) {
+    fn finish_block(&mut self, kinds: Vec<BlockKind>, mut block: Block) {
+        // (the line table is kept in every game, developer mode or not: no spare room)
+        block.lines.shrink_to_fit();
         let id = self.p.blocks.len() as BlockId;
         self.p.blocks.push(block);
         for kind in kinds {

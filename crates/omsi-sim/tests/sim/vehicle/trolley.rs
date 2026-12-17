@@ -76,7 +76,7 @@ fn an_ai_trolleybus_shows_the_poles_of_the_frame_it_stands_in() {
     });
     assert!(program.errors.is_empty(), "{:?}", program.errors);
     let mut ty = coupling_test_type(None);
-    Arc::get_mut(&mut ty).unwrap().program = Arc::new(program);
+    Arc::get_mut(&mut ty).unwrap().program = program.into();
     let params = parse_params(PARAMS).unwrap();
     let decl = declaration_from(&parse_registry(REGISTRY)[0], &params).unwrap();
     let mut net = WireNetwork::default();

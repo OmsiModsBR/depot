@@ -1,2 +1,17 @@
+pub mod cargo;
+pub mod constfiles;
+pub mod drawings;
+pub mod edit;
+pub mod events;
+pub mod file_values;
+pub mod history;
 pub mod inspect;
+pub mod lines;
+pub mod markers;
+pub mod performance;
+pub mod physics;
+pub mod record;
+pub mod setvars;
+pub mod text;
 pub mod tools;
+pub mod world;

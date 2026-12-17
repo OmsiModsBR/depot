@@ -50,7 +50,7 @@ fn amt_vehicle(script: &str) -> VehicleInstance {
         def: Default::default(),
         model: Default::default(),
         model_dir: dir.to_path_buf(),
-        program: Arc::new(program),
+        program: program.into(),
         meshes: Vec::new(),
         paint_schemes: Vec::new(),
         texchanges: Vec::new(),

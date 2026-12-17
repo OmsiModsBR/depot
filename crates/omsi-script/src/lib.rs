@@ -12,10 +12,15 @@ pub mod constfile;
 pub mod sysvar;
 pub mod vm;
 
-pub use compile::{compile, CallAfterDefinition, CompileInput, Program, ScriptError};
+pub use compile::{
+    compile, CallAfterDefinition, CompileInput, ConstFileRead, Program, ScriptError,
+};
 pub use constfile::{ConstFile, Curve};
 pub use sysvar::SysVar;
-pub use vm::{session_seed, set_session_seed, Host, NullHost, Stacks, State, Vm};
+pub use vm::{
+    session_seed, set_session_seed, Host, MacroRun, NullHost, Spot, Stacks, State, Trace,
+    TraceMark, Vm, MACRO_TRACE_MOST,
+};
 
 /// Identifier of a float variable inside a [`Program`].
 pub type VarId = u32;

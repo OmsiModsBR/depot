@@ -6,6 +6,8 @@ mod core;
 mod crate_root;
 mod describe;
 mod devtools;
+mod devtools_cargo;
+mod devtools_file;
 mod diagnostics;
 mod env_file;
 mod frame;

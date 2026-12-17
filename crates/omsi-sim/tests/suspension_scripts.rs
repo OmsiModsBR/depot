@@ -36,10 +36,10 @@ fn vehicle_type(def: omsi_vehicle::Vehicle, axles: usize) -> Arc<VehicleType> {
         program.declare_var(&format!("Axle_DesignTravel_{a}"));
     }
     Arc::new(VehicleType {
-        def,
+        def: def.into(),
         model: Model::default(),
         model_dir: PathBuf::new(),
-        program: Arc::new(program),
+        program: program.into(),
         meshes: Vec::new(),
         paint_schemes: Vec::new(),
         texchanges: Vec::new(),

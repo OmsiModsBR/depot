@@ -1,6 +1,9 @@
 //! A record being written: the messages of one session as lines, up to the cap.
 
-use crate::line::{command_line, event_line, header_line, snapshot_line, TRUNCATED_LINE};
+use crate::line::{
+    changed_line, command_line, event_line, header_line, mark_line, object_line, snapshot_line,
+    TRUNCATED_LINE,
+};
 use omsi_devtools_proto::{Hello, ToLauncher};
 use std::io::{Result, Write};
 use std::time::SystemTime;
@@ -56,6 +59,26 @@ impl<W: Write> RunRecord<W> {
             ToLauncher::Hello(_) | ToLauncher::Rejected { .. } => {}
         }
         Ok(())
+    }
+
+    /// Records which object the snapshots that follow are of, from the frame `frame` on:
+    /// `name` is the object as the tools show it. Written when a record starts and whenever
+    /// another object is chosen.
+    pub fn object(&mut self, frame: u64, name: &str) -> Result<()> {
+        self.line(&object_line(frame, name))
+    }
+
+    /// Records a marker of the kind `kind` (`hard_brake`, `manual`, ...) at the frame
+    /// `frame`, `sim_s` seconds into the simulation, with its note.
+    pub fn marker(&mut self, frame: u64, sim_s: f64, kind: &str, note: &str) -> Result<()> {
+        self.line(&mark_line(frame, sim_s, kind, note))
+    }
+
+    /// Marks the record as one of a run the tool changed before it began: `commands` were
+    /// applied by the frame `frame`. Such a record is of no 1:1 comparison run although it
+    /// may hold no command's line.
+    pub fn changed_before(&mut self, frame: u64, commands: u64) -> Result<()> {
+        self.line(&changed_line(frame, commands))
     }
 
     /// How many applied commands the record holds. A record with any is of a run the tool

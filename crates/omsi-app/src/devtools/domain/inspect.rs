@@ -2,6 +2,8 @@
 //! choose from ([`TargetInfo`]) and the chosen one's script variables as they stood after
 //! the scripts of the last frame ([`Sample`]).
 
+use super::text::{Kind, Title};
+use omsi_script::Spot;
 use std::sync::Arc;
 
 /// An object of the running game whose scripts the inspector can show.
@@ -31,8 +33,8 @@ pub fn scenery_key(pos: glam::DVec3) -> u64 {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TargetInfo {
     pub target: Target,
-    /// What it is: "Player's vehicle", "AI vehicle", "Object".
-    pub kind: &'static str,
+    /// What it is.
+    pub kind: Kind,
     /// Its own name: the vehicle's or the object's folder and file.
     pub name: String,
     /// How far it is from the camera, in metres.
@@ -40,12 +42,11 @@ pub struct TargetInfo {
 }
 
 impl TargetInfo {
-    /// The line that names it in the panel.
-    pub fn label(&self) -> String {
-        if self.name.is_empty() {
-            self.kind.to_string()
-        } else {
-            format!("{}: {}", self.kind, self.name)
+    /// How the panel, the log and the record name it.
+    pub fn title(&self) -> Title {
+        Title {
+            kind: self.kind,
+            name: self.name.clone(),
         }
     }
 }
@@ -94,12 +95,58 @@ pub const RECENT_S: f64 = 1.0;
 pub struct Sample {
     program: usize,
     /// The numeric variables' names, in the order of `values`.
-    pub names: Arc<Vec<String>>,
+    pub names: Arc<Vec<Arc<str>>>,
     pub values: Vec<f32>,
     /// When each value last changed (the run's seconds); negative: not since it is watched.
     pub changed_at: Vec<f64>,
     /// The string variables: name and text.
-    pub strings: Vec<(String, String)>,
+    pub strings: Vec<(Arc<str>, String)>,
+    /// When each string last changed, as `changed_at`.
+    pub str_changed_at: Vec<f64>,
+    /// The system variables as the object's scripts read them (`(L.S.name)`), name and
+    /// value: the game's own values (the frame's time, the clock, the weather, the
+    /// vehicle's `wearlifespan`), which no varlist declares and the scripts only read.
+    pub system: Vec<(&'static str, f32)>,
+    /// How many readings were taken of this object.
+    reading_no: u64,
+    /// The reading each value last changed in (0: not since it is watched).
+    changed_in: Vec<u64>,
+    /// The reading each string last changed in, as `changed_in`.
+    str_changed_in: Vec<u64>,
+    /// Per value: where a script last wrote it while the object is traced, as the panel
+    /// writes it (`cockpit.osc:120`); none when that is not known.
+    pub written_at: Vec<Option<Arc<str>>>,
+    /// Per string: the same.
+    pub str_written_at: Vec<Option<Arc<str>>>,
+    /// The places the texts above were made from (to make a text again only when its
+    /// place changed).
+    writer_spots: Vec<Option<Spot>>,
+    str_writer_spots: Vec<Option<Spot>>,
+}
+
+/// Keep `texts` (one per place of `spots`, `n` long) up to date with the places `spot(i)`
+/// says, making a text with `text` only for a place that changed.
+fn follow_writers(
+    spots: &mut Vec<Option<Spot>>,
+    texts: &mut Vec<Option<Arc<str>>>,
+    n: usize,
+    spot: impl Fn(usize) -> Option<Spot>,
+    text: &impl Fn(Spot) -> String,
+) {
+    if spots.len() != n || texts.len() != n {
+        *spots = vec![None; n];
+        *texts = vec![None; n];
+    }
+    for (i, (was, shown)) in spots.iter_mut().zip(texts.iter_mut()).enumerate() {
+        let now = spot(i);
+        if now != *was {
+            *was = now;
+            *shown = now
+                .map(|s| text(s))
+                .filter(|t| !t.is_empty())
+                .map(Arc::from);
+        }
+    }
 }
 
 impl Sample {
@@ -109,15 +156,24 @@ impl Sample {
     pub fn take(&mut self, reading: &Reading, now: f64, extra_name: impl Fn(usize) -> String) {
         let n = reading.values.len();
         let same = self.program == reading.program && self.values.len() == n;
+        self.reading_no = if same { self.reading_no + 1 } else { 1 };
         if !same {
-            let mut names = reading.names.to_vec();
-            names.truncate(n);
+            // (each name is kept once, shared with the panel's frame and the run record)
+            let mut names: Vec<Arc<str>> = reading
+                .names
+                .iter()
+                .take(n)
+                .map(|name| Arc::from(name.as_str()))
+                .collect();
             for i in names.len()..n {
-                names.push(extra_name(i));
+                names.push(Arc::from(extra_name(i)));
             }
             self.names = Arc::new(names);
             self.program = reading.program;
             self.changed_at = vec![-1.0; n];
+            self.changed_in = vec![0; n];
+            // (a place of another program is no place of this one)
+            self.forget_writers();
             self.values = reading.values.to_vec();
         } else {
             for (i, (old, new)) in self.values.iter_mut().zip(reading.values).enumerate() {
@@ -125,6 +181,7 @@ impl Sample {
                 if old.to_bits() != new.to_bits() {
                     *old = *new;
                     self.changed_at[i] = now;
+                    self.changed_in[i] = self.reading_no;
                 }
             }
         }
@@ -132,20 +189,74 @@ impl Sample {
         let m = reading.str_names.len().min(reading.str_values.len());
         if self.strings.len() != m || !same {
             self.strings = (0..m)
-                .map(|i| (reading.str_names[i].clone(), reading.str_values[i].clone()))
+                .map(|i| {
+                    (
+                        Arc::from(reading.str_names[i].as_str()),
+                        reading.str_values[i].clone(),
+                    )
+                })
                 .collect();
+            self.str_changed_at = vec![-1.0; m];
+            self.str_changed_in = vec![0; m];
         } else {
             for (i, (_, text)) in self.strings.iter_mut().enumerate() {
                 if *text != reading.str_values[i] {
                     text.clone_from(&reading.str_values[i]);
+                    self.str_changed_at[i] = now;
+                    self.str_changed_in[i] = self.reading_no;
                 }
             }
         }
     }
 
+    /// Take the system variables `values` (name and value) of the same reading.
+    pub fn take_system(&mut self, values: impl IntoIterator<Item = (&'static str, f32)>) {
+        self.system.clear();
+        self.system.extend(values);
+    }
+
     /// Forget the object: the next reading starts afresh.
     pub fn clear(&mut self) {
         *self = Sample::default();
+    }
+
+    /// Where the scripts last wrote each value and each string of the last reading:
+    /// `spot(i)` and `str_spot(i)` say the place (a block and an instruction of the
+    /// object's program, none when not known), and `text` how the panel writes a place.
+    pub fn take_writers(
+        &mut self,
+        spot: impl Fn(usize) -> Option<Spot>,
+        str_spot: impl Fn(usize) -> Option<Spot>,
+        text: impl Fn(Spot) -> String,
+    ) {
+        let (n, m) = (self.values.len(), self.strings.len());
+        follow_writers(&mut self.writer_spots, &mut self.written_at, n, spot, &text);
+        follow_writers(
+            &mut self.str_writer_spots,
+            &mut self.str_written_at,
+            m,
+            str_spot,
+            &text,
+        );
+    }
+
+    /// Forget where the values were written: the object's program was exchanged, and a
+    /// place of the one before may be another line of this one.
+    pub fn forget_writers(&mut self) {
+        self.writer_spots.clear();
+        self.written_at.clear();
+        self.str_writer_spots.clear();
+        self.str_written_at.clear();
+    }
+
+    /// Whether value `i` changed in the reading taken last.
+    pub fn changed_now(&self, i: usize) -> bool {
+        self.changed_in.get(i) == Some(&self.reading_no)
+    }
+
+    /// Whether string `i` changed in the reading taken last.
+    pub fn str_changed_now(&self, i: usize) -> bool {
+        self.str_changed_in.get(i) == Some(&self.reading_no)
     }
 
     /// Whether value `i` changed within the last [`RECENT_S`] before `now`.
@@ -161,6 +272,29 @@ impl Sample {
 pub fn passes(name: &str, filter: &str) -> bool {
     let filter = filter.trim();
     filter.is_empty() || name.to_lowercase().contains(&filter.to_lowercase())
+}
+
+/// The system variables of the Variables page that pass `filter`, as places in `system`.
+pub fn system_rows(system: &[(&'static str, f32)], filter: &str) -> Vec<usize> {
+    (0..system.len())
+        .filter(|&i| passes(system[i].0, filter))
+        .collect()
+}
+
+/// The lines of the Variables page, as places in the values: the pinned variables first, in
+/// the values' order and whatever the filter says, then the others that pass `filter`.
+/// `names[i]` names value `i` of `values` many; `pinned[i]` says it is pinned.
+pub fn variable_rows(
+    names: &[Arc<str>],
+    pinned: &[bool],
+    filter: &str,
+    values: usize,
+) -> Vec<usize> {
+    let n = values.min(names.len());
+    let is_pinned = |i: usize| pinned.get(i).copied().unwrap_or(false);
+    let mut rows: Vec<usize> = (0..n).filter(|&i| is_pinned(i)).collect();
+    rows.extend((0..n).filter(|&i| !is_pinned(i) && passes(&names[i], filter)));
+    rows
 }
 
 /// A value as the panel writes it: whole numbers without decimals, others with up to four,

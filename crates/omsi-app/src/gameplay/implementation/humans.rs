@@ -1553,6 +1553,7 @@ impl Humans {
             wall_key: (0, 0, 0, 0.0),
             cabins: HashMap::new(),
             player_cabin: None,
+            sim_cargo: None,
             player_next_stop: None,
             seats: HashMap::new(),
             stops: HashMap::new(),
@@ -1950,14 +1951,58 @@ impl Humans {
             .unwrap_or_default();
         omsi_sim::people::payload_by_section(
             &sections,
-            self.people.iter().filter_map(|p| match p.place {
-                Place::Bus(BusId::Player, local) => Some((
-                    p.ty.com.at(local, p.lheading, p.activity == Activity::Sit),
-                    p.ty.def.mass,
-                )),
-                _ => None,
-            }),
+            self.people
+                .iter()
+                .filter_map(|p| match p.place {
+                    Place::Bus(BusId::Player, local) => Some((
+                        p.ty.com.at(local, p.lheading, p.activity == Activity::Sit),
+                        p.ty.def.mass,
+                    )),
+                    _ => None,
+                })
+                // (the developer tools' weights: a load is a mass at a place, as a person is)
+                .chain(self.sim_cargo.iter().flatten().copied()),
         )
+    }
+
+    /// The weights the developer tools put in the player's bus now (see `sim_cargo`): each
+    /// one's place in the cabin and its weight in kg.
+    pub fn set_sim_cargo(&mut self, load: &[(Vec3, f32)]) {
+        self.sim_cargo = Some(load.iter().map(|(at, kg)| (*at, kg / 1000.0)).collect());
+    }
+
+    /// Whether the developer tools told these people their weights yet (the people of a
+    /// game session made anew were not).
+    pub fn sim_cargo_told(&self) -> bool {
+        self.sim_cargo.is_some()
+    }
+
+    /// Where the mass of a person kept at the place `seat` of a cabin is centred (the
+    /// cabin's frame), as [`Self::player_payload`] weighs the passengers: the body of the
+    /// map's first kind of person, seated or standing, facing the way the place does. The
+    /// place's own point when the map has no people.
+    pub fn weighed_at(&self, seat: &Seat) -> Vec3 {
+        let Some(ty) = self.types.first() else {
+            return seat.pos;
+        };
+        // (a seated body is put its own `[seatheight]` under the seat's point)
+        let kept = if seat.seated {
+            seat.pos - Vec3::Z * ty.def.seat_height
+        } else {
+            seat.pos
+        };
+        ty.com.at(kept, f64::from(seat.rot), seat.seated)
+    }
+
+    /// How far above the floor the mass of a person standing is centred (the map's first
+    /// kind of person; 0 when the map has none).
+    pub fn standing_weighed_height(&self) -> f32 {
+        self.types.first().map_or(0.0, |ty| ty.com.standing.z)
+    }
+
+    /// The player's bus's cabin, for the developer tools' plan of it.
+    pub fn player_cabin(&self) -> Option<&Arc<Cabin>> {
+        self.player_cabin.as_ref()
     }
 
     /// The mass (kg) of the people aboard each AI bus, by the bus's id.

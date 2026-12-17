@@ -12,12 +12,19 @@ fn snap() -> ToLauncher {
         }],
         physics: Some(PhysicsSnapshot {
             position: [1.0, 2.0, 3.0],
-            velocity: [0.0, 0.0, 10.0],
-            wheels: vec![WheelSnapshot {
-                load_n: 25000.0,
-                slip: 0.01,
-                suspension_travel_m: 0.05,
-            }],
+            // (more places than a record writes: the wire carries every one)
+            speed_ms: 10.123_457,
+            wheels: vec![[
+                WheelSnapshot {
+                    rpm: 120.0,
+                    suspension_travel_m: 0.051_234_5,
+                    load_n: Some(25000.0),
+                    on_ground: Some(true),
+                    tyre: Some(TyreState::Slipping),
+                },
+                WheelSnapshot::default(),
+            ]],
+            ..Default::default()
         }),
     })
 }
@@ -107,6 +114,37 @@ fn commands_with_paths_or_bad_values_are_refused() {
         Err(CommandError::UnknownFile(2))
     );
     assert!(validate_command(&Command::Reload { file_index: 1 }, 2).is_ok());
+}
+
+#[test]
+fn a_file_value_takes_finite_numbers_and_no_path() {
+    let file = |key: &str, values: Vec<f32>| Command::SetFileValue {
+        key: key.into(),
+        values,
+    };
+    assert!(validate_command(&file("cog", vec![0.0, 5.4, 0.92]), 0).is_ok());
+    assert!(validate_command(&Command::RevertFileValues, 0).is_ok());
+    let cargo = |weights| Command::SetCargo { weights };
+    assert!(validate_command(&cargo(vec![]), 0).is_ok());
+    assert!(validate_command(&cargo(vec![[0.0, 1.0, 0.9, 80.0]]), 0).is_ok());
+    assert!(validate_command(&cargo(vec![[0.0, f32::NAN, 0.9, 80.0]]), 0).is_err());
+    assert!(validate_command(&cargo(vec![[0.0; 4]; 513]), 0).is_err());
+    assert_eq!(
+        validate_command(&file("mass", vec![]), 0),
+        Err(CommandError::FileValues(MAX_FILE_VALUES))
+    );
+    assert_eq!(
+        validate_command(&file("mass", vec![1.0; MAX_FILE_VALUES + 1]), 0),
+        Err(CommandError::FileValues(MAX_FILE_VALUES))
+    );
+    assert_eq!(
+        validate_command(&file("mass", vec![f32::INFINITY]), 0),
+        Err(CommandError::NotFinite)
+    );
+    assert_eq!(
+        validate_command(&file("../model.cfg", vec![1.0]), 0),
+        Err(CommandError::PathLike)
+    );
 }
 
 #[test]
