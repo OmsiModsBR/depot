@@ -17,7 +17,9 @@ use crate::hud::{info_bar, InfoData, InfoMode};
 use crate::output::domain::vr_navigator::Display;
 use crate::output::{ORBIT_DEFAULT, ORBIT_MAX, ORBIT_MIN};
 use crate::weather::puddles;
-use crate::weather::weather_setup::{apply_weather, debug_sound_every, street_condition};
+use crate::weather::weather_setup::{
+    apply_weather, debug_sound_every, road_wetness, street_condition, weather_lighting,
+};
 use crate::world::lights;
 use glam::{DVec3, Vec3};
 use omsi_render::Camera;
@@ -2267,7 +2269,7 @@ impl App {
             lights::collect(
                 w,
                 scene,
-                &daylight,
+                daylight,
                 cam.position,
                 &vehicles,
                 usize::from(self.player.is_some()),
@@ -2943,5 +2945,83 @@ impl App {
             *self.profile.entry("hud").or_default() += __t.elapsed().as_secs_f64();
         }
         self.new_ui.page = new_page;
+    }
+
+    /// The scene's lighting for this frame: the weather's light and the road's wetness, where
+    /// the camera is inside a vehicle, the puddles under it and the settings that shade the
+    /// picture (detail textures, trees in the wind, sun glow, lamps, LED panels).
+    pub(crate) fn frame_scene_lighting(
+        &mut self,
+        dt: f32,
+        daylight: &omsi_sim::Daylight,
+    ) -> omsi_render::Lighting {
+        let mut lighting = match self.weather.as_ref() {
+            Some(w) => {
+                self.wetness = road_wetness(self.precip.1, dt as f64, self.wetness);
+                weather_lighting(
+                    daylight,
+                    w,
+                    self.precip,
+                    self.cloud_drift,
+                    self.wetness,
+                    self.settings.shadows,
+                    self.graphics,
+                )
+            }
+            None => lights::lighting_from(daylight, 50000.0),
+        };
+        lighting.wetness = omsi_cfg::flags::WETNESS.number().unwrap_or(self.wetness);
+        if let (Some(w), Some(cam)) = (self.weather.as_ref(), self.camera.as_ref()) {
+            let c = &self.clock;
+            lighting.storm = crate::weather::weather_setup::storm_light(
+                &self.storm,
+                w,
+                crate::weather::storm::storm_time(c.year, c.day_of_year, c.time),
+                [cam.position.x, cam.position.y, cam.position.z],
+                self.cloud_drift,
+                self.graphics,
+            );
+        }
+        let remote_inside: Option<&omsi_sim::VehicleInstance> = None;
+        lighting.inside = match remote_inside {
+            // (in another player's bus: its box is the one the camera is in)
+            Some(v) => v.ty.def.bounding_box.map(|bb| (v.position, v.heading, bb)),
+            None => self.player.as_ref().and_then(|p| {
+                p.vehicle
+                    .ty
+                    .def
+                    .bounding_box
+                    .map(|bb| (p.vehicle.position, p.vehicle.heading, bb))
+            }),
+        };
+        let puddle_surface = lighting
+            .inside
+            .and_then(|(o, _, _)| self.world.as_ref().and_then(|w| w.puddle_surface(o)));
+        lighting.puddle_ground = puddle_surface.map(|(h, _)| h);
+        lighting.puddle_normal = puddle_surface.map_or(glam::Vec3::Z, |(_, n)| n);
+        let puddle_vehicle = remote_inside.or_else(|| self.player.as_ref().map(|p| &p.vehicle));
+        lighting.puddle_parts = puddle_vehicle
+            .into_iter()
+            .flat_map(|v| &v.trailers)
+            .filter_map(|t| t.ty.def.bounding_box.map(|bb| (t.position, t.heading, bb)))
+            .take(3)
+            .collect();
+        lighting.detail = self.settings.detail_textures;
+        lighting.windy_trees = self.settings.windy_trees();
+        lighting.sun_glow = self.settings.sun_glow;
+        lighting.lamp_cap = self.settings.night_light_cap();
+        lighting.glass_wind = self
+            .player
+            .as_ref()
+            .map(|p| crate::world::lights::vehicle_velocity(&p.vehicle))
+            .unwrap_or_default();
+        lighting.condensation = self.cabin_air.appearance();
+        // an LED panel's dots burn this much above their own colour (16 levels,
+        // see `Settings::led_glow`); the panel's picture and its mask are held at
+        // this mip level at most (`Settings::led_mips`)
+        lighting.led_glow = self.settings.led_glow as f32 * 0.25;
+        lighting.night_brightness = self.settings.night_brightness;
+        lighting.led_mips = self.settings.led_mips;
+        lighting
     }
 }
