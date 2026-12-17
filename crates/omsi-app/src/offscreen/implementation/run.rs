@@ -645,6 +645,9 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             let crash = std::mem::take(&mut player.vehicle.last_crash);
             if crash > 0.0 {
                 career.crashed(crash, player.vehicle.motion().velocity_kmh() / 3.6);
+                if let Some(h) = humans_off.as_mut() {
+                    h.bus_crashed();
+                }
             }
             if i < drive_frames {
                 for (name, at) in &timed {

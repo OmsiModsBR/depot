@@ -198,11 +198,16 @@ impl PaxStop {
 }
 
 impl RideComfort {
+    /// The bus crashed: the next `step` takes it in.
+    pub fn crash(&mut self) {
+        self.crashed = true;
+    }
+
     /// One frame of the bus (`speed` forward and the body's acceleration `lat` to the right
     /// and `long` forward, m/s and m/s²): how much this frame upsets the riders - 0, 0.05
     /// for the fifth and every further swing of the throttle and brake less than 4 s apart,
-    /// 0.1 for a bend taken at over 3 m/s² or braking or pulling away at over 5 m/s² (once
-    /// a second at most).
+    /// 0.1 for a bend taken at over 3 m/s² or braking or pulling away at over 5 m/s², and
+    /// min(|speed| / 5, 1) for a crash (`crashed`): one of those a second at most.
     pub fn step(&mut self, dt: f32, now_ms: f64, speed: f32, lat: f32, long: f32) -> f32 {
         let w = speed.abs().min(1.0);
         let kf = (10.0 * dt).min(0.5);
@@ -237,6 +242,12 @@ impl RideComfort {
         if self.slow_lat.abs() > 3.0 || self.fast_long.abs() > 5.0 {
             if self.hard_ms + 1000.0 < now_ms {
                 k = 0.1;
+            }
+            self.hard_ms = now_ms;
+        }
+        if std::mem::take(&mut self.crashed) {
+            if self.hard_ms + 1000.0 < now_ms {
+                k = (speed.abs() / 5.0).min(1.0);
             }
             self.hard_ms = now_ms;
         }
@@ -2497,7 +2508,7 @@ impl Humans {
     }
 
     /// The riders of the player's bus feel how it is driven: every
-    /// jolt (`RideComfort::step`) takes the toll of the ride `(1 - x) * k` up for everybody
+    /// jolt or crash (`RideComfort::step`) takes the toll of the ride `(1 - x) * k` up for everybody
     /// walking or sitting in it, and whoever reaches a threshold says so (TooBad_A, _B, _C
     /// of the ticket pack's voices) - the third time getting off at the next stop. The
     /// toll eases off by 0.2 a kilometre (`pax_tick`). OMSI's passengers did this; here

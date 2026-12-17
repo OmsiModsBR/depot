@@ -1918,6 +1918,11 @@ impl Humans {
         (places > 0).then_some(places)
     }
 
+    /// The player's bus crashed: its riders feel it at the next frame (`RideComfort::step`).
+    pub fn bus_crashed(&mut self) {
+        self.comfort.crash();
+    }
+
     /// People currently in the player's bus.
     pub fn riding(&self) -> usize {
         self.people

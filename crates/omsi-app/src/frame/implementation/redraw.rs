@@ -2089,6 +2089,9 @@ impl App {
                 self.session
                     .career
                     .crashed(crash, p.vehicle.motion().velocity_kmh() / 3.6);
+                if let Some(h) = self.session.humans.as_mut() {
+                    h.bus_crashed();
+                }
                 self.service_msg = Some((
                     omsi_ui::tr("Crash: %{energy} kJ")
                         .replace("%{energy}", &format!("{:.0}", crash / 1000.0)),
