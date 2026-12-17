@@ -241,8 +241,10 @@ pub struct RideComfort {
     pub(crate) up: bool,
     pub(crate) swing_ms: f64,
     pub(crate) swings: u32,
-    /// The last hard bend or braking (ms).
+    /// The last hard bend, braking or crash (ms).
     pub(crate) hard_ms: f64,
+    /// The bus crashed since the last frame (`Humans::bus_crashed`).
+    pub(crate) crashed: bool,
 }
 
 /// What the stops say about a bus this frame: the stop ahead it is pulling

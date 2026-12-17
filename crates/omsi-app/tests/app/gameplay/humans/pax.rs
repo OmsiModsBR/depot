@@ -268,6 +268,39 @@ fn the_riders_feel_hard_braking_fast_bends_and_a_jerky_foot() {
     assert!(run(&|_| (0.0, 5.0, -8.0), 5.0).is_empty());
 }
 
+/// A crash upsets the riders by min(|speed| / 5, 1), once; within a second of a hard
+/// braking it counts as that one.
+#[test]
+fn the_riders_feel_a_crash_by_its_speed() {
+    let crash_at = |speed: f32| {
+        let mut c = RideComfort::default();
+        c.crash();
+        let k = c.step(0.02, 10_000.0, speed, 0.0, 0.0);
+        // taken in once
+        assert_eq!(c.step(0.02, 12_000.0, speed, 0.0, 0.0), 0.0);
+        k
+    };
+    assert!((crash_at(2.5) - 0.5).abs() < 1e-6);
+    assert!((crash_at(-2.5) - 0.5).abs() < 1e-6);
+    assert_eq!(crash_at(14.0), 1.0);
+    assert_eq!(crash_at(0.0), 0.0);
+    // a crash half a second after an emergency stop's jolt adds nothing
+    let mut c = RideComfort::default();
+    let mut t = 10_000.0;
+    let mut jolts = Vec::new();
+    for i in 0..100 {
+        if i == 75 {
+            c.crash();
+        }
+        let k = c.step(0.02, t, 14.0, 0.0, -7.0);
+        if k > 0.0 {
+            jolts.push(k);
+        }
+        t += 20.0;
+    }
+    assert_eq!(jolts, vec![0.1], "{jolts:?}");
+}
+
 #[test]
 fn complaints_come_worst_first_and_once_each() {
     let at = bad_ride_thresholds([0.5, 0.5, 0.5]);
