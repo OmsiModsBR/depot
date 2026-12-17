@@ -1563,6 +1563,7 @@ impl Humans {
             desk_busy: None,
             pardons: 0,
             pardon_max: 0,
+            desk_wrong_ticket: None,
             started: false,
             ped: None,
             hidden: Vec::new(),
@@ -3873,6 +3874,7 @@ impl Humans {
         if self.desk_busy == Some(id) {
             self.desk_busy = None;
             self.request = None;
+            self.desk_wrong_ticket = None;
         }
     }
 

@@ -2298,6 +2298,7 @@ impl Humans {
                 self.request = None;
                 self.paid = None;
                 self.desk_busy = None;
+                self.desk_wrong_ticket = None;
             }
             let pp = self.pax_mut(i).unwrap();
             pp.reach = false;
@@ -2739,29 +2740,42 @@ impl Humans {
             (enough && !too_much, too_much, many)
         };
         // the ticket given: right, or a wrong one
-        let ticket = |h: &Self| -> (bool, bool) {
+        let ticket = |h: &Self| -> TicketOnDesk {
             if auto || h.give_ticket {
-                return (true, false);
+                return TicketOnDesk::Right;
             }
             let given = player_bus
                 .and_then(|b| b.var("GivenTicket"))
                 .unwrap_or(-1.0);
-            if given < 0.0 {
-                return (false, false);
-            }
-            let ok = (given - (id as f32 - 1.0)).abs() < 0.5;
-            (ok, !ok)
+            ticket_on_desk(id, given)
         };
         let (ch_ok, too_much, many) = if p.sub == 7 {
             change(self)
         } else {
             (false, false, false)
         };
-        let (tk_ok, wrong) = if p.sub == 5 {
+        let on_desk = if p.sub == 5 {
             ticket(self)
         } else {
-            (false, false)
+            TicketOnDesk::None
         };
+        let tk_ok = on_desk == TicketOnDesk::Right;
+        let wrong = matches!(on_desk, TicketOnDesk::Wrong(_));
+        // a wrong ticket is complained about as soon as it lies on the desk, once for each
+        // wrong ticket, and stays there for the driver to take back
+        let new_wrong = match on_desk {
+            TicketOnDesk::Wrong(t) if self.desk_wrong_ticket != Some(t) => {
+                log::info!(
+                    "desk: ticket {t} given, the passenger asked for {}",
+                    id as i32 - 1
+                );
+                self.desk_wrong_ticket = Some(t);
+                true
+            }
+            _ => false,
+        };
+        // the change asked for often enough: on to the place with the ticket, without it
+        let change_given_up = p.sub == 7 && p.timer <= 0.0 && self.pardons >= CHANGE_ASKS;
         if p.sub == 3 {
             // the desk free: "Einmal ..., bitte"
             if self.desk_busy.is_some_and(|d| d != self.people[i].id) {
@@ -2817,6 +2831,8 @@ impl Humans {
             pp.timer = 10.0;
         } else if p.sub == 5 && tk_ok {
             // the ticket: the hand to where it comes out
+            log::info!("desk: the passenger takes ticket {}", id as i32 - 1);
+            self.desk_wrong_ticket = None;
             let pp = self.pax_mut(i).unwrap();
             pp.sub = 6;
             pp.timer = 0.5;
@@ -2867,6 +2883,13 @@ impl Humans {
                     self.say_ex(i, "Thanks_1", false);
                 }
             }
+        } else if change_given_up {
+            log::info!("desk: no change in time, the passenger goes on without it");
+            let pp = self.pax_mut(i).unwrap();
+            pp.sub = 8;
+            pp.timer = 0.5;
+            pp.reach = false;
+            pp.talking = false;
         } else if p.sub == 8 && p.timer <= 0.0 {
             if let Some(m) = self.money.as_mut() {
                 m.clear(true);
@@ -2874,6 +2897,7 @@ impl Humans {
             self.change_due = None;
             self.request = None;
             self.desk_busy = None;
+            self.desk_wrong_ticket = None;
             self.boarded += 1;
             self.served += 1;
             self.route_to_place(i, bn);
@@ -2884,20 +2908,22 @@ impl Humans {
             pp.sub = 0;
             pp.ticket = TICKET_NONE;
             pp.pt = bn.cabin.sale.and_then(|s| s.0);
-        } else if (p.sub == 5 || p.sub == 7) && (p.timer <= 0.0 || (too_much && self.pardons == 0))
+        } else if (p.sub == 5 || p.sub == 7)
+            && (p.timer <= 0.0 || (too_much && self.pardons == 0) || new_wrong)
         {
             // asking again
             let n = self.pardons as u64;
             let r = self.rand() % (n + 2);
             self.pax_mut(i).unwrap().timer = if n < 2 { 5.0 } else { 3.0 };
-            let line = if (n == 0 || r == 0) && p.sub == 5 {
-                if wrong {
+            let line = if wrong {
+                // "that is not the ticket I asked for", every time
+                if n == 0 {
                     "BadTicket_A".to_string()
                 } else {
-                    "PardonTicket_1".to_string()
+                    "BadTicket_B".to_string()
                 }
-            } else if wrong && n == 1 && p.sub == 5 {
-                "BadTicket_B".to_string()
+            } else if (n == 0 || r == 0) && p.sub == 5 {
+                "PardonTicket_1".to_string()
             } else if !too_much && n == 0 && p.sub == 7 {
                 "TooFew_A".to_string()
             } else if !too_much && n == 1 && p.sub == 7 {

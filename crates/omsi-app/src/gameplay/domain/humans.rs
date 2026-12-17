@@ -389,6 +389,9 @@ pub struct Humans {
     pub(crate) desk_busy: Option<u32>,
     pub(crate) pardons: u8,
     pub(crate) pardon_max: u8,
+    /// The wrong ticket the passenger at the desk already complained about: a ticket put on
+    /// the desk is checked once, at once, and a new wrong one is complained about again.
+    pub(crate) desk_wrong_ticket: Option<i32>,
     /// The first populate put people at the stops; later stops fill on foot when in sight.
     pub(crate) started: bool,
     pub(crate) ped: Option<PedNet>,

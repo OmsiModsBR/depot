@@ -328,3 +328,32 @@ pub struct RouteLink {
     pub link: usize,
     pub walk_back: bool,
 }
+
+/// What the passenger at the cash desk makes of the ticket on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TicketOnDesk {
+    /// No ticket handed over yet (`GivenTicket` below 0).
+    None,
+    /// The ticket asked for: the passenger takes it.
+    Right,
+    /// Another one (its type): the passenger complains and leaves it on the desk.
+    Wrong(i32),
+}
+
+/// The ticket on the desk (`GivenTicket`, a type of the ticket pack counted from 0) against
+/// the one the passenger asked for (`wanted`, counted from 1 as the passenger keeps it).
+pub fn ticket_on_desk(wanted: usize, given: f32) -> TicketOnDesk {
+    if given < -0.5 {
+        return TicketOnDesk::None;
+    }
+    let given = given.round() as i32;
+    if given == wanted as i32 - 1 {
+        TicketOnDesk::Right
+    } else {
+        TicketOnDesk::Wrong(given)
+    }
+}
+
+/// How often a passenger asks again for the change before going on to the place with the
+/// ticket and without it.
+pub const CHANGE_ASKS: u8 = 2;
