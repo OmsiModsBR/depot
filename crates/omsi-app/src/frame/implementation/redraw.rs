@@ -4,11 +4,17 @@
 use crate::core::app::App;
 use crate::frame::domain::frame_locals::FrameLocals;
 use crate::frame::domain::pace::{reduced_texture_budget, render_scale_step};
+use crate::frame::domain::timetable::timetable_rows;
 use crate::frame::session;
-use crate::gameplay::diagnostics::log_physics;
+use crate::gameplay::diagnostics::{log_physics, standing_reasons};
 use crate::gameplay::humans;
 use crate::gameplay::traffic;
 use crate::gameplay::traffic_link::{lay_down_poles, traffic_inputs};
+use crate::hud;
+use crate::hud::describe;
+use crate::hud::nav;
+use crate::hud::{info_bar, InfoData, InfoMode};
+use crate::output::domain::vr_navigator::Display;
 use crate::output::{ORBIT_DEFAULT, ORBIT_MAX, ORBIT_MIN};
 use crate::weather::puddles;
 use crate::weather::weather_setup::{apply_weather, debug_sound_every, street_condition};
@@ -2437,5 +2443,505 @@ impl App {
             }
         }
         *self.profile.entry("lights+rain").or_default() += __t.elapsed().as_secs_f64();
+    }
+
+    /// The interface over the picture: the Esc menu's page column, the information bar and its
+    /// tips, the messages the driver has to act on, the navigator, the mirror editor's help and
+    /// the new interface's page.
+    pub(crate) fn frame_hud(&mut self, dt: f32, vr_nav_display: Option<Display>) {
+        // (an open list is drawn by the new interface beside the Esc menu's column: made
+        // below from the HUD's frame, `ui::domain::pages`; the menu's top level is the new
+        // interface's own)
+        let mut page_column = self.new_pages_active().then(|| self.new_menu_frame());
+        let menu_area = self.new_ui_area();
+        let mut new_page = None;
+        // (the mirror editor's keys and the panel under the cursor, while it is on)
+        let mirror_help = match (self.player.as_ref(), self.mirror_hud_size()) {
+            (Some(p), Some(size)) => self.mirror_hud.help_lines(p, self.hud_cursor(), size),
+            _ => Vec::new(),
+        };
+        let vr_active = self.vr_active();
+        let speed_limit = if self.info_bar {
+            self.speed_limit_here()
+        } else {
+            None
+        };
+        // the arrow of a two-tier information bar says what it does after a second, and
+        // an item of the bar what it is (its name, or a name cut short in full)
+        let info_tip = self.ui.as_ref().and_then(|u| {
+            let (x, y) = self.hud_cursor();
+            let over = |r: &[f32; 4]| x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
+            if u.hits.info_chevron.as_ref().is_some_and(over) {
+                Some((
+                    if self.info_collapsed {
+                        "Show details"
+                    } else {
+                        "Hide details"
+                    }
+                    .to_string(),
+                    false,
+                ))
+            } else {
+                u.hits
+                    .info_tips
+                    .iter()
+                    .find(|t| over(&t.rect))
+                    .map(|t| (t.text.clone(), t.raw))
+            }
+        });
+        // (the city map's buttons, while it is open, say what they do the same way: the
+        // map lies over the bar)
+        let map_tip = self
+            .navigator
+            .as_ref()
+            .and_then(|n| n.map_tip())
+            .map(|t| (t.to_string(), false));
+        let info_tip = if map_tip.is_some() { map_tip } else { info_tip };
+        // (the second counts again when the mouse moves to another item)
+        self.info_chev_hover = match (&info_tip, &self.info_tip_shown) {
+            (Some((t, _)), Some(was)) if t == was => self.info_chev_hover + dt,
+            (Some(_), _) => dt,
+            _ => 0.0,
+        };
+        self.info_tip_shown = info_tip.as_ref().map(|(t, _)| t.clone());
+        // the interface over the picture
+        // (the pages of an open settings window)
+        let menu_tabs = match self.list_kind.as_ref() {
+            Some(k) if self.chooser.is_some() => crate::hud::lists::page_titles(self, k),
+            _ => None,
+        };
+        if let (true, Some(r), Some(scene)) = (
+            self.world.is_some(),
+            self.renderer.as_ref(),
+            self.scene.as_mut(),
+        ) {
+            // No block of text over the picture (the clock, the bus, the trip and the
+            // key reminder were the old HUD in OMSI's bitmap font; the navigator shows
+            // the trip, the launcher the keys): only what the driver has to act on,
+            // in the interface font, top left.
+            let mut lines: Vec<String> = Vec::new();
+            // why the bus is not moving, whenever the throttle is pressed and nothing
+            // happens: the things a driver checks first
+            if let Some(p) = self.player.as_ref() {
+                lines.extend(standing_reasons(&p.vehicle, &|a| {
+                    crate::gameplay::diagnostics::rebound_key(&p.bindings, a)
+                }));
+            }
+            // what is under the cursor, in the player's language (the scripts only
+            // know internal, mostly German names)
+            let names = describe::names(&self.args.root, &self.settings.language);
+            // next to the cursor (`ui`), when the setting asks for it
+            let tooltip = self.hover.as_ref().map(|h| names.control(h));
+            let map_tip_due = self.info_chev_hover >= 1.0
+                && self
+                    .navigator
+                    .as_ref()
+                    .is_some_and(|n| n.map_tip().is_some());
+            let (tooltip, tooltip_raw) = match info_tip {
+                Some((t, raw)) if self.info_chev_hover >= 1.0 => (Some(t), raw),
+                _ => (tooltip, false),
+            };
+            // the object editor's keys, while it is on (one quiet line)
+            // the mirror editor's keys and the panel under the cursor, while it is on
+            lines.extend(mirror_help);
+            if self.editor.is_some() {
+                lines.push("Object editor: click picks · drag moves · wheel turns (Shift lifts) · Del · C copy · V variant · Backspace undo · Ctrl+S save · Esc".into());
+            }
+            if let Some(d) = self.session.duty.as_ref().filter(|d| d.trip_done()) {
+                lines.push(match d.trips.get(d.trip_index + 1) {
+                    Some(next) => omsi_ui::tr("End of the trip. Next: %{trip} to %{terminus}, from %{stop} at %{time} (it starts by itself a minute before)")
+                        .replace(
+                            "%{trip}",
+                            &if next.line.trim().is_empty() { omsi_ui::tr("service trip").into_owned() } else { omsi_ui::tr("line %{line}").replace("%{line}", &next.line) },
+                        )
+                        .replace("%{terminus}", next.terminus.strip_prefix(&format!("{} ", next.line)).unwrap_or(&next.terminus))
+                        .replace("%{stop}", next.stops.first().map(|s| s.name.trim()).unwrap_or("?"))
+                        .replace("%{time}", &crate::gameplay::schedule::hhmm(next.departure)),
+                    None => "End of the duty: the tour's last trip is done".into(),
+                });
+            }
+            if let Some((msg, left)) = self.service_msg.as_mut() {
+                *left -= dt;
+                if *left > 0.0 {
+                    lines.push(msg.clone());
+                }
+            }
+            self.service_msg = self.service_msg.take().filter(|(_, l)| *l > 0.0);
+            if let Some(h) = self.session.humans.as_ref() {
+                if let Some(hint) = h.hint() {
+                    lines.push(hint);
+                } else if let Some((name, value)) = &h.request {
+                    lines.push(
+                        omsi_ui::tr("Passenger wants: %{ticket}  %{price}")
+                            .replace("%{ticket}", name)
+                            .replace("%{price}", &format!("{value:.2}")),
+                    );
+                }
+                if let Some((paid, value)) = h.paid {
+                    lines.push(
+                        omsi_ui::tr("paid: %{paid}  (change %{change})")
+                            .replace("%{paid}", &format!("{paid:.2}"))
+                            .replace("%{change}", &format!("{:.2}", (paid - value).max(0.0))),
+                    );
+                }
+                if let Some(owed) = h.change_due {
+                    lines.push(
+                        omsi_ui::tr("Change due: %{owed}")
+                            .replace("%{owed}", &format!("{owed:.2}")),
+                    );
+                }
+            }
+            let __t = Instant::now();
+            // (the frame's overlays start empty; the notes are the interface's, in
+            // Roboto - OMSI's bitmap font HUD is the start menu's and the offscreen
+            // pictures' only)
+            scene.overlays.clear();
+            let notes = lines;
+            let hud = self
+                .surface
+                .as_ref()
+                .map(|s| {
+                    self.settings
+                        .hud_viewport((s.config.width, s.config.height))
+                })
+                .unwrap_or([0.0, 0.0, 1.0, 1.0]);
+            // (not under the open game menu: the pause menu's rail covers the left
+            // edge, and the navigator's panel stood out from under it)
+            let nav_hidden = !vr_active && self.game_menu.is_some();
+            if let (Some(nav), Some(p), Some(_)) = (
+                self.navigator.as_mut(),
+                self.player.as_ref(),
+                self.surface.as_ref(),
+            ) {
+                let old_enabled = nav.enabled;
+                let old_opacity = nav.opacity;
+                nav.cockpit_display = vr_active;
+                if vr_active {
+                    nav.enabled = vr_nav_display.is_some_and(|d| d.placement.enabled);
+                    nav.opacity = vr_nav_display.map(|d| d.placement.opacity).unwrap_or(0.95);
+                }
+                if nav_hidden {
+                    nav.enabled = false;
+                }
+                if let Some(w) = self.world.as_ref() {
+                    nav.start_map(w.clone());
+                }
+                // stops beyond the loaded tiles: their places from the navigator's map
+                if let (Some(places), Some(d)) = (nav.places(), self.session.duty.as_mut()) {
+                    if !self.session.duty_places {
+                        self.session.duty_places = true;
+                        d.learn_places(places);
+                    }
+                }
+                let (line, terminus, stops, trip) = nav::duty_parts(self.session.duty.as_ref());
+                match (
+                    trip,
+                    self.session.schedule.as_ref(),
+                    self.session.traffic.as_ref(),
+                    self.world.as_ref(),
+                ) {
+                    (Some((key, name)), Some(sch), _, _) if nav.map_net().is_some() => {
+                        if nav.wants_route(&key, 0) {
+                            let lanes = sch.trip_route_in(nav.map_net().unwrap(), &name);
+                            let g = nav.global_version + (1 << 40);
+                            nav.set_route(&key, lanes, true, g);
+                        }
+                    }
+                    (Some((key, name)), Some(sch), Some(t), Some(w)) => {
+                        if nav.wants_route(&key, t.lanes_generation) {
+                            let (lanes, complete) = sch.trip_route(w, t, &name);
+                            nav.set_route(&key, lanes, complete, t.lanes_generation);
+                        }
+                    }
+                    _ => nav.clear_route(),
+                }
+                let (outside_temp, inside_temp) = p.temperatures();
+                // (on foot the map follows the walker, not the bus left standing)
+                // (with `nav_follow_view` the route keeps following the bus, and the maps
+                // follow the walker or, in the free camera (F4), the camera)
+                let (at, heading, focus) = if self.settings.nav_follow_view && !vr_active {
+                    let focus = match (self.view == "free", self.camera.as_ref()) {
+                        (true, Some(c)) => Some(nav::NavFocus {
+                            kind: nav::FocusKind::Camera,
+                            at: c.position,
+                            heading: c.yaw as f64,
+                        }),
+                        _ => self.on_foot.as_ref().map(|f| nav::NavFocus {
+                            kind: nav::FocusKind::Walker,
+                            at: f.pos,
+                            heading: f.heading,
+                        }),
+                    };
+                    (p.vehicle.position, p.vehicle.heading, focus)
+                } else {
+                    let (at, heading) = match self.on_foot.as_ref() {
+                        Some(f) => (f.pos, f.heading),
+                        None => (p.vehicle.position, p.vehicle.heading),
+                    };
+                    (at, heading, None)
+                };
+                let car_line =
+                    |id: u64| self.session.schedule.as_ref().and_then(|s| s.car_line(id));
+                let frame = nav::NavFrame {
+                    traffic: self.session.traffic.as_ref(),
+                    players: Vec::new(),
+                    bus: at,
+                    heading,
+                    focus,
+                    speed_kmh: p.vehicle.motion().velocity_kmh(),
+                    outside_temp,
+                    inside_temp,
+                    line,
+                    terminus,
+                    stops,
+                    delay: self
+                        .session
+                        .duty
+                        .as_ref()
+                        .map(|_| p.vehicle.host.tt_delay as f64),
+                    passengers: self.session.humans.as_ref().map(|h| h.riding()),
+                    stop_requested: nav::stop_requested(&p.vehicle),
+                    time: self.clock.time,
+                    weekday: self.clock.weekday(),
+                    date: self.clock.date_code(),
+                    car_line: Some(&car_line),
+                    language: &self.settings.language,
+                    screen: if vr_active {
+                        (1440.0, 1440.0)
+                    } else {
+                        (hud[2], hud[3])
+                    },
+                    ui_scale: if vr_active {
+                        1.0
+                    } else {
+                        self.settings.ui_scale
+                    },
+                    follow_window: if vr_active {
+                        true
+                    } else {
+                        self.settings.ui_scale_window
+                    },
+                    dt,
+                    info_rect: self
+                        .ui
+                        .as_ref()
+                        .and_then(|u| u.hits.info_rect)
+                        .filter(|_| !vr_active),
+                };
+                let __tn = Instant::now();
+                nav.frame_at(r, scene, &frame, hud[0]);
+                nav.enabled = old_enabled;
+                nav.opacity = old_opacity;
+                *self.profile.entry("hud.navigator").or_default() += __tn.elapsed().as_secs_f64();
+                // OMSI 2's dynamic route arrows over the junctions ahead
+                if nav.arrows {
+                    if let Some(w) = self.world.as_ref() {
+                        let spots = nav.arrow_spots(
+                            self.session.traffic.as_ref().map(|t| &t.net),
+                            350.0,
+                            &|id| w.object_positions.lock().get(&id).map(|p| (p.0, p.1[0])),
+                        );
+                        self.route_arrows.tick(dt, w, r, scene, &spots);
+                    }
+                } else if self.route_arrows.any() {
+                    // (switched off in the menu: the ones standing go too)
+                    if let Some(w) = self.world.as_ref() {
+                        self.route_arrows.clear(w, r, scene);
+                    }
+                }
+            }
+            // the Lua plugins' panels (`omsi.ui`): over the picture and the navigator,
+            // under the game's own interface; not under its menus, nor in VR
+            let plugin_focus = false;
+            if let (Some(ui), Some(s)) = (self.ui.as_mut(), self.surface.as_ref()) {
+                let scale = self
+                    .window
+                    .as_ref()
+                    .map(|w| w.scale_factor() as f32)
+                    .unwrap_or(1.0);
+                let (w, h) = (hud[2], hud[3]);
+                let chat: Option<hud::ChatView> = None;
+                let mut tags: Vec<((f32, f32), String, String, f32)> = Vec::new();
+                let _ = s;
+                for (pos, _, _, _) in &mut tags {
+                    pos.0 -= hud[0];
+                }
+                // the vehicle chooser shows its vehicles in the menu's place (the menu
+                // scrolls a long list)
+                // the name of the cab's switch under the cursor, unless the interface
+                // covers the cab there (it read like a line of the menu over it)
+                let (cx, cy) = self.cursor;
+                let map_open = self.navigator.as_ref().is_some_and(|n| n.map_open());
+                let covered = self.game_menu.is_some()
+                    || plugin_focus
+                    || self.vr_nav_edit.is_some()
+                    || self.chooser.is_some()
+                    || ui.chat.hovered
+                    || map_open
+                    || (!vr_active
+                        && self
+                            .navigator
+                            .as_ref()
+                            .is_some_and(|n| n.over_panel(cx, cy)));
+                let dropdown = self
+                    .dropdown
+                    .as_ref()
+                    .filter(|_| self.chooser.is_some())
+                    .map(|d| hud::DropdownView {
+                        row: d.row,
+                        items: d.items.iter().map(|x| x.0.as_str()).collect(),
+                        sel: d.sel,
+                        top: d.top,
+                        current: d.current,
+                    });
+                let chooser_list = self.admin_list.as_ref().unwrap_or(&self.vehicle_list);
+                let (chooser_items, chooser_sel): (Vec<(&str, &str)>, Option<usize>) =
+                    match self.chooser {
+                        Some(sel) => {
+                            let items = chooser_list
+                                .iter()
+                                .map(|(name, path)| (path.as_str(), name.as_str()))
+                                .collect();
+                            (items, Some(sel))
+                        }
+                        None => (Vec::new(), None),
+                    };
+                let (menu_kind, menu_head, menu_preview) = crate::hud::lists::menu_extras(
+                    self.list_kind.as_ref(),
+                    self.admin_list.as_deref(),
+                    chooser_sel,
+                    self.session.schedule.as_ref(),
+                    self.clock.time,
+                );
+                let mut frame = hud::Frame {
+                    scale,
+                    ui_scale: hud::size_factor(
+                        h,
+                        scale,
+                        self.settings.ui_scale,
+                        self.settings.ui_scale_window,
+                    ),
+                    opacity: hud::backdrop(self.settings.ui_opacity),
+                    width: w,
+                    height: h,
+                    cursor: (self.cursor.0 - hud[0], self.cursor.1),
+                    vr: {
+                        #[cfg(windows)]
+                        {
+                            self.vr.is_some()
+                        }
+                        #[cfg(not(windows))]
+                        {
+                            false
+                        }
+                    },
+                    // (over the open city map only its buttons' names)
+                    tooltip: tooltip.filter(|_| {
+                        self.settings.tooltips
+                            && !self.dragging
+                            && (!covered || (map_open && map_tip_due))
+                            && self.game_menu.is_none()
+                    }),
+                    tooltip_raw,
+                    // (switched off: none, `Settings::notes`; nor over the city map,
+                    // whose header they covered once they stood on the timetable's line)
+                    notes: if self.settings.notes && !map_open && self.game_menu.is_none() {
+                        &notes
+                    } else {
+                        &[]
+                    },
+                    fps: self.settings.show_fps.then_some((self.fps, self.fps_low)),
+                    paused: self.paused,
+                    // (an open list; the new menu draws the top level itself)
+                    menu: chooser_sel.map(|k| (k, &chooser_items[..])),
+                    menu_kind,
+                    menu_head,
+                    menu_preview,
+                    pane_first: self
+                        .pane_scroll
+                        .filter(|p| Some(p.0) == chooser_sel)
+                        .map(|p| p.1),
+                    menu_tabs,
+                    dropdown,
+                    menu_kbd: self.menu_kbd,
+                    menu_top: self.menu_top,
+                    // (not over the city map, which has the stops and their times: it
+                    // covered the map's zoom and close buttons)
+                    timetable: (self.timetable && !map_open)
+                        .then(|| {
+                            timetable_rows(
+                                self.session.duty.as_ref(),
+                                self.player.as_ref().map(|p| p.vehicle.host.tt_delay as f64),
+                            )
+                        })
+                        .flatten(),
+                    // (not under the Esc menu: its top bar covered the bar's first
+                    // line and its pages stood half over the second)
+                    info: (self.info_bar && self.game_menu.is_none()).then(|| {
+                        let player = self.player.as_ref();
+                        info_bar(
+                            &InfoData {
+                                clock: &self.clock,
+                                player,
+                                duty: self.session.duty.as_ref(),
+                                passengers: self.session.humans.as_ref().map(|h| h.riding()),
+                                capacity: self
+                                    .session
+                                    .humans
+                                    .as_ref()
+                                    .zip(player)
+                                    .and_then(|(h, p)| h.capacity(&p.vehicle)),
+                                metres: self.session.career.metres,
+                                limit: speed_limit,
+                                items: self.settings.info_items,
+                                labels: self.settings.info_bar_labels,
+                                low_fuel: self.settings.info_bar_lowfuel,
+                                collapsed: self.info_collapsed,
+                                fps: self
+                                    .settings
+                                    .info_bar_fps
+                                    .then_some((self.fps, self.fps_low)),
+                            },
+                            InfoMode::from_setting(&self.settings.info_bar_mode),
+                            self.settings.info_bar_pos == "bottom",
+                        )
+                    }),
+                    info_room: self.touch.info_room.filter(|_| self.touch.enabled),
+                    tutorial: self
+                        .tutorial
+                        .as_ref()
+                        .filter(|t| !t.hidden && self.game_menu.is_none())
+                        .and_then(|t| {
+                            t.page().map(|p| {
+                                (
+                                    p.title.as_str(),
+                                    p.text.as_str(),
+                                    p.image.as_deref(),
+                                    t.at,
+                                    t.pages.len(),
+                                )
+                            })
+                        }),
+                    chat,
+                    chat_size: self.settings.chat_size,
+                    tags,
+                };
+                // (the new interface draws the open list: the HUD draws none, and the
+                // rectangles its mouse code hit-tests are the new page's)
+                let page = page_column
+                    .take()
+                    .and_then(|c| crate::ui::page_frame(&frame, self.list_kind.as_ref(), c));
+                if page.is_some() {
+                    frame.menu = None;
+                }
+                ui.draw_at(r, scene, &frame, dt, hud[0]);
+                if let (Some(p), Some(area)) = (page.as_ref(), menu_area) {
+                    p.write_hits(&mut ui.hits, area);
+                }
+                new_page = page;
+            }
+            *self.profile.entry("hud").or_default() += __t.elapsed().as_secs_f64();
+        }
+        self.new_ui.page = new_page;
     }
 }
