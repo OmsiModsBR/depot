@@ -106,7 +106,9 @@ pub mod actions {
     pub use crate::input::actions::*;
 }
 pub mod app_events {
-    pub use crate::frame::domain::pace::{reduced_texture_budget, render_scale_step};
+    pub use crate::frame::domain::pace::{
+        reduced_texture_budget, render_scale_step, vr_mirror_updates,
+    };
     pub use crate::frame::domain::timetable::timetable_rows;
     pub use crate::frame::implementation::app_events::*;
 }
