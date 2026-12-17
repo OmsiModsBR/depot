@@ -30,7 +30,7 @@ use crate::world::lights;
 use crate::output::{render_mirrors, Backend, ORBIT_DEFAULT, ORBIT_MAX, ORBIT_MIN};
 use crate::weather::puddles;
 use crate::weather::weather_setup::{
-    apply_weather, debug_sound_every, road_wetness, street_condition, weather_lighting,
+    debug_sound_every, road_wetness, street_condition, weather_lighting,
 };
 use glam::Vec3;
 use std::time::Instant;
@@ -646,54 +646,7 @@ impl ApplicationHandler for App {
                         cam.pitch = (cam.pitch - 40.0 * dt).max(-89.0);
                     }
                 }
-                // (the METAR sync: the report's weather, in real time)
-                self.tick_metar(dt);
-                // (the real world, OpenWeather: its reports and its place's time, in real time)
-                self.tick_real_world(dt);
-                if !self.paused {
-                    self.clock.advance(dt);
-                    // (the real-time sync: the device's date and time)
-                    self.sync_real_time();
-                    self.tick_weather(dt);
-                } else if self.weather_blend.is_some() {
-                    // (a preset picked in the paused menu: the change goes over in real time)
-                    self.tick_weather(dt);
-                }
-                let daylight = omsi_sim::Daylight::compute(&self.clock, self.envir.as_ref());
-                if self.lamps_on != Some(daylight.lamps_on) {
-                    self.lamps_on = Some(daylight.lamps_on);
-                    if let (Some(w), Some(r), Some(scene)) = (
-                        self.world.as_ref(),
-                        self.renderer.as_ref(),
-                        self.scene.as_mut(),
-                    ) {
-                        w.set_lamps(r, scene, daylight.lamps_on);
-                    }
-                }
-                // the lit windows of the houses by their [NightMapMode] timetable (once a
-                // second: tiles come and go, and the hours pass)
-                if self.total_frames % 60 == 0 {
-                    if let (Some(w), Some(r), Some(scene)) = (
-                        self.world.as_ref(),
-                        self.renderer.as_ref(),
-                        self.scene.as_mut(),
-                    ) {
-                        w.update_night_modes(r, scene, &self.clock, daylight.brightness);
-                    }
-                    self.follow_date();
-                }
-                if let Some(p) = self.player.as_mut() {
-                    let lm = self
-                        .world
-                        .as_ref()
-                        .and_then(|w| w.light_map_light_at(p.vehicle.position));
-                    p.vehicle
-                        .set_var("Envir_Brightness", daylight.envir_brightness(lm));
-                    p.vehicle.host.sun_alt = daylight.altitude_deg;
-                    if let Some(w) = &self.weather {
-                        apply_weather(&mut p.vehicle, w, self.precip, self.wetness);
-                    }
-                }
+                let daylight = self.frame_environment(dt);
                 let __t = Instant::now();
                 // the lamps' cones in fog and falling rain or snow, and new light pictures
                 if let Some(wt) = &self.weather {

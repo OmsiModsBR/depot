@@ -9,7 +9,7 @@ use crate::gameplay::diagnostics::log_physics;
 use crate::gameplay::humans;
 use crate::gameplay::traffic;
 use crate::gameplay::traffic_link::{lay_down_poles, traffic_inputs};
-use crate::weather::weather_setup::street_condition;
+use crate::weather::weather_setup::{apply_weather, street_condition};
 use glam::DVec3;
 use omsi_render::Camera;
 use std::time::Instant;
@@ -1613,5 +1613,60 @@ impl App {
             h.sync(r, scene, center);
         }
         *self.profile.entry("humans").or_default() += __t.elapsed().as_secs_f64();
+    }
+
+    /// The weather and the clock from outside (the METAR sync, the real world), the daylight and
+    /// the lamps it switches, the houses' lit windows and the player's bus in the weather. The
+    /// daylight is handed on to the lights.
+    pub(crate) fn frame_environment(&mut self, dt: f32) -> omsi_sim::Daylight {
+        // (the METAR sync: the report's weather, in real time)
+        self.tick_metar(dt);
+        // (the real world, OpenWeather: its reports and its place's time, in real time)
+        self.tick_real_world(dt);
+        if !self.paused {
+            self.clock.advance(dt);
+            // (the real-time sync: the device's date and time)
+            self.sync_real_time();
+            self.tick_weather(dt);
+        } else if self.weather_blend.is_some() {
+            // (a preset picked in the paused menu: the change goes over in real time)
+            self.tick_weather(dt);
+        }
+        let daylight = omsi_sim::Daylight::compute(&self.clock, self.envir.as_ref());
+        if self.lamps_on != Some(daylight.lamps_on) {
+            self.lamps_on = Some(daylight.lamps_on);
+            if let (Some(w), Some(r), Some(scene)) = (
+                self.world.as_ref(),
+                self.renderer.as_ref(),
+                self.scene.as_mut(),
+            ) {
+                w.set_lamps(r, scene, daylight.lamps_on);
+            }
+        }
+        // the lit windows of the houses by their [NightMapMode] timetable (once a
+        // second: tiles come and go, and the hours pass)
+        if self.total_frames % 60 == 0 {
+            if let (Some(w), Some(r), Some(scene)) = (
+                self.world.as_ref(),
+                self.renderer.as_ref(),
+                self.scene.as_mut(),
+            ) {
+                w.update_night_modes(r, scene, &self.clock, daylight.brightness);
+            }
+            self.follow_date();
+        }
+        if let Some(p) = self.player.as_mut() {
+            let lm = self
+                .world
+                .as_ref()
+                .and_then(|w| w.light_map_light_at(p.vehicle.position));
+            p.vehicle
+                .set_var("Envir_Brightness", daylight.envir_brightness(lm));
+            p.vehicle.host.sun_alt = daylight.altitude_deg;
+            if let Some(w) = &self.weather {
+                apply_weather(&mut p.vehicle, w, self.precip, self.wetness);
+            }
+        }
+        daylight
     }
 }
