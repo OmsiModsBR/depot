@@ -13,10 +13,11 @@
 //! the joint's load on the axles, the lever of its pull and the inertia of the part behind.
 //! A body alone is a train of one, solved exactly as before.
 
+use super::depot;
 use super::spec::{split, wheel_rest_loads_supported};
 use super::tyre::{lin, Lateral, Substep, Work};
 use crate::physics::domain::params::{
-    BAUMGARTE, BUMP, FRAME_DT_MAX, JOINT_PASSES, LIMIT_WINDOW, MAX_BIAS, PASSES, SLICE_DT,
+    BAUMGARTE, BUMP, FRAME_DT_MAX, GRAVITY, JOINT_PASSES, LIMIT_WINDOW, MAX_BIAS, PASSES, SLICE_DT,
     SUBSTEP_DT,
 };
 use crate::physics::domain::{BodyInputs, GroundProbe, Impact, Joint, JointKind, RigidBody};
@@ -458,6 +459,16 @@ pub fn step_train_with(
         bodies.iter().all(|b| b.engine() == engine),
         "the sections of a train run different engines"
     );
+    // (a section that has tipped over lies on its side, and the whole train stands still with
+    // it until it is placed again, `D-12`)
+    if bodies.iter().any(|b| b.tipped) {
+        for b in bodies.iter_mut() {
+            depot::rollover::rest(b);
+            b.wheel_impacts.clear();
+            b.accel_body = Vec3::new(0.0, 0.0, GRAVITY);
+        }
+        return;
+    }
     // a long frame (below 20 fps) is stepped in slices, so that the body covers the whole
     // frame the clock, the odometer and the scripts count (it was cut to 50 ms: at 10 fps the
     // bus went half as far as the time went on)
@@ -542,6 +553,9 @@ pub fn step_train_with(
             &mut accel,
         );
         after_slice(bodies, n as f32 * SUBSTEP_DT);
+        if bodies.iter().any(|b| b.tipped) {
+            left = 0;
+        }
         for (b, impacts) in bodies.iter_mut().zip(impacts.iter_mut()) {
             // (one impact per obstacle a frame, as a single slice gives)
             for m in b.wheel_impacts.drain(..) {
@@ -733,6 +747,17 @@ fn slice(
             bodies[i].lateral_end(&mut subs[i], &lats[i], h);
             bodies[i].integrate(&subs[i], h, &mut accel[i]);
             bodies[i].end_substep(h);
+        }
+        // (a section tipped over: it lies on its side and the train stops, `D-12`)
+        if bodies.iter().any(|b| b.tipped) {
+            for b in bodies.iter_mut() {
+                if b.tipped {
+                    depot::rollover::lay_down(b, probe);
+                } else {
+                    depot::rollover::rest(b);
+                }
+            }
+            return;
         }
         // Asleep: with the brakes holding, and holding the drive too, the last few
         // millimetres per second of horizontal drift are noise from the tyre model, not

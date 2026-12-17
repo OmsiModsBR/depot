@@ -2,11 +2,12 @@
 
 Project Depot Physics runs every shared rule of [common-model.md](common-model.md) for the player's
 road vehicle, with the overrides listed here. It holds only changes that **override** a behaviour of
-OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are eleven overrides: `D-1`
+OMSI 2; behaviour that only adds to OMSI 2 stays on in both engines. There are twelve overrides: `D-1`
 (the plan's decision D2), `D-2`, `D-3`, `D-4`, `D-5` to `D-7` for steerable axles, `D-8` for the
 tyres' forces from their slip (along and across the road), `D-9` for the damper of a
 pusher's joint, `D-10` for the axles' own mass on tyre springs and the suspension types, and
-`D-11` for the roll of a beam axle (every axle; its entries or its type's defaults). The AI road vehicle
+`D-11` for the roll of a beam axle (every axle; its entries or its type's defaults), and `D-12`
+for rolling over. The AI road vehicle
 is today's Depot AI, `DA-1` to `DA-6`.
 
 How to read an entry (inputs, outputs, module, basis, status) is explained in the [README](README.md).
@@ -30,6 +31,7 @@ themselves are in `physics/implementation/depot/`.
 | [D-9](#d-9-the-joint-damper-of-a-pusher) | the joint damper of a pusher, hardening against jackknifing | physics, tuned |
 | [D-10](#d-10-unsprung-axles-tyre-springs-and-suspension-types) | the axles' own mass on tyre springs, and the suspension types (air, leaf, coil, mixed) | physics, estimated |
 | [D-11](#d-11-beam-axle-roll) | the roll of a beam axle: spring track, anti-roll bar, roll centre, rebound damping (every axle; entries or type defaults) | physics, estimated |
+| [D-12](#d-12-rolling-over) | rolling over: no roll damping with a side in the air, a tipped body lies on its side | physics, tuned |
 | [DA-1](#da-1-path-follower) | path follower | tuned |
 | [DA-2](#da-2-pure-pursuit) | pure pursuit steering | tuned |
 | [DA-3](#da-3-heading) | heading | physics |
@@ -870,6 +872,40 @@ defaults costs what one with entries does, +3 to 4 % of the physics step over `D
 The springs' roll stiffness is `2 · k · (t_s/2)²`. Out of range (spring track 0.3 m to `t_t`, roll
 centre 0 to the `[cog]` height less 0.1 m, bar 0 to 10 000 kN·m/rad, share 0.5 to 0.95): kept in
 range and reported once per vehicle.
+
+## D-12. Rolling over
+
+- **Inputs:** which wheels touch the ground; the body's up axis; the `[boundingbox]` (without one,
+  half the widest `achse_maxwidth`); the ground under the centre of gravity.
+- **Outputs:** whether OMSI's per-frame damping takes the body's roll rate (`C-8`); a body that has
+  tipped over, lying on its side with its physics stopped (`RigidBody::tipped`).
+- **Module:** `physics/implementation/depot/rollover.rs` (`roll_damped`, `lay_down`), chosen in
+  `physics/implementation/engine.rs` (`damps_roll`, `rolls_over`) and applied in
+  `physics/implementation/body.rs` (`end_substep`) and `train.rs` (`step_train_with`, `slice`).
+- **Basis:** *physics* (a body turning about the tyres of one side is not held by its springs), *tuned*
+  (the angle of the safety net, the lying pose).
+- **Status:** checked by unit tests (`physics_rollover.rs`); not yet tried in the game. OMSI 2 damps the
+  roll rate every frame whatever touches the ground, and Classic keeps that and its safety net.
+
+OMSI's damping of pitch and roll (`C-8`) works like a damper on the body: under it a bus came back
+upright from 10 to 17° past the angle at which its centre of gravity stands over its tyres. Under
+Project Depot Physics the roll rate is not damped while every wheel of one side is off the ground;
+the pitch rate keeps the damping.
+
+A body whose up axis leans past the safety net's 72.5° (`C-8`) has tipped over. It is laid on the side
+it fell to, square on the ground: its heading kept, its pitch gone, its centre of gravity as high over
+the ground under it as that side of the `[boundingbox]` stands from it. From then on the whole train
+stands still and takes no collisions, until it is placed again (the Esc menu's "Put back on its
+wheels", or any other placing).
+
+```text
+damped(roll) = not (all wheels with x < cog_x off the ground  or  all wheels with x > cog_x off the ground)
+lying: bank = ±90° (the side of the fall), z_cog = ground + (bb side − cog_x) on that side
+```
+
+Open: the body does not touch the ground before it tips over; the tyres still stand on the ground
+under their hubs, so a bus leans a little past its static tipping angle before it falls; a tipped
+section stops its whole train.
 
 ## Further `D-*`
 

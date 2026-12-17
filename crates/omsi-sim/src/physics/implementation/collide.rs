@@ -23,6 +23,8 @@ impl RigidBody {
     /// that drives into the bus is still there after its answer - the bus only steps a
     /// millimetre out of its way and takes none of its speed - and was taken as the same
     /// crash four times over.
+    ///
+    /// A body that has tipped over (`D-12`) lies where it fell: nothing moves it.
     pub fn collide(
         &mut self,
         bb: [f32; 6],
@@ -30,6 +32,9 @@ impl RigidBody {
         skip: &dyn Fn(usize) -> bool,
         dt: f32,
     ) -> Vec<Impact> {
+        if self.tipped {
+            return Vec::new();
+        }
         let mut impacts: Vec<Impact> = Vec::new();
         let mut answered: Vec<usize> = Vec::new();
         {

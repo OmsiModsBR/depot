@@ -310,7 +310,8 @@ rate    ← rate · ( sin x / x )^( dt / (1/30 s) )      (clamped to 0.1 … 1 p
 it includes the people aboard.
 
 A body whose up axis leans past 72.5° is set back on its wheels (a safety net on bad ground, *tuned*,
-not a model rule).
+not a model rule). Project Depot Physics lets it roll over instead (`D-12` of
+[depot-model.md](depot-model.md)), and does not damp the roll while a side is in the air.
 
 **Status**: the order of the inertia is **validated** (`C-1`). The damping of pitch and roll is
 **to validate**: the decay of the body's pitch after a kerb drop, in OMSI 2 and in the game. The air

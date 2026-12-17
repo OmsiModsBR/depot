@@ -5,6 +5,7 @@ pub(super) mod beam_axle;
 pub(super) mod grip;
 pub(super) mod joint;
 pub(super) mod load_share;
+pub(super) mod rollover;
 pub(crate) mod steering;
 pub(super) mod suspension;
 pub(crate) mod tyre;

@@ -150,6 +150,12 @@ impl RigidBody {
             axle_mass: 0.0,
             axle_inertia: Vec3::ZERO,
             beams: Vec::new(),
+            side_reach: depot::rollover::side_reach(
+                def,
+                spec.cog,
+                spec.axles.iter().map(|a| a.outer).fold(0.0, f32::max),
+            ),
+            tipped: false,
         };
         engine.fit_axles(&mut body, def);
         body
@@ -187,6 +193,7 @@ impl RigidBody {
         self.rules.reset();
         self.spawned_inside = None;
         self.unstepped = 0.0;
+        self.tipped = false;
         (self.last_position, self.last_orientation) = (self.position, self.orientation);
         for w in self.wheels.iter_mut() {
             w.compression = w.rest_compression().min(BUMP);
@@ -265,6 +272,8 @@ impl RigidBody {
             beams,
             last_position,
             last_orientation,
+            side_reach: _,
+            tipped,
         } = old;
         if leading {
             self.lead();
@@ -296,6 +305,7 @@ impl RigidBody {
         self.last_orientation = last_orientation;
         self.move_cog(new_cog);
         self.unstepped = unstepped;
+        self.tipped = tipped;
         self.steer_deg = steer_deg;
         self.kappa = kappa;
         self.holding = holding;
@@ -704,7 +714,7 @@ impl RigidBody {
     }
 
     /// The end of a substep: OMSI's damping of pitch and roll over it, and the safety net
-    /// against tipping over.
+    /// against tipping over (Project Depot Physics: the body has tipped over, `D-12`).
     pub(super) fn end_substep(&mut self, h: f32) {
         // OMSI damps the body's pitch and roll - never its yaw - by sin(x)/x each frame,
         // x = 1.5 x sqrt(springs / mass) x frame. Its frames are OMSI's (its options.cfg caps
@@ -712,11 +722,17 @@ impl RigidBody {
         // second damped the body a fifth as much, and the bus rocked on its springs like a
         // boat. The same damping a second as OMSI's at 30 frames, however many are drawn:
         let k = body_damping(self.body_freq, h);
+        let engine = self.rules.engine();
         self.omega.x *= k;
-        self.omega.y *= k;
-        // rotation keeps the body from tipping over completely (safety net for bad ground)
+        if engine.damps_roll(self) {
+            self.omega.y *= k;
+        }
+        // rotation keeps the body from tipping over completely (safety net for bad ground);
+        // in Project Depot Physics it has tipped over (`D-12`, laid down by the train's step)
         let up = self.orientation.mul_vec3(Vec3::Z);
-        if up.z < TIP_OVER {
+        if up.z < TIP_OVER && engine.rolls_over() {
+            self.tipped = true;
+        } else if up.z < TIP_OVER {
             let (heading, _, _) = self.heading_pitch_bank();
             self.orientation = Quat::from_rotation_z((-heading).to_radians() as f32);
             self.omega = Vec3::ZERO;
