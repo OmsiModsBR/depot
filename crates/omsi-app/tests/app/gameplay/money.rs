@@ -48,7 +48,7 @@ fn item(instance: usize, piece: usize, kind: DeskKind, parent: Option<&str>) -> 
 }
 
 #[test]
-fn a_torn_ticket_lies_until_the_passenger_takes_it_with_the_money() {
+fn a_torn_ticket_lies_until_the_passenger_takes_it() {
     let mut m = Money::with_currency(None, PathBuf::new());
     m.placed = vec![
         item(10, 0, DeskKind::Payment, None),
@@ -58,13 +58,46 @@ fn a_torn_ticket_lies_until_the_passenger_takes_it_with_the_money() {
     m.torn.push(1);
     // the last torn off is the one handed over, even before it is drawn
     assert_eq!(m.lying_ticket(), Some(1));
-    // the passenger takes the ticket: the money and every ticket leave the desk, the change
-    // stays for the passenger to take
-    m.clear(false);
-    assert_eq!(m.lying_ticket(), None);
-    assert_eq!(m.placed.len(), 1);
-    assert_eq!(m.placed[0].kind, DeskKind::Change);
-    assert_eq!(m.hidden, vec![10, 11]);
+    // the passenger takes the ticket asked for (torn off, not yet drawn): only that one goes
+    assert!(m.take_ticket(1));
+    assert_eq!(m.lying_ticket(), Some(3));
+    // a ticket lying on the desk is taken the same way; the money paid and the change stay
+    assert!(m.take_ticket(3));
+    assert!(!m.take_ticket(3));
+    let kinds: Vec<_> = m.placed.iter().map(|p| p.kind).collect();
+    assert_eq!(kinds, vec![DeskKind::Payment, DeskKind::Change]);
+    assert_eq!(m.hidden, vec![11]);
+}
+
+#[test]
+fn the_next_passenger_waits_for_the_money_and_tickets_to_be_taken() {
+    let mut m = Money::with_currency(None, PathBuf::new());
+    // change on the tray holds nobody
+    m.placed = vec![item(12, 2, DeskKind::Change, None)];
+    assert!(!m.holds_sale());
+    // the money paid does, until the driver took it
+    m.placed.push(item(10, 0, DeskKind::Payment, None));
+    assert!(m.holds_sale());
+    m.take(1);
+    assert!(!m.holds_sale());
+    // a ticket lying there, or torn off, does too
+    m.torn.push(4);
+    assert!(m.holds_sale());
+}
+
+#[test]
+fn change_take_sweeps_the_whole_desk() {
+    let mut m = Money::with_currency(None, PathBuf::new());
+    m.placed = vec![
+        item(10, 0, DeskKind::Payment, None),
+        item(11, 3, DeskKind::Ticket, None),
+        item(12, 2, DeskKind::Change, None),
+    ];
+    assert_eq!(m.sweep(), (true, true));
+    assert!(m.placed.is_empty() && !m.holds_sale());
+    // only change: no money paid, no ticket
+    m.placed = vec![item(13, 2, DeskKind::Change, None)];
+    assert_eq!(m.sweep(), (false, false));
 }
 
 #[test]

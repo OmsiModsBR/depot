@@ -2781,6 +2781,10 @@ impl Humans {
             if self.desk_busy.is_some_and(|d| d != self.people[i].id) {
                 return;
             }
+            // nor the money or a ticket of the one before still on it: the driver takes those
+            if !auto && self.money.as_ref().is_some_and(|m| m.holds_sale()) {
+                return;
+            }
             let k = 1 + self.rand() % 2;
             self.say_ex(i, &format!("Ticket_{id}_{k}"), false);
             self.ticket_requests += 1;
@@ -2847,7 +2851,13 @@ impl Humans {
             self.ticket_cash += value;
             *taken_ticket = true;
             if let Some(m) = self.money.as_mut() {
-                m.clear(false);
+                if auto {
+                    // the game plays the driver: the money paid goes into the desk too
+                    m.clear(false);
+                } else {
+                    // only the ticket goes; the money paid stays for the driver to take
+                    m.take_ticket(id.saturating_sub(1));
+                }
             }
             self.paid = None;
             let pp = self.pax_mut(i).unwrap();
