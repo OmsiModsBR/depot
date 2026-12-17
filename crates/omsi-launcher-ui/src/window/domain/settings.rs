@@ -43,6 +43,16 @@ pub const SECTIONS: [&str; 14] = [
 pub const GENERAL: usize = 0;
 pub const SIMULATION: usize = 1;
 pub const GRAPHICS: usize = 2;
+
+/// The Graphics page's cards kept in the left column, under Picture, whatever the column
+/// heights: Effects then heads the right column and the advanced graphics area below starts higher.
+const GRAPHICS_LEFT_CARDS: &[&str] = &["View"];
+
+/// Whether the card `title` of section `sec` stays in the left column instead of going under
+/// the shorter one (a search's mixed list keeps the usual rule).
+pub fn left_column_card(sec: usize, mixed: bool, title: &str) -> bool {
+    sec == GRAPHICS && !mixed && GRAPHICS_LEFT_CARDS.contains(&title)
+}
 /// The Graphics section's advanced options: not a section of their own, they sit in an
 /// expandable area at the end of Graphics (collapsed at first); a search lists them too.
 pub(crate) const ADVANCED: usize = 3;
