@@ -36,7 +36,7 @@ const AHEAD_REACH_M: f64 = 150.0;
 const AHEAD_HALF_WIDTH_M: f64 = 2.0;
 
 /// A vehicle's name for the list: its folder and its file.
-fn vehicle_name(v: &omsi_sim::VehicleInstance) -> String {
+pub(super) fn vehicle_name(v: &omsi_sim::VehicleInstance) -> String {
     file_name(&v.ty.def.path)
 }
 

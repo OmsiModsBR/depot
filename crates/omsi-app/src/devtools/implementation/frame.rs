@@ -16,6 +16,7 @@ use super::super::interface::output::{
 };
 use super::draw::Layout;
 use super::file_values::kept_text;
+use super::targets::vehicle_name;
 use glam::Vec2;
 use omsi_devtools_proto::{validate_command, Command};
 use omsi_ui::Rect;
@@ -589,6 +590,13 @@ impl App {
             tools.targets_due = TARGETS_EVERY_S;
             tools.targets = self.dev_targets();
         }
+        // (the player's vehicle may be another one since the last frame: its name follows)
+        tools.player_vehicle_is(self.player.as_ref().map(|p| p.uid), || {
+            self.player
+                .as_ref()
+                .map(|p| vehicle_name(&p.vehicle))
+                .unwrap_or_default()
+        });
         let names = tools.sample.names.clone();
         let read = self.dev_read(tools.target, &mut tools.sample, now);
         tools.reading_taken();

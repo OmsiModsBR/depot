@@ -148,6 +148,9 @@ pub struct DevTools {
     pub(in crate::devtools) physics_due: f32,
     /// The chosen object as last listed (its name stays when it leaves the list's reach).
     pub chosen: Option<TargetInfo>,
+    /// The player's vehicle the chosen object's name was last checked against (none: the
+    /// player has no vehicle).
+    player_vehicle: Option<u64>,
     /// What the variables' names are filtered by.
     pub filter: String,
     /// The names of the variables pinned to the top of the Variables page (lower case), in
@@ -265,6 +268,7 @@ impl Default for DevTools {
             targets_due: 0.0,
             physics_due: 0.0,
             chosen: None,
+            player_vehicle: None,
             filter: String::new(),
             pinned: Vec::new(),
             history: History::default(),
@@ -667,6 +671,25 @@ impl DevTools {
     /// typed was of a variable of the one before, and is dropped.
     pub fn reading_afresh(&mut self) {
         self.edit = None;
+    }
+
+    /// The player's vehicle is `uid` now (none: the player has none), named by `name`. When
+    /// it is another one than at the last call and the player's vehicle is the chosen
+    /// object, the panel's title and the record name the new one: "the player's vehicle"
+    /// is whichever the player sits in, not the one that was listed when it was chosen.
+    /// `name` is only asked then.
+    pub fn player_vehicle_is(&mut self, uid: Option<u64>, name: impl FnOnce() -> String) {
+        if self.player_vehicle == uid {
+            return;
+        }
+        self.player_vehicle = uid;
+        if let Some(chosen) = self.chosen.as_mut().filter(|c| c.target == Target::Player) {
+            match uid {
+                Some(_) => chosen.name = name(),
+                // (no vehicle: the title falls back to "Player's vehicle" alone)
+                None => self.chosen = None,
+            }
+        }
     }
 
     /// The chosen object is gone (its vehicle was removed, its tile unloaded): the

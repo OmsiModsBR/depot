@@ -5502,3 +5502,37 @@ fn the_constants_page_compares_names_as_the_compiler_does() {
         .collect();
     assert_eq!(replaced, [false, false, true, false]);
 }
+
+/// The player's vehicle chosen from the list is whichever the player sits in: after a
+/// change of vehicle the title names the new one, not the one listed when it was chosen.
+#[test]
+fn the_title_follows_the_player_s_vehicle_when_it_is_another_one() {
+    let mut t = tools();
+    t.apply(DevEvent::TogglePanel);
+    t.player_vehicle_is(Some(1), || "first/first.bus".into());
+    t.targets = vec![
+        TargetInfo {
+            name: "first/first.bus".into(),
+            ..info(Target::Player, 0.0)
+        },
+        info(Target::Traffic(3), 12.0),
+    ];
+    t.apply(DevEvent::Select(Target::Player));
+    assert_eq!(t.title().name, "first/first.bus");
+    // (the same vehicle: its name is not asked again)
+    t.player_vehicle_is(Some(1), || unreachable!());
+    // another vehicle
+    t.player_vehicle_is(Some(2), || "second/second.bus".into());
+    assert_eq!(t.title().name, "second/second.bus");
+    // (another object chosen: its name is its own, whatever the player sits in)
+    t.apply(DevEvent::Select(Target::Traffic(3)));
+    let traffic = t.title();
+    t.player_vehicle_is(Some(3), || "third/third.bus".into());
+    assert_eq!(t.title(), traffic);
+    // no vehicle: the plain title
+    t.target_lost();
+    t.targets = vec![info(Target::Player, 0.0)];
+    t.apply(DevEvent::Select(Target::Player));
+    t.player_vehicle_is(None, String::new);
+    assert_eq!(t.title(), Title::player());
+}
