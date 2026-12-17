@@ -40,6 +40,20 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::KeyCode;
 use winit::window::WindowId;
 
+/// A player's screenshot written (or not) on its thread: logged, and the on-screen notice.
+fn screenshot_written(path: &std::path::Path, result: Result<(), String>) -> (String, f32) {
+    match result {
+        Ok(()) => {
+            log::info!("screenshot written to {}", path.display());
+            crate::core::screenshot_name::notice(path)
+        }
+        Err(e) => {
+            log::warn!("screenshot: {} could not be written: {e}", path.display());
+            (format!("Screenshot could not be saved: {e}"), 4.0)
+        }
+    }
+}
+
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.resumed_impl(event_loop);
@@ -1541,48 +1555,36 @@ impl ApplicationHandler for App {
                             None => drawn.map(|px| (s.config.width, s.config.height, px)),
                         };
                         match drawn {
-                            Ok((pic_w, pic_h, mut px)) => match {
+                            // (a player's screenshot: compressed and written on a thread
+                            // of its own, so this frame does not wait for the file; the
+                            // notice comes once it is written, never inside the picture)
+                            Ok((pic_w, pic_h, px)) if !include_touch => {
+                                self.shot_saves.start(path, pic_w, pic_h, px);
+                            }
+                            Ok((pic_w, pic_h, mut px)) => {
                                 // (with the on-screen controls, when there are)
-                                if include_touch {
-                                    if let Some(over) =
-                                        self.touch.picture(r, s.config.width, s.config.height)
-                                    {
-                                        crate::input::touch::composite(&mut px, &over);
-                                    }
+                                if let Some(over) =
+                                    self.touch.picture(r, s.config.width, s.config.height)
+                                {
+                                    crate::input::touch::composite(&mut px, &over);
                                 }
-                                image::save_buffer(
+                                match image::save_buffer(
                                     &path,
                                     &px,
                                     pic_w,
                                     pic_h,
                                     image::ColorType::Rgba8,
-                                )
-                            } {
-                                Ok(()) => {
-                                    log::info!(
+                                ) {
+                                    Ok(()) => log::info!(
                                         "input script: window picture written to {}",
                                         path.display()
-                                    );
-                                    // (a player's screenshot: the notice comes only now, after
-                                    // the capture, so it is never part of the saved picture)
-                                    if !include_touch {
-                                        self.service_msg =
-                                            Some(crate::core::screenshot_name::notice(&path));
-                                    }
-                                }
-                                Err(e) => {
-                                    log::warn!(
+                                    ),
+                                    Err(e) => log::warn!(
                                         "input script: {} could not be written: {e}",
                                         path.display()
-                                    );
-                                    if !include_touch {
-                                        self.service_msg = Some((
-                                            format!("Screenshot could not be saved: {e}"),
-                                            4.0,
-                                        ));
-                                    }
+                                    ),
                                 }
-                            },
+                            }
                             Err(e) => {
                                 log::warn!(
                                     "input script: the window picture could not be rendered: {e}"
@@ -1593,6 +1595,10 @@ impl ApplicationHandler for App {
                                 }
                             }
                         }
+                    }
+                    // player screenshots written since the last frame: their notice
+                    for (path, result) in self.shot_saves.finished() {
+                        self.service_msg = Some(screenshot_written(&path, result));
                     }
                     // A window that is hidden (another app covers it, another Space) gets
                     // no frames on macOS. OMSI_RENDER_OCCLUDED=1 draws them into a texture
@@ -2200,6 +2206,10 @@ impl ApplicationHandler for App {
     /// anything else is torn down (Cmd+Q ends the process without returning from the loop).
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         crate::hud::lists::flush_settings(true);
+        // (a screenshot still being written is finished before the process ends)
+        for (path, result) in self.shot_saves.wait() {
+            screenshot_written(&path, result);
+        }
         self.finish_session();
         log::info!("game ends");
     }

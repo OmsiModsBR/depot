@@ -156,6 +156,8 @@ pub(crate) struct App {
     /// Scripted `shot <file>` captures keep the controls for visual tests; player screenshots
     /// leave them out so the camera button produces a clean image.
     pub(crate) shot: Option<(PathBuf, bool)>,
+    /// Player screenshots still being compressed and written, each on its own thread.
+    pub(crate) shot_saves: crate::core::screenshot_save::ShotSaves,
     /// The simulation stands still (OMSI's `sim_pause`, P, or the menu): nothing moves,
     /// the clock stops, the picture and the camera go on.
     pub(crate) paused: bool,

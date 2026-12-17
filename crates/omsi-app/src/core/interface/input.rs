@@ -35,6 +35,9 @@ pub(crate) mod screenshot_name {
     pub(crate) use super::super::super::implementation::screenshot_name::*;
 }
 
+/// Writing a screenshot: compressed, on a thread of its own.
+pub(crate) use super::super::implementation::screenshot_save;
+
 /// The depot services and the petrol station test, and the bus export without a window.
 pub(crate) mod services {
     pub(crate) use super::super::super::domain::services::*;

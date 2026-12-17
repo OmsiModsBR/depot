@@ -375,6 +375,9 @@ pub mod screenshot_name {
     pub use crate::core::domain::screenshot_name::*;
     pub use crate::core::implementation::screenshot_name::*;
 }
+pub mod screenshot_save {
+    pub use crate::core::implementation::screenshot_save::*;
+}
 pub mod services {
     pub use crate::core::implementation::services::*;
 }

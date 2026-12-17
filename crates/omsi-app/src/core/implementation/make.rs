@@ -309,6 +309,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         head_idle_hold: Default::default(),
         input_script: parse_input_script(),
         shot: None,
+        shot_saves: Default::default(),
         paused: false,
         game_menu: None,
         menu_top: None,
