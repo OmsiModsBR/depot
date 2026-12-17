@@ -1,11 +1,13 @@
 //! The offscreen run's map checks: what the wheels stand on along the lanes, the entry
-//! points, the obstacles and walls on the roads, the roads' traffic rules and the ground
-//! under a point or a grid. Each one runs only when its `OMSI_` variable asks for it.
+//! points, the obstacles and walls on the roads, the roads' traffic rules, the ground
+//! under a point or a grid and the roads photographed from above. Each one runs only when
+//! its `OMSI_` variable asks for it.
 
 use crate::gameplay::traffic::Traffic;
 use crate::world::scene::{self, World};
 use anyhow::Result;
 use glam::DVec3;
+use omsi_render::{Camera, Lighting, Renderer, Scene};
 
 /// OMSI_GROUND_SAMPLE=<csv>: what the wheels stand on every metre along the street lanes
 /// within 400 m of the start (lane, s, x, y, lane z, ground z, the id of an object whose
@@ -679,6 +681,158 @@ fn probe(world: &World) {
                 let top = terrain.map(|t| t as f64 + 30.0).unwrap_or(1e6);
                 let wheel = scene::drive_probe(&world.terrains, &world.surfaces, x, y, top);
                 log::info!("probe ({x:.1}, {y:.1}) tile ({tx}, {ty}) local ({lx:.1}, {ly:.1}): terrain {terrain:?} surface {surface:?} wheels {:?}", wheel.below);
+            }
+        }
+    }
+}
+
+/// OMSI_ROAD_PHOTO: photograph the road network from above, point by point, and say
+/// where the picture shows grass although the map says there is a carriageway. This is
+/// the only check that asks what is actually drawn rather than what the data says.
+pub(crate) fn road_photo(
+    traffic: Option<&Traffic>,
+    renderer: &mut Renderer,
+    scene: &mut Scene,
+    lighting: &Lighting,
+) {
+    if omsi_cfg::flags::ROAD_PHOTO.is_set() {
+        if let Some(t) = traffic {
+            let mut points: Vec<DVec3> = Vec::new();
+            let mut headings: Vec<f64> = Vec::new();
+            // OMSI_ROAD_PHOTO_SLANT=<m>: from a driver's eye that far back along the lane
+            // (2.6 m up) instead of from above - terrain a few millimetres over the road
+            // shows only at a slant
+            let slant: Option<f64> = omsi_cfg::flags::ROAD_PHOTO_SLANT.number();
+            for l in t
+                .net
+                .lanes
+                .iter()
+                .filter(|l| l.kind == omsi_sim::traffic::LaneKind::Street && !l.invisible)
+            {
+                let len = l.length();
+                let mut s = 3.0f32;
+                // the carriageway itself, and the verge a few metres to either side, which
+                // in a city street is paved too
+                let side: f64 = omsi_cfg::flags::ROAD_PHOTO_SIDE.number().unwrap_or(0.0);
+                while s < len {
+                    let (p, h) = l.at(s);
+                    let a = (h as f64).to_radians();
+                    points.push(DVec3::new(p.x + side * a.cos(), p.y - side * a.sin(), p.z));
+                    headings.push(h as f64);
+                    s += 25.0;
+                }
+            }
+            // a spread sample so one long street cannot dominate
+            let cap: usize = omsi_cfg::flags::ROAD_PHOTO_N.number().unwrap_or(400);
+            let step = (points.len() / cap.max(1)).max(1);
+            let sample: Vec<(DVec3, f64)> = points
+                .iter()
+                .copied()
+                .zip(headings.iter().copied())
+                .step_by(step)
+                .collect();
+            let (mut green, mut checked) = (0usize, 0usize);
+            let mut spots: Vec<(DVec3, [u8; 3])> = Vec::new();
+            let mut holes: Vec<(usize, DVec3, Camera)> = Vec::new();
+            for (p, h) in &sample {
+                let cam = match slant {
+                    Some(back) => {
+                        let a = h.to_radians();
+                        let eye = DVec3::new(p.x - back * a.sin(), p.y - back * a.cos(), p.z + 2.6);
+                        Camera {
+                            position: eye,
+                            yaw: *h as f32,
+                            pitch: -(2.6f64 / back).atan().to_degrees() as f32,
+                            roll: 0.0,
+                            fov_deg: 20.0,
+                            near: 0.3,
+                            far: 400.0,
+                        }
+                    }
+                    // (only the half metre over the lane: a crown or a sign hanging over the
+                    // carriageway is no hole in it)
+                    None => Camera {
+                        position: DVec3::new(p.x, p.y, p.z + 40.0),
+                        yaw: 0.0,
+                        pitch: -90.0,
+                        roll: 0.0,
+                        fov_deg: 40.0,
+                        near: 39.5,
+                        far: 41.5,
+                    },
+                };
+                let (pw, ph) = (48u32, 48u32);
+                // OMSI_HOLE_PHOTO: the same place from above down to 25 m under the lane -
+                // what shows the sky there is a hole through the world
+                if omsi_cfg::flags::HOLE_PHOTO.is_set() {
+                    // (at a slant: the lower half of the picture only, which is all under the
+                    // horizon)
+                    let deep = if slant.is_some() {
+                        Camera {
+                            near: 0.3,
+                            far: 400.0,
+                            ..cam
+                        }
+                    } else {
+                        Camera {
+                            near: 20.0,
+                            far: 65.0,
+                            ..cam
+                        }
+                    };
+                    if let Ok(px) = renderer.render_to_image(scene, 96, 96, &deep, lighting) {
+                        let from = if slant.is_some() { 48 * 96 * 4 } else { 0 };
+                        let sky = px[from..]
+                            .chunks_exact(4)
+                            .filter(|c| {
+                                c[2] as i32 > c[0] as i32 + 30
+                                    && c[2] as i32 > c[1] as i32 + 8
+                                    && c[2] > 150
+                            })
+                            .count();
+                        if sky > 3 {
+                            holes.push((sky, *p, deep));
+                        }
+                    }
+                }
+                let Ok(px) = renderer.render_to_image(scene, pw, ph, &cam, lighting) else {
+                    continue;
+                };
+                // the centre pixel looks straight down at the lane
+                let i = ((ph / 2) * pw + pw / 2) as usize * 4;
+                let (r, g, b) = (px[i], px[i + 1], px[i + 2]);
+                checked += 1;
+                // grass and fields are green; asphalt, concrete and cobbles are grey
+                let is_green = g as i32 > r as i32 + 12 && g as i32 > b as i32 + 12;
+                if is_green {
+                    green += 1;
+                    if spots.len() < 12 {
+                        spots.push((*p, [r, g, b]));
+                    }
+                }
+            }
+            if omsi_cfg::flags::HOLE_PHOTO.is_set() {
+                holes.sort_by(|a, b| b.0.cmp(&a.0));
+                log::info!(
+                    "hole photo: {} of {checked} places show the sky through the ground",
+                    holes.len()
+                );
+                for (n, p, c) in holes.iter().take(40) {
+                    log::info!("   {n} sky pixels at ({:.1}, {:.1}, {:.2})  (--cam {:.1},{:.1},{:.1},{:.0},{:.1},{:.0})", p.x, p.y, p.z, c.position.x, c.position.y, c.position.z, c.yaw, c.pitch, c.fov_deg);
+                }
+            }
+            log::info!("road photo: {green} of {checked} places along the carriageways show ground instead of road ({:.1} %)", green as f32 / checked.max(1) as f32 * 100.0);
+            for (p, c) in &spots {
+                log::info!(
+                    "   green at ({:.1}, {:.1}, {:.2}) rgb {:?}  (--cam {:.0},{:.0},{:.0},0,-89)",
+                    p.x,
+                    p.y,
+                    p.z,
+                    c,
+                    p.x,
+                    p.y,
+                    p.z + 40.0
+                );
             }
         }
     }
