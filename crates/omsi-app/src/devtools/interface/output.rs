@@ -36,6 +36,20 @@ pub(in crate::devtools) fn backup_stamp() -> String {
 }
 
 pub(in crate::devtools) use omsi_cfg::{write_atomic, CfgFile};
+
+/// A sound configuration read from its file again, as the game reads one at load.
+pub(in crate::devtools) fn read_sound_cfg(
+    path: &std::path::Path,
+) -> Result<omsi_vehicle::SoundCfg, omsi_cfg::CfgError> {
+    omsi_vehicle::SoundCfg::load(path)
+}
+
+/// A sound file read again (none: not there, or not a sound the game can play).
+pub(in crate::devtools) fn read_sound_clip(
+    path: &std::path::Path,
+) -> Option<std::sync::Arc<omsi_audio::Clip>> {
+    omsi_audio::mixer::read_clip(path)
+}
 pub(in crate::devtools) use omsi_map::backup::writable;
 
 /// Start a run record's file in the folder `dir`: the backend that names the file, keeps

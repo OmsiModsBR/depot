@@ -3,7 +3,7 @@
 //! anew from them. Whole or not at all; the game makes it at the start of a frame only.
 
 use super::super::domain::inspect::Target;
-use super::super::interface::output::App;
+use super::super::interface::output::{read_sound_cfg, read_sound_clip, App};
 use super::targets::same_file;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,8 +30,7 @@ pub fn read_sounds_again(
 ) -> Result<SoundReload, String> {
     let mut configs = Vec::with_capacity(files.len());
     for path in files {
-        let cfg =
-            omsi_vehicle::SoundCfg::load(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let cfg = read_sound_cfg(path).map_err(|e| format!("{}: {e}", path.display()))?;
         configs.push((path.clone(), Arc::new(cfg)));
     }
     let mut clips: Vec<(PathBuf, Option<Arc<omsi_audio::Clip>>)> = Vec::new();
@@ -43,7 +42,7 @@ pub fn read_sounds_again(
             if clips.iter().any(|(p, _)| *p == file) {
                 continue;
             }
-            let clip = omsi_audio::mixer::read_clip(&file);
+            let clip = read_sound_clip(&file);
             if clip.is_none() {
                 if had_clip(&file) {
                     lost.push(file.display().to_string());
