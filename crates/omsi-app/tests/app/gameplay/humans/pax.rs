@@ -977,3 +977,13 @@ fn a_bus_emptying_at_one_stop_takes_nobody_at_the_next_one() {
         );
     }
 }
+
+#[test]
+fn the_ticket_on_the_desk_is_right_wrong_or_none() {
+    // the passenger keeps the ticket counted from 1, the desk's GivenTicket from 0
+    assert_eq!(ticket_on_desk(1, -1.0), TicketOnDesk::None);
+    assert_eq!(ticket_on_desk(1, 0.0), TicketOnDesk::Right);
+    assert_eq!(ticket_on_desk(4, 3.0), TicketOnDesk::Right);
+    assert_eq!(ticket_on_desk(1, 3.0), TicketOnDesk::Wrong(3));
+    assert_eq!(ticket_on_desk(4, 0.0), TicketOnDesk::Wrong(0));
+}
