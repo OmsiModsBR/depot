@@ -4,8 +4,31 @@
 use crate::core::app::App;
 use crate::frame::domain::frame_locals::FrameLocals;
 use crate::frame::domain::pace::{reduced_texture_budget, render_scale_step};
+use crate::frame::session;
+use crate::gameplay::diagnostics::log_physics;
+use crate::gameplay::humans;
+use crate::gameplay::traffic;
+use crate::gameplay::traffic_link::{lay_down_poles, traffic_inputs};
+use crate::weather::weather_setup::{apply_weather, street_condition};
+use glam::DVec3;
+use omsi_render::Camera;
 use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;
+
+/// How fast a stick turns the head, fully pushed (degrees a second, see `Analog::look`).
+const LOOK_STICK_DEG_S: f32 = 120.0;
+
+/// Whether the tile under `at` has its wheel surfaces loaded (always, without a world). A
+/// vehicle whose tile is not is held where it is: stepped, it falls through the world.
+fn ground_loaded_at(world: Option<&crate::world::scene::World>, at: glam::DVec3) -> bool {
+    world.is_none_or(|w| {
+        let k = (
+            (at.x / omsi_map::tile_size()).floor() as i32,
+            (at.y / omsi_map::tile_size()).floor() as i32,
+        );
+        w.surfaces.read().contains_key(&k)
+    })
+}
 
 impl App {
     /// The frame's start: the VR navigator's editing and options, the autosave, the time a
@@ -210,5 +233,1440 @@ impl App {
         let dt = raw_dt.min(0.1);
         self.last = now;
         FrameLocals { now, raw_dt, dt }
+    }
+
+    /// The cursor over the game menu, the input script, and the start menu: while it is
+    /// open only it is drawn. Then the drive's start (`drive_start`). False when this frame
+    /// ends here (the start menu was drawn, or the drive is not ready).
+    pub(crate) fn frame_menu(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        // (the cursor over the game menu: a hand over what can be clicked)
+        if self.game_menu.is_some() {
+            let kind = self.menu_cursor_kind();
+            self.set_cursor_kind(kind);
+        }
+        self.run_input_script(event_loop);
+        if let Some(m) = self.menu.as_ref() {
+            if let Some(limit) = self.args.exit_after {
+                if self.started.elapsed().as_secs_f32() > limit {
+                    log::info!("menu: {} maps, {} vehicles", m.maps.len(), m.vehicles.len());
+                    crate::core::platform::exit(event_loop);
+                }
+            }
+            let lines = m.lines();
+            if let (Some(hud), Some(s), Some(r), Some(scene), Some(win)) = (
+                self.hud.as_mut(),
+                self.surface.as_ref(),
+                self.renderer.as_mut(),
+                self.scene.as_mut(),
+                self.window.as_ref(),
+            ) {
+                hud.update(r, scene, &lines);
+                let (frame, view) = match s.acquire() {
+                    wgpu::CurrentSurfaceTexture::Success(frame)
+                    | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+                        let view = frame.texture.create_view(&Default::default());
+                        (Some(frame), Some(view))
+                    }
+                    // ("DirectX9 (D3D9Ex)": drawn into a stand-in, shown by its device)
+                    wgpu::CurrentSurfaceTexture::Occluded if s.is_shown_elsewhere() => (
+                        None,
+                        Some(crate::core::app::stand_in_view(
+                            &mut self.stand_in,
+                            r,
+                            s.config.width,
+                            s.config.height,
+                        )),
+                    ),
+                    _ => (None, None),
+                };
+                if let Some(view) = view {
+                    let cam = Camera {
+                        position: DVec3::ZERO,
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        roll: 0.0,
+                        fov_deg: 60.0,
+                        near: 0.5,
+                        far: 100.0,
+                    };
+                    let lighting = omsi_render::Lighting {
+                        sky_color: glam::Vec3::new(0.08, 0.10, 0.14),
+                        ..Default::default()
+                    };
+                    r.render(
+                        scene,
+                        &view,
+                        s.config.width,
+                        s.config.height,
+                        &cam,
+                        &lighting,
+                    );
+                    if let Some(frame) = frame {
+                        win.pre_present_notify();
+                        frame.present();
+                    }
+                }
+            }
+            self.output.present();
+            return false;
+        }
+        if !self.drive_start(event_loop) {
+            return false;
+        }
+        true
+    }
+
+    /// The map's streaming and the AI traffic: what it sees, its population, the timetable's
+    /// departures, its lights, its step of `dt` seconds, the player's bus among it, its sound
+    /// and its drawing.
+    pub(crate) fn frame_traffic(&mut self, dt: f32) {
+        let __t = Instant::now();
+        self.drive_streaming();
+        *self.profile.entry("streaming").or_default() += __t.elapsed().as_secs_f64();
+        let __t = Instant::now();
+        // (with a triple screen, all of its three panels are in sight)
+        let sight = self
+            .camera
+            .as_ref()
+            .zip(self.surface.as_ref())
+            .and_then(|(c, s)| self.sight_extent(c, (s.config.width, s.config.height)));
+        if let (Some(t), Some(w), Some(r), Some(scene)) = (
+            self.session.traffic.as_mut(),
+            self.world.as_ref(),
+            self.renderer.as_ref(),
+            self.scene.as_mut(),
+        ) {
+            let center = self
+                .player
+                .as_ref()
+                .map(|p| p.vehicle.position)
+                .or(self.camera.as_ref().map(|c| c.position))
+                .unwrap_or(DVec3::ZERO);
+            let aspect = self
+                .surface
+                .as_ref()
+                .map(|s| s.config.width as f64 / s.config.height.max(1) as f64)
+                .unwrap_or(16.0 / 9.0);
+            let fog = self
+                .weather
+                .as_ref()
+                .map(|w| w.fog.0 as f64)
+                .unwrap_or(50000.0);
+            traffic_inputs(
+                t,
+                self.camera.as_ref(),
+                aspect,
+                sight,
+                fog,
+                &self.clock,
+                self.session.humans.as_ref(),
+                self.player.as_ref(),
+                &r.options,
+            );
+            self.populate_t -= dt;
+            if self.populate_t <= 0.0 && !self.paused {
+                // come back quickly while there is a backlog of departures to put out
+                self.populate_t = if self
+                    .session
+                    .schedule
+                    .as_ref()
+                    .map(|s| s.pending() > 0)
+                    .unwrap_or(false)
+                {
+                    0.1
+                } else {
+                    2.0
+                };
+                let __t5 = Instant::now();
+                let view = self.camera.as_ref().map(|c| c.forward().as_dvec3());
+                t.populate_budget = Some(traffic::POPULATE_BUDGET);
+                t.populate_seen(w, r, scene, center, view);
+                *self.profile.entry("traffic.populate").or_default() +=
+                    __t5.elapsed().as_secs_f64();
+                let split = t.populate_split;
+                for (k, v) in [
+                    ("traffic.populate.despawn", split.despawn),
+                    ("traffic.populate.wake", split.wake),
+                    ("traffic.populate.fill", split.fill),
+                    ("traffic.populate.spawn", split.spawn),
+                    ("traffic.populate.parked", split.parked),
+                ] {
+                    *self.profile.entry(k).or_default() += v;
+                }
+                // the rest of the cars a moment later
+                if split.cut {
+                    self.populate_t = self.populate_t.min(0.1);
+                }
+                if omsi_cfg::flags::PROFILE.is_set() && __t5.elapsed().as_secs_f64() > 0.01 {
+                    log::info!(
+                        "populate: {:.1} ms (despawn {:.1}, wake {:.1}, fill {:.1}, spawn {:.1} of which {:.1} making {} cars, {} places tried, parked {:.1}){}",
+                        __t5.elapsed().as_secs_f64() * 1000.0,
+                        split.despawn * 1000.0,
+                        split.wake * 1000.0,
+                        split.fill * 1000.0,
+                        split.spawn * 1000.0,
+                        split.create * 1000.0,
+                        split.created,
+                        split.tried,
+                        split.parked * 1000.0,
+                        if split.cut { ", cut at its budget" } else { "" }
+                    );
+                }
+                t.keep_clear = self
+                    .player
+                    .as_ref()
+                    .map(|p| traffic::vehicle_bodies(&p.vehicle))
+                    .unwrap_or_default();
+                if let Some(s) = self.session.schedule.as_mut() {
+                    let window = if self.first_populate {
+                        20.0 * 60.0
+                    } else {
+                        2.5
+                    };
+                    let __t6 = Instant::now();
+                    s.tick(w, t, r, scene, t.day_time, window);
+                    *self.profile.entry("traffic.schedule").or_default() +=
+                        __t6.elapsed().as_secs_f64();
+                }
+                self.first_populate = false;
+            }
+            // the AI's lights (and a bus's saloon lamps, which its scripts switch with
+            // them): by the time of day, and by day in fog, rain, snow or under a
+            // closed cloud cover as drivers do
+            let gloomy = self.weather.as_ref().map(session::gloomy).unwrap_or(false);
+            let daylight = omsi_sim::Daylight::compute(&self.clock, self.envir.as_ref());
+            session::traffic_lights(t, daylight, gloomy);
+            let __t2 = Instant::now();
+            session::traffic_others(t, self.player.as_ref(), &self.placed);
+            if !self.paused {
+                let rail = self
+                    .player
+                    .as_ref()
+                    .and_then(|p| p.rail.as_ref())
+                    .map(|r| (r.lane, r.along));
+                session::traffic_step(t, w, self.player.as_ref(), dt, rail);
+            }
+            *self.profile.entry("traffic.tick").or_default() += __t2.elapsed().as_secs_f64();
+            for (k, v) in ["traffic.tick.lanes", "traffic.tick.plan", "traffic.tick.ai"]
+                .into_iter()
+                .zip(t.tick_split)
+            {
+                *self.profile.entry(k).or_default() += v;
+            }
+            if let Some(p) = self.player.as_mut() {
+                // the options' [no_collision_vehToVeh]: the bus drives through the traffic
+                p.vehicle.dynamic_boxes = if self.settings.collision_vehicles {
+                    t.boxes(p.vehicle.position, 80.0)
+                } else {
+                    Vec::new()
+                };
+                // (OMSI Classic: what it touched leaves its route, and runs into it)
+                t.touched_by_player(
+                    p.vehicle.touching_keys().collect(),
+                    self.settings
+                        .collision_vehicles
+                        .then(|| crate::gameplay::traffic_link::player_obb(&p.vehicle))
+                        .flatten(),
+                );
+            }
+            let __t3 = Instant::now();
+            if let Some(a) = self.audio.as_ref() {
+                let street = self
+                    .weather
+                    .as_ref()
+                    .map(|w| street_condition(w, self.precip, self.wetness))
+                    .unwrap_or(0.0);
+                let muffled = self.in_cab;
+                // heard round the camera (the ear), not round the player's bus: a
+                // free camera following an AI bus lost its sound 250 m from the bus
+                let ear = self.camera.as_ref().map(|c| c.position).unwrap_or(center);
+                t.update_audio(a, ear, street, muffled);
+            }
+            *self.profile.entry("traffic.audio").or_default() += __t3.elapsed().as_secs_f64();
+            let __t4 = Instant::now();
+            t.camera = self.camera.as_ref().map(|c| c.position);
+            t.sync(w, r, scene);
+            *self.profile.entry("traffic.sync").or_default() += __t4.elapsed().as_secs_f64();
+        }
+        *self.profile.entry("traffic").or_default() += __t.elapsed().as_secs_f64();
+    }
+
+    /// The tutorial's pages, then the game controllers and the mouse: their axes, force
+    /// feedback and key actions, the mouse's steering and pedals, the head turned by a stick,
+    /// the on-screen wheel and the trolley pole held with the mouse.
+    pub(crate) fn frame_controllers(&mut self, dt: f32) {
+        // the tutorial's pages, once the world is there
+        if self.world.is_some() {
+            if let Some(n) = self.args.tutorial.take() {
+                self.tutorial = crate::gameplay::tutorial::Tutorial::load(
+                    &self.args.root,
+                    n,
+                    &self.settings.language,
+                );
+            }
+        }
+        // the game controllers: their axes this frame, their buttons' key actions
+        let hwnd = self
+            .window
+            .as_deref()
+            .and_then(crate::input::controllers::window_handle);
+        let ctl = self.controllers.get_or_insert_with(|| {
+            crate::input::controllers::Controllers::new(&self.args.root, hwnd)
+        });
+        ctl.set_focus(self.window_focused);
+        ctl.deadzone = self.settings.ctrl_deadzone;
+        ctl.right_stick_look = self.settings.right_stick_look;
+        ctl.pedal_throttle = self.settings.pedal_throttle;
+        ctl.pedal_brake = self.settings.pedal_brake;
+        ctl.ff_invert = self.settings.ff_invert;
+        ctl.ff_enabled = self.settings.ff_enabled;
+        ctl.ff_road = self.settings.ff_road_vib;
+        ctl.ff_engine = self.settings.ff_engine_vib;
+        ctl.ff_fade = self.settings.ff_fade;
+        ctl.steer_gain = if self.settings.wheel_lock >= 45.0 {
+            (self.settings.wheel_range / self.settings.wheel_lock).clamp(0.1, 20.0)
+        } else {
+            1.0
+        };
+        ctl.disabled = self
+            .settings
+            .ctrl_off
+            .split('|')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        ctl.set_editing(self.game_menu.is_some() || self.chooser.is_some());
+        let analog = ctl.poll();
+        let actions = std::mem::take(&mut ctl.actions);
+        let moved = match (analog.steering, self.last_ctl_steer) {
+            (Some(x), Some(x0)) => (x - x0).abs() > 0.02,
+            _ => false,
+        };
+        if analog.steering.is_some() && (moved || self.last_ctl_steer.is_none()) {
+            self.last_ctl_steer = analog.steering;
+        }
+        #[cfg(windows)]
+        let vr_on = self.vr.is_some();
+        #[cfg(not(windows))]
+        let vr_on = false;
+        let plugin_focus = false;
+        let needs_mouse = self.mouse_drive
+            || self.game_menu.is_some()
+            || self.chooser.is_some()
+            || self.list_kind.is_some()
+            || self.navigator.as_ref().is_some_and(|n| n.map_open())
+            || plugin_focus
+            || !matches!(self.view.as_str(), "driver" | "outside" | "pax");
+        let hide = (moved || actions.iter().any(|a| a.1)) && !needs_mouse && !vr_on;
+        if self.vr_nav_edit.is_none()
+            && hide != self.cursor_hidden.is_some()
+            && (hide || needs_mouse)
+        {
+            if let Some(win) = self.window.as_ref() {
+                win.set_cursor_visible(!hide);
+                self.cursor_hidden = hide.then_some(self.cursor);
+            }
+        }
+        if let Some(n) = ctl.notice.take() {
+            self.service_msg = Some((n, 8.0));
+        }
+        // the bus's force feedback (OMSI's FF_Vib_Amp, and on a wheel its forces)
+        // (in every view of the bus - the wheel went slack outside and in the
+        // passenger view)
+        let driving = self
+            .player
+            .as_ref()
+            .filter(|_| matches!(self.view.as_str(), "driver" | "outside" | "pax") && !self.paused);
+        let kmh = driving
+            .map(|p| p.vehicle.motion().velocity_kmh())
+            .unwrap_or(0.0);
+        let wheel_bump = ctl.wheel_bump(driving.and_then(|p| p.vehicle.rigid()), kmh, dt);
+        ctl.feedback(crate::input::controllers::FfInput {
+            on: driving.is_some(),
+            kmh,
+            lateral_accel: driving
+                .and_then(|p| p.vehicle.rigid())
+                .map(|r| r.accel_body().x)
+                .unwrap_or(0.0),
+            wheel_bump,
+            wheel_bump_age: 0.0,
+            vib_amp: driving
+                .and_then(|p| p.vehicle.var("FF_Vib_Amp"))
+                .unwrap_or(0.0),
+            vib_period: driving
+                .and_then(|p| p.vehicle.var("FF_Vib_Period"))
+                .unwrap_or(0.0),
+            // what the bus is standing on and running on: the road's own grain
+            // (`StreetCond`: 0 dry, 1 wet, 2 snow) and the engine
+            street_cond: driving.map(|p| p.vehicle.host.street_cond).unwrap_or(0.0),
+            engine_rpm: driving
+                .and_then(|p| omsi_sim::startup::engine_rpm(&p.vehicle))
+                .unwrap_or(0.0),
+            engine_load: driving
+                .map(|p| p.vehicle.controls().throttle.clamp(0.0, 1.0))
+                .unwrap_or(0.0),
+            micro: 0.0,
+            dt,
+        });
+        crate::input::game_controller_menu::frame(self);
+        // the cursor stays inside the window while the mouse steers
+        self.sync_cursor_confine();
+        // OMSI's mouse control: the cursor's place across steers, above the middle
+        // of the window is the throttle, below it the brake.
+        // Steering as OMSI has it: the whole width of the
+        // window is the full lock from left to right, divided by the speed in tens
+        // of km/h above 10 km/h - at 50 km/h the same hand movement turns the wheel a
+        // fifth as far, which is what makes the wheel feel heavier the faster the bus
+        // goes. For a second after mouse steering is switched on the wheel eases
+        // towards the cursor (a half-life of the time that is left), then follows it.
+        let mut analog = analog;
+        // (taken before the mouse writes its own steering into it)
+        let controller_steers = analog.steering.is_some();
+        // the head turned by a stick or an axis set up for it (#454), at up to
+        // 120 degrees a second, in the views of the bus, on foot and flying
+        if analog.look != [0.0, 0.0]
+            && self.game_menu.is_none()
+            && self.chooser.is_none()
+            && !self.paused
+        {
+            let k = LOOK_STICK_DEG_S * dt * self.settings.look_sens;
+            self.look_by(analog.look[0] * k, analog.look[1] * k);
+        }
+        // a gamepad's stick: a target the wheel turns towards at a hand's pace (the
+        // whole lock in 1.2 s), not the wheel's place itself (#200). The target is
+        // smoothed first (`pad_steer_smooth`)
+        let stick = analog
+            .stick
+            .then_some(analog.steering)
+            .flatten()
+            .zip(self.player.as_ref());
+        if let (Some((x, _)), true) = (stick, self.settings.pad_steer_linear) {
+            // (a wheel the system takes for a gamepad: its axis as it reads, as a
+            // wheel's - the stick's curve and its less lock at speed made its first
+            // degrees do nothing and the rest too much, #1653)
+            analog.steering = Some(x);
+        } else if let Some((x, p)) = stick {
+            let now = p.vehicle.controls().steering;
+            let kmh = p.vehicle.motion().velocity_kmh() as f32;
+            self.pad_kmh = crate::input::controllers::smooth_toward(self.pad_kmh, kmh, dt, 0.4);
+            let target = crate::input::controllers::gamepad_steering(x, self.pad_kmh);
+            self.pad_steer_target = crate::input::controllers::smooth_toward(
+                self.pad_steer_target,
+                target,
+                dt,
+                self.settings.pad_steer_smooth / 1000.0,
+            );
+            let step = dt / 1.2;
+            analog.steering = Some(now + (self.pad_steer_target - now).clamp(-step, step));
+        } else if let Some(p) = self.player.as_ref() {
+            // (the stick picks up from where the wheel is, at the bus's speed)
+            self.pad_steer_target = p.vehicle.controls().steering;
+            self.pad_kmh = p.vehicle.motion().velocity_kmh() as f32;
+        }
+        // (in every view of the bus - driver, outside, passenger and the map camera -
+        // as in OMSI, where switching the camera leaves the mouse steering on: its
+        // mouse steering asks only for a player's vehicle; not on foot,
+        // #516)
+        let bus_view = self.mouse_steers_in_view();
+        // (the plugins' panels having the mouse hold the wheel and the pedals as
+        // looking round does: the cursor goes to their buttons)
+        let panels_mouse = self.plugin_focus();
+        if let (true, Some(s)) = (
+            self.mouse_drive
+                && bus_view
+                && !self.mouse_look
+                && !self.input_away
+                && !panels_mouse
+                && self.game_menu.is_none(),
+            self.surface.as_ref(),
+        ) {
+            let (w, h) = (s.config.width as f32, s.config.height as f32);
+            if std::mem::take(&mut self.center_cursor) {
+                self.cursor = (w * 0.5, h * 0.5);
+                if let Some(win) = self.window.as_ref() {
+                    let _ = win.set_cursor_position(winit::dpi::PhysicalPosition::new(
+                        (w * 0.5) as f64,
+                        (h * 0.5) as f64,
+                    ));
+                }
+            }
+            // (the speed the divisor takes, smoothed over 0.4 s: the bus's own speed
+            // trembles by fractions of a km/h from frame to frame on its springs and
+            // tyres, and at 30 km/h the wheel twitched with it by itself)
+            let raw_kmh = self
+                .player
+                .as_ref()
+                .map(|p| p.vehicle.motion().velocity_kmh())
+                .unwrap_or(0.0);
+            let k_v = 1.0 - (-dt / 0.4).exp();
+            self.mouse_kmh += (raw_kmh - self.mouse_kmh) * k_v;
+            let kmh = self.mouse_kmh;
+            // (the window's edge is the most the mouse steers, as in OMSI)
+            let target = (crate::gameplay::player::mouse_steering(self.cursor.0, w, kmh)
+                * self.settings.mouse_sens)
+                .clamp(-1.0, 1.0);
+            // the pedals as OMSI has them: from the middle of the window to its
+            // top edge the throttle, to the bottom one the brake, straight on
+            let y = (2.0 * self.cursor.1 / h.max(1.0) - 1.0).clamp(-1.0, 1.0);
+            let (pedal_t, pedal_b) = ((-y).max(0.0), y.max(0.0));
+            let (steer, fade) = &mut self.mouse_steer;
+            // (after the first second the wheel follows the cursor within ~60 ms, or at
+            // once with Smooth mouse steering off, #1092)
+            let k = crate::gameplay::player::mouse_follow(*fade, dt, self.settings.mouse_smooth);
+            *steer = target + (*steer - target) * k;
+            let (mt, mb) = &mut self.mouse_pedals;
+            *mt = crate::gameplay::player::mouse_pedal(*mt, pedal_t, k);
+            *mb = crate::gameplay::player::mouse_pedal(*mb, pedal_b, k);
+            *fade = (*fade - dt).max(0.0);
+            analog.steering = Some(*steer);
+            // OMSI_TRACE_STEER=<csv>: the mouse steering frame by frame
+            if let Some(path) = omsi_cfg::flags::TRACE_STEER.os() {
+                use std::io::Write;
+                static TRACE: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
+                let mut g = TRACE.lock().unwrap_or_else(|e| e.into_inner());
+                if g.is_none() {
+                    *g = std::fs::File::create(&path).ok();
+                    if let Some(f) = g.as_mut() {
+                        let _ = writeln!(f, "t,dt,cursor_x,kmh,target,steer,steer_deg");
+                    }
+                }
+                let deg = self
+                    .player
+                    .as_ref()
+                    .map(|p| p.vehicle.motion().steer_deg)
+                    .unwrap_or(0.0);
+                if let Some(f) = g.as_mut() {
+                    let _ = writeln!(
+                        f,
+                        "{:.3},{:.4},{:.1},{:.2},{:.4},{:.4},{:.3}",
+                        self.clock.run_time,
+                        dt,
+                        self.cursor.0,
+                        kmh,
+                        target,
+                        self.mouse_steer.0,
+                        deg
+                    );
+                }
+            }
+            // the mouse owns the wheel (OMSI sets the curvature from it every frame):
+            // a steering key's leftover turn must not take over whenever the cursor
+            // passes the middle - the wheel jumped there; and the pedals, which OMSI
+            // writes from the cursor every frame: a brake the keys held stayed on (#395)
+            if let Some(p) = self.player.as_mut() {
+                p.axes.steering = 0.0;
+                p.axes.brake = 0.0;
+                p.axes.throttle = 0.0;
+            }
+            analog.throttle = Some(self.mouse_pedals.0);
+            analog.brake = Some(self.mouse_pedals.1);
+        } else if self.mouse_drive
+            && bus_view
+            && (self.mouse_look || self.input_away || panels_mouse)
+            && self.game_menu.is_none()
+        {
+            // looking round with the right button: the wheel and the pedals stay where
+            // the mouse left them, as in OMSI (they went slack until the button was let
+            // go - no quick look round while driving). With the window in the
+            // background the same, its throttle let go (`App::input_lost`): the
+            // cursor wandering over other windows steered and drove the bus.
+            analog.steering = Some(self.mouse_steer.0);
+            analog.throttle = Some(self.mouse_pedals.0);
+            analog.brake = Some(self.mouse_pedals.1);
+            if let Some(p) = self.player.as_mut() {
+                p.axes.steering = 0.0;
+            }
+        }
+        // the controller's view buttons are the game's, not the bus's: looking around
+        // while held (`view_look_*`), the bus radio while held (`voice_radio`), and
+        // OMSI's view actions (other cameras, views)
+        let mut actions = actions;
+        {
+            let menu_open = self.game_menu.is_some() || self.chooser.is_some();
+            let mut game: Vec<String> = Vec::new();
+            actions.retain(|(name, down)| {
+                if menu_open && *down {
+                    return false;
+                }
+                let n = name.to_ascii_lowercase();
+                if let Some(k) = [
+                    "view_look_left",
+                    "view_look_right",
+                    "view_look_up",
+                    "view_look_down",
+                ]
+                .iter()
+                .position(|x| *x == n)
+                {
+                    self.pad_look[k] = *down;
+                    return false;
+                }
+                // hold-to-talk: track press/release like `view_look_*`, do not fire once
+                if n == "voice_radio" {
+                    self.pad_voice_radio = *down;
+                    return false;
+                }
+                if n == "gear_up" || n == "gear_down" {
+                    if *down {
+                        game.push(n);
+                    }
+                    return false;
+                }
+                if crate::input::actions::is_game_action(&n) {
+                    if *down {
+                        game.push(n);
+                    }
+                    return false;
+                }
+                true
+            });
+            for n in game {
+                match n.as_str() {
+                    "gear_up" => {
+                        self.shift_gear(true);
+                    }
+                    "gear_down" => {
+                        self.shift_gear(false);
+                    }
+                    _ => {
+                        self.game_action(&n);
+                    }
+                }
+            }
+        }
+        if let Some(p) = self.player.as_mut() {
+            p.axes.linear = self.settings.steering_linear;
+            p.axes.old_steering = self.settings.old_steering;
+            p.axes.red_steer_spd = self.settings.red_steer_spd;
+            p.axes.pedal_hold = self.settings.brake_hold;
+            p.analog = analog;
+            if controller_steers {
+                p.axes.controller_steers();
+            }
+            for (name, down) in actions {
+                if !down || (self.game_menu.is_none() && self.chooser.is_none()) {
+                    p.action(&name, down);
+                }
+            }
+        }
+        // the on-screen wheel and pedals (a phone)
+        self.touch_frame(dt);
+        // (a trolleybus pole held with the mouse points where the pointer leads it)
+        let pole_aim = self
+            .player
+            .as_ref()
+            .is_some_and(|p| p.vehicle.trolley.is_some())
+            .then(|| self.cursor_ray_now())
+            .flatten()
+            .map(|(o, d, _)| (o, d.as_dvec3()));
+        if let Some(t) = self
+            .player
+            .as_mut()
+            .and_then(|p| p.vehicle.trolley.as_mut())
+        {
+            t.aim = pole_aim;
+        }
+    }
+
+    /// The player's bus (or, on foot or in the free camera, the view without one) for a step
+    /// of `dt` seconds: its physics, scripts, cameras, head, sound and radio, and the vehicles
+    /// the player placed.
+    pub(crate) fn frame_player(&mut self, dt: f32) {
+        if let (Some(p), Some(r), Some(scene)) = (
+            self.player.as_mut(),
+            self.renderer.as_ref(),
+            self.scene.as_mut(),
+        ) {
+            // (while the tile under the bus is being read again - the weather turned
+            // to snow and every tile came back with the winter textures - there is
+            // no ground under it: it is held where it is rather than falling through
+            // the world and being put back somewhere in the sky)
+            // (the tile's wheel surfaces - its roads, bridges and yards - not its
+            // terrain alone: the terrain comes first while the tile is placed, and a
+            // parked bus taken over after a restart fell through its yard onto the
+            // ground below before the surfaces came, as OMSI holds it, #1279)
+            let world = self.world.as_deref();
+            let ground_here = ground_loaded_at(world, p.vehicle.position);
+            if !self.paused && ground_here {
+                p.view_saloon = self.view == "pax";
+                p.tick(
+                    dt,
+                    self.audio.as_ref(),
+                    self.in_cab,
+                    !matches!(self.view.as_str(), "free" | "foot"),
+                );
+                // After scripts: zero-movement `_drag` for a held switch. Running this
+                // *before* `tick` cleared Aachen ibox momentary flags (incl. digit 0 /
+                // `ibox_taste_D11`) before the frame could act when the click path had
+                // not already consumed them (#744).
+                if self.dragging {
+                    let (dx, dy) = std::mem::take(&mut self.drag_delta);
+                    p.drag(dx, dy);
+                }
+                // (not in the headset: the player's own head moves there, and a head
+                // thrown about by the bus on top of it made the whole cab sway and
+                // shift before the eyes)
+                #[cfg(windows)]
+                let vr_on = self.vr.is_some();
+                #[cfg(not(windows))]
+                let vr_on = false;
+                p.move_head(dt, self.settings.head_movement && !vr_on);
+                // (a head that is doing nothing still breathes and shifts its weight:
+                // the sway goes on the head and the view while the bus waits, never
+                // into the springs above. Nothing of it while a headset or a real
+                // head tracker moves the head - that head is not a still one)
+                let idle = if vr_on || (self.settings.head_tracking && self.headtrack.is_some()) {
+                    0.0
+                } else {
+                    self.settings.head_idle
+                };
+                // (at a standstill, as the setting says: it fades out over the first
+                // few km/h as the bus pulls away and comes back when it stands - it
+                // swayed on the road as well, #1325)
+                let idle =
+                    idle * crate::output::standstill(p.vehicle.motion().velocity_kmh().abs());
+                // (a switch under the cursor is a hand reaching for it, and a view that
+                // goes on sliding under the pointer is a view that misses what it was
+                // reaching for. Held, not reset: the camera stays where it is, which is
+                // where any camera is while the player is busy with something)
+                let reaching = idle > 0.0 && (self.hover.is_some() || self.hover_hand);
+                if !self.head_idle_hold.step(dt, reaching) {
+                    p.move_head_idle(dt, idle, self.settings.head_idle_pace);
+                }
+                if let Some(w) = self.world.as_ref() {
+                    crate::gameplay::rail_drive::frame(
+                        p,
+                        self.session.traffic.as_ref().map(|t| &t.net),
+                        w,
+                        dt,
+                    );
+                }
+            } else if self.dragging {
+                // paused / no ground: still deliver held-switch `_drag` (was unconditional before)
+                let (dx, dy) = std::mem::take(&mut self.drag_delta);
+                p.drag(dx, dy);
+            }
+            // a script that set the time of day (`(S.S.Time)`) moves the game's clock
+            if let Some(t) = p.vehicle.host.time_written.take() {
+                self.pending_time = Some(t);
+            }
+            // the situation's further vehicles stand and run their scripts, and the
+            // player's bus meets them
+            let mut placed_boxes = Vec::new();
+            for q in self.placed.iter_mut() {
+                // (held where it stands while its tile is not loaded: it fell through the
+                // world, and the fallen height was saved, #33)
+                if !self.paused && ground_loaded_at(world, q.vehicle.position) {
+                    q.vehicle.update(dt);
+                }
+                q.sync_transforms(r, scene, false);
+                let f = crate::gameplay::traffic_link::vehicle_box(
+                    &q.vehicle,
+                    [2.5, 11.5, 3.0, 0.0, 0.0, 1.5],
+                );
+                placed_boxes.push(omsi_sim::collision::Obb {
+                    center: glam::DVec2::new(f.x, f.y),
+                    half: glam::DVec2::new(f.width as f64 * 0.5, f.length as f64 * 0.5),
+                    heading: (f.heading as f64).to_radians(),
+                    z0: f.z,
+                    z1: f.z + 3.0,
+                    velocity: glam::DVec2::ZERO,
+                    mass: 12_000.0,
+                    pole: None,
+                    id: -1,
+                });
+            }
+            if !self.placed.is_empty() {
+                // (the traffic writes the list afresh every frame; without it, this does)
+                if self.session.traffic.is_none() {
+                    p.vehicle.dynamic_boxes.clear();
+                }
+                p.vehicle.dynamic_boxes.extend(placed_boxes);
+            }
+            if let Some(w) = self.world.as_ref() {
+                lay_down_poles(w, r, scene, &mut p.vehicle);
+            }
+            static EVERY: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+            if let Some(every) = *EVERY.get_or_init(|| {
+                omsi_cfg::flags::DEBUG_PHYSICS
+                    .number::<f32>()
+                    .filter(|v| *v > 0.0)
+            }) {
+                static LAST: std::sync::atomic::AtomicU32 =
+                    std::sync::atomic::AtomicU32::new(u32::MAX);
+                let t = self.started.elapsed().as_secs_f32();
+                let bucket = (t / every) as u32;
+                if LAST.swap(bucket, std::sync::atomic::Ordering::Relaxed) != bucket {
+                    log_physics(&p.vehicle, t);
+                }
+            }
+            let inside = self.in_cab;
+            p.sync_transforms(r, scene, inside);
+            // from the driver's seat the figure stays in the mirrors
+            // (from the driver's seat only the mirrors show him)
+            // (out of the seat: nobody at the wheel)
+            p.sync_driver(
+                r,
+                scene,
+                dt,
+                self.settings.driver && self.on_foot.is_none(),
+                self.view == "driver",
+            );
+            if self.view != "free" && self.view != "foot" {
+                let key = crate::input::look_key_of(&self.view, Some(p.cam_choice));
+                crate::input::swap_view_look(
+                    &mut self.look,
+                    &mut self.view_looks,
+                    &mut self.look_view,
+                    &key,
+                );
+                if let Some(cam) = self.camera.as_ref() {
+                    // (the seat kept for this bus, when one is: see `bus_seats`)
+                    let bus = crate::hud::lists::seat_key(p);
+                    if bus != self.seat_bus {
+                        if let Some((seat, pitch)) = crate::settings::bus_seats::of(&bus) {
+                            self.settings.seat = seat;
+                            self.settings.seat_pitch_deg = pitch;
+                        } else {
+                            let saved = crate::settings::Settings::load();
+                            self.settings.seat = saved.seat;
+                            self.settings.seat_pitch_deg = saved.seat_pitch_deg;
+                        }
+                        self.seat_bus = bus;
+                    }
+                    p.seat = glam::Vec3::from_array(self.settings.seat);
+                    // head tracking: the head's turn on top of the look, its movement
+                    // on top of the seat (opentrack: x left, y up, z back, in cm; the
+                    // eye moved by HeadPose::seat_offset)
+                    // (a port that cannot be had is tried again now and then, the
+                    // setting stays on: turning it off here undid the switch in the
+                    // menu at once)
+                    if self.settings.head_tracking
+                        && self.headtrack.is_none()
+                        && self
+                            .headtrack_failed
+                            .is_none_or(|t| t.elapsed().as_secs_f32() > 5.0)
+                    {
+                        let hwnd = self
+                            .window
+                            .as_ref()
+                            .and_then(|window| crate::input::controllers::window_handle(window));
+                        self.headtrack = crate::input::headtrack::HeadTracker::start(
+                            self.settings.head_tracking_port,
+                            &self.settings.head_tracking_bind,
+                            hwnd,
+                        );
+                        self.headtrack_failed =
+                            self.headtrack.is_none().then(std::time::Instant::now);
+                    }
+                    if !self.settings.head_tracking {
+                        self.headtrack_scale_last = None;
+                        self.headtrack_scale_bias = [0.0; 6];
+                        self.headtrack_invert_last = None;
+                    }
+                    let tracked = self.headtrack.as_ref().and_then(|h| h.pose()).filter(|_| {
+                        self.settings.head_tracking
+                            && matches!(self.view.as_str(), "driver" | "pax")
+                    });
+                    #[cfg(windows)]
+                    let vr_on = self.vr.is_some();
+                    #[cfg(not(windows))]
+                    let vr_on = false;
+                    // Camera smoothing uses frame time, not the head physics' clamped step.
+                    // Physical head tracking controls the view without an added automatic turn.
+                    p.steer_look = if vr_on || tracked.is_some() {
+                        0.0
+                    } else {
+                        crate::gameplay::player::steering_view_yaw(
+                            p.steer_look,
+                            p.vehicle.controls().steering,
+                            dt,
+                            self.settings.steer_look && self.view == "driver",
+                            self.settings.steer_look_angle,
+                            self.settings.steer_look_response,
+                        )
+                    };
+                    let mut tracked_rot = None;
+                    if let Some(mut t) = tracked {
+                        // TrackIR/NPClient reports an absolute pose. Apply the six
+                        // user-facing sensitivity controls, but when a sensitivity
+                        // slider changes while the head is stationary, compensate the
+                        // already displayed output so the camera does not jump.
+                        // Inversion is deliberately NOT compensated: it only changes
+                        // direction, and switching it back restores the original pose.
+                        let mut scales = [0.0_f32; 6];
+                        scales[0] = (self.settings.head_tracking_x_sens / 100.0)
+                            .clamp(0.0, 1.0)
+                            .powi(2);
+                        scales[1] = (self.settings.head_tracking_y_sens / 100.0)
+                            .clamp(0.0, 1.0)
+                            .powi(2);
+                        scales[2] = (self.settings.head_tracking_z_sens / 100.0)
+                            .clamp(0.0, 1.0)
+                            .powi(2);
+                        scales[3] = (self.settings.head_tracking_yaw_sens / 100.0)
+                            .clamp(0.0, 1.0)
+                            .powi(2);
+                        scales[4] = (self.settings.head_tracking_pitch_sens / 100.0)
+                            .clamp(0.0, 1.0)
+                            .powi(2);
+                        scales[5] = (self.settings.head_tracking_roll_sens / 100.0)
+                            .clamp(0.0, 1.0)
+                            .powi(2);
+
+                        let legacy = ["yaw", "pitch", "roll"];
+                        let invert = [
+                            self.settings.head_tracking_invert_x,
+                            self.settings.head_tracking_invert_y,
+                            self.settings.head_tracking_invert_z,
+                            self.settings.head_tracking_invert_yaw
+                                || self.settings.head_tracking_invert.contains(legacy[0]),
+                            self.settings.head_tracking_invert_pitch
+                                || self.settings.head_tracking_invert.contains(legacy[1]),
+                            self.settings.head_tracking_invert_roll
+                                || self.settings.head_tracking_invert.contains(legacy[2]),
+                        ];
+                        for k in 0..6 {
+                            if invert[k] {
+                                scales[k] = -scales[k];
+                            }
+                        }
+
+                        let raw = [t.pos[0], t.pos[1], t.pos[2], t.rot[0], t.rot[1], t.rot[2]];
+                        let invert_changed = self
+                            .headtrack_invert_last
+                            .is_some_and(|previous| previous != invert);
+                        if invert_changed {
+                            self.headtrack_scale_bias = [0.0; 6];
+                        } else if let Some(previous) = self.headtrack_scale_last {
+                            let sensitivity_changed = (0..6).any(|k| {
+                                (previous[k].abs() - scales[k].abs()).abs() > f32::EPSILON
+                            });
+                            if sensitivity_changed {
+                                for k in 0..6 {
+                                    let old_output =
+                                        raw[k] * previous[k] + self.headtrack_scale_bias[k];
+                                    self.headtrack_scale_bias[k] = old_output - raw[k] * scales[k];
+                                }
+                            }
+                        } else {
+                            self.headtrack_scale_bias = [0.0; 6];
+                        }
+                        self.headtrack_scale_last = Some(scales);
+                        self.headtrack_invert_last = Some(invert);
+
+                        let adjusted = [
+                            raw[0] * scales[0] + self.headtrack_scale_bias[0],
+                            raw[1] * scales[1] + self.headtrack_scale_bias[1],
+                            raw[2] * scales[2] + self.headtrack_scale_bias[2],
+                            raw[3] * scales[3] + self.headtrack_scale_bias[3],
+                            raw[4] * scales[4] + self.headtrack_scale_bias[4],
+                            raw[5] * scales[5] + self.headtrack_scale_bias[5],
+                        ];
+                        t.pos = [adjusted[0], adjusted[1], adjusted[2]];
+                        t.rot = [adjusted[3], adjusted[4], adjusted[5]];
+                        tracked_rot = Some(t.rot);
+                        p.seat += t.seat_offset();
+                    }
+                    // (the outside view's field of view starts from the plain 60
+                    // degrees every frame: taken from the last frame's camera, the
+                    // zoom was applied on top of itself and ran off to its narrowest
+                    // or widest at once)
+                    let prev_cam = *cam;
+                    let base = omsi_render::Camera {
+                        fov_deg: 60.0,
+                        ..*cam
+                    };
+                    // Where the view is drawn: the way the mouse (or the stick, or the
+                    // arrow keys) turned the head is eased in, so the picture glides to
+                    // the angle asked for instead of jumping to it (off by default); the
+                    // seat's head pitch goes on top of it.
+                    let look = crate::input::ease_look(
+                        &mut self.look_smooth,
+                        self.look,
+                        dt,
+                        self.settings.look_smoothing_ms,
+                    );
+                    let head_look = crate::gameplay::player::driver_head_look(
+                        look,
+                        &self.view,
+                        self.settings.seat_pitch_deg,
+                        vr_on,
+                    );
+                    // what turns the bus's own camera into the picture: the head's turn,
+                    // the field of view setting and the zoom (for the camera left in a
+                    // switch as well as for the one taken)
+                    let fov_setting = self.settings.fov;
+                    // Outside view (F3): its override, then the general override,
+                    // then an automatic FOV fitted to the current window shape.
+                    let outside_fov = (self.view == "outside").then(|| {
+                        if self.settings.outside_fov >= 20.0 {
+                            self.settings.outside_fov.min(120.0)
+                        } else if fov_setting >= 20.0 {
+                            fov_setting.min(120.0)
+                        } else {
+                            let aspect = self
+                                .surface
+                                .as_ref()
+                                .map(|s| s.config.width as f32 / s.config.height.max(1) as f32)
+                                .unwrap_or(16.0 / 9.0);
+                            crate::output::auto_outside_fov(aspect)
+                        }
+                    });
+                    // Eased Space return (F1): look + zoom glide home on the
+                    // same ease-out as the viewpoint switch instead of
+                    // teleporting — ahead of the zoom read below, so the
+                    // frame draws this frame's zoom, not the last one's.
+                    // The glide belongs to the camera it started from:
+                    // a switch mid-glide finalizes that camera straight
+                    // ahead instead of saving a partial angle, and
+                    // leaving the view drops it the same way.
+                    let cur = crate::input::look_key_of(&self.view, Some(p.cam_choice));
+                    let mine = matches!(&self.f1_reset, Some((.., k)) if *k == cur);
+                    if self.view == "driver" && mine {
+                        if let Some((look_from, zoom_from, t, _)) = self.f1_reset.clone() {
+                            let (look, zoom, done) =
+                                crate::input::reset_blend(look_from, zoom_from, t + dt);
+                            if done {
+                                self.look = (0.0, 0.0);
+                                self.view_zoom.remove(&self.view);
+                                self.f1_reset = None;
+                            } else {
+                                self.look = look;
+                                self.view_zoom.insert(self.view.clone(), zoom);
+                                self.f1_reset = Some((look_from, zoom_from, t + dt, cur));
+                            }
+                        }
+                    } else if let Some((.., key)) = self.f1_reset.take() {
+                        // camera changed mid-glide, or F1 left: the return
+                        // is done for the camera it started from — store
+                        // it straight ahead, never a partial angle.
+                        self.view_looks.insert(key, (0.0, 0.0));
+                        self.view_zoom.remove("driver");
+                    }
+                    let zoom = self.view_zoom.get(&self.view).copied();
+                    // The sway's own turn of the view: the driver's view only, for it is
+                    // his head (and nothing at all while the sway is off or driven by a
+                    // head tracker - `head_idle` is still then).
+                    let idle_rot = (self.view == "driver" && !p.head_idle.is_still())
+                        .then(|| [p.head_idle.yaw, p.head_idle.pitch, p.head_idle.roll]);
+                    let finish = move |c: &mut omsi_render::Camera| {
+                        if let Some(r) = tracked_rot {
+                            c.yaw += r[0].clamp(-170.0, 170.0);
+                            c.pitch = (c.pitch + r[1].clamp(-80.0, 80.0)).clamp(-89.0, 89.0);
+                            c.roll += r[2].clamp(-60.0, 60.0);
+                        }
+                        if let Some(r) = idle_rot {
+                            c.yaw += r[0];
+                            c.pitch = (c.pitch + r[1]).clamp(-89.0, 89.0);
+                            c.roll += r[2];
+                        }
+                        // Settings → Field of view (0: the bus's own cameras)
+                        if let Some(f) = outside_fov {
+                            c.fov_deg = f;
+                        } else if fov_setting >= 20.0 {
+                            c.fov_deg = fov_setting.min(120.0);
+                        }
+                        if let Some(z) = zoom {
+                            c.fov_deg = (c.fov_deg * z).clamp(8.0, 120.0);
+                        }
+                    };
+                    let mut cam = p.camera_look(&self.view, &base, head_look, self.orbit);
+                    finish(&mut cam);
+                    // Smooth cockpit camera switch (arrow keys): the glide mixes the camera left and the one
+                    // taken in the bus's own frame (ease-out over CAM_BLEND_SECS); the bus's motion and
+                    // the head go on top afterwards, so nothing of the last frame's picture is needed.
+                    {
+                        let inside_view = self.view == "driver";
+                        let entering = std::mem::take(&mut self.cam_blend.entering);
+                        let left = self
+                            .cam_blend
+                            .key
+                            .as_ref()
+                            .is_some_and(|k| k.0 == self.view && k.1 .0 != p.cam_choice.0);
+                        let target = if inside_view {
+                            p.driver_local(head_look)
+                        } else {
+                            None
+                        };
+                        let mut started = false;
+                        if let Some(to) = target.as_ref() {
+                            if (entering || left)
+                                && crate::core::app::CAM_BLEND_SECS > 0.0
+                                && self.settings.driverview_smooth
+                            {
+                                let from = if entering {
+                                    // (what `driver_world` adds to every frame - the head and the seat - is
+                                    // taken off the walker's eyes, and the zoom `finish` applies again off
+                                    // its field of view: the first frame then is the walker's picture)
+                                    let mut f = p.local_of_world(&prev_cam);
+                                    let head = p.head_offset();
+                                    f.pos[0] -= head.x + p.seat.x;
+                                    f.pos[1] -= head.y + p.seat.y;
+                                    f.pos[2] -= head.z + p.seat.z;
+                                    if let Some(z) = zoom.filter(|z| *z > 0.0) {
+                                        f.fov /= z;
+                                    }
+                                    Some(f)
+                                } else {
+                                    self.cam_blend.shown.clone()
+                                };
+                                if let Some(from) = from {
+                                    let d = glam::Vec3::from_array(from.pos)
+                                        - glam::Vec3::from_array(to.pos);
+                                    // (a far jump is another bus, not another camera of this one)
+                                    if d.length() < 25.0 {
+                                        self.cam_blend.from = Some(from);
+                                        self.cam_blend.t = 0.0;
+                                        started = true;
+                                    }
+                                }
+                            }
+                        }
+                        self.cam_blend.key = Some((self.view.clone(), p.cam_choice));
+                        let mut shown = target.clone();
+                        let from_now = self.cam_blend.from.clone();
+                        match (target.as_ref(), from_now.as_ref()) {
+                            (Some(to), Some(from)) => {
+                                // (the frame that starts the glide does not count, and a long frame
+                                // adds no more than a 30th of a second)
+                                if !started {
+                                    self.cam_blend.t += dt.min(crate::core::app::CAM_BLEND_MAX_DT)
+                                        / crate::core::app::CAM_BLEND_SECS;
+                                }
+                                if self.cam_blend.t >= 1.0 {
+                                    // (the hand-over to the plain camera: the glide ends exactly on it (k = 1),
+                                    // so the curve's tail is not left over to twitch; only what the two ways
+                                    // of making the camera might still differ in is eased out)
+                                    let mut last = p.driver_world(&crate::core::app::blend_local(
+                                        from, to, 1.0,
+                                    ));
+                                    finish(&mut last);
+                                    self.cam_blend.carry =
+                                        Some(crate::core::app::CamCarry::between(&last, &cam));
+                                    self.cam_blend.from = None;
+                                } else {
+                                    let mixed = crate::core::app::blend_local(
+                                        from,
+                                        to,
+                                        self.cam_blend.progress(),
+                                    );
+                                    cam = p.driver_world(&mixed);
+                                    finish(&mut cam);
+                                    shown = Some(mixed);
+                                }
+                            }
+                            _ => self.cam_blend.from = None,
+                        }
+                        self.cam_blend.shown = shown;
+                        if started || !inside_view {
+                            self.cam_blend.carry = None;
+                        }
+                        if let Some(c) = self.cam_blend.carry.as_mut() {
+                            c.apply(&mut cam);
+                            if !c.decay(dt) {
+                                self.cam_blend.carry = None;
+                            }
+                        }
+                    }
+                    if self.view == "outside" && self.settings.camera_collision {
+                        if let Some(w) = self.world.as_ref() {
+                            cam = p.camera_clipped(cam, w, self.orbit, dt);
+                        }
+                    } else {
+                        p.arm.reset();
+                    }
+                    self.camera = Some(cam);
+                }
+            } else if let Some(cam) = self.camera.as_mut() {
+                // the free camera and the view on foot follow the setting too (they
+                // stayed at 60 degrees whatever it said)
+                let base = if self.settings.fov >= 20.0 {
+                    self.settings.fov.min(120.0)
+                } else {
+                    60.0
+                };
+                cam.fov_deg = (base * self.view_zoom.get(&self.view).copied().unwrap_or(1.0))
+                    .clamp(8.0, 120.0);
+            }
+            let __th = Instant::now();
+            // (the cursor's aim into the cab: again when the cursor or the view
+            // turned, else every few frames for switches that moved under it - a ray
+            // through every cockpit mesh every frame was a tenth of the frame)
+            let key = self.camera.as_ref().map(|c| {
+                (
+                    self.cursor.0.round() as i32,
+                    self.cursor.1.round() as i32,
+                    (c.yaw * 4.0).round() as i32,
+                    (c.pitch * 4.0).round() as i32,
+                )
+            });
+            // (the cab sways with the suspension: a view that only turned waits a few frames)
+            let cursor_moved = key.map(|k| (k.0, k.1)) != self.hover_key.map(|k| (k.0, k.1));
+            if cursor_moved
+                || (key != self.hover_key && self.total_frames % 6 == 0)
+                || self.total_frames % 12 == 0
+            {
+                self.hover_key = key;
+                self.update_hover();
+                let split = self.hover_split;
+                for (stage, took) in [
+                    ("player.hover.pick", split.pick),
+                    ("player.hover.trailer", split.trailer),
+                    ("player.hover.blocker", split.blocker),
+                    ("player.hover.body", split.body),
+                ] {
+                    *self.profile.entry(stage).or_default() += took;
+                }
+            }
+            *self.profile.entry("player.hover").or_default() += __th.elapsed().as_secs_f64();
+        }
+        // on foot (or the free camera) without a bus of one's own: the field of view
+        // setting and the wheel's zoom, as with one - only the player's frame applied
+        // them, so after removing the bus the wheel zoomed nothing (#837)
+        if self.player.is_none() && matches!(self.view.as_str(), "free" | "foot") {
+            if let Some(cam) = self.camera.as_mut() {
+                let base = if self.settings.fov >= 20.0 {
+                    self.settings.fov.min(120.0)
+                } else {
+                    60.0
+                };
+                cam.fov_deg = (base * self.view_zoom.get(&self.view).copied().unwrap_or(1.0))
+                    .clamp(8.0, 120.0);
+            }
+        }
+        if let Some(a) = self.audio.as_ref() {
+            a.follow_device();
+        }
+        if let (Some(a), Some(cam)) = (self.audio.as_ref(), self.camera.as_ref()) {
+            let (reverb_time, reverb_mix) = self
+                .world
+                .as_ref()
+                .map(|w| w.reverb_at(cam.position))
+                .unwrap_or((0.0, 0.0));
+            a.set_listener(omsi_audio::Listener {
+                position: cam.position.as_vec3(),
+                forward: cam.forward(),
+                right: cam.right(),
+                // (silent while paused: the engine's loops would go on)
+                // (the settings' volume: it had been 0.6 whatever the slider said)
+                master: if self.paused {
+                    0.0
+                } else {
+                    self.settings.volume.clamp(0.0, 1.0)
+                },
+                reverb_time,
+                reverb_mix,
+            });
+        }
+        // on foot without a bus of one's own: the vehicles one placed still stand, run
+        // their scripts and are drawn where they are (the player's frame did it)
+        if let (None, Some(r), Some(scene)) = (
+            self.player.as_ref(),
+            self.renderer.as_ref(),
+            self.scene.as_mut(),
+        ) {
+            let world = self.world.as_deref();
+            for q in self.placed.iter_mut() {
+                if !self.paused && ground_loaded_at(world, q.vehicle.position) {
+                    q.vehicle.update(dt);
+                }
+                q.sync_transforms(r, scene, false);
+            }
+        }
+        if let Some(a) = self.audio.as_ref() {
+            match self.player.as_mut() {
+                Some(p) => {
+                    let inside = self.in_cab;
+                    self.radio.set_map(&self.args.root, &self.args.map);
+                    if let Some(m) = self.radio.update(a, &p.vehicle, inside) {
+                        self.service_msg = Some((m, 6.0));
+                    }
+                    // (a radio whose display is a text of its script shows the station)
+                    p.vehicle.radio_text = self.radio.display_text();
+                    p.vehicle.radio_frequency = self
+                        .radio
+                        .frequency(p.vehicle.position.x, p.vehicle.position.y);
+                }
+                None => self.radio.stop(a),
+            }
+        }
+    }
+
+    /// The other players over the network, the player on foot and the other walkers, then the
+    /// people on foot and the passengers (`gameplay::humans`) for a step of `dt` seconds.
+    pub(crate) fn frame_people(&mut self, dt: f32) {
+        let __t = Instant::now();
+        self.tick_lan(dt);
+        // (a stage of its own: a joining player's bus is loaded here, and that frame
+        // was counted as the people's)
+        *self.profile.entry("lan").or_default() += __t.elapsed().as_secs_f64();
+        // the player on foot, and the other players walking about
+        self.tick_on_foot(if self.paused { 0.0 } else { dt });
+        self.sync_remote_walkers();
+        let __t = Instant::now();
+        let sight = self
+            .camera
+            .as_ref()
+            .zip(self.surface.as_ref())
+            .and_then(|(c, s)| self.sight_extent(c, (s.config.width, s.config.height)));
+        if let (Some(h), Some(w), Some(r), Some(scene)) = (
+            self.session.humans.as_mut(),
+            self.world.as_ref(),
+            self.renderer.as_ref(),
+            self.scene.as_mut(),
+        ) {
+            let center = self
+                .player
+                .as_ref()
+                .map(|p| p.vehicle.position)
+                .or(self.camera.as_ref().map(|c| c.position))
+                .unwrap_or(DVec3::ZERO);
+            // (the trips due at the stops soon: once a game minute, #1415)
+            if let (Some(s), Some(t)) = (
+                self.session.schedule.as_ref(),
+                self.session.traffic.as_ref(),
+            ) {
+                if (t.day_time - h.due_at).abs() >= 60.0 {
+                    h.due_dests = Some(s.due_destinations(t.day_time));
+                    h.due_at = t.day_time;
+                }
+            }
+            if h.stop_targets.is_none() {
+                h.stop_targets = self.session.schedule.as_ref().map(|s| s.stop_targets());
+                h.stop_names = self.session.schedule.as_ref().map(|s| s.stop_names());
+                if let Some(t) = &h.stop_targets {
+                    log::info!("people: {} bus stops with timetable targets", t.len());
+                }
+            }
+            // (whom the player's bus takes on: by the duty, or in free drive by its terminus)
+            h.set_duty(self.session.duty.as_ref());
+            // (the riders leave a bus the driver has walked away from)
+            h.driver_away = self.on_foot.as_ref().is_some_and(|f| {
+                let own = Some(crate::gameplay::humans::BusId::Player);
+                f.seat.map(|s| s.0) != own && f.inside.map(|i| i.0) != own
+            });
+            session::people_clock(h, w, &self.settings, &self.clock, self.envir.as_ref());
+            h.delay = self
+                .session
+                .duty
+                .as_ref()
+                .map(|d| d.delay(self.clock.time))
+                .unwrap_or(0.0);
+            self.humans_populate_t -= dt;
+            if self.humans_populate_t <= 0.0 && !self.paused {
+                self.humans_populate_t = 2.0;
+                h.populate(w, r, scene, center);
+            }
+            if let (Some(cam), Some(s)) = (self.camera.as_ref(), self.surface.as_ref()) {
+                h.eye = Some(
+                    humans::Eye::of(cam, s.config.width as f32 / s.config.height.max(1) as f32)
+                        .widened(sight),
+                );
+            }
+            // (the light the player's bus lets in, for its riders)
+            h.set_sky_bodies(
+                self.player
+                    .as_ref()
+                    .map(|p| p.sky_bodies())
+                    .unwrap_or_default(),
+                self.session.traffic.as_ref(),
+            );
+            // (and the vehicles the player placed and left, with their riders)
+            h.set_placed_buses(self.placed.iter().map(|q| (q.uid, &q.vehicle)));
+            h.set_player_next_stop(
+                self.session
+                    .duty
+                    .as_ref()
+                    .and_then(|d| d.trip().stops.get(d.next_stop)),
+            );
+            let took = h.tick(
+                if self.paused { 0.0 } else { dt },
+                w,
+                self.player.as_ref().map(|p| &p.vehicle),
+                self.session.traffic.as_ref(),
+                r,
+                scene,
+            );
+            session::people_after_tick(h, self.player.as_mut(), self.session.traffic.as_mut());
+            if let Some(t) = self.session.traffic.as_mut() {
+                // a bus put back on its route goes back empty
+                for id in t.take_cleared() {
+                    h.evict(crate::gameplay::humans::BusId::Ai(id), w);
+                }
+            }
+            if let Some(m) = h.take_message() {
+                self.service_msg = Some((m, 6.0));
+            }
+            // a loose car went with its tile before the accident was cleared (`KA-11`)
+            if self
+                .session
+                .traffic
+                .as_mut()
+                .is_some_and(|t| t.take_fled() > 0)
+            {
+                let m =
+                    omsi_ui::tr("You left the scene of the accident without calling the police");
+                self.service_msg = Some((m.into_owned(), 6.0));
+            }
+            session::people_handover(h, w, r, scene, self.player.as_mut(), took);
+            h.sync(r, scene, center);
+        }
+        *self.profile.entry("humans").or_default() += __t.elapsed().as_secs_f64();
+    }
+
+    /// The weather and the clock from outside (the METAR sync, the real world), the daylight and
+    /// the lamps it switches, the houses' lit windows and the player's bus in the weather. The
+    /// daylight is handed on to the lights.
+    pub(crate) fn frame_environment(&mut self, dt: f32) -> omsi_sim::Daylight {
+        // (the METAR sync: the report's weather, in real time)
+        self.tick_metar(dt);
+        // (the real world, OpenWeather: its reports and its place's time, in real time)
+        self.tick_real_world(dt);
+        if !self.paused {
+            self.clock.advance(dt);
+            // (the real-time sync: the device's date and time)
+            self.sync_real_time();
+            self.tick_weather(dt);
+        } else if self.weather_blend.is_some() {
+            // (a preset picked in the paused menu: the change goes over in real time)
+            self.tick_weather(dt);
+        }
+        let daylight = omsi_sim::Daylight::compute(&self.clock, self.envir.as_ref());
+        if self.lamps_on != Some(daylight.lamps_on) {
+            self.lamps_on = Some(daylight.lamps_on);
+            if let (Some(w), Some(r), Some(scene)) = (
+                self.world.as_ref(),
+                self.renderer.as_ref(),
+                self.scene.as_mut(),
+            ) {
+                w.set_lamps(r, scene, daylight.lamps_on);
+            }
+        }
+        // the lit windows of the houses by their [NightMapMode] timetable (once a
+        // second: tiles come and go, and the hours pass)
+        if self.total_frames % 60 == 0 {
+            if let (Some(w), Some(r), Some(scene)) = (
+                self.world.as_ref(),
+                self.renderer.as_ref(),
+                self.scene.as_mut(),
+            ) {
+                w.update_night_modes(r, scene, &self.clock, daylight.brightness);
+            }
+            self.follow_date();
+        }
+        if let Some(p) = self.player.as_mut() {
+            let lm = self
+                .world
+                .as_ref()
+                .and_then(|w| w.light_map_light_at(p.vehicle.position));
+            p.vehicle
+                .set_var("Envir_Brightness", daylight.envir_brightness(lm));
+            p.vehicle.host.sun_alt = daylight.altitude_deg;
+            if let Some(w) = &self.weather {
+                apply_weather(&mut p.vehicle, w, self.precip, self.wetness);
+            }
+        }
+        daylight
     }
 }
