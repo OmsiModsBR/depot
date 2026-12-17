@@ -406,6 +406,36 @@ impl Money {
         Mat4::from_translation(local) * Mat4::from_rotation_z(r[2] * std::f32::consts::TAU)
     }
 
+    /// The passenger takes the ticket of type `piece` they asked for: that ticket leaves the
+    /// desk (torn off and not yet put down counts); the money and any other ticket stay.
+    pub fn take_ticket(&mut self, piece: usize) -> bool {
+        if let Some(k) = self.torn.iter().rposition(|&n| n == piece) {
+            self.torn.remove(k);
+            return true;
+        }
+        let at = self
+            .placed
+            .iter()
+            .rposition(|p| p.kind == DeskKind::Ticket && p.piece == piece);
+        at.and_then(|i| self.take(i)).is_some()
+    }
+
+    /// Money paid or a ticket still lies on the desk: the next passenger waits until the
+    /// driver took it (change on the tray does not hold them).
+    pub fn holds_sale(&self) -> bool {
+        !self.torn.is_empty() || self.placed.iter().any(|p| p.kind != DeskKind::Change)
+    }
+
+    /// OMSI's `change_take`: the driver sweeps the desk, the money paid, the change and the
+    /// tickets alike. Returns which kinds were there, as (money paid, tickets).
+    pub fn sweep(&mut self) -> (bool, bool) {
+        let paid = self.placed.iter().any(|p| p.kind == DeskKind::Payment);
+        let tickets =
+            !self.torn.is_empty() || self.placed.iter().any(|p| p.kind == DeskKind::Ticket);
+        self.clear_all();
+        (paid, tickets)
+    }
+
     /// Remove the payment and the tickets (the passenger took the ticket, the driver the
     /// money) or the change (the passenger takes it).
     pub fn clear(&mut self, change: bool) {

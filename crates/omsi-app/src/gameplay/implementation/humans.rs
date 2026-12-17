@@ -4930,10 +4930,20 @@ impl Humans {
         p.interior = bn.interior;
     }
 
-    /// OMSI's `change_take`: the driver takes back the coins lying on the change tray.
-    pub fn take_change_tray(&mut self) {
-        if let Some(m) = self.money.as_mut() {
-            m.clear(true);
+    /// OMSI's `change_take`: the driver takes everything lying on the desk, the money paid
+    /// (with its sound), the change and the tickets.
+    pub fn take_desk(&mut self, bus: &mut VehicleInstance) {
+        let Some(m) = self.money.as_mut() else {
+            return;
+        };
+        let (paid, tickets) = m.sweep();
+        if paid {
+            bus.host
+                .fired_triggers
+                .push("ev_ticketsale_takemoney".into());
+        }
+        if tickets {
+            bus.set_engine_var("GivenTicket", -1.0);
         }
     }
 

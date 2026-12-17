@@ -335,7 +335,7 @@ pub(crate) fn people_handover(
         h.give_ticket = std::mem::take(&mut p.give_ticket);
         h.give_change_all = std::mem::take(&mut p.give_change);
         if std::mem::take(&mut p.take_change) {
-            h.take_change_tray();
+            h.take_desk(&mut p.vehicle);
         }
         if stop {
             // a passenger's request is the vehicle trigger OMSI fires,
