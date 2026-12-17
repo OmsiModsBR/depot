@@ -1005,3 +1005,25 @@ fn a_depot_value_is_typed_changed_live_and_saved() {
     assert_eq!(*v.ty.def, base.def);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Another vehicle under the player: the pages that show the player's vehicle's file go
+/// back to its first part, and a number being typed for the vehicle before is dropped,
+/// not sent to the new one.
+#[test]
+fn another_vehicle_under_the_player_drops_what_was_typed_for_the_one_before() {
+    let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
+    let mut t = tools_on_file(&def, None);
+    t.player_vehicle_is(Some(1), String::new);
+    t.file_parts = 2;
+    t.apply(DevEvent::FilePart(1));
+    t.apply(DevEvent::EditFile(0));
+    assert!(t.edit.is_some());
+    // (the same vehicle: nothing lets go)
+    t.player_vehicle_is(Some(1), String::new);
+    assert!(t.edit.is_some());
+    assert_eq!(t.part_in_use(), 1);
+    t.player_vehicle_is(Some(2), String::new);
+    assert!(t.edit.is_none());
+    assert_eq!(t.part_in_use(), 0);
+    assert!(t.pending.is_empty());
+}

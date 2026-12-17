@@ -466,6 +466,10 @@ one twice, the first is the one the game reads, and the one shown and written.
   would give the body another number of wheels is refused.
 - **Each file keeps its own.** A vehicle left with changes (the player took another one)
   keeps them, and its Revert and Save, for when the player comes back to it.
+- **The pages follow the player.** When the player takes another vehicle, the panel's title
+  names the new one, the file values, the cameras and the Cargo page are the new one's, the
+  part chosen of a coupled vehicle goes back to the first, and a number being typed for the
+  vehicle before is dropped, not sent to the new one.
 - **Every change is kept until the run ends**: the descriptions a vehicle type had stay in
   memory (one each), so that nothing still reading one is cut off.
 - **Revert** puts every changed value back to what the vehicle was loaded with (or last

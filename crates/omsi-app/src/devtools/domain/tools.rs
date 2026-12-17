@@ -683,6 +683,18 @@ impl DevTools {
             return;
         }
         self.player_vehicle = uid;
+        // (what was of the vehicle before goes with it: the part chosen of its file values,
+        // and a value being typed for it, which would be sent to the new one)
+        self.file_part = 0;
+        let of_the_file =
+            |e: &Edit| matches!(e.target, EditTarget::File { .. } | EditTarget::CargoKg);
+        if self
+            .edit
+            .as_ref()
+            .is_some_and(|e| self.target == Target::Player || of_the_file(e))
+        {
+            self.edit = None;
+        }
         if let Some(chosen) = self.chosen.as_mut().filter(|c| c.target == Target::Player) {
             match uid {
                 Some(_) => chosen.name = name(),
