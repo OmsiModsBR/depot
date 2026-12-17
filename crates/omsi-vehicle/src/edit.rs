@@ -23,6 +23,22 @@ pub enum AxleValue {
     Spring = 4,
     MaxForce = 5,
     Damper = 6,
+    // What only Project Depot Physics reads ([`AxleValue::DEPOT`]): each is in the file
+    // only after its word, and an axle has it only when the file gives it.
+    /// `achse_steer_angle`: the lock each side, degrees.
+    SteerAngle,
+    /// `achse_steer_centring`: the most the axle turns a second, degrees.
+    SteerCentring,
+    /// `achse_steel_share`: the share of a mixed axle's static load its steel spring carries.
+    SteelShare,
+    /// `achse_spring_track`: metres between the axle's springs.
+    SpringTrack,
+    /// `achse_roll_centre`: metres over the road.
+    RollCentre,
+    /// `achse_antiroll`: the anti-roll bar's roll stiffness, kN·m/rad.
+    AntiRoll,
+    /// `achse_rebound_share`: the share of the damping that acts in rebound.
+    ReboundShare,
 }
 
 impl AxleValue {
@@ -36,6 +52,41 @@ impl AxleValue {
         AxleValue::Damper,
     ];
 
+    /// The values only Project Depot Physics reads; OMSI Classic runs the same with any
+    /// number in them.
+    pub const DEPOT: [AxleValue; 7] = [
+        AxleValue::SteerAngle,
+        AxleValue::SteerCentring,
+        AxleValue::SteelShare,
+        AxleValue::SpringTrack,
+        AxleValue::RollCentre,
+        AxleValue::AntiRoll,
+        AxleValue::ReboundShare,
+    ];
+
+    /// Every value, [`AxleValue::ALL`] then [`AxleValue::DEPOT`].
+    pub const EVERY: [AxleValue; 14] = [
+        AxleValue::Long,
+        AxleValue::MaxWidth,
+        AxleValue::MinWidth,
+        AxleValue::WheelDiameter,
+        AxleValue::Spring,
+        AxleValue::MaxForce,
+        AxleValue::Damper,
+        AxleValue::SteerAngle,
+        AxleValue::SteerCentring,
+        AxleValue::SteelShare,
+        AxleValue::SpringTrack,
+        AxleValue::RollCentre,
+        AxleValue::AntiRoll,
+        AxleValue::ReboundShare,
+    ];
+
+    /// Whether only Project Depot Physics reads the value.
+    pub fn is_depot(self) -> bool {
+        AxleValue::DEPOT.contains(&self)
+    }
+
     /// The line that names the value in the axle's block.
     pub fn word(self) -> &'static str {
         match self {
@@ -46,36 +97,59 @@ impl AxleValue {
             AxleValue::Spring => "achse_feder",
             AxleValue::MaxForce => "achse_maxforce",
             AxleValue::Damper => "achse_daempfer",
+            AxleValue::SteerAngle => crate::AxleSteer::ANGLE,
+            AxleValue::SteerCentring => crate::AxleSteer::CENTRING,
+            AxleValue::SteelShare => crate::SuspensionType::SHARE_KEY,
+            AxleValue::SpringTrack => crate::AxleRoll::KEYS[0],
+            AxleValue::RollCentre => crate::AxleRoll::KEYS[1],
+            AxleValue::AntiRoll => crate::AxleRoll::KEYS[2],
+            AxleValue::ReboundShare => crate::AxleRoll::KEYS[3],
         }
     }
 
     /// Its place in an axle block of the old kind, which lists the values without their
-    /// words (`Vehicle::parse`).
-    fn place(self) -> usize {
-        self as usize
+    /// words (`Vehicle::parse`); none for a value such a block cannot hold.
+    fn place(self) -> Option<usize> {
+        (!self.is_depot()).then_some(self as usize)
     }
 
-    fn get(self, a: &crate::Axle) -> f32 {
+    /// The value of the axle `a`; none for a value of Project Depot Physics the file does
+    /// not give the axle.
+    fn get(self, a: &crate::Axle) -> Option<f32> {
         match self {
-            AxleValue::Long => a.long,
-            AxleValue::MaxWidth => a.max_width,
-            AxleValue::MinWidth => a.min_width,
-            AxleValue::WheelDiameter => a.wheel_diameter,
-            AxleValue::Spring => a.spring,
-            AxleValue::MaxForce => a.max_force,
-            AxleValue::Damper => a.damper,
+            AxleValue::Long => Some(a.long),
+            AxleValue::MaxWidth => Some(a.max_width),
+            AxleValue::MinWidth => Some(a.min_width),
+            AxleValue::WheelDiameter => Some(a.wheel_diameter),
+            AxleValue::Spring => Some(a.spring),
+            AxleValue::MaxForce => Some(a.max_force),
+            AxleValue::Damper => Some(a.damper),
+            AxleValue::SteerAngle => a.steer.map(|s| s.lock_deg),
+            AxleValue::SteerCentring => a.steer.map(|s| s.centring_deg_s),
+            AxleValue::SteelShare => a.steel_share,
+            AxleValue::SpringTrack => a.roll.spring_track,
+            AxleValue::RollCentre => a.roll.roll_centre,
+            AxleValue::AntiRoll => a.roll.antiroll,
+            AxleValue::ReboundShare => a.roll.rebound_share,
         }
     }
 
-    fn slot(self, a: &mut crate::Axle) -> &mut f32 {
+    fn slot(self, a: &mut crate::Axle) -> Option<&mut f32> {
         match self {
-            AxleValue::Long => &mut a.long,
-            AxleValue::MaxWidth => &mut a.max_width,
-            AxleValue::MinWidth => &mut a.min_width,
-            AxleValue::WheelDiameter => &mut a.wheel_diameter,
-            AxleValue::Spring => &mut a.spring,
-            AxleValue::MaxForce => &mut a.max_force,
-            AxleValue::Damper => &mut a.damper,
+            AxleValue::Long => Some(&mut a.long),
+            AxleValue::MaxWidth => Some(&mut a.max_width),
+            AxleValue::MinWidth => Some(&mut a.min_width),
+            AxleValue::WheelDiameter => Some(&mut a.wheel_diameter),
+            AxleValue::Spring => Some(&mut a.spring),
+            AxleValue::MaxForce => Some(&mut a.max_force),
+            AxleValue::Damper => Some(&mut a.damper),
+            AxleValue::SteerAngle => a.steer.as_mut().map(|s| &mut s.lock_deg),
+            AxleValue::SteerCentring => a.steer.as_mut().map(|s| &mut s.centring_deg_s),
+            AxleValue::SteelShare => a.steel_share.as_mut(),
+            AxleValue::SpringTrack => a.roll.spring_track.as_mut(),
+            AxleValue::RollCentre => a.roll.roll_centre.as_mut(),
+            AxleValue::AntiRoll => a.roll.antiroll.as_mut(),
+            AxleValue::ReboundShare => a.roll.rebound_share.as_mut(),
         }
     }
 }
@@ -229,6 +303,8 @@ pub enum FileKey {
     RotPntLong,
     /// `[inv_min_turnradius]` (1/m).
     InvMinTurnRadius,
+    /// `[depot_design_travel]` (m): read by Project Depot Physics only.
+    DesignTravel,
     /// A value of the axle at that place (from 0) of the file's `[newachse]` blocks.
     Axle(usize, AxleValue),
     /// A value of the camera at that place (from 0) of a list of the file's cameras.
@@ -236,7 +312,7 @@ pub enum FileKey {
 }
 
 /// The keys of the file's physics, in the order the file's blocks are written.
-const BODY: [FileKey; 8] = [
+const BODY: [FileKey; 9] = [
     FileKey::Mass,
     FileKey::MomentOfInertia,
     FileKey::BoundingBox,
@@ -245,6 +321,7 @@ const BODY: [FileKey; 8] = [
     FileKey::RollingResistance,
     FileKey::RotPntLong,
     FileKey::InvMinTurnRadius,
+    FileKey::DesignTravel,
 ];
 
 /// The most values a key has.
@@ -279,8 +356,19 @@ impl FileKey {
             FileKey::RollingResistance => "rollwiderstand",
             FileKey::RotPntLong => "rot_pnt_long",
             FileKey::InvMinTurnRadius => "inv_min_turnradius",
+            FileKey::DesignTravel => crate::DESIGN_TRAVEL_KEY,
             FileKey::Axle(..) => "newachse",
             FileKey::Camera(list, ..) => list.keywords()[0],
+        }
+    }
+
+    /// Whether only Project Depot Physics reads the key: a vehicle on OMSI Classic runs
+    /// the same with any number in it.
+    pub fn is_depot(self) -> bool {
+        match self {
+            FileKey::DesignTravel => true,
+            FileKey::Axle(_, v) => v.is_depot(),
+            _ => false,
         }
     }
 
@@ -304,7 +392,7 @@ impl FileKey {
         let mut words = lower.split_whitespace();
         let first = words.next()?;
         if first == "newachse" {
-            let (n, v) = numbered(words, &AxleValue::ALL, AxleValue::word)?;
+            let (n, v) = numbered(words, &AxleValue::EVERY, AxleValue::word)?;
             return Some(FileKey::Axle(n, v));
         }
         if let Some(list) = CameraList::ALL.into_iter().find(|l| l.word() == first) {
@@ -350,7 +438,8 @@ impl FileKey {
             FileKey::RollingResistance => vec![def.rolling_resistance],
             FileKey::RotPntLong => vec![def.rot_pnt_long],
             FileKey::InvMinTurnRadius => vec![def.inv_min_turn_radius],
-            FileKey::Axle(i, v) => vec![v.get(def.axles.get(i)?)],
+            FileKey::DesignTravel => vec![def.design_travel?],
+            FileKey::Axle(i, v) => vec![v.get(def.axles.get(i)?)?],
             FileKey::Camera(list, i, v) => vec![v.get(list.of(def).get(i)?)?],
         })
     }
@@ -380,6 +469,8 @@ impl FileKey {
             // (1/m) a full lock's curvature: a bus turns on about 10 m (0.1), a tight car on
             // 5 m; 10 is a turn on 10 cm
             FileKey::InvMinTurnRadius => (0.0, 10.0),
+            // (m) the file's own rule: at least 0 and short of the stop against the body
+            FileKey::DesignTravel => (0.0, crate::DESIGN_TRAVEL_MAX - 0.001),
             FileKey::Axle(_, v) => match v {
                 // (m) an axle's place along the vehicle, as the points above
                 AxleValue::Long => (-100.0, 100.0),
@@ -391,6 +482,17 @@ impl FileKey {
                 // (N/m, N s/m, N) a bus's spring is some 10⁵ to 10⁶ N/m, its damper and strut
                 // load of the same order or below: 10⁹ is a thousand times past them
                 AxleValue::Spring | AxleValue::MaxForce | AxleValue::Damper => (0.0, 1.0e9),
+                // (degrees) the file's own rule: above 0 and under 90
+                AxleValue::SteerAngle => (0.01, 89.99),
+                // (degrees a second) above 0; ten turns a second is past any axle
+                AxleValue::SteerCentring => (0.01, 3600.0),
+                // (shares) the file's own rule: 0 to 1
+                AxleValue::SteelShare | AxleValue::ReboundShare => (0.0, 1.0),
+                // (m) between the springs, as a track width; over the road, near the vehicle
+                AxleValue::SpringTrack => (0.1, 20.0),
+                AxleValue::RollCentre => (-10.0, 10.0),
+                // (kN·m/rad) a bus's bar is in the tens to hundreds: a million is none
+                AxleValue::AntiRoll => (0.0, 1.0e6),
             },
             // (a field of view a picture is drawn with: the game draws one of 1° or less
             // with its own 50° instead; angles in degrees, a few turns)
@@ -447,9 +549,10 @@ impl FileKey {
             FileKey::RollingResistance => def.rolling_resistance = values[0],
             FileKey::RotPntLong => def.rot_pnt_long = values[0],
             FileKey::InvMinTurnRadius => def.inv_min_turn_radius = values[0],
+            FileKey::DesignTravel => def.design_travel = Some(values[0]),
             FileKey::Axle(i, v) => {
-                if let Some(a) = def.axles.get_mut(i) {
-                    *v.slot(a) = values[0];
+                if let Some(slot) = def.axles.get_mut(i).and_then(|a| v.slot(a)) {
+                    *slot = values[0];
                 }
             }
             FileKey::Camera(list, i, v) => {
@@ -466,8 +569,15 @@ impl FileKey {
 /// axle's.
 pub fn physics_keys(def: &Vehicle) -> Vec<FileKey> {
     let mut keys: Vec<FileKey> = BODY.into_iter().filter(|k| k.get(def).is_some()).collect();
-    for i in 0..def.axles.len() {
+    for (i, a) in def.axles.iter().enumerate() {
         keys.extend(AxleValue::ALL.into_iter().map(|v| FileKey::Axle(i, v)));
+        // (what only Project Depot Physics reads: the ones the file gives this axle)
+        keys.extend(
+            AxleValue::DEPOT
+                .into_iter()
+                .filter(|v| v.get(a).is_some())
+                .map(|v| FileKey::Axle(i, v)),
+        );
     }
     keys
 }
@@ -630,7 +740,11 @@ fn lines_of(file: &CfgFile, key: FileKey) -> Option<Vec<usize>> {
                 axle += 1;
             }
             FileKey::Axle(..) => {}
-            _ if k == key.keyword() => found = Some((at..at + key.count()).collect()),
+            // (a keyword given twice: the game takes the last block of an OMSI key, and the
+            // first of one of Project Depot Physics)
+            _ if k == key.keyword() && !(key.is_depot() && found.is_some()) => {
+                found = Some((at..at + key.count()).collect())
+            }
             _ => {}
         }
     }
@@ -649,7 +763,7 @@ fn axle_line(file: &CfgFile, at: usize, v: AxleValue) -> Option<usize> {
             .take(9)
             .take_while(|l| l.trim().parse::<f32>().is_ok())
             .count();
-        return (v.place() < numbers).then_some(at + v.place());
+        return v.place().filter(|p| *p < numbers).map(|p| at + p);
     }
     let mut found = None;
     let mut i = at;
@@ -660,18 +774,15 @@ fn axle_line(file: &CfgFile, at: usize, v: AxleValue) -> Option<usize> {
             break;
         }
         // (each word takes its value line, whatever it is: the reader steps over both)
-        if AxleValue::ALL.iter().any(|x| x.word() == w)
+        if AxleValue::EVERY.iter().any(|x| x.word() == w)
             || matches!(
                 w.as_str(),
-                "achse_antrieb"
-                    | "achse_inertia_inv"
-                    | "achse_steer_angle"
-                    | "achse_steer_centring"
-                    | "achse_suspension"
-                    | "achse_steel_share"
+                "achse_antrieb" | "achse_inertia_inv" | "achse_suspension"
             )
         {
-            if w == v.word() && i + 1 < lines.len() {
+            // (a value given twice: the game takes the last of an OMSI value, and the
+            // first of one of Project Depot Physics, logging the second)
+            if w == v.word() && i + 1 < lines.len() && !(v.is_depot() && found.is_some()) {
                 found = Some(i + 1);
             }
             i += 2;

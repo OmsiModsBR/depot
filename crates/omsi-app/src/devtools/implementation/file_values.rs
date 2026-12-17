@@ -3,7 +3,7 @@
 //! the file when Save is clicked, after a copy of the file is kept.
 
 use super::super::domain::file_values::{
-    changes, file_rows, FileBase, FileBases, FileSet, FileView,
+    changes, file_rows, DepotWords, FileBase, FileBases, FileSet, FileView,
 };
 use super::super::domain::inspect::Target;
 use super::super::domain::text::CommandNote;
@@ -79,6 +79,11 @@ pub fn file_view(
         file: short_name(&def.path),
         target: save_target(&def.path),
         rows,
+        // (the cameras' pages have nothing of the physics to say)
+        depot: match set {
+            FileSet::Physics => DepotWords::of(def),
+            _ => DepotWords::default(),
+        },
         changed,
     }
 }

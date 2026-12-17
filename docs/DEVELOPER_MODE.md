@@ -434,6 +434,17 @@ the value the vehicle runs with now. They are the body's (`[mass]`, `[momentofin
 `[inv_min_turnradius]`) and, per axle of `[newachse]`, its position, widths, wheel
 diameter, spring, maximum force and damper.
 
+The values that **only Project Depot Physics reads** stand among them, each where the file
+gives it, with "Project Depot Physics only" on its line: the body's `[depot_design_travel]`
+and, per axle, `achse_steer_angle`, `achse_steer_centring`, `achse_steel_share`,
+`achse_spring_track`, `achse_roll_centre`, `achse_antiroll` and `achse_rebound_share`. They
+are changed, reverted and saved like the others, within the bounds the file's own rules
+give them. A vehicle on OMSI Classic runs the same whatever number they hold. What the file
+says to that physics in words is shown and not changed: `[depot_physics]` beside the body's
+heading, an axle's `achse_suspension` word beside the axle's. A value of these the file
+does not give is not listed, and the panel does not add one to a file; where the file gives
+one twice, the first is the one the game reads, and the one shown and written.
+
 - **A click on a line** puts the value in a field, as on the Variables page. Enter sends it;
   the number is checked against the key's range first, which is wide enough for any bus,
   tram or car and refuses a slip of the keyboard (a mass from 0.01 to 1000 t, a wheel

@@ -48,6 +48,8 @@ const RELOAD_W: f32 = 72.0;
 /// What the Objects page says over its list: which objects it holds.
 pub const OBJECTS_HINT: &str =
     "What runs scripts: your vehicle, placed and AI vehicles, scripted scenery within 400 m";
+/// What a file value's line says when OMSI Classic does not read it.
+pub const DEPOT_ONLY: &str = "Project Depot Physics only";
 pub const RELOAD_CAPTION: &str = "Reload:";
 pub const RELOAD_SCRIPTS_TIP: &str = "Compile the chosen object's scripts again from their files";
 pub const RELOAD_SOUNDS_TIP: &str = "Read the chosen object's sounds again from their files";
@@ -1169,13 +1171,7 @@ impl PanelFrame {
 
     /// The choice of the coupled part whose file values are listed, under `top`, while the
     /// vehicle has parts. Where its row ends (`top` when there is none).
-    fn draw_part_choice(
-        &self,
-        ui: &mut Ui,
-        body: Rect,
-        top: f32,
-        events: &mut Drawn,
-    ) -> f32 {
+    fn draw_part_choice(&self, ui: &mut Ui, body: Rect, top: f32, events: &mut Drawn) -> f32 {
         if self.file_parts <= 1 {
             return top;
         }
@@ -1244,7 +1240,7 @@ impl PanelFrame {
                 Align::Left,
             );
         };
-        let (file, target, rows, changed) = match &self.file {
+        let (file, target, rows, depot, changed) = match &self.file {
             None => return note(ui, "Reading the file's values"),
             Some(FileView::NotPlayers) => {
                 return note(ui, "Only the player's vehicle's file is changed here")
@@ -1254,8 +1250,9 @@ impl PanelFrame {
                 file,
                 target,
                 rows,
+                depot,
                 changed,
-            }) => (file, target, rows, *changed),
+            }) => (file, target, rows, depot, *changed),
         };
         // the file's name, and how many of its values the running vehicle has changed
         let head = Rect::new(body.x, body.y, body.w, 18.0);
@@ -1352,8 +1349,24 @@ impl PanelFrame {
                 let numbered =
                     |key: &str, n: usize| omsi_ui::tr(key).replace("%{n}", &n.to_string());
                 let (text, camera) = match row.group() {
+                    // (what the file says to Project Depot Physics in words stands in the
+                    // group's head, as the file writes it)
+                    RowGroup::Body if depot.physics_key => (
+                        format!("{}  \u{b7}  [depot_physics]", omsi_ui::tr("Body")),
+                        None,
+                    ),
                     RowGroup::Body => (omsi_ui::tr("Body").into_owned(), None),
-                    RowGroup::Axle(n) => (numbered("Axle %{n}", n), None),
+                    RowGroup::Axle(n) => match depot.suspension.get(n - 1).copied().flatten() {
+                        Some(word) => (
+                            format!(
+                                "{}  \u{b7}  {} {word}",
+                                numbered("Axle %{n}", n),
+                                omsi_vehicle::SuspensionType::KEY
+                            ),
+                            None,
+                        ),
+                        None => (numbered("Axle %{n}", n), None),
+                    },
                     RowGroup::Camera(CameraList::Mirror, n) => (numbered("Mirror %{n}", n), None),
                     RowGroup::Camera(CameraList::Driver, n) => {
                         (numbered("Driver's camera %{n}", n), Some(n - 1))
@@ -1402,6 +1415,19 @@ impl PanelFrame {
                 let (was, label) = label.cut_right(110.0);
                 let label_c = if row.in_file { TEXT_DIM } else { TEXT_FAINT };
                 ui.text_in_as_is(&row.label(), label, 12.5, Weight::Regular, label_c);
+                if row.key.is_depot() {
+                    // (a value OMSI Classic does not read: said on its line)
+                    let after = ui.fonts.width_as_is(&row.label(), 12.5, Weight::Regular) + 10.0;
+                    let tag = Rect::new(label.x + after, label.y, label.w - after, label.h);
+                    ui.text_in(
+                        DEPOT_ONLY,
+                        tag,
+                        11.0,
+                        Weight::Regular,
+                        TEXT_FAINT,
+                        Align::Left,
+                    );
+                }
                 if !row.in_file && row.was.is_none() {
                     // (the file leaves it out: the vehicle runs with its default)
                     ui.text(

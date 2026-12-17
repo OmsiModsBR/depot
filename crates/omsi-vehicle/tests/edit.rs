@@ -287,3 +287,163 @@ fn a_camera_s_value_is_written_on_its_own_line() {
         .replace("0\r\n-10\r\n", "0\r\n-12\r\n");
     assert_eq!(String::from_utf8(out).unwrap(), want);
 }
+
+/// A bus with what only Project Depot Physics reads: the body's design travel, a steered
+/// rear axle on a mixed suspension, and the roll values of the front one.
+const DEPOT_BUS: &str = "Made-up bus for the tests\r\n\
+    \r\n\
+    [mass]\r\n\
+    11.2\r\n\
+    \r\n\
+    [depot_physics]\r\n\
+    \r\n\
+    [depot_design_travel]\r\n\
+    0.08\r\n\
+    \r\n\
+    [newachse]\r\n\
+    achse_long\r\n\
+    1.25\r\n\
+    achse_feder\r\n\
+    300000\r\n\
+    achse_spring_track\r\n\
+    1.1\r\n\
+    achse_roll_centre\r\n\
+    0.35\r\n\
+    achse_antiroll\r\n\
+    120\r\n\
+    achse_rebound_share\r\n\
+    0.7\r\n\
+    \r\n\
+    [newachse]\r\n\
+    achse_long\r\n\
+    -4.5\r\n\
+    achse_steer_angle\r\n\
+    15\r\n\
+    achse_steer_centring\r\n\
+    20\r\n\
+    achse_suspension\r\n\
+    mixed\r\n\
+    achse_steel_share\r\n\
+    0.25\r\n";
+
+#[test]
+fn what_only_depot_physics_reads_is_listed_where_the_file_gives_it() {
+    let def = loaded(DEPOT_BUS);
+    let keys = physics_keys(&def);
+    let depot: Vec<FileKey> = keys.iter().copied().filter(|k| k.is_depot()).collect();
+    assert_eq!(
+        depot,
+        vec![
+            FileKey::DesignTravel,
+            FileKey::Axle(0, AxleValue::SpringTrack),
+            FileKey::Axle(0, AxleValue::RollCentre),
+            FileKey::Axle(0, AxleValue::AntiRoll),
+            FileKey::Axle(0, AxleValue::ReboundShare),
+            FileKey::Axle(1, AxleValue::SteerAngle),
+            FileKey::Axle(1, AxleValue::SteerCentring),
+            FileKey::Axle(1, AxleValue::SteelShare),
+        ]
+    );
+    assert_eq!(FileKey::DesignTravel.get(&def), Some(vec![0.08]));
+    assert_eq!(
+        FileKey::Axle(1, AxleValue::SteerAngle).get(&def),
+        Some(vec![15.0])
+    );
+    assert_eq!(
+        FileKey::Axle(1, AxleValue::SteelShare).get(&def),
+        Some(vec![0.25])
+    );
+    assert_eq!(
+        FileKey::Axle(0, AxleValue::AntiRoll).get(&def),
+        Some(vec![120.0])
+    );
+    // (every one has its line in the file)
+    let file = CfgFile::from_str("bus.bus", DEPOT_BUS);
+    let given = keys_in_file(&file, &keys);
+    assert!(depot.iter().all(|k| given.contains(k)));
+    // (a bus without them lists none, and none of OMSI's keys is one of them)
+    assert!(physics_keys(&loaded(BUS)).iter().all(|k| !k.is_depot()));
+    for key in depot {
+        assert_eq!(FileKey::parse(&key.name()), Some(key));
+    }
+    assert_eq!(
+        FileKey::parse("depot_design_travel"),
+        Some(FileKey::DesignTravel)
+    );
+}
+
+#[test]
+fn a_depot_value_is_written_on_its_own_line() {
+    let def = loaded(DEPOT_BUS);
+    let changes = vec![
+        (FileKey::DesignTravel, vec![0.1]),
+        (FileKey::Axle(0, AxleValue::AntiRoll), vec![150.0]),
+        (FileKey::Axle(0, AxleValue::ReboundShare), vec![0.6]),
+        (FileKey::Axle(1, AxleValue::SteerAngle), vec![12.5]),
+        (FileKey::Axle(1, AxleValue::SteelShare), vec![0.3]),
+    ];
+    let out = rewrite(Path::new("bus.bus"), DEPOT_BUS.as_bytes(), &def, &changes).unwrap();
+    let want = DEPOT_BUS
+        .replace("0.08", "0.1")
+        .replace("120", "150")
+        .replace("0.7", "0.6")
+        .replace("achse_steer_angle\r\n15", "achse_steer_angle\r\n12.5")
+        .replace("0.25", "0.3");
+    assert_eq!(String::from_utf8(out).unwrap(), want);
+    let read = loaded(&want);
+    assert_eq!(read.design_travel, Some(0.1));
+    assert_eq!(read.axles[1].steer.map(|s| s.lock_deg), Some(12.5));
+    assert_eq!(read.axles[1].steel_share, Some(0.3));
+    assert_eq!(read.axles[0].roll.antiroll, Some(150.0));
+}
+
+#[test]
+fn a_depot_value_the_file_does_not_give_is_not_set() {
+    let mut def = loaded(DEPOT_BUS);
+    // (the front axle does not steer by the file, the rear one has no roll values)
+    assert_eq!(FileKey::Axle(0, AxleValue::SteerAngle).get(&def), None);
+    assert_eq!(FileKey::Axle(1, AxleValue::AntiRoll).get(&def), None);
+    assert_eq!(
+        rewrite(
+            Path::new("bus.bus"),
+            DEPOT_BUS.as_bytes(),
+            &def,
+            &[(FileKey::Axle(1, AxleValue::AntiRoll), vec![100.0])]
+        ),
+        Err(RewriteError::NoLine("newachse 2 achse_antiroll".into()))
+    );
+    // (numbers the file's own rules refuse)
+    assert!(FileKey::Axle(1, AxleValue::SteerAngle)
+        .set(&mut def, &[90.0])
+        .is_err());
+    assert!(FileKey::Axle(1, AxleValue::SteelShare)
+        .set(&mut def, &[1.5])
+        .is_err());
+    assert!(FileKey::DesignTravel.set(&mut def, &[-0.01]).is_err());
+    assert_eq!(def, loaded(DEPOT_BUS));
+}
+
+#[test]
+fn the_first_of_a_depot_value_given_twice_is_written() {
+    let twice = DEPOT_BUS
+        .replace(
+            "achse_antiroll\r\n120\r\n",
+            "achse_antiroll\r\n120\r\nachse_antiroll\r\n999\r\n",
+        )
+        .replace(
+            "[depot_design_travel]\r\n0.08\r\n",
+            "[depot_design_travel]\r\n0.08\r\n\r\n[depot_design_travel]\r\n0.05\r\n",
+        );
+    let def = loaded(&twice);
+    assert_eq!(def.axles[0].roll.antiroll, Some(120.0));
+    assert_eq!(def.design_travel, Some(0.08));
+    let changes = vec![
+        (FileKey::Axle(0, AxleValue::AntiRoll), vec![150.0]),
+        (FileKey::DesignTravel, vec![0.1]),
+    ];
+    let out = rewrite(Path::new("bus.bus"), twice.as_bytes(), &def, &changes).unwrap();
+    let want = twice
+        .replace("achse_antiroll\r\n120", "achse_antiroll\r\n150")
+        .replace("0.08", "0.1");
+    assert_eq!(String::from_utf8(out).unwrap(), want);
+}

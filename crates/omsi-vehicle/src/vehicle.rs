@@ -116,6 +116,17 @@ impl SuspensionType {
             _ => None,
         }
     }
+
+    /// The value word that names the type ([`SuspensionType::from_word`]'s).
+    pub fn word(self) -> &'static str {
+        match self {
+            SuspensionType::Air => "air",
+            SuspensionType::Mixed => "mixed",
+            SuspensionType::Leaf => "leaf",
+            SuspensionType::Coil => "coil",
+            SuspensionType::LeafCoil => "leaf_coil",
+        }
+    }
 }
 
 /// `[depot_design_travel]`: the travel an air or mixed spring stands at with its nominal

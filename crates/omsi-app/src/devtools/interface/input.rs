@@ -23,7 +23,7 @@ pub use super::super::domain::events::{
     left_behind, EventKind, EventLine, EventLog, EventRow, ScriptEvent, EVENTS_KEPT,
 };
 pub use super::super::domain::file_values::{
-    changes, file_rows, FileBase, FileBases, FileRow, FileSet, FileView, RowGroup,
+    changes, file_rows, DepotWords, FileBase, FileBases, FileRow, FileSet, FileView, RowGroup,
 };
 pub use super::super::domain::history::{
     Graph, GraphLine, History, GRAPHED_MOST, GRAPH_COLUMNS, HISTORY_S, HISTORY_STEP_S,

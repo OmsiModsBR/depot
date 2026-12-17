@@ -7,8 +7,8 @@ use omsi_vehicle::Vehicle;
 use openomsi_game::testing::devtools::{
     camera_view_index, command_text, file_view, revert_file_values, revert_file_values_of_all,
     save_target, set_file_value, set_file_value_of_all, set_part_file_value, write_file,
-    CommandNote, DevEvent, DevTools, FileBase, FileBases, FileSet, FileView, Outcome, Pending,
-    PhysicsView, RowGroup, Tab, Target,
+    CommandNote, DepotWords, DevEvent, DevTools, FileBase, FileBases, FileSet, FileView, Outcome,
+    Pending, PhysicsView, RowGroup, Tab, Target,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -850,4 +850,158 @@ fn the_physics_file_values_are_of_the_part_chosen() {
     // (the Reading view has no part: it is the vehicle's own motion)
     t.apply(DevEvent::PhysicsView(PhysicsView::Reading.index()));
     assert_eq!(t.part_in_use(), 0);
+}
+
+/// What only Project Depot Physics reads, appended to the bus: the body's design travel,
+/// and a third axle that steers, on a mixed suspension, with its roll values.
+const DEPOT_KEYS: &str = "\r\n[depot_physics]\r\n\
+    \r\n\
+    [depot_design_travel]\r\n\
+    0.08\r\n\
+    \r\n\
+    [newachse]\r\n\
+    achse_long\r\n\
+    -6.1\r\n\
+    achse_maxwidth\r\n\
+    2.5\r\n\
+    achse_minwidth\r\n\
+    1.8\r\n\
+    achse_raddurchmesser\r\n\
+    1\r\n\
+    achse_feder\r\n\
+    300000\r\n\
+    achse_maxforce\r\n\
+    100000\r\n\
+    achse_daempfer\r\n\
+    30000\r\n\
+    achse_steer_angle\r\n\
+    15\r\n\
+    achse_steer_centring\r\n\
+    20\r\n\
+    achse_suspension\r\n\
+    mixed\r\n\
+    achse_steel_share\r\n\
+    0.25\r\n\
+    achse_antiroll\r\n\
+    120\r\n";
+
+fn depot_bus() -> String {
+    format!("{BUS}{DEPOT_KEYS}")
+}
+
+/// The file's values that only Project Depot Physics reads stand on the page with the
+/// others, each where the file gives it and marked as such; what the file says to that
+/// physics in words comes with them, and a file without any shows none.
+#[test]
+fn the_page_lists_what_only_depot_physics_reads() {
+    let text = depot_bus();
+    let def = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", &text));
+    assert_eq!(def.axles.len(), 3);
+    let view = file_view(&def, None, None, FileSet::Physics);
+    let FileView::Rows { rows, depot, .. } = &view else {
+        panic!("{view:?}");
+    };
+    let marked: Vec<(RowGroup, String)> = rows
+        .iter()
+        .filter(|r| r.key.is_depot())
+        .map(|r| (r.group(), r.label()))
+        .collect();
+    assert_eq!(
+        marked,
+        [
+            (RowGroup::Body, "[depot_design_travel]".to_string()),
+            (RowGroup::Axle(3), "achse_steer_angle".to_string()),
+            (RowGroup::Axle(3), "achse_steer_centring".to_string()),
+            (RowGroup::Axle(3), "achse_steel_share".to_string()),
+            (RowGroup::Axle(3), "achse_antiroll".to_string()),
+        ]
+    );
+    assert_eq!(
+        *depot,
+        DepotWords {
+            physics_key: true,
+            suspension: vec![None, None, Some("mixed")],
+        }
+    );
+    // (a file without them: no such line, nothing said in words; the cameras' pages
+    // say nothing of the physics either)
+    let plain = Vehicle::parse(&omsi_cfg::CfgFile::from_str("bus.bus", BUS));
+    let FileView::Rows { rows, depot, .. } = file_view(&plain, None, None, FileSet::Physics) else {
+        panic!();
+    };
+    assert!(rows.iter().all(|r| !r.key.is_depot()));
+    assert_eq!(
+        depot,
+        DepotWords {
+            physics_key: false,
+            suspension: vec![None, None],
+        }
+    );
+    let FileView::Rows { depot, .. } =
+        file_view(&def, None, None, FileSet::Cameras(CameraList::Mirror))
+    else {
+        panic!();
+    };
+    assert_eq!(depot, DepotWords::default());
+}
+
+/// A value of Project Depot Physics is typed and sent as any other of the file, reaches
+/// the running vehicle, is put back by a revert and written on its own line by a save.
+#[test]
+fn a_depot_value_is_typed_changed_live_and_saved() {
+    let (dir, path) = bus_folder("depot_keys");
+    let text = depot_bus();
+    std::fs::write(&path, &text).unwrap();
+    let mut v = player_of(&path);
+    let mut t = tools_on_file(&v.ty.def, None);
+    let at = rows_of(&t)
+        .iter()
+        .position(|r| r == "achse_steer_angle")
+        .unwrap();
+    t.apply(DevEvent::EditFile(at));
+    assert_eq!(t.edit.as_ref().unwrap().text, "15");
+    t.edit.as_mut().unwrap().text = "12.5".into();
+    t.key(KeyCode::Enter, true);
+    assert_eq!(
+        t.pending[0].command,
+        Command::SetFileValue {
+            key: "newachse 3 achse_steer_angle".into(),
+            values: vec![12.5],
+        }
+    );
+    // (a number the file's own rule refuses is not sent)
+    t.pending.clear();
+    t.apply(DevEvent::EditFile(at));
+    t.edit.as_mut().unwrap().text = "90".into();
+    t.key(KeyCode::Enter, true);
+    assert!(t.pending.is_empty());
+
+    let mut bases = FileBases::default();
+    assert!(set_file_value(&mut v, "newachse 3 achse_steer_angle", &[12.5], &mut bases).unwrap());
+    assert!(set_file_value(&mut v, "depot_design_travel", &[0.1], &mut bases).unwrap());
+    assert!(set_file_value(&mut v, "newachse 3 achse_antiroll", &[150.0], &mut bases).unwrap());
+    assert_eq!(v.ty.def.axles[2].steer.map(|s| s.lock_deg), Some(12.5));
+    assert_eq!(v.ty.def.design_travel, Some(0.1));
+    assert_eq!(v.ty.def.axles[2].roll.antiroll, Some(150.0));
+    assert!(v.rigid().is_some());
+    // (one the file does not give an axle cannot be set)
+    assert!(set_file_value(&mut v, "newachse 1 achse_antiroll", &[150.0], &mut bases).is_err());
+    let view = file_view(&v.ty.def, bases.of(&path), None, FileSet::Physics);
+    let FileView::Rows { changed, .. } = &view else {
+        panic!("{view:?}");
+    };
+    assert_eq!(*changed, 3);
+
+    let base = bases.of(&path).unwrap().clone();
+    let (n, _) = write_file(&v.ty.def, &base, &dir.join("backups"), "stamp").unwrap();
+    assert_eq!(n, 3);
+    let want = text
+        .replace("achse_steer_angle\r\n15", "achse_steer_angle\r\n12.5")
+        .replace("0.08", "0.1")
+        .replace("achse_antiroll\r\n120", "achse_antiroll\r\n150");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
+
+    revert_file_values(&mut v, &bases).unwrap();
+    assert_eq!(*v.ty.def, base.def);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

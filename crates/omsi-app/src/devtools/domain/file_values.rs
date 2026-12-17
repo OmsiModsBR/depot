@@ -173,6 +173,29 @@ pub fn changes(def: &Vehicle, base: &FileBase, keys: &[FileKey]) -> Vec<(FileKey
         .collect()
 }
 
+/// What a vehicle's file says to Project Depot Physics without a number: the page shows it
+/// beside the numbers, and does not change it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DepotWords {
+    /// The file has `[depot_physics]`: the player's vehicle runs Project Depot Physics.
+    pub physics_key: bool,
+    /// Each axle's `achse_suspension` word (none: the file gives the axle none).
+    pub suspension: Vec<Option<&'static str>>,
+}
+
+impl DepotWords {
+    pub fn of(def: &Vehicle) -> DepotWords {
+        DepotWords {
+            physics_key: def.depot_physics,
+            suspension: def
+                .axles
+                .iter()
+                .map(|a| a.suspension.map(|s| s.word()))
+                .collect(),
+        }
+    }
+}
+
 /// The file values a page shows in a frame (the Physics page's File view, the Cameras
 /// page): the chosen vehicle's, or why there are none.
 #[derive(Clone, Debug, PartialEq)]
@@ -188,6 +211,9 @@ pub enum FileView {
         /// when it is in none), shown beside the button before it is clicked.
         target: String,
         rows: Vec<FileRow>,
+        /// What the file says to Project Depot Physics in words, which the page shows and
+        /// does not change.
+        depot: DepotWords,
         /// How many of the file's values the running vehicle has other numbers for (those
         /// of other pages too: a save writes them all).
         changed: usize,

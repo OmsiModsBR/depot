@@ -3808,7 +3808,10 @@ fn the_tools_draw_over_the_game_s_picture() {
     let bus = "[mass]\n11.2\n[momentofintertia]\n14\n61\n58\n[cog]\n0\n-1\n0.92\n\
         [newachse]\nachse_long\n2.75\nachse_maxwidth\n2.5\nachse_minwidth\n1.8\n\
         achse_raddurchmesser\n1\nachse_feder\n300000\nachse_maxforce\n100000\n\
-        achse_daempfer\n30000\n[newachse]\nachse_long\n-3.25\nachse_feder\n400000\n";
+        achse_daempfer\n30000\n[newachse]\nachse_long\n-3.25\nachse_feder\n400000\n\
+        achse_steer_angle\n15\nachse_steer_centring\n20\nachse_suspension\nmixed\n\
+        achse_steel_share\n0.25\nachse_antiroll\n120\n[depot_physics]\n\
+        [depot_design_travel]\n0.08\n";
     let file_def =
         omsi_vehicle::Vehicle::parse(&omsi_cfg::CfgFile::from_str("MAN_SD200/MAN_SD200.bus", bus));
     let mut changed = file_def.clone();
