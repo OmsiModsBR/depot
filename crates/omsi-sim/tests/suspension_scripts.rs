@@ -4,11 +4,8 @@
 
 mod support;
 
-use omsi_model::Model;
-use omsi_script::Program;
 use omsi_sim::physics::Ground;
 use omsi_sim::{SimClock, VehicleHost, VehicleInstance, VehicleType};
-use std::path::PathBuf;
 use std::sync::Arc;
 use support::ground::flat;
 use support::vehicles::{v1_solo_4x2, v3_articulated_6x2};
@@ -28,27 +25,11 @@ fn instance(def: omsi_vehicle::Vehicle, axles: usize) -> VehicleInstance {
 }
 
 fn vehicle_type(def: omsi_vehicle::Vehicle, axles: usize) -> Arc<VehicleType> {
-    let mut program = Program::default();
-    for n in ["M_Wheel", "Velocity"] {
-        program.declare_var(n);
-    }
-    for a in 0..axles {
-        program.declare_var(&format!("Axle_DesignTravel_{a}"));
-    }
-    Arc::new(VehicleType {
-        def: def.into(),
-        model: Model::default(),
-        model_dir: PathBuf::new(),
-        program: program.into(),
-        meshes: Vec::new(),
-        paint_schemes: Vec::new(),
-        texchanges: Vec::new(),
-        wheel_meshes: Vec::new(),
-        suspension_axles: Vec::new(),
-        missing_packs: Vec::new(),
-        mesh_bounds: Vec::new(),
-        mesh_boxes: Vec::new(),
-    })
+    let names = ["M_Wheel", "Velocity"]
+        .map(String::from)
+        .into_iter()
+        .chain((0..axles).map(|a| format!("Axle_DesignTravel_{a}")));
+    support::types::scripted(def, names)
 }
 
 fn run(v: &mut VehicleInstance, n: usize) {

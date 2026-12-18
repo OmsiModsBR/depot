@@ -9,14 +9,11 @@
 
 use glam::{DVec2, DVec3};
 use omsi_cfg::PhysicsMode;
-use omsi_model::Model;
-use omsi_script::Program;
 use omsi_sim::ai::{AiClassic, AiMotion, MotionKind};
 use omsi_sim::physics::{kinematic_wheel_rest_loads, Engine};
 use omsi_sim::vehicle::AiFrame;
 use omsi_sim::{SimClock, VehicleHost, VehicleInstance, VehicleType};
 use omsi_vehicle::Vehicle;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 pub const DT: f32 = 1.0 / 60.0;
@@ -58,24 +55,7 @@ fn off_bend(r: f64, p: DVec2) -> f64 {
 }
 
 pub fn vehicle_type(def: Vehicle) -> Arc<VehicleType> {
-    let mut program = Program::default();
-    for n in ["M_Wheel", "Brakeforce", "Throttle", "Brake"] {
-        program.declare_var(n);
-    }
-    Arc::new(VehicleType {
-        def: def.into(),
-        model: Model::default(),
-        model_dir: PathBuf::new(),
-        program: program.into(),
-        meshes: Vec::new(),
-        paint_schemes: Vec::new(),
-        texchanges: Vec::new(),
-        wheel_meshes: Vec::new(),
-        suspension_axles: Vec::new(),
-        missing_packs: Vec::new(),
-        mesh_bounds: Vec::new(),
-        mesh_boxes: Vec::new(),
-    })
+    crate::support::types::scripted(def, ["M_Wheel", "Brakeforce", "Throttle", "Brake"])
 }
 
 /// The vehicle of `defs` (its sections coupled behind the first) run by the AI of `mode`.

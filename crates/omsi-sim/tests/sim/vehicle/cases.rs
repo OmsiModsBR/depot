@@ -14,39 +14,29 @@ use omsi_sim::testing::vehicle::visuals::wheel_ground;
 use omsi_sim::testing::vehicle::winding::winding_pack;
 use omsi_sim::testing::vehicle::*;
 use omsi_vehicle::Vehicle;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub(crate) fn coupling_test_type(boogies: Option<f32>) -> Arc<VehicleType> {
+    let def = Vehicle {
+        boogies,
+        coupling_front: Some(omsi_vehicle::vehicle::Coupling {
+            pos: [0.0, 5.0, 0.3],
+        }),
+        coupling_back: Some(omsi_vehicle::vehicle::Coupling {
+            pos: [0.0, -5.0, 0.3],
+        }),
+        axles: [-3.0, 3.0]
+            .map(|long| omsi_vehicle::Axle {
+                long,
+                ..Default::default()
+            })
+            .to_vec(),
+        ..Default::default()
+    };
     Arc::new(VehicleType {
-        def: Vehicle {
-            boogies,
-            coupling_front: Some(omsi_vehicle::vehicle::Coupling {
-                pos: [0.0, 5.0, 0.3],
-            }),
-            coupling_back: Some(omsi_vehicle::vehicle::Coupling {
-                pos: [0.0, -5.0, 0.3],
-            }),
-            axles: [-3.0, 3.0]
-                .map(|long| omsi_vehicle::Axle {
-                    long,
-                    ..Default::default()
-                })
-                .to_vec(),
-            ..Default::default()
-        }
-        .into(),
-        model: Model::default(),
-        model_dir: PathBuf::new(),
-        program: Program::default().into(),
-        meshes: Vec::new(),
-        paint_schemes: Vec::new(),
-        texchanges: Vec::new(),
-        wheel_meshes: Vec::new(),
-        suspension_axles: Vec::new(),
-        missing_packs: Vec::new(),
-        mesh_bounds: Vec::new(),
         // Deliberately includes a protruding coupler beyond the declared joint.
         mesh_boxes: vec![(Vec3::new(-1.0, -6.2, 0.0), Vec3::new(1.0, 6.2, 3.0))],
+        ..crate::support::types::bare(def, Model::default(), Program::default())
     })
 }
 
@@ -769,18 +759,8 @@ fn restored_display_vehicle() -> VehicleInstance {
         ..Default::default()
     });
     let ty = Arc::new(VehicleType {
-        def: Default::default(),
-        model,
         model_dir: dir.to_path_buf(),
-        program: program.into(),
-        meshes: Vec::new(),
-        paint_schemes: Vec::new(),
-        texchanges: Vec::new(),
-        wheel_meshes: Vec::new(),
-        suspension_axles: Vec::new(),
-        missing_packs: Vec::new(),
-        mesh_bounds: Vec::new(),
-        mesh_boxes: Vec::new(),
+        ..crate::support::types::bare(Default::default(), model, program)
     });
     VehicleInstance::new(ty, VehicleHost::new(Default::default()))
 }

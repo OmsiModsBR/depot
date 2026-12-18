@@ -19,7 +19,6 @@ mod support;
 
 use glam::{DVec2, DVec3};
 use omsi_model::Model;
-use omsi_script::Program;
 use omsi_sim::ai::{
     back_in_ramp, pull_out_ramps, pull_out_room, rotation_point, straight_pull_out, AiBody,
     AiMotion, MotionKind, BACK_IN_LAT_ACCEL, PULL_OUT_ACCEL, PULL_OUT_CLEARANCE, PULL_OUT_WAIT,
@@ -32,7 +31,6 @@ use omsi_sim::{Controls, KinematicModel, SimClock, VehicleHost, VehicleInstance,
 use omsi_vehicle::vehicle::Coupling;
 use omsi_vehicle::{Axle, Vehicle};
 use std::fmt::Write;
-use std::path::PathBuf;
 use std::sync::Arc;
 use support::trace::{check_per_engine, dv3, engine, list32, n32, n64, v3, Trace};
 
@@ -355,27 +353,14 @@ mod scenarios {
     /// variables (no script runs). `suspension_axles`: the axles the model moves with
     /// `Axle_Suspension`.
     fn vehicle_type(def: Vehicle, axles: usize, suspension_axles: Vec<usize>) -> Arc<VehicleType> {
-        let mut program = Program::default();
-        for n in var_names(axles) {
-            program.declare_var(&n);
-        }
-        // (the physics' own, for the kinematic vehicle)
-        for n in ["M_Wheel", "Brakeforce"] {
-            program.declare_var(n);
-        }
+        // (with the physics' own, for the kinematic vehicle)
+        let names = var_names(axles)
+            .into_iter()
+            .chain(["M_Wheel", "Brakeforce"].map(String::from));
+        let program = crate::support::types::declaring(names);
         Arc::new(VehicleType {
-            def: def.into(),
-            model: Model::default(),
-            model_dir: PathBuf::new(),
-            program: program.into(),
-            meshes: Vec::new(),
-            paint_schemes: Vec::new(),
-            texchanges: Vec::new(),
-            wheel_meshes: Vec::new(),
             suspension_axles,
-            missing_packs: Vec::new(),
-            mesh_bounds: Vec::new(),
-            mesh_boxes: Vec::new(),
+            ..crate::support::types::bare(def, Model::default(), program)
         })
     }
 

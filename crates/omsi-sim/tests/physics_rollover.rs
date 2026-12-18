@@ -189,9 +189,9 @@ const SHADOW: usize = 1;
 
 /// V1 under Project Depot Physics on the flat, its model a body mesh and a shadow blob.
 fn shadowed_bus() -> omsi_sim::VehicleInstance {
-    use omsi_sim::vehicle::VehicleMesh;
     use omsi_sim::{SimClock, VehicleHost, VehicleInstance, VehicleType};
     use std::sync::Arc;
+    use support::types::{bare, empty_mesh};
     let mut model = omsi_model::Model::default();
     for is_shadow in [false, true] {
         model.meshes.push(omsi_model::MeshDef {
@@ -199,33 +199,9 @@ fn shadowed_bus() -> omsi_sim::VehicleInstance {
             ..Default::default()
         });
     }
-    let meshes = (0..2)
-        .map(|def_index| VehicleMesh {
-            def_index,
-            data: Default::default(),
-            file: Default::default(),
-            materials: Vec::new(),
-            overrides: Vec::new(),
-            pivot: glam::Mat4::IDENTITY,
-            viewpoint: 0,
-            skin: Vec::new(),
-            keep_winding: false,
-            tree: Default::default(),
-        })
-        .collect();
     let ty = Arc::new(VehicleType {
-        def: v1_solo_4x2().remove(0).into(),
-        model,
-        model_dir: Default::default(),
-        program: omsi_script::Program::default().into(),
-        meshes,
-        paint_schemes: Vec::new(),
-        texchanges: Vec::new(),
-        wheel_meshes: Vec::new(),
-        suspension_axles: Vec::new(),
-        missing_packs: Vec::new(),
-        mesh_bounds: Vec::new(),
-        mesh_boxes: Vec::new(),
+        meshes: (0..2).map(empty_mesh).collect(),
+        ..bare(v1_solo_4x2().remove(0), model, Default::default())
     });
     let mut v = VehicleInstance::new(ty, VehicleHost::new(SimClock::default()));
     v.set_physics_mode(omsi_cfg::PhysicsMode::Depot);
