@@ -16,8 +16,6 @@
 mod support;
 
 use glam::{DVec2, DVec3, Vec3};
-use omsi_model::Model;
-use omsi_script::Program;
 use omsi_sim::ai::{AiBody, MotionKind};
 use omsi_sim::collision::{CollisionWorld, Obb};
 use omsi_sim::physics::{
@@ -29,7 +27,6 @@ use omsi_sim::{Controls, SimClock, VehicleHost, VehicleInstance, VehicleType};
 use omsi_vehicle::vehicle::Coupling;
 use omsi_vehicle::{Axle, Vehicle};
 use std::fmt::Write;
-use std::path::PathBuf;
 use std::sync::Arc;
 use support::ground::{flat, road, step_at};
 use support::trace::{check_per_engine, dv3, engine, n32, n64, quat, v3, Trace};
@@ -958,24 +955,7 @@ mod scenarios {
     /// A vehicle type of `def` with no model and a script set that only declares the
     /// physics' variables (no script runs: the scenario writes them as a script would).
     fn vehicle_type(def: Vehicle, axles: usize) -> Arc<VehicleType> {
-        let mut program = Program::default();
-        for n in var_names(axles) {
-            program.declare_var(&n);
-        }
-        Arc::new(VehicleType {
-            def: def.into(),
-            model: Model::default(),
-            model_dir: PathBuf::new(),
-            program: program.into(),
-            meshes: Vec::new(),
-            paint_schemes: Vec::new(),
-            texchanges: Vec::new(),
-            wheel_meshes: Vec::new(),
-            suspension_axles: Vec::new(),
-            missing_packs: Vec::new(),
-            mesh_bounds: Vec::new(),
-            mesh_boxes: Vec::new(),
-        })
+        crate::support::types::scripted(def, var_names(axles))
     }
 
     fn instance(ty: Arc<VehicleType>) -> VehicleInstance {

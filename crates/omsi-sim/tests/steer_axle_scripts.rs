@@ -4,11 +4,8 @@
 
 mod support;
 
-use omsi_model::Model;
-use omsi_script::Program;
 use omsi_sim::physics::Ground;
 use omsi_sim::{Controls, SimClock, VehicleHost, VehicleInstance, VehicleType};
-use std::path::PathBuf;
 use std::sync::Arc;
 use support::ground::flat;
 use support::vehicles::{v2_tag_steer, v5_last_axle_steer};
@@ -43,29 +40,14 @@ fn instance(ty: Arc<VehicleType>) -> VehicleInstance {
 
 /// The type of `def`, its scripts declaring the steerable axle variables of axle `axle`.
 fn vehicle_type(def: omsi_vehicle::Vehicle, axle: Option<usize>) -> Arc<VehicleType> {
-    let mut program = Program::default();
-    for n in ["M_Wheel", "Velocity"] {
-        program.declare_var(n);
-    }
-    if let Some(axle) = axle {
-        for n in ["Mode", "Angle", "Locked"] {
-            program.declare_var(&format!("Axle_Steer_{n}_{axle}"));
-        }
-    }
-    Arc::new(VehicleType {
-        def: def.into(),
-        model: Model::default(),
-        model_dir: PathBuf::new(),
-        program: program.into(),
-        meshes: Vec::new(),
-        paint_schemes: Vec::new(),
-        texchanges: Vec::new(),
-        wheel_meshes: Vec::new(),
-        suspension_axles: Vec::new(),
-        missing_packs: Vec::new(),
-        mesh_bounds: Vec::new(),
-        mesh_boxes: Vec::new(),
-    })
+    let axle_vars = axle
+        .into_iter()
+        .flat_map(|axle| ["Mode", "Angle", "Locked"].map(|n| format!("Axle_Steer_{n}_{axle}")));
+    let names = ["M_Wheel", "Velocity"]
+        .map(String::from)
+        .into_iter()
+        .chain(axle_vars);
+    support::types::scripted(def, names)
 }
 
 /// `n` frames with the steering at `steering` and `m_wheel` on the driven wheels.
