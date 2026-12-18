@@ -177,6 +177,8 @@ pub(in crate::hud) fn options_pages(app: &App) -> Vec<Page> {
         switch_row(app, "doppler", "Doppler effect", "Approaching sounds higher, receding ones lower"),
         switch_row(app, "reverb", "Reverb", "The echo under bridges and in tunnels"),
         switch_row(app, "muffle_outside", "Muffle outside sounds", "From the cab, the sounds of outside the bus are dulled, less so with a door or window open"),
+        switch_row(app, "audio_limiter", "Volume limiter", "Test: loud moments turn the whole sound down; off, they are cut as in OMSI 2"),
+        switch_row(app, "audio_cubic", "Cubic resampling", "Test: sound files keep more of their treble"),
         pick("pax_voices", "Passenger voices", "What passengers say"),
     ]
         .into_iter()

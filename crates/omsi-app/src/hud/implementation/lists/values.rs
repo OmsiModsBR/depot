@@ -524,6 +524,8 @@ pub(in crate::hud) fn toggle_now(app: &App, id: &str) -> Option<bool> {
         "doppler" => s.doppler,
         "reverb" => s.reverb,
         "muffle_outside" => s.muffle_outside,
+        "audio_limiter" => s.audio_limiter,
+        "audio_cubic" => s.audio_cubic,
         "steering_linear" => s.steering_linear,
         "pad_steer_linear" => s.pad_steer_linear,
         "arrows_switch_cams" => s.arrows_switch_cams,
@@ -899,6 +901,14 @@ pub(in crate::hud) fn toggle_set(
         "muffle_outside" => {
             app.settings.muffle_outside = on;
             Some(("muffle_outside", bit))
+        }
+        "audio_limiter" => {
+            app.settings.audio_limiter = on;
+            Some(("audio_limiter", bit))
+        }
+        "audio_cubic" => {
+            app.settings.audio_cubic = on;
+            Some(("audio_cubic", bit))
         }
         "steering_linear" => {
             app.settings.steering_linear = on;

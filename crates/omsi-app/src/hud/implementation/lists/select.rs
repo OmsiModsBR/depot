@@ -248,6 +248,8 @@ pub(in crate::hud) fn sync_live(app: &mut App) {
     omsi_audio::MAX_SOUNDS.store(s.max_sounds, std::sync::atomic::Ordering::Relaxed);
     omsi_audio::REVERB.store(s.reverb, std::sync::atomic::Ordering::Relaxed);
     omsi_audio::MUFFLE_OUTSIDE.store(s.muffle_outside, std::sync::atomic::Ordering::Relaxed);
+    omsi_audio::LIMITER.store(s.audio_limiter, std::sync::atomic::Ordering::Relaxed);
+    omsi_audio::CUBIC.store(s.audio_cubic, std::sync::atomic::Ordering::Relaxed);
     if let Some(n) = app.navigator.as_mut() {
         n.arrows = s.nav_arrows;
         n.view_top = s.nav_view == "top";

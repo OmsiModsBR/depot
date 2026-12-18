@@ -3369,6 +3369,9 @@ pub fn settings_from_text(text: Option<&str>) -> Value {
     v["stereo"] = json!(STEREO_DEFAULT);
     v["max_sounds"] = json!(MAX_SOUNDS_DEFAULT);
     v["reverb"] = json!(true);
+    // test switches: the master limiter, the cubic resampler
+    v["audio_limiter"] = json!(true);
+    v["audio_cubic"] = json!(false);
     // OMSI's own options
     for (k, d) in [
         ("maintenance", json!(0)),
@@ -4224,7 +4227,7 @@ pub fn settings_from_text(text: Option<&str>) -> Value {
                     _ => 0,
                 })
             }
-            "muffle_outside" => v[&k] = json!(b(val)),
+            "muffle_outside" | "audio_limiter" | "audio_cubic" => v[&k] = json!(b(val)),
             "language" => v[&k] = json!(language_code(val)),
             "physics" => v[&k] = json!(omsi_cfg::PhysicsMode::parse(val).as_str()),
             "graphics" | "renderer" => graphics = Some(GraphicsMode::parse(val)),
@@ -4899,6 +4902,11 @@ pub fn settings_to_text(v: &Value, old: Option<&str>) -> String {
         stereo_width(n("stereo", STEREO_DEFAULT) as f64),
         max_sounds(n("max_sounds", MAX_SOUNDS_DEFAULT) as f64),
         b("reverb", true)
+    ));
+    text.push_str(&format!(
+        "audio_limiter={}\naudio_cubic={}\n",
+        b("audio_limiter", true),
+        b("audio_cubic", false)
     ));
     text.push_str(&format!(
         "triple_left_angle_deg={}\ntriple_right_angle_deg={}\ntriple_eye_height_mm={}\n",

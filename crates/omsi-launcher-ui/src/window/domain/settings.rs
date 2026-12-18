@@ -1757,6 +1757,20 @@ pub static OPTS: &[Opt] = &[
         "Muffle outside sounds",
         "Heard from the cab",
     ),
+    toggle(
+        SOUND,
+        "Sound",
+        "audio_limiter",
+        "Volume limiter",
+        "Test: off cuts loud moments as OMSI 2",
+    ),
+    toggle(
+        SOUND,
+        "Sound",
+        "audio_cubic",
+        "Cubic resampling",
+        "Test: keeps more treble",
+    ),
     pick(
         SOUND,
         "Sound",

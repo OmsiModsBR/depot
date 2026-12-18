@@ -46,6 +46,7 @@ Releases are published manually after review; see [docs/VERSIONING.md](docs/VERS
 ### Sound
 
 - **Fixed.** Three of OMSI 2's sound options were ignored: the stereo width (`[sound_stereo]`, always 10), how many sounds are heard at once (`[sound_maxcount]`, always 200) and the echo under bridges and in tunnels, which `[sound_noreverb]` switches off. They are now settings of their own (`stereo`, `max_sounds`, `reverb`), taken from OMSI 2's `options.cfg` on a first start like the volume, shown in the launcher's Sound settings (**Reverb** also in the Esc menu). Checked by automated tests; not yet tried in the game. (#1100)
+- **Added.** Two test switches in Sound settings (launcher and Esc menu, apply at once in the game) to compare vehicles whose bass sounds stronger than in OMSI 2: **Volume limiter** (`audio_limiter`, on by default; off, a loud mix is cut hard at full scale instead of being turned down) and **Cubic resampling** (`audio_cubic`, off by default; on, sound files keep more of their treble). With the defaults the sound is as before. Checked by automated tests; not yet tried in the game. (#1098)
 
 ### Launcher
 
