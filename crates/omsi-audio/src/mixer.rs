@@ -581,6 +581,9 @@ pub const MAX_VOICES: usize = 200;
 /// voices are mixed at once, [`MAX_VOICES`] unless set.
 pub static MAX_SOUNDS: AtomicUsize = AtomicUsize::new(MAX_VOICES);
 
+/// The `[sound_maxcount]` values the settings take.
+pub const MAX_SOUNDS_RANGE: std::ops::RangeInclusive<usize> = 16..=1000;
+
 /// The `reverb` setting, off for OMSI's `[sound_noreverb]`: the echo of
 /// `[triggerbox_setreverb]` boxes (under a bridge, in a tunnel) is heard.
 pub static REVERB: AtomicBool = AtomicBool::new(true);
@@ -1622,7 +1625,11 @@ pub fn distance_gain(range: f32, dist: f32) -> f32 {
 
 /// OMSI's `[sound_stereo]` (0 to 20, 10 when options.cfg has none): how far a `[3d]` sound
 /// is panned.
-pub static STEREO: AtomicU32 = AtomicU32::new(10);
+pub static STEREO: AtomicU32 = AtomicU32::new(STEREO_DEFAULT);
+
+/// `[sound_stereo]` without an `options.cfg` value, and the largest it takes.
+pub const STEREO_DEFAULT: u32 = 10;
+pub const STEREO_MAX: u32 = 20;
 
 /// The channel gains of a sound in direction `d` from the listener, as OMSI pans a
 /// `[3d]` sound: `s` is the side component of the horizontal direction (1 =

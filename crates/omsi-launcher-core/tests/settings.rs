@@ -161,6 +161,12 @@ fn the_sound_options_go_through_the_settings_file() {
     for line in ["stereo=3", "max_sounds=1000", "reverb=0"] {
         assert!(text.lines().any(|l| l == line), "{line} in\n{text}");
     }
+    // (an unreadable value is the default, not 0)
+    let nan = settings_from_text(Some("stereo=NaN\nmax_sounds=inf\n"));
+    assert_eq!(
+        (nan["stereo"].clone(), nan["max_sounds"].clone()),
+        (json!(10), json!(200))
+    );
     let d = settings_from_text(None);
     assert_eq!(
         (

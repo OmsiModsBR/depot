@@ -600,7 +600,7 @@ impl Settings {
             mirror_hud: 0,
             mirror_refresh: "full".into(),
             doppler: true,
-            stereo: 10,
+            stereo: omsi_audio::mixer::STEREO_DEFAULT,
             max_sounds: omsi_audio::mixer::MAX_VOICES,
             reverb: true,
             physics: omsi_cfg::PhysicsMode::Classic,
@@ -1048,7 +1048,7 @@ impl Settings {
                         .parse::<f32>()
                         .ok()
                         .filter(|x| x.is_finite())
-                        .map(|x| x.round().clamp(0.0, 20.0) as u32)
+                        .map(|x| (x.round().max(0.0) as u32).min(omsi_audio::mixer::STEREO_MAX))
                         .unwrap_or(s.stereo)
                 }
                 "max_sounds" | "sound_maxcount" => {
@@ -1056,7 +1056,10 @@ impl Settings {
                         .parse::<f32>()
                         .ok()
                         .filter(|x| x.is_finite())
-                        .map(|x| x.round().clamp(16.0, 1000.0) as usize)
+                        .map(|x| {
+                            let r = omsi_audio::mixer::MAX_SOUNDS_RANGE;
+                            (x.round().max(0.0) as usize).clamp(*r.start(), *r.end())
+                        })
                         .unwrap_or(s.max_sounds)
                 }
                 "reverb" => s.reverb = b(v),
