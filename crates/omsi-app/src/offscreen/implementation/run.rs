@@ -6,6 +6,7 @@ use crate::core::startup::graphics_instance;
 use crate::hud::describe;
 use crate::gameplay::diagnostics::{log_physics, standing_reasons};
 use crate::frame::quit;
+use crate::frame::domain::session::Session;
 use crate::frame::session;
 use crate::offscreen::implementation::{bench, map_checks, report};
 use crate::gameplay::career;
@@ -158,13 +159,13 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         p.vehicle.host.schedule_active = active;
         p.vehicle.set_var("schedule_active", active);
     }
-    let mut journey = None;
-    let mut career = args
+    let journey = None;
+    let career = args
         .driver
         .as_deref()
         .map(|d| career::Career::load(&args.root, d))
         .unwrap_or_default();
-    let mut humans_off = if args.passengers || args.lan_join.is_some() {
+    let humans_off = if args.passengers || args.lan_join.is_some() {
         let mut h = session::new_humans(args, &settings, &world, player.as_mut());
         if let Some(seed) = lan_seed {
             h.set_lan_seed(seed);
@@ -190,6 +191,16 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         Some(h)
     } else {
         None
+    };
+    // what the window keeps in `App::session`, stepped the same way below
+    let mut session = Session {
+        traffic,
+        schedule,
+        duty,
+        duty_places: false,
+        career,
+        humans: humans_off,
+        journey,
     };
     let mut player_ref: Option<Player> = None;
     let envir = omsi_content::Envir::load(&args.root.join("envir.cfg")).ok();
@@ -234,8 +245,8 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
     let drive_frames = args.drive.map(|s| (s / dt) as usize).unwrap_or(0);
     let mut wheel_worst: Option<(DVec3, f64)> = None;
     let total_frames = drive_frames
-        .max(if humans_off.is_some() { 30 } else { 0 })
-        .max(if traffic.is_some() { 1 } else { 0 });
+        .max(if session.humans.is_some() { 30 } else { 0 })
+        .max(if session.traffic.is_some() { 1 } else { 0 });
     // a dedicated server runs until it is told to stop (SIGTERM, Ctrl+C)
     let server = args.server.is_some();
     let total_frames = if server { usize::MAX } else { total_frames };
@@ -280,14 +291,14 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
     if args.autostart && !args.is_resuming() {
         if let Some(p) = player.as_mut() {
             log::info!("{}", p.start_up());
-            if let Some(d) = duty.as_ref() {
+            if let Some(d) = session.duty.as_ref() {
                 // typed into the IBIS when the start-up has the electrics on
                 let (trip, stop) = d.trip_for_ibis();
                 p.set_duty_destination(trip, stop);
             }
         }
     }
-    if let Some(t) = traffic.as_mut() {
+    if let Some(t) = session.traffic.as_mut() {
         t.day_time = parse_time(&args.time);
         let daylight = omsi_sim::Daylight::compute(
             &start_clock(args),
@@ -298,10 +309,10 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         session::traffic_lights(t, daylight, session::gloomy(&weather));
         t.populate(&world, &renderer, &mut scene, center);
     }
-    map_checks::ground_sample(&world, traffic.as_ref(), center)?;
+    map_checks::ground_sample(&world, session.traffic.as_ref(), center)?;
     let run_clock = start_clock(args);
     let mut ground_gap = crate::offscreen::implementation::ground_gap::GroundGap::from_env();
-    if let Some(t) = traffic.as_ref() {
+    if let Some(t) = session.traffic.as_ref() {
         crate::offscreen::implementation::ground_gap::check_lanes(&world, t);
     }
     // the tyres' spray (see `puddles`): the roads as wet as the picture draws them, the air
@@ -324,11 +335,11 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 t_s,
                 &world,
                 player.as_ref(),
-                traffic.as_ref(),
-                duty.as_ref(),
+                session.traffic.as_ref(),
+                session.duty.as_ref(),
             );
         }
-        if let Some(t) = traffic.as_mut() {
+        if let Some(t) = session.traffic.as_mut() {
             // the camera the snapshots are taken with is the player's eye for the traffic
             let view_cam = match follow_id(args, Some(&*t))
                 .and_then(|id| follow_camera(Some(&*t), id))
@@ -358,7 +369,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 triple_extent(&settings, &view_cam, w, h),
                 weather.fog.0 as f64,
                 &run_clock,
-                humans_off.as_ref(),
+                session.humans.as_ref(),
                 player.as_ref(),
                 &renderer.options,
             );
@@ -425,7 +436,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                     }
                 }
             }
-            if let Some(s) = schedule.as_mut() {
+            if let Some(s) = session.schedule.as_mut() {
                 // at start, pick up trips that left within the last 20 minutes (a few per
                 // frame until they are all out, as the window does)
                 if i % 60 == 0 || s.pending() > 0 {
@@ -453,14 +464,14 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             }
         }
         let size = (w, h);
-        if let Some(h) = humans_off.as_mut() {
+        if let Some(h) = session.humans.as_mut() {
             // keep density and time_of_day up to date every tick, as app_events.rs does
             // (stop_target = enter_mean * density; without this it stays at the startup
             // value and the new formula returns 0 for the whole session when the map has
             // a low hourly density at the start time)
             session::people_clock(h, &world, &settings, &run_clock, envir.as_ref());
             // how late the duty's bus is, for the passengers' complaints, as the window sets it
-            h.delay = duty
+            h.delay = session.duty
                 .as_ref()
                 .map(|d| d.delay(run_clock.time))
                 .unwrap_or(0.0);
@@ -482,7 +493,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 h.lan_centers = player_centers;
             }
             // what the passengers must not be seen appearing in front of
-            let followed = traffic
+            let followed = session.traffic
                 .as_ref()
                 .and_then(|t| follow_id(args, Some(t)).and_then(|id| follow_camera(Some(t), id)));
             let eye_cam = match player.as_ref() {
@@ -506,19 +517,19 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             );
             h.set_sky_bodies(
                 player.as_ref().map(|p| p.sky_bodies()).unwrap_or_default(),
-                traffic.as_ref(),
+                session.traffic.as_ref(),
             );
-            h.set_duty(duty.as_ref());
-            h.set_player_next_stop(duty.as_ref().and_then(|d| d.trip().stops.get(d.next_stop)));
+            h.set_duty(session.duty.as_ref());
+            h.set_player_next_stop(session.duty.as_ref().and_then(|d| d.trip().stops.get(d.next_stop)));
             let took = h.tick(
                 dt,
                 &world,
                 player.as_ref().map(|p| &p.vehicle),
-                traffic.as_ref(),
+                session.traffic.as_ref(),
                 &renderer,
                 &mut scene,
             );
-            session::people_after_tick(h, player.as_mut(), traffic.as_mut());
+            session::people_after_tick(h, player.as_mut(), session.traffic.as_mut());
             if let Some(m) = h.take_message() {
                 log::info!("HUD: {m}");
             }
@@ -527,17 +538,17 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 // OMSI_TRACE_PAX wants every frame as a window would draw it
                 h.sync(&renderer, &mut scene, eye_cam.position);
             }
-            career.tickets = (h.tickets_sold as i32, h.ticket_cash as f64);
-            career.boarded = h.boarded as i32;
-            career.served = h.served as i32;
-            career.stepped_in = h.stepped_in as i32;
-            career.content = h.content as i32;
-            career.ticket_requests = h.ticket_requests as i32;
-            career.ticket_points = h.ticket_points as i32;
+            session.career.tickets = (h.tickets_sold as i32, h.ticket_cash as f64);
+            session.career.boarded = h.boarded as i32;
+            session.career.served = h.served as i32;
+            session.career.stepped_in = h.stepped_in as i32;
+            session.career.content = h.content as i32;
+            session.career.ticket_requests = h.ticket_requests as i32;
+            session.career.ticket_points = h.ticket_points as i32;
             if let Some(p) = player.as_ref() {
                 let hurt = h.run_over(&p.vehicle);
                 if hurt > 0 {
-                    career.crashes[1] += hurt as i32;
+                    session.career.crashes[1] += hurt as i32;
                     log::warn!("{hurt} pedestrian(s) knocked down");
                 }
             }
@@ -549,29 +560,29 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         }
         if let Some(player) = player.as_mut() {
             player.tick_startup(dt);
-            if let Some(d) = duty.as_mut() {
+            if let Some(d) = session.duty.as_mut() {
                 session::duty_begin(d, player, &world);
                 session::duty_update(
                     d,
                     player,
                     parse_time(&args.time) + t_s as f64,
-                    &mut career,
-                    &mut journey,
+                    &mut session.career,
+                    &mut session.journey,
                     &args.root,
                     &world,
                     None,
                 );
                 session::duty_after(d, player, &world);
             }
-            career.tick(
+            session.career.tick(
                 dt,
                 &player.vehicle,
-                humans_off.as_ref().map(|h| h.riding()).unwrap_or(0),
+                session.humans.as_ref().map(|h| h.riding()).unwrap_or(0),
             );
             let crash = std::mem::take(&mut player.vehicle.last_crash);
             if crash > 0.0 {
-                career.crashed(crash, player.vehicle.motion().velocity_kmh() / 3.6);
-                if let Some(h) = humans_off.as_mut() {
+                session.career.crashed(crash, player.vehicle.motion().velocity_kmh() / 3.6);
+                if let Some(h) = session.humans.as_mut() {
                     h.bus_crashed();
                 }
             }
@@ -662,7 +673,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 // straightest on
                 if let (Some(kmh), Some(net)) = (
                     omsi_cfg::flags::AUTOPILOT.number::<f32>(),
-                    traffic.as_ref().map(|t| &t.net),
+                    session.traffic.as_ref().map(|t| &t.net),
                 ) {
                     let v = &player.vehicle;
                     let h = v.heading.to_radians();
@@ -767,7 +778,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 }
                 crate::gameplay::rail_drive::frame(
                     player,
-                    traffic.as_ref().map(|t| &t.net),
+                    session.traffic.as_ref().map(|t| &t.net),
                     &world,
                     dt,
                 );
@@ -905,13 +916,13 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 &world,
                 t_s,
                 player.as_ref().map(|p| &p.vehicle),
-                traffic.as_ref(),
+                session.traffic.as_ref(),
             );
         }
         // the tyres' spray, frame by frame as the window throws it (the camera that matters
         // for its detail: the followed car's, else the player's bus)
         if spray_wet > 0.0 && !omsi_cfg::flags::NO_SPRAY.is_set() {
-            let eye = traffic
+            let eye = session.traffic
                 .as_ref()
                 .and_then(|t| follow_id(args, Some(t)).and_then(|id| follow_camera(Some(t), id)))
                 .map(|c| c.position)
@@ -924,7 +935,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             if let Some(p) = player.as_ref() {
                 vehicles.push((0, &p.vehicle));
             }
-            if let Some(t) = traffic.as_ref() {
+            if let Some(t) = session.traffic.as_ref() {
                 vehicles.extend(t.cars.iter().map(|c| (c.id.wrapping_add(1), &c.vehicle)));
             }
             spray.frame(dt, &vehicles, eye, spray_wind, &|x, y| {
@@ -933,17 +944,17 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         }
         // mid-run snapshots (relative to the first overtake with --follow auto)
         let auto_base = match args.follow.as_deref() {
-            Some("auto") => traffic.as_ref().and_then(|t| t.last_overtaker).map(|o| o.1),
-            Some("turn") => traffic.as_ref().and_then(|t| t.first_turner).map(|o| o.1),
-            Some("red") => traffic.as_ref().and_then(|t| t.first_red).map(|o| o.1),
-            Some("yield") => traffic.as_ref().and_then(|t| t.first_yield).map(|o| o.1),
-            Some("pass") => traffic.as_ref().and_then(|t| t.first_passer).map(|o| o.1),
+            Some("auto") => session.traffic.as_ref().and_then(|t| t.last_overtaker).map(|o| o.1),
+            Some("turn") => session.traffic.as_ref().and_then(|t| t.first_turner).map(|o| o.1),
+            Some("red") => session.traffic.as_ref().and_then(|t| t.first_red).map(|o| o.1),
+            Some("yield") => session.traffic.as_ref().and_then(|t| t.first_yield).map(|o| o.1),
+            Some("pass") => session.traffic.as_ref().and_then(|t| t.first_passer).map(|o| o.1),
             _ => Some(0.0),
         };
         if let (Some(&ts), Some(base)) = (snapshot_times.first(), auto_base) {
             if t_s + dt > ts + base {
                 snapshot_times.remove(0);
-                if let Some(t) = traffic.as_mut() {
+                if let Some(t) = session.traffic.as_mut() {
                     t.sync(&world, &renderer, &mut scene);
                 }
                 let mut cam = Camera {
@@ -983,12 +994,12 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                     }
                     vehicle_camera(p, &mut cam);
                 }
-                if let Some(id) = follow_id(args, traffic.as_ref()) {
-                    if let Some(c) = follow_camera(traffic.as_ref(), id) {
+                if let Some(id) = follow_id(args, session.traffic.as_ref()) {
+                    if let Some(c) = follow_camera(session.traffic.as_ref(), id) {
                         cam = c;
                     }
                 }
-                if let Some(h) = humans_off.as_mut() {
+                if let Some(h) = session.humans.as_mut() {
                     h.sync(&renderer, &mut scene, cam.position);
                 }
                 // the time of day of this moment, and its lights: street lamps by night and
@@ -1007,7 +1018,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                     if let Some(p) = player.as_ref() {
                         vehicles.push(&p.vehicle);
                     }
-                    if let Some(t) = traffic.as_ref() {
+                    if let Some(t) = session.traffic.as_ref() {
                         vehicles.extend(t.cars.iter().map(|c| &c.vehicle));
                     }
                     lights::set_cone_strength(weather.fog.0, precip.1, daylight.night);
@@ -1101,13 +1112,13 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             total_frames as f32 * dt,
             &world,
             player.as_ref(),
-            traffic.as_ref(),
-            duty.as_ref(),
+            session.traffic.as_ref(),
+            session.duty.as_ref(),
         );
         st.finish()?;
     }
-    if let Some(id) = follow_id(args, traffic.as_ref()) {
-        match follow_camera(traffic.as_ref(), id) {
+    if let Some(id) = follow_id(args, session.traffic.as_ref()) {
+        match follow_camera(session.traffic.as_ref(), id) {
             Some(c) => {
                 log::info!(
                     "following car {id} at ({:.1}, {:.1}) heading {:.0}",
@@ -1123,7 +1134,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
     if let Some(g) = ground_gap.take() {
         g.report();
     }
-    report::traffic(traffic.as_mut(), &world, &renderer, &mut scene, player_ref.as_ref());
+    report::traffic(session.traffic.as_mut(), &world, &renderer, &mut scene, player_ref.as_ref());
     let drive_spawn_z = spawn_z;
     if let Some(mut player) = player.take() {
         if let Some(secs) = args.drive {
@@ -1303,7 +1314,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                         .join(", ")
                 };
                 log::info!("tyres over the ground: {}", gaps(&player.vehicle));
-                if let Some(t) = traffic.as_ref() {
+                if let Some(t) = session.traffic.as_ref() {
                     for c in t.cars.iter().filter(|c| {
                         (c.vehicle.position - player.vehicle.position).length() < 1500.0
                     }) {
@@ -1652,14 +1663,14 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         );
         player_ref = Some(player);
     }
-    report::people(humans_off.take(), &world, &renderer, &mut scene, player_ref.as_ref(), &camera);
-    map_checks::after_run(&world, traffic.as_ref());
-    if career.path.is_some() {
-        if let Err(e) = career.save() {
+    report::people(session.humans.take(), &world, &renderer, &mut scene, player_ref.as_ref(), &camera);
+    map_checks::after_run(&world, session.traffic.as_ref());
+    if session.career.path.is_some() {
+        if let Err(e) = session.career.save() {
             log::warn!("writing the personnel file: {e}");
         }
-    } else if career.metres > 1.0 {
-        log::info!("this run: {}", career.summary());
+    } else if session.career.metres > 1.0 {
+        log::info!("this run: {}", session.career.summary());
     }
     let clock = {
         let mut c = start_clock(args);
@@ -1675,7 +1686,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             player_ref.as_ref(),
             &[],
             &camera,
-            duty.as_ref(),
+            session.duty.as_ref(),
             "Project Depot save",
         );
         match sit.save(out) {
@@ -1777,7 +1788,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
     {
         // scenery scripts: a few frames so animations settle
         let phase = |c: usize, li: usize| {
-            traffic
+            session.traffic
                 .as_ref()
                 .map(|t| t.light_vars(c, li))
                 .unwrap_or((omsi_sim::traffic::UNLINKED_PHASE as f32, 0.0))
@@ -1787,11 +1798,11 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         for _ in 0..(args.drive.unwrap_or(1.0) / dt).max(3.0) as usize {
             // the time of day and the departure displays' boards (the first pass says which
             // stops have displays)
-            match schedule.as_mut() {
+            match session.schedule.as_mut() {
                 Some(s) => s.update_boards(
                     &world,
-                    traffic.as_ref(),
-                    duty.as_ref(),
+                    session.traffic.as_ref(),
+                    session.duty.as_ref(),
                     player_ref
                         .as_ref()
                         .and_then(|p| p.vehicle.host.hof.as_deref()),
@@ -1821,7 +1832,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         if let Some(p) = player_ref.as_ref() {
             vehicles.push(&p.vehicle);
         }
-        if let Some(t) = traffic.as_ref() {
+        if let Some(t) = session.traffic.as_ref() {
             vehicles.extend(t.cars.iter().map(|c| &c.vehicle));
         }
         lights::set_cone_strength(weather.fog.0, precip.1, daylight.night);
@@ -1960,7 +1971,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             if omsi_cfg::flags::NAV_MAP.is_set() {
                 nav.toggle_map();
             }
-            if traffic.is_none() {
+            if session.traffic.is_none() {
                 nav.add_lanes(world.lanes.lock().clone());
             }
             nav.set_map(world.navigation_map());
@@ -1969,16 +1980,16 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             if let Ok(v) = omsi_cfg::env::var("OMSI_NAV_LINES") {
                 nav.debug_lines(&v);
             }
-            let (line, terminus, stops, trip) = nav::duty_parts(duty.as_ref());
-            if let (Some((key, name)), Some(sch)) = (trip, schedule.as_ref()) {
+            let (line, terminus, stops, trip) = nav::duty_parts(session.duty.as_ref());
+            if let (Some((key, name)), Some(sch)) = (trip, session.schedule.as_ref()) {
                 let lanes = sch.trip_route_in(nav.map_net().unwrap(), &name);
                 let g = nav.global_version + (1 << 40);
                 nav.set_route(&key, lanes, true, g);
             }
             let (outside_temp, inside_temp) = p.temperatures();
-            let car_line = |id: u64| schedule.as_ref().and_then(|s| s.car_line(id));
+            let car_line = |id: u64| session.schedule.as_ref().and_then(|s| s.car_line(id));
             let frame = nav::NavFrame {
-                traffic: traffic.as_ref(),
+                traffic: session.traffic.as_ref(),
                 players: Vec::new(),
                 bus: p.vehicle.position,
                 heading: p.vehicle.heading,
@@ -1989,8 +2000,8 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 line,
                 terminus,
                 stops,
-                delay: duty.as_ref().map(|_| p.vehicle.host.tt_delay as f64),
-                passengers: humans_off.as_ref().map(|h| h.riding()),
+                delay: session.duty.as_ref().map(|_| p.vehicle.host.tt_delay as f64),
+                passengers: session.humans.as_ref().map(|h| h.riding()),
                 stop_requested: nav::stop_requested(&p.vehicle),
                 time: clock.time,
                 weekday: clock.weekday(),
@@ -2010,7 +2021,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             nav.frame_at(&renderer, &mut scene, &frame, viewport[0]);
         }
     }
-    map_checks::road_photo(traffic.as_ref(), &mut renderer, &mut scene, &lighting);
+    map_checks::road_photo(session.traffic.as_ref(), &mut renderer, &mut scene, &lighting);
     bench::bench(&mut renderer, &mut scene, &world, player_ref.as_ref(), &camera, &lighting, (w, h));
     // the textures compressed on the workers are in the picture, as in a window after its
     // first seconds; OMSI_TEXTURE_MEMORY=<MB> applies a texture budget first
