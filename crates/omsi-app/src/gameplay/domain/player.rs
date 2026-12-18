@@ -31,6 +31,10 @@ pub struct Player {
     /// The interior cameras chosen (OMSI's
     /// `view_interiorcam_minus`/`_plus`): the driver's and the passengers' camera numbers.
     pub(crate) cam_choice: (usize, usize),
+    /// The part of the bus the outside camera (F3) orbits: 0 the front, `k` the k-th coupled
+    /// part (the same keys as the interior cameras step through them, see
+    /// `Player::outside_anchor`).
+    pub(crate) outside_part: usize,
     /// (scan code, modifier bits) → action name, from `Inputs/keyboard.cfg` `[vehicles]`.
     pub(crate) bindings: Vec<omsi_content::KeyBinding>,
     pub(crate) sounds: Option<omsi_audio::SoundSet>,

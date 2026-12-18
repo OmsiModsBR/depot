@@ -23,15 +23,34 @@ pub fn look_deg_per_px(fov_deg: f32) -> f32 {
     fov_deg / 78.75
 }
 
-/// F3 chase orbit step from raw drag pixels: full turn in yaw at 0.35
-/// deg/px (faster than the head's 0.15), pitch between -60 (near top-down)
-/// and +25 (just below eye level) around the -15 rest pose, so the camera
-/// never swings under the bus. Pure (tested below).
+/// The outside camera's (F3) pitch at rest, before the player turns it (degrees, down).
+pub const OUTSIDE_PITCH_REST: f32 = -15.0;
+
+/// The outside camera's turned pitch kept where the camera still has a picture: it may go
+/// round over the top of the vehicle and down to the ground on every side, as OMSI's does, and
+/// only stops looking straight down or straight up (the picture's up is the world's). Pure.
+pub fn outside_look_pitch(pitch: f32) -> f32 {
+    pitch.clamp(-89.0 - OUTSIDE_PITCH_REST, 89.0 - OUTSIDE_PITCH_REST)
+}
+
+/// A turned pitch kept within the view's stops: free round the vehicle outside
+/// ([`outside_look_pitch`]), 85 degrees up or down for a head anywhere else. Pure.
+pub fn view_look_pitch(view: &str, pitch: f32) -> f32 {
+    if view == "outside" {
+        outside_look_pitch(pitch)
+    } else {
+        pitch.clamp(-85.0, 85.0)
+    }
+}
+
+/// F3 chase orbit step from raw drag pixels: full turn in yaw at 0.35 deg/px (faster than
+/// the head's 0.15), and pitch free up to straight above or below the orbit centre (see
+/// [`outside_look_pitch`]). Pure (tested in `tests/`).
 pub fn chase_orbit_step(yaw: f32, pitch: f32, dx_px: f32, dy_px: f32) -> (f32, f32) {
     const GAIN: f32 = 0.35;
     (
         (yaw + dx_px * GAIN).rem_euclid(360.0),
-        (pitch - dy_px * GAIN).clamp(-60.0, 25.0),
+        outside_look_pitch(pitch - dy_px * GAIN),
     )
 }
 
@@ -217,14 +236,13 @@ impl App {
                 cam.pitch = (cam.pitch - dy).clamp(-89.0, 89.0);
             }
         } else if self.view == "outside" {
-            // F3 chase orbit: full turn in yaw; pitch stops between near
-            // top-down and just below eye level so the camera never swings
-            // under the bus (see `chase_orbit_step` for the mouse gain).
+            // F3 chase orbit: full turn in yaw and pitch free round the vehicle (see
+            // `chase_orbit_step` for the mouse gain).
             self.look.0 = (self.look.0 + dx).rem_euclid(360.0);
-            self.look.1 = (self.look.1 - dy).clamp(-60.0, 25.0);
+            self.look.1 = outside_look_pitch(self.look.1 - dy);
         } else {
             self.look.0 = cab_look_yaw(self.look.0 + dx);
-            self.look.1 = (self.look.1 - dy).clamp(-85.0, 85.0);
+            self.look.1 = view_look_pitch(&self.view, self.look.1 - dy);
         }
     }
 

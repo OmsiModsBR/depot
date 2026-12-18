@@ -1325,6 +1325,7 @@ impl App {
                     && (self.look != (0.0, 0.0) || self.view_zoom.contains_key(&self.view));
                 if let Some(p) = self.player.as_mut() {
                     p.cam_choice = (0, 0);
+                    p.outside_part = 0;
                 }
                 self.orbit = ORBIT_DEFAULT;
                 if eyed {
@@ -1378,7 +1379,24 @@ impl App {
                 let Some(p) = self.player.as_mut() else {
                     return true;
                 };
-                // (the interior cameras only cycle in the interior: from outside the keys
+                // outside, the same keys step the orbit from one part of the bus to the
+                // next: each coupled part has its own `[camera_outside_center]`
+                if self.view == "outside" {
+                    let count = p.outside_part_count();
+                    if count > 1 {
+                        let k = &mut p.outside_part;
+                        *k = if name == "view_interiorcam_minus" {
+                            (*k + count - 1) % count
+                        } else {
+                            (*k + 1) % count
+                        };
+                        let n = *k + 1;
+                        self.service_msg =
+                            Some((format!("Outside camera: part {n} of {count}"), 2.0));
+                    }
+                    return true;
+                }
+                // (elsewhere they only cycle in the interior: in the other views the keys
                 // would change an invisible camera)
                 if !matches!(self.view.as_str(), "driver" | "pax") {
                     return true;

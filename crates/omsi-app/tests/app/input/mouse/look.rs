@@ -80,28 +80,33 @@ fn a_cursor_way_of_78_75_px_turns_by_the_field_of_view() {
 }
 
 #[test]
-fn chase_orbits_at_035_deg_px_with_stops_above_and_below() {
+fn chase_orbits_at_035_deg_px_round_the_whole_vehicle() {
+    use openomsi_game::testing::input::mouse::{chase_orbit_step, OUTSIDE_PITCH_REST};
     // 100 px drag down-right: +35 yaw, -35 pitch.
-    let (y, p) = openomsi_game::testing::input::mouse::chase_orbit_step(0.0, 0.0, 100.0, 100.0);
+    let (y, p) = chase_orbit_step(0.0, 0.0, 100.0, 100.0);
     assert!(
         (y - 35.0).abs() < 1e-4 && (p + 35.0).abs() < 1e-4,
         "{y} {p}"
     );
     // yaw wraps the full circle.
-    assert!(
-        (openomsi_game::testing::input::mouse::chase_orbit_step(350.0, 0.0, 100.0, 0.0).0 - 25.0)
-            .abs()
-            < 1e-3
-    );
-    // pitch never leaves the stops, whichever way it is dragged.
-    assert_eq!(
-        openomsi_game::testing::input::mouse::chase_orbit_step(0.0, 0.0, 0.0, -1000.0).1,
-        25.0
-    );
-    assert_eq!(
-        openomsi_game::testing::input::mouse::chase_orbit_step(0.0, 0.0, 0.0, 1000.0).1,
-        -60.0
-    );
+    assert!((chase_orbit_step(350.0, 0.0, 100.0, 0.0).0 - 25.0).abs() < 1e-3);
+    // pitch has no stops of its own: the camera reaches straight above the vehicle and
+    // straight below its orbit centre, and no further (the picture's up is the world's).
+    let up = chase_orbit_step(0.0, 0.0, 0.0, -1000.0).1;
+    let down = chase_orbit_step(0.0, 0.0, 0.0, 1000.0).1;
+    assert!((OUTSIDE_PITCH_REST + up - 89.0).abs() < 1e-4, "{up}");
+    assert!((OUTSIDE_PITCH_REST + down + 89.0).abs() < 1e-4, "{down}");
+    // and the way back starts at once (no turn is stored past the stop).
+    assert!(chase_orbit_step(0.0, up, 0.0, 10.0).1 < up);
+}
+
+#[test]
+fn outside_pitch_is_free_while_a_head_stops_at_85() {
+    use openomsi_game::testing::input::mouse::view_look_pitch;
+    assert_eq!(view_look_pitch("outside", 60.0), 60.0);
+    assert_eq!(view_look_pitch("outside", -70.0), -70.0);
+    assert_eq!(view_look_pitch("driver", 95.0), 85.0);
+    assert_eq!(view_look_pitch("pax", -95.0), -85.0);
 }
 
 #[test]
