@@ -7,7 +7,7 @@
 //! on again, they go back to the real ones.
 
 use super::super::domain::real_world::RealWorld;
-use super::super::domain::real_world::{FORECAST_EVERY_S, FORECAST_RETRY_S};
+use super::super::domain::real_world::{FORECAST_EVERY_S, FORECAST_KEEP_S, FORECAST_RETRY_S};
 use crate::core::app::App;
 use crate::weather::real_world_rules as rules;
 use omsi_launcher_lib::realworld::{
@@ -202,11 +202,8 @@ impl App {
         }
         if let Some(rx) = self.real_world.rx.as_ref() {
             match rx.try_recv() {
-                Ok((f, forecast)) => {
+                Ok(f) => {
                     self.real_world.rx = None;
-                    if let Some(fc) = forecast {
-                        self.take_forecast(now, fc);
-                    }
                     self.take_reading(now, f);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -216,23 +213,52 @@ impl App {
                 }
             }
         }
+        if let Some(rx) = self.real_world.forecast_rx.as_ref() {
+            match rx.try_recv() {
+                Ok(f) => {
+                    self.real_world.forecast_rx = None;
+                    self.take_forecast(now, f);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.real_world.forecast_rx = None;
+                }
+            }
+        }
         let rw = &mut self.real_world;
         if rw.rx.is_none() && rw.wants_readings() && rw.throttle.due(now) {
             if let (Some(key), Some(place)) = (rw.key.clone(), rw.place.clone()) {
                 // (the question answers within seconds, or its thread ends: see above)
                 let (tx, rx) = std::sync::mpsc::channel();
                 rw.rx = Some(rx);
-                // (the forecast goes with it only when due, and after the reading: a forecast
+                // (the forecast goes after the reading, on a channel of its own: a forecast
                 // that is slow or fails never holds the reading back)
-                let forecast_due = rw.smooth && rw.weather_on && now >= rw.forecast_next_at;
-                if forecast_due {
+                let forecast_due = rw.smooth
+                    && rw.weather_on
+                    && rw.forecast_rx.is_none()
+                    && now >= rw.forecast_next_at;
+                let forecast_tx = forecast_due.then(|| {
                     rw.forecast_next_at = now + FORECAST_RETRY_S;
-                }
+                    let (ftx, frx) = std::sync::mpsc::channel();
+                    rw.forecast_rx = Some(frx);
+                    ftx
+                });
                 std::thread::spawn(move || {
                     let current = rw::fetch_current(&key, &place);
-                    let forecast = (forecast_due && current.outcome == Outcome::Ok)
-                        .then(|| rw::fetch_forecast(&key, &place));
-                    let _ = tx.send((current, forecast));
+                    let ok = current.outcome == Outcome::Ok;
+                    let _ = tx.send(current);
+                    if let Some(ftx) = forecast_tx {
+                        let _ = ftx.send(if ok {
+                            rw::fetch_forecast(&key, &place)
+                        } else {
+                            // (no reading: nothing asked, asked again with the next)
+                            FetchedForecast {
+                                outcome: Outcome::Failed,
+                                steps: Vec::new(),
+                                why: "the reading failed".into(),
+                            }
+                        });
+                    }
                 });
             }
         }
@@ -259,6 +285,7 @@ impl App {
         if f.outcome == Outcome::Ok && !f.steps.is_empty() {
             log::info!("real world: forecast of {} steps", f.steps.len());
             rw.forecast = f.steps;
+            rw.forecast_at = now;
             rw.forecast_next_at = now + FORECAST_EVERY_S;
         } else {
             log::warn!(
@@ -310,7 +337,9 @@ impl App {
         // (smooth transitions): the change goes there, and the next reading finds it arrived
         let aim = if rw.smooth {
             let at = r.dt + rw.throttle.interval() as i64;
-            rw::ahead(&r, &rw.forecast, at)
+            // (a forecast that could not be renewed for long is not used: the readings alone)
+            let held = now - rw.forecast_at <= FORECAST_KEEP_S;
+            held.then(|| rw::ahead(&r, &rw.forecast, at)).flatten()
         } else {
             None
         };
