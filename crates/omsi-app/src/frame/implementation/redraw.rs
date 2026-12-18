@@ -2581,13 +2581,7 @@ impl App {
             }
             // (the player's vehicle has just tipped over, Project Depot Physics: it lies there
             // until it is put back from the Esc menu)
-            let tipped = self.player.as_ref().is_some_and(|p| {
-                let v = &p.vehicle;
-                v.rigid()
-                    .into_iter()
-                    .chain(v.trailers.iter().filter_map(|t| t.rigid()))
-                    .any(|rb| rb.tipped())
-            });
+            let tipped = self.player.as_ref().is_some_and(|p| p.vehicle.tipped());
             if tipped && !self.was_tipped {
                 self.service_msg = Some((TIPPED_MESSAGE.into(), TIPPED_MESSAGE_SECONDS));
             }

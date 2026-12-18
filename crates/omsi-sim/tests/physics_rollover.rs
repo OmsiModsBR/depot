@@ -160,3 +160,76 @@ fn under_omsi_classic_the_safety_net_still_sets_it_back_on_its_wheels() {
     assert!(!bodies[0].tipped());
     assert!(bank(&bodies).abs() < 1.0, "back on its wheels");
 }
+
+/// `D-12`: once the bus lies on its side its `[isshadow]` blob is no longer drawn (it would
+/// stand up beside the body, laid on the plane through the wheels); the other meshes still are,
+/// and put back on its wheels the blob shows again.
+#[test]
+fn a_tipped_bus_shows_no_shadow_blob() {
+    let mut v = shadowed_bus();
+    for _ in 0..120 {
+        v.update(DT);
+    }
+    assert!(v.mesh_props[SHADOW].visible && v.mesh_props[BODY].visible);
+    v.rigid_mut().unwrap().set_omega(Vec3::new(0.0, 3.0, 0.0));
+    for _ in 0..(6.0 / DT) as usize {
+        v.update(DT);
+    }
+    assert!(v.tipped(), "the kick did not tip the bus");
+    assert!(!v.mesh_props[SHADOW].visible, "shadow blob still drawn");
+    assert!(v.mesh_props[BODY].visible, "body hidden");
+    v.teleport(glam::DVec3::ZERO, 0.0);
+    v.update(DT);
+    assert!(!v.tipped() && v.mesh_props[SHADOW].visible);
+}
+
+/// The model's body mesh and its `[isshadow]` blob.
+const BODY: usize = 0;
+const SHADOW: usize = 1;
+
+/// V1 under Project Depot Physics on the flat, its model a body mesh and a shadow blob.
+fn shadowed_bus() -> omsi_sim::VehicleInstance {
+    use omsi_sim::vehicle::VehicleMesh;
+    use omsi_sim::{SimClock, VehicleHost, VehicleInstance, VehicleType};
+    use std::sync::Arc;
+    let mut model = omsi_model::Model::default();
+    for is_shadow in [false, true] {
+        model.meshes.push(omsi_model::MeshDef {
+            is_shadow,
+            ..Default::default()
+        });
+    }
+    let meshes = (0..2)
+        .map(|def_index| VehicleMesh {
+            def_index,
+            data: Default::default(),
+            file: Default::default(),
+            materials: Vec::new(),
+            overrides: Vec::new(),
+            pivot: glam::Mat4::IDENTITY,
+            viewpoint: 0,
+            skin: Vec::new(),
+            keep_winding: false,
+            tree: Default::default(),
+        })
+        .collect();
+    let ty = Arc::new(VehicleType {
+        def: v1_solo_4x2().remove(0).into(),
+        model,
+        model_dir: Default::default(),
+        program: omsi_script::Program::default().into(),
+        meshes,
+        paint_schemes: Vec::new(),
+        texchanges: Vec::new(),
+        wheel_meshes: Vec::new(),
+        suspension_axles: Vec::new(),
+        missing_packs: Vec::new(),
+        mesh_bounds: Vec::new(),
+        mesh_boxes: Vec::new(),
+    });
+    let mut v = VehicleInstance::new(ty, VehicleHost::new(SimClock::default()));
+    v.set_physics_mode(omsi_cfg::PhysicsMode::Depot);
+    v.contact = Some(Arc::new(support::ground::flat) as Arc<dyn omsi_sim::physics::Ground>);
+    v.enable_rigid_body();
+    v
+}

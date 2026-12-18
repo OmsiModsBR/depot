@@ -24,9 +24,39 @@ impl VehicleInstance {
         self.props_plan.refresh(&self.ty, &self.var_index);
         self.props_plan
             .apply(&self.state.vars, &mut self.mesh_props);
+        self.hide_shadow_blobs_when_tipped();
         self.apply_dirt_overlays();
         self.fade_lamps(dt);
         self.update_particles(dt);
+    }
+
+    /// Whether any section of the vehicle has tipped over and lies on its side (Project Depot
+    /// Physics, `RigidBody::tipped`).
+    pub fn tipped(&self) -> bool {
+        self.rigid()
+            .into_iter()
+            .chain(self.trailers.iter().filter_map(|t| t.rigid()))
+            .any(|rb| rb.tipped())
+    }
+
+    /// A tipped vehicle (see [`Self::tipped`]) shows none of its sections' `[isshadow]` blobs:
+    /// the flat shadow under the wheels stood up beside the body lying on its side.
+    fn hide_shadow_blobs_when_tipped(&mut self) {
+        if !self.tipped() {
+            return;
+        }
+        for (i, props) in self.mesh_props.iter_mut().enumerate() {
+            if is_shadow_mesh(&self.ty, i) {
+                props.visible = false;
+            }
+        }
+        for t in self.trailers.iter_mut() {
+            for (i, props) in t.mesh_props.iter_mut().enumerate() {
+                if is_shadow_mesh(&t.ty, i) {
+                    props.visible = false;
+                }
+            }
+        }
     }
 
     /// The meshes' transforms for this frame, with each mesh's parent's applied.
