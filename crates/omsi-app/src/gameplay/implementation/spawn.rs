@@ -568,6 +568,7 @@ pub(crate) fn spawn_player(
         axes: Default::default(),
         analog: Default::default(),
         cam_choice: (0, 0),
+        outside_part: 0,
         bindings,
         sounds: None,
         pressed_mesh: None,

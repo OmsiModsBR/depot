@@ -2566,12 +2566,7 @@ impl Player {
         dist: f32,
         dt: f32,
     ) -> Camera {
-        let def = &self.vehicle.ty.def;
-        let c = def.camera_outside_center;
-        let centre = camera_arm::lift_pivot(
-            world,
-            orbit_pivot(self.vehicle.position, self.vehicle.heading, c),
-        );
+        let centre = camera_arm::lift_pivot(world, self.outside_anchor().0);
         let want = dist.clamp(ORBIT_MIN, ORBIT_MAX);
         let back = -cam.forward().as_dvec3().normalize_or_zero();
         if back.length_squared() < 0.5 {
@@ -2619,6 +2614,32 @@ impl Player {
                 .iter()
                 .map(|t| t.ty.def.cameras_driver.len())
                 .sum::<usize>()
+    }
+
+    /// How many parts of the bus the outside camera can orbit: the front and each coupled
+    /// part, every one with its own `[camera_outside_center]`.
+    pub(crate) fn outside_part_count(&self) -> usize {
+        1 + self.vehicle.trailers.len()
+    }
+
+    /// The point the outside camera orbits and the heading its turn starts from: the chosen
+    /// part's `[camera_outside_center]` on that part (the front's when it is chosen).
+    pub(crate) fn outside_anchor(&self) -> (DVec3, f64) {
+        let k = self.outside_part % self.outside_part_count();
+        match k.checked_sub(1).and_then(|i| self.vehicle.trailers.get(i)) {
+            Some(t) => {
+                let heading = t.body_heading();
+                let c = t.ty.def.camera_outside_center;
+                (orbit_pivot(t.position, heading, c), heading)
+            }
+            None => {
+                let c = self.vehicle.ty.def.camera_outside_center;
+                (
+                    orbit_pivot(self.vehicle.position, self.vehicle.heading, c),
+                    self.vehicle.heading,
+                )
+            }
+        }
     }
 
     /// The driver camera chosen past the front's own: the coupled part it is on and the
@@ -2790,13 +2811,12 @@ impl Player {
                 }
             }
             None => {
-                // outside view: an orbit around the vehicle
-                let c = def.camera_outside_center;
-                let center = orbit_pivot(self.vehicle.position, self.vehicle.heading, c);
+                // outside view: an orbit around the chosen part of the vehicle
+                let (center, heading) = self.outside_anchor();
                 let mut cam = Camera {
                     position: center,
-                    yaw: self.vehicle.heading as f32 - 35.0 + look.0,
-                    pitch: (-15.0 + look.1).clamp(-85.0, 85.0),
+                    yaw: heading as f32 - 35.0 + look.0,
+                    pitch: (crate::input::OUTSIDE_PITCH_REST + look.1).clamp(-89.0, 89.0),
                     roll: 0.0,
                     fov_deg: fallback.fov_deg,
                     near: 0.1,

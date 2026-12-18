@@ -1846,9 +1846,11 @@ impl App {
             }
             // a controller's look buttons (Settings → Controllers: view_look_*)
             self.look.0 += step * 1.5 * (self.pad_look[1] as i32 - self.pad_look[0] as i32) as f32;
-            self.look.1 = (self.look.1
-                + step * 0.7 * (self.pad_look[2] as i32 - self.pad_look[3] as i32) as f32)
-                .clamp(-85.0, 85.0);
+            self.look.1 = crate::input::view_look_pitch(
+                &self.view,
+                self.look.1
+                    + step * 0.7 * (self.pad_look[2] as i32 - self.pad_look[3] as i32) as f32,
+            );
             // with a wheel steering, the arrow keys look around as in OMSI
             if !ctrl_alt
                 && !self.settings.arrows_switch_cams
@@ -1885,10 +1887,12 @@ impl App {
                     }
                 }
                 if self.keys.contains(&KeyCode::ArrowUp) {
-                    self.look.1 = (self.look.1 + step * 0.7).min(85.0);
+                    self.look.1 =
+                        crate::input::view_look_pitch(&self.view, self.look.1 + step * 0.7);
                 }
                 if self.keys.contains(&KeyCode::ArrowDown) {
-                    self.look.1 = (self.look.1 - step * 0.7).max(-85.0);
+                    self.look.1 =
+                        crate::input::view_look_pitch(&self.view, self.look.1 - step * 0.7);
                 }
             }
             let alt =
@@ -1900,10 +1904,10 @@ impl App {
                 self.look.0 += step;
             }
             if alt && self.keys.contains(&KeyCode::KeyI) {
-                self.look.1 = (self.look.1 + step * 0.7).min(85.0);
+                self.look.1 = crate::input::view_look_pitch(&self.view, self.look.1 + step * 0.7);
             }
             if alt && self.keys.contains(&KeyCode::KeyK) {
-                self.look.1 = (self.look.1 - step * 0.7).max(-85.0);
+                self.look.1 = crate::input::view_look_pitch(&self.view, self.look.1 - step * 0.7);
             }
             if self.view != "outside" {
                 self.look.0 = crate::input::cab_look_yaw(self.look.0);
