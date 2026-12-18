@@ -81,6 +81,17 @@ struct Voice {
 /// OMSI's `sound_doppler`: a sound coming closer is higher, one going away lower.
 pub static DOPPLER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// The `audio_limiter` setting: the master limiter turns the whole mix down when it peaks
+/// and rounds off what still peaks. Off, the mix is cut hard at full scale, as a DirectSound
+/// mix saturates - a test switch to compare loud bass with OMSI 2.
+pub static LIMITER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The `audio_cubic` setting: sound files are resampled with a four-point cubic (Catmull-Rom)
+/// curve instead of a straight line between two samples. The straight line dulls the treble
+/// (about -2 dB at a quarter of the file's rate, -6 dB near its top); the cubic keeps more of
+/// it - a test switch to compare the balance of bass and treble with OMSI 2.
+pub static CUBIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Debug, Clone, Copy)]
 pub struct Listener {
     pub position: Vec3,
@@ -443,6 +454,7 @@ impl Shared {
             } else {
                 1.0
             };
+            let cubic = CUBIC.load(Ordering::Relaxed);
             for f in 0..frames {
                 // smooth gain over ~5 ms
                 v.cur_gain = flush_tiny(v.cur_gain + (target_gain - v.cur_gain) * 0.005);
@@ -465,10 +477,35 @@ impl Shared {
                     i0
                 };
                 let t = (v.pos - i0 as f64) as f32;
+                // (the cubic also reads the samples before and after the pair, wrapped
+                // round a loop, held at the ends of a one-shot)
+                let (im, i2) = if cubic {
+                    let im = if i0 > 0 {
+                        i0 - 1
+                    } else if v.params.looping {
+                        nframes - 1
+                    } else {
+                        0
+                    };
+                    let i2 = if i1 + 1 < nframes {
+                        i1 + 1
+                    } else if v.params.looping {
+                        (i1 + 1) % nframes
+                    } else {
+                        i1
+                    };
+                    (im, i2)
+                } else {
+                    (i0, i1)
+                };
                 let sample = |c: usize| {
-                    let a = clip.samples[i0 * cch + c.min(cch - 1)] as f32 / 32768.0;
-                    let b = clip.samples[i1 * cch + c.min(cch - 1)] as f32 / 32768.0;
-                    a + (b - a) * t
+                    let at = |i: usize| clip.samples[i * cch + c.min(cch - 1)] as f32 / 32768.0;
+                    let (a, b) = (at(i0), at(i1));
+                    if cubic {
+                        catmull_rom(at(im), a, b, at(i2), t)
+                    } else {
+                        a + (b - a) * t
+                    }
                 };
                 let (l, r) = if cch >= 2 {
                     (sample(0), sample(1))
@@ -504,8 +541,9 @@ impl Shared {
         }
         // The master limiter: a busy street sums past full scale, and cut off hard there the
         // sound crackled and squeaked. Loud moments are turned down (at once) and back up
-        // (over half a second), and what still peaks is rounded off, not cut.
-        {
+        // (over half a second), and what still peaks is rounded off, not cut. Switched off
+        // (`LIMITER`), the mix is only cut at full scale below.
+        if LIMITER.load(Ordering::Relaxed) {
             let mut g = self.limiter.lock();
             let frames = (out.len() / ch.max(1)).max(1);
             let release = (-1.0 / (0.5 * rate as f32)).exp();
@@ -1666,6 +1704,17 @@ mod distance_tests {
         let (left, right) = super::pan_gains(&l, Vec3::new(-1.0, 1.0, 0.0));
         assert!(left == 1.0 && right < 1.0 && right > 0.8, "{right}");
     }
+}
+
+/// The Catmull-Rom curve through `b` (t = 0) and `c` (t = 1), shaped by the samples `a`
+/// before and `d` after them.
+pub fn catmull_rom(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * (2.0 * b
+        + (c - a) * t
+        + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2
+        + (3.0 * b - 3.0 * c + d - a) * t3)
 }
 
 /// Past 0.9 a sample is bent smoothly towards 1 instead of being cut off there.

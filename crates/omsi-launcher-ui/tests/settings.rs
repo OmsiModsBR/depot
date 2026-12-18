@@ -137,6 +137,8 @@ const BEFORE: &[&str] = &[
     "vol_scenery",
     "doppler",
     "muffle_outside",
+    "audio_limiter",
+    "audio_cubic",
     "pax_voices",
     "boarding",
     "exact_fare",
