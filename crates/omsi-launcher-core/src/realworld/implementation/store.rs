@@ -181,6 +181,9 @@ fn unseal(data: &[u8]) -> Option<Vec<u8>> {
 pub struct RealWorldFile {
     /// Minutes between two questions while a session runs (5..30; 0 is the default, 10).
     pub interval_min: u32,
+    /// Smooth transitions off: the forecast is not asked, a change goes only toward the
+    /// newest reading (on is the default, so the field says off).
+    pub smooth_off: bool,
     /// The place for maps that have none.
     pub default_place: Option<Place>,
     /// The place chosen for a map, by the map's folder name.
@@ -213,6 +216,11 @@ impl RealWorldFile {
         };
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_ok()
+    }
+
+    /// Smooth transitions: the forecast is asked too, and a change goes toward it.
+    pub fn smooth(&self) -> bool {
+        !self.smooth_off
     }
 
     pub fn interval_s(&self) -> f64 {

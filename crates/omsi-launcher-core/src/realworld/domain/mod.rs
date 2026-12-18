@@ -1,3 +1,4 @@
+pub(crate) mod forecast;
 pub(crate) mod localtime;
 pub(crate) mod place;
 pub(crate) mod reading;

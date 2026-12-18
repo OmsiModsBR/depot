@@ -7,9 +7,12 @@
 //! on again, they go back to the real ones.
 
 use super::super::domain::real_world::RealWorld;
+use super::super::domain::real_world::{FORECAST_EVERY_S, FORECAST_RETRY_S};
 use crate::core::app::App;
 use crate::weather::real_world_rules as rules;
-use omsi_launcher_lib::realworld::{self as rw, Fetched, Outcome, Place, Throttle};
+use omsi_launcher_lib::realworld::{
+    self as rw, Fetched, FetchedForecast, Outcome, Place, Throttle,
+};
 
 impl RealWorld {
     /// The real world of a session started with `args` (nothing when it asks for neither, or
@@ -36,6 +39,7 @@ impl RealWorld {
             .filter(|o| (-12 * 3600..=14 * 3600).contains(o))
             .or_else(|| file.offset_of(&place));
         r.throttle = Throttle::new(file.interval_s());
+        r.smooth = file.smooth();
         r.key = rw::load_key();
         if r.key.is_none() {
             log::warn!("real world: no OpenWeather key on this PC, only the time can follow");
@@ -198,8 +202,11 @@ impl App {
         }
         if let Some(rx) = self.real_world.rx.as_ref() {
             match rx.try_recv() {
-                Ok(f) => {
+                Ok((f, forecast)) => {
                     self.real_world.rx = None;
+                    if let Some(fc) = forecast {
+                        self.take_forecast(now, fc);
+                    }
                     self.take_reading(now, f);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -215,8 +222,17 @@ impl App {
                 // (the question answers within seconds, or its thread ends: see above)
                 let (tx, rx) = std::sync::mpsc::channel();
                 rw.rx = Some(rx);
+                // (the forecast goes with it only when due, and after the reading: a forecast
+                // that is slow or fails never holds the reading back)
+                let forecast_due = rw.smooth && rw.weather_on && now >= rw.forecast_next_at;
+                if forecast_due {
+                    rw.forecast_next_at = now + FORECAST_RETRY_S;
+                }
                 std::thread::spawn(move || {
-                    let _ = tx.send(rw::fetch_current(&key, &place));
+                    let current = rw::fetch_current(&key, &place);
+                    let forecast = (forecast_due && current.outcome == Outcome::Ok)
+                        .then(|| rw::fetch_forecast(&key, &place));
+                    let _ = tx.send((current, forecast));
                 });
             }
         }
@@ -233,6 +249,22 @@ impl App {
                 self.weather_blend =
                     Some(crate::weather::weather_cycle::Blend::new(from, to, secs));
             }
+        }
+    }
+
+    /// A forecast came (or failed): kept when it did. A failure changes nothing else - the
+    /// readings go on alone, and the forecast is asked again later.
+    fn take_forecast(&mut self, now: f64, f: FetchedForecast) {
+        let rw = &mut self.real_world;
+        if f.outcome == Outcome::Ok && !f.steps.is_empty() {
+            log::info!("real world: forecast of {} steps", f.steps.len());
+            rw.forecast = f.steps;
+            rw.forecast_next_at = now + FORECAST_EVERY_S;
+        } else {
+            log::warn!(
+                "real world: no forecast ({}), using the readings alone",
+                f.why
+            );
         }
     }
 
@@ -274,7 +306,24 @@ impl App {
             r.wind_dir,
             r.wind_ms
         );
-        let to = rw::weather_of(&r, &name);
+        // where the weather is heading when the next reading is due, when a forecast is held
+        // (smooth transitions): the change goes there, and the next reading finds it arrived
+        let aim = if rw.smooth {
+            let at = r.dt + rw.throttle.interval() as i64;
+            rw::ahead(&r, &rw.forecast, at)
+        } else {
+            None
+        };
+        if let Some(a) = aim.as_ref() {
+            log::info!(
+                "real world: aiming at {:.1} °C, {:.0} % clouds, {:.1} mm/h rain, {:.1} mm/h snow (forecast)",
+                a.temp_c,
+                a.clouds_pct,
+                a.rain_mm_h,
+                a.snow_mm_h
+            );
+        }
+        let to = rw::weather_of(aim.as_ref().unwrap_or(&r), &name);
         rw.last = Some(r);
         if !self.real_weather_locked() {
             return;
