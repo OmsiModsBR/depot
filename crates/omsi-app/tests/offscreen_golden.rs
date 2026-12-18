@@ -365,7 +365,8 @@ fn window_and_offscreen_differ_in_the_rail_given_to_signal_aspects() {
     let squash = |s: &str| s.split_whitespace().collect::<String>();
     let read = |p: &str| squash(&std::fs::read_to_string(src.join(p)).unwrap());
     let session = read("frame/implementation/session.rs");
-    let offscreen = read("offscreen/implementation/run.rs");
+    let offscreen =
+        read("offscreen/implementation/run.rs") + &read("offscreen/implementation/step.rs");
     // (the window's frame: its events, and the redraw's phases)
     let window =
         read("frame/implementation/app_events.rs") + &read("frame/implementation/redraw.rs");
@@ -381,7 +382,7 @@ fn window_and_offscreen_differ_in_the_rail_given_to_signal_aspects() {
     assert_eq!(calls(&offscreen, "session::traffic_step("), 1);
     assert!(
         offscreen.contains(&squash(
-            "session::traffic_step(t, &world, player.as_ref(), dt, None)"
+            "session::traffic_step(t, world, player.as_ref(), dt, None)"
         )),
         "offscreen no longer passes no rail"
     );

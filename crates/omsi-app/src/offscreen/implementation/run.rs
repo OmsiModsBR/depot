@@ -8,14 +8,14 @@ use crate::gameplay::diagnostics::{log_physics, standing_reasons};
 use crate::frame::quit;
 use crate::frame::domain::session::Session;
 use crate::frame::session;
-use crate::offscreen::implementation::{bench, map_checks, report};
+use crate::offscreen::domain::run_inputs::RunInputs;
+use crate::offscreen::implementation::{bench, map_checks, report, step};
 use crate::gameplay::career;
 use crate::gameplay::humans;
 use crate::gameplay::player::Player;
 use crate::gameplay::schedule;
 use crate::gameplay::spawn::spawn_player;
-use crate::gameplay::traffic;
-use crate::gameplay::traffic_link::{lay_down_poles, traffic_inputs};
+use crate::gameplay::traffic_link::lay_down_poles;
 use crate::hud;
 use crate::hud::nav;
 use crate::input::actions::dump_display_textures;
@@ -327,6 +327,22 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         * puddles::GROUND_WIND;
     // OMSI_STATE_TRACE=<file>: the state of every frame, for comparing two commits
     let mut state_trace = crate::offscreen::implementation::state_trace::StateTrace::from_env();
+    // what every frame reads and none changes (see `step.rs`)
+    let inputs = RunInputs {
+        args,
+        out,
+        settings: &settings,
+        graphics,
+        world: &world,
+        camera: &camera,
+        center,
+        envir: envir.as_ref(),
+        weather: &weather,
+        precip,
+        run_clock: &run_clock,
+        size: (w, h),
+        dt,
+    };
     for i in 0..total_frames {
         let t_s = i as f32 * dt;
         if let Some(st) = state_trace.as_mut() {
@@ -339,130 +355,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 session.duty.as_ref(),
             );
         }
-        if let Some(t) = session.traffic.as_mut() {
-            // the camera the snapshots are taken with is the player's eye for the traffic
-            let view_cam = match follow_id(args, Some(&*t))
-                .and_then(|id| follow_camera(Some(&*t), id))
-            {
-                Some(c) => c,
-                None => match player.as_ref() {
-                    Some(p)
-                        if args.cam.is_none() && args.view != "free" && args.follow.is_none() =>
-                    {
-                        p.camera(&args.view, &camera)
-                    }
-                    _ => Camera {
-                        position: camera.position,
-                        yaw: camera.yaw,
-                        pitch: camera.pitch,
-                        roll: camera.roll,
-                        fov_deg: camera.fov_deg,
-                        near: camera.near,
-                        far: camera.far,
-                    },
-                },
-            };
-            traffic_inputs(
-                t,
-                Some(&view_cam),
-                w as f64 / h.max(1) as f64,
-                triple_extent(&settings, &view_cam, w, h),
-                weather.fog.0 as f64,
-                &run_clock,
-                session.humans.as_ref(),
-                player.as_ref(),
-                &renderer.options,
-            );
-            if i % 60 == 0 {
-                // (following a car, the population goes with the camera)
-                let pc = if args.follow.is_some() {
-                    view_cam.position
-                } else {
-                    center
-                };
-                t.populate(&world, &renderer, &mut scene, pc);
-                // (what the window does every frame: cars that parked become parked objects,
-                // released vehicles go back to the world)
-                t.sync(&world, &renderer, &mut scene);
-                // `OMSI_POPULATION_SHOTS=1` (with OMSI_DEBUG_POPULATION): a picture from the
-                // viewer whenever a car was put inside its frustum (behind something), with
-                // where on the picture it stands - to see that it really is hidden
-                let framed = std::mem::take(&mut t.framed_spawns);
-                if !framed.is_empty() && omsi_cfg::flags::POPULATION_SHOTS.is_set() {
-                    t.sync(&world, &renderer, &mut scene);
-                    if let Some(p) = player.as_mut() {
-                        p.sync_transforms(
-                            &renderer,
-                            &mut scene,
-                            matches!(args.view.as_str(), "driver" | "pax"),
-                        );
-                        p.sync_driver(
-                            &renderer,
-                            &mut scene,
-                            1.0 / 30.0,
-                            settings.driver,
-                            args.view == "driver",
-                        );
-                    }
-                    let daylight = omsi_sim::Daylight::compute(&run_clock, envir.as_ref());
-                    let lighting = weather_lighting(
-                        &daylight,
-                        &weather,
-                        precip,
-                        cloud_drift_at(&weather, run_clock.time),
-                        0.0,
-                        settings.shadows,
-                        graphics,
-                    );
-                    let pixels =
-                        renderer.render_to_image(&mut scene, w, h, &view_cam, &lighting)?;
-                    let path = out.with_file_name(format!(
-                        "{}_spawn_{t_s:.0}.png",
-                        out.file_stem().and_then(|s| s.to_str()).unwrap_or("snap")
-                    ));
-                    image::save_buffer(&path, &pixels, w, h, image::ColorType::Rgba8)?;
-                    let f = view_cam.forward();
-                    let r = view_cam.right();
-                    let u = r.cross(f);
-                    let tan_y = (view_cam.fov_deg * 0.5).to_radians().tan();
-                    let tan_x = tan_y * w as f32 / h as f32;
-                    for (id, pos) in framed {
-                        let rel =
-                            (pos - view_cam.position).as_vec3() + glam::Vec3::new(0.0, 0.0, 0.8);
-                        let z = rel.dot(f);
-                        let px = w as f32 * 0.5 * (1.0 + rel.dot(r) / (z * tan_x));
-                        let py = h as f32 * 0.5 * (1.0 - rel.dot(u) / (z * tan_y));
-                        log::info!("population shot {}: car {id} appeared at pixel ({px:.0}, {py:.0}), {z:.0} m ahead", path.display());
-                    }
-                }
-            }
-            if let Some(s) = session.schedule.as_mut() {
-                // at start, pick up trips that left within the last 20 minutes (a few per
-                // frame until they are all out, as the window does)
-                if i % 60 == 0 || s.pending() > 0 {
-                    // no timetable vehicle is put into the player's bus or a LAN player's
-                    t.keep_clear = player
-                        .as_ref()
-                        .map(|p| traffic::vehicle_bodies(&p.vehicle))
-                        .unwrap_or_default();
-                    s.tick(
-                        &world,
-                        t,
-                        &renderer,
-                        &mut scene,
-                        t.day_time,
-                        if i == 0 { 20.0 * 60.0 } else { 2.5 },
-                    );
-                }
-            }
-            let daylight = omsi_sim::Daylight::compute(&run_clock, envir.as_ref());
-            session::traffic_lights(t, daylight, session::gloomy(&weather));
-            session::traffic_others(t, player.as_ref(), &[]);
-            session::traffic_step(t, &world, player.as_ref(), dt, None);
-            if let Some(p) = player.as_mut() {
-                p.vehicle.dynamic_boxes = t.boxes(p.vehicle.position, 80.0);
-            }
-        }
+        step::traffic(&inputs, &mut session, &mut player, &mut renderer, &mut scene, i, t_s)?;
         let size = (w, h);
         if let Some(h) = session.humans.as_mut() {
             // keep density and time_of_day up to date every tick, as app_events.rs does
@@ -2139,7 +2032,7 @@ static DRIVE_EXTREMES: parking_lot::Mutex<(f32, f32, f64, f64, (DVec3, f32))> =
 /// y forward, z up; yaw relative to the bus) for close-ups of displays and switches - the
 /// final picture and every `--snapshots` one.
 /// With a triple screen, the frustum around its three panels (see `App::sight_extent`).
-fn triple_extent(
+pub(super) fn triple_extent(
     settings: &crate::settings::Settings,
     cam: &Camera,
     w: u32,
