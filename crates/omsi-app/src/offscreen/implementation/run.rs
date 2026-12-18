@@ -4,7 +4,6 @@ use crate::core::cli::{parse_time, parse_triggers, Args};
 use crate::core::memory::texture_budget;
 use crate::core::startup::graphics_instance;
 use crate::hud::describe;
-use crate::gameplay::diagnostics::{log_physics, standing_reasons};
 use crate::frame::quit;
 use crate::frame::domain::session::Session;
 use crate::frame::session;
@@ -14,7 +13,6 @@ use crate::gameplay::career;
 use crate::gameplay::player::Player;
 use crate::gameplay::schedule;
 use crate::gameplay::spawn::spawn_player;
-use crate::gameplay::traffic_link::lay_down_poles;
 use crate::hud;
 use crate::hud::nav;
 use crate::input::actions::dump_display_textures;
@@ -35,7 +33,6 @@ use crate::world::scene::World;
 use crate::world::world_load::load_world;
 use anyhow::Result;
 use glam::{DVec3, Vec3};
-use omsi_geometry::util::{wrap_deg, wrap_deg_f32};
 use omsi_render::{Camera, Renderer};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -342,6 +339,11 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         size: (w, h),
         view_aspect,
         dt,
+        drive_frames,
+        timed: &timed,
+        drive_profile: &drive_profile,
+        drive_v0,
+        physics_log,
     };
     for i in 0..total_frames {
         let t_s = i as f32 * dt;
@@ -357,359 +359,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         }
         step::traffic(&inputs, &mut session, &mut player, &mut renderer, &mut scene, i, t_s)?;
         step::people(&inputs, &mut session, &mut player, &renderer, &mut scene, i);
-        if let Some(player) = player.as_mut() {
-            player.tick_startup(dt);
-            if let Some(d) = session.duty.as_mut() {
-                session::duty_begin(d, player, &world);
-                session::duty_update(
-                    d,
-                    player,
-                    parse_time(&args.time) + t_s as f64,
-                    &mut session.career,
-                    &mut session.journey,
-                    &args.root,
-                    &world,
-                    None,
-                );
-                session::duty_after(d, player, &world);
-            }
-            session.career.tick(
-                dt,
-                &player.vehicle,
-                session.humans.as_ref().map(|h| h.riding()).unwrap_or(0),
-            );
-            let crash = std::mem::take(&mut player.vehicle.last_crash);
-            if crash > 0.0 {
-                session.career.crashed(crash, player.vehicle.motion().velocity_kmh() / 3.6);
-                if let Some(h) = session.humans.as_mut() {
-                    h.bus_crashed();
-                }
-            }
-            if i < drive_frames {
-                for (name, at) in &timed {
-                    if *at > t_s - dt && *at <= t_s {
-                        // (a gate of a manual gearbox comes with the automatic clutch, as
-                        // from the keys)
-                        player.clutch_for_gate(name);
-                        // (the game's door actions, `door_<n>` / `doors_all`, as a button
-                        // pressed and let go)
-                        if crate::gameplay::player::door_action(name).is_some() {
-                            player.action(name, true);
-                            player.action(name, false);
-                        } else {
-                            player.vehicle.trigger(name);
-                        }
-                    }
-                }
-                player.axes.clutch = (player.axes.clutch - 0.7 * dt).max(0.0);
-                // --drive test profile: full throttle, steering from --setvar drive_steer, brake after drive_brake_at
-                let steer = args
-                    .setvar
-                    .as_ref()
-                    .and_then(|s| {
-                        s.split(',').find_map(|kv| {
-                            kv.strip_prefix("drive_steer=")
-                                .and_then(|v| v.parse::<f32>().ok())
-                        })
-                    })
-                    .unwrap_or(0.0);
-                let brake_at = args
-                    .setvar
-                    .as_ref()
-                    .and_then(|s| {
-                        s.split(',').find_map(|kv| {
-                            kv.strip_prefix("drive_brake_at=")
-                                .and_then(|v| v.parse::<f32>().ok())
-                        })
-                    })
-                    .unwrap_or(f32::MAX);
-                let throttle_from = args
-                    .setvar
-                    .as_ref()
-                    .and_then(|s| {
-                        s.split(',').find_map(|kv| {
-                            kv.strip_prefix("drive_throttle_from=")
-                                .and_then(|v| v.parse::<f32>().ok())
-                        })
-                    })
-                    .unwrap_or(0.0);
-                // `drive_brake_until=S`: the foot on the brake until S, as a driver holds it
-                // to select a gear (the Citaro's ZF/Voith D button wants the brake pressed)
-                let brake_until = args
-                    .setvar
-                    .as_ref()
-                    .and_then(|s| {
-                        s.split(',').find_map(|kv| {
-                            kv.strip_prefix("drive_brake_until=")
-                                .and_then(|v| v.parse::<f32>().ok())
-                        })
-                    })
-                    .unwrap_or(0.0);
-                let braking = t_s >= brake_at || t_s < brake_until;
-                let throttle = if braking || t_s < throttle_from {
-                    0.0
-                } else {
-                    1.0
-                };
-                let mut controls = omsi_sim::Controls {
-                    throttle,
-                    brake: if braking { 1.0 } else { 0.0 },
-                    steering: steer,
-                    ..Default::default()
-                };
-                if let Some(step) = drive_profile.iter().rev().find(|s| s[0] <= t_s) {
-                    controls = omsi_sim::Controls {
-                        throttle: step[1],
-                        brake: step[2],
-                        steering: step[3],
-                        ..Default::default()
-                    };
-                }
-                // OMSI_AUTOPILOT=<km/h>: the player's bus follows the road network's lanes at
-                // that speed (a steering wheel on a pure-pursuit point 12 m ahead, a throttle
-                // and brake on the speed) - to drive it round a map's roundabouts and bends
-                // and see where it falls through or leaves the road; each lane taken is the
-                // straightest on
-                if let (Some(kmh), Some(net)) = (
-                    omsi_cfg::flags::AUTOPILOT.number::<f32>(),
-                    session.traffic.as_ref().map(|t| &t.net),
-                ) {
-                    let v = &player.vehicle;
-                    let h = v.heading.to_radians();
-                    let fwd = DVec3::new(h.sin(), h.cos(), 0.0);
-                    let probe = v.position + fwd * 3.0;
-                    if let Some((mut lane, mut s, _)) =
-                        net.nearest_lane(probe, omsi_sim::traffic::LaneKind::Street)
-                    {
-                        // (the lane that runs our way)
-                        let lh = net.lanes[lane].at(s).1 as f64;
-                        let dh = wrap_deg(lh - v.heading);
-                        if dh.abs() > 100.0 {
-                            if let Some((l2, s2, _)) = (0..net.lanes.len())
-                                .filter(|&k| {
-                                    net.lanes[k].kind == omsi_sim::traffic::LaneKind::Street
-                                })
-                                .filter_map(|k| {
-                                    net.lanes[k].nearest_point(probe).map(|(s, d)| (k, s, d))
-                                })
-                                .filter(|(k, s, d)| {
-                                    *d < 6.0
-                                        && wrap_deg(net.lanes[*k].at(*s).1 as f64 - v.heading).abs()
-                                            < 80.0
-                                })
-                                .min_by(|a, b| a.2.total_cmp(&b.2))
-                            {
-                                lane = l2;
-                                s = s2;
-                            }
-                        }
-                        let mut ahead = 12.0f32;
-                        loop {
-                            let len = net.lanes[lane].length();
-                            if s + ahead <= len || net.lanes[lane].next.is_empty() {
-                                s = (s + ahead).min(len);
-                                break;
-                            }
-                            ahead -= len - s;
-                            let here = net.lanes[lane].at(len).1;
-                            lane = *net.lanes[lane]
-                                .next
-                                .iter()
-                                .min_by(|a, b| {
-                                    let da = wrap_deg_f32(net.lanes[**a].at(0.0).1 - here);
-                                    let db = wrap_deg_f32(net.lanes[**b].at(0.0).1 - here);
-                                    da.abs().total_cmp(&db.abs())
-                                })
-                                .unwrap();
-                            s = 0.0;
-                        }
-                        let target = net.lanes[lane].at(s).0;
-                        let d = (target - v.position).truncate();
-                        let want = d.x.atan2(d.y).to_degrees();
-                        let alpha = wrap_deg(want - v.heading) as f32;
-                        let speed = v.motion().velocity_kmh();
-                        controls.steering = (alpha / 30.0).clamp(-1.0, 1.0);
-                        controls.throttle = ((kmh - speed) / 10.0).clamp(0.0, 1.0);
-                        controls.brake = ((speed - kmh - 3.0) / 10.0).clamp(0.0, 1.0);
-                    }
-                }
-                player.tick_auto_shift(dt, controls.throttle, controls.brake);
-                player.auto_clutch_bite(controls.throttle);
-                controls.clutch = controls.clutch.max(player.axes.clutch);
-                player.vehicle.set_controls(controls);
-                if i == 0 {
-                    if let Some(v0) = drive_v0 {
-                        player.vehicle.set_speed(v0 / 3.6);
-                    }
-                }
-                player.vehicle.update(dt);
-                // OMSI_DEBUG_VARS with OMSI_DEBUG_VARS_EVERY=<s>: the variables through the drive
-                if let (Some(list), Some(every)) = (
-                    omsi_cfg::flags::DEBUG_VARS.text(),
-                    omsi_cfg::flags::DEBUG_VARS_EVERY.number::<f32>(),
-                ) {
-                    if (t_s / every).floor() != ((t_s - dt) / every).floor() {
-                        let vals: Vec<String> = list
-                            .split(',')
-                            .map(str::trim)
-                            .map(|v| {
-                                format!("{v}={:.2}", player.vehicle.var(v).unwrap_or(f32::NAN))
-                            })
-                            .collect();
-                        log::info!("t={t_s:.1}: {}", vals.join(" "));
-                    }
-                }
-                // OMSI_JOINT_ANGLE=degrees: the rear section held at that angle to the front
-                // one (the joint and its bellows seen bent, without driving a curve)
-                if let Some(a) = omsi_cfg::flags::JOINT_ANGLE
-                    .text()
-                    .and_then(|v| v.trim().parse::<f64>().ok())
-                {
-                    let v = &mut player.vehicle;
-                    let (pos, rot, heading) = (v.position, v.body_rotation(), v.heading);
-                    if let Some(t) = v.trailers.first_mut() {
-                        let c = t.coupling_point(pos, rot);
-                        let h = (heading + a).to_radians();
-                        t.place_pivot(
-                            c - DVec3::new(h.sin(), h.cos(), 0.0) * t.pivot_length() as f64,
-                        );
-                    }
-                }
-                crate::gameplay::rail_drive::frame(
-                    player,
-                    session.traffic.as_ref().map(|t| &t.net),
-                    &world,
-                    dt,
-                );
-                // (the autopilot's log: where the bus is against the ground under it, twice a
-                // second, and at once when the ground is not under it any more)
-                if omsi_cfg::flags::AUTOPILOT.is_set() {
-                    let at = player.vehicle.position;
-                    let under = crate::world::scene::drive_probe(
-                        &world.terrains,
-                        &world.surfaces,
-                        at.x,
-                        at.y,
-                        at.z + 1.5,
-                    )
-                    .below;
-                    let lost = under.is_none_or(|g| at.z < g - 0.6);
-                    if i % 15 == 0 || lost {
-                        log::info!("autopilot t={t_s:.1} at ({:.1}, {:.1}, {:.2}) heading {:.0} {:.0} km/h, ground under {:?}{}", at.x, at.y, at.z, player.vehicle.heading, player.vehicle.motion().velocity_kmh(), under.map(|g| (g * 100.0).round() / 100.0), if lost { " FELL" } else { "" });
-                    }
-                }
-                // the driver's hands follow the wheel frame by frame (as in the window), so
-                // that the snapshots show them where the hand-over-hand has got to
-                if settings.driver && !snapshot_times.is_empty() {
-                    player.sync_driver(&renderer, &mut scene, dt, true, false);
-                }
-                // OMSI_SUSP_TRACE=<csv>: every frame, the body's height and vertical speed and
-                // each wheel's travel, load and the ground under it (bumps and hops)
-                if let Some(path) = omsi_cfg::flags::SUSP_TRACE.text() {
-                    use std::io::Write;
-                    static TRACE: std::sync::Mutex<Option<std::fs::File>> =
-                        std::sync::Mutex::new(None);
-                    let mut f = TRACE.lock().unwrap_or_else(|e| e.into_inner());
-                    if f.is_none() {
-                        *f = std::fs::File::create(&path).ok();
-                        if let Some(f) = f.as_mut() {
-                            let _ = writeln!(
-                                f,
-                                "t,x,y,z,vz,kmh,wheel,compression,rate,load,ground_z,on_ground"
-                            );
-                        }
-                    }
-                    if let (Some(f), Some(rb)) = (f.as_mut(), player.vehicle.rigid()) {
-                        for (k, w) in rb.wheels().iter().enumerate() {
-                            let _ = writeln!(
-                                f,
-                                "{:.4},{:.2},{:.2},{:.4},{:.3},{:.1},{k},{:.4},{:.3},{:.0},{:.4},{}",
-                                t_s, rb.position().x, rb.position().y, rb.position().z, rb.velocity().z,
-                                player.vehicle.motion().velocity_kmh(), w.compression(), w.compression_rate(), w.load(), w.ground_z(), w.on_ground() as u8
-                            );
-                        }
-                    }
-                }
-                // OMSI_WHEEL_TRACE: the deepest a drawn tyre goes into the road (or floats
-                // over it), once a second while driving
-                if omsi_cfg::flags::WHEEL_TRACE.is_set() {
-                    let lows = tyre_lows(&player.vehicle, &world);
-                    if let Some((p, d)) = lows.iter().min_by(|a, b| a.1.total_cmp(&b.1)) {
-                        wheel_worst = match wheel_worst {
-                            Some((_, w)) if w <= *d => wheel_worst,
-                            _ => Some((*p, *d)),
-                        };
-                    }
-                    if (t_s % 1.0) < dt {
-                        if let Some((p, d)) = wheel_worst.take() {
-                            log::info!("wheel trace t={t_s:.0}: deepest tyre {d:+.3} m at ({:.1}, {:.1}, {:.2}), {:.0} km/h", p.x, p.y, p.z, player.vehicle.motion().velocity_kmh());
-                        }
-                    }
-                }
-                // what the window's HUD would say about a bus that does not move
-                // (once per reason: the numbers in a line change all the time)
-                if i % 30 == 0 {
-                    let why = standing_reasons(&player.vehicle, &|a| {
-                        crate::gameplay::diagnostics::rebound_key(&player.bindings, a)
-                    });
-                    let key = |l: &String| l.split('(').next().unwrap_or_default().to_string();
-                    for line in why
-                        .iter()
-                        .filter(|l| !last_reasons.iter().any(|o| key(o) == key(l)))
-                    {
-                        log::info!("HUD at {t_s:.1} s (not moving): {line}");
-                    }
-                    last_reasons = why;
-                }
-                lay_down_poles(&world, &renderer, &mut scene, &mut player.vehicle);
-                // the worst the bus did on the way (a bus on end, flying, through the ground)
-                {
-                    let v = &player.vehicle;
-                    let g = world
-                        .ground_height(v.position.x, v.position.y)
-                        .map(|g| v.position.z - g)
-                        .unwrap_or(0.0);
-                    let mut e = DRIVE_EXTREMES.lock();
-                    if v.pitch.abs() > e.0.abs() {
-                        e.0 = v.pitch;
-                        e.4 = (v.position, t_s);
-                    }
-                    if v.bank.abs() > e.1.abs() {
-                        e.1 = v.bank;
-                    }
-                    e.2 = e.2.max(g);
-                    e.3 = e.3.min(g);
-                }
-                if physics_log > 0.0
-                    && (t_s / physics_log).floor() != ((t_s + dt) / physics_log).floor()
-                {
-                    log_physics(&player.vehicle, t_s + dt);
-                }
-                // `OMSI_TRACE_VARS=a,b,$c`: the listed variables every half second of the run
-                // (a leading `$` reads a string variable) - how a start-up sequence unfolds
-                if i % 15 == 0 {
-                    if let Some(list) = omsi_cfg::flags::TRACE_VARS.text() {
-                        let vals: Vec<String> = list
-                            .split(',')
-                            .map(str::trim)
-                            .filter(|v| !v.is_empty())
-                            .map(|v| match v.strip_prefix('$') {
-                                Some(s) => format!("{v}={:?}", player.vehicle.str_var(s)),
-                                None => format!(
-                                    "{v}={}",
-                                    player
-                                        .vehicle
-                                        .var(v)
-                                        .map(|x| format!("{x:.3}"))
-                                        .unwrap_or_else(|| "-".into())
-                                ),
-                            })
-                            .collect();
-                        log::info!("t={t_s:.1} {}", vals.join(" "));
-                    }
-                }
-            }
-        }
+        step::player(&inputs, &mut session, &mut player, &renderer, &mut scene, &mut wheel_worst, &mut last_reasons, !snapshot_times.is_empty(), i);
         if let Some(g) = ground_gap.as_mut() {
             g.frame(
                 &world,
@@ -1898,7 +1548,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
 
 /// The tyres as they are drawn: the lowest point of each wheel mesh and how far it is over
 /// the road under it (negative: in the asphalt).
-fn tyre_lows(v: &omsi_sim::VehicleInstance, world: &World) -> Vec<(DVec3, f64)> {
+pub(super) fn tyre_lows(v: &omsi_sim::VehicleInstance, world: &World) -> Vec<(DVec3, f64)> {
     let mut out = Vec::new();
     for (i, vm) in v.ty.meshes.iter().enumerate() {
         let def = &v.ty.model.meshes[vm.def_index];
@@ -1931,7 +1581,7 @@ fn tyre_lows(v: &omsi_sim::VehicleInstance, world: &World) -> Vec<(DVec3, f64)> 
 
 /// The worst pitch and bank of the drive, the origin's highest and lowest over the ground,
 /// and where and when the worst pitch was.
-static DRIVE_EXTREMES: parking_lot::Mutex<(f32, f32, f64, f64, (DVec3, f32))> =
+pub(super) static DRIVE_EXTREMES: parking_lot::Mutex<(f32, f32, f64, f64, (DVec3, f32))> =
     parking_lot::Mutex::new((0.0, 0.0, f64::MIN, f64::MAX, (DVec3::ZERO, 0.0)));
 
 /// `OMSI_CAM_VEHICLE=x,y,z,yaw,pitch[,fov]`: a camera in the bus's own frame (x right,
