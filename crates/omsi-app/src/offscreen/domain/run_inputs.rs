@@ -27,6 +27,8 @@ pub(crate) struct RunInputs<'a> {
     pub(crate) run_clock: &'a omsi_sim::SimClock,
     /// The picture's width and height.
     pub(crate) size: (u32, u32),
+    /// The picture's width over its height.
+    pub(crate) view_aspect: f32,
     /// The simulation step, seconds.
     pub(crate) dt: f32,
 }
