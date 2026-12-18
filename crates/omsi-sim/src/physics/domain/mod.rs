@@ -26,5 +26,5 @@ pub use suspension::SuspensionLaw;
 pub use train::{BodyInputs, Joint, JointKind};
 pub use vehicle::TyreTrace;
 pub use vehicle::{Controls, Dynamics, Engine, PhysicsState, VehicleMotion, WheelState};
-pub(crate) use vehicle::{EngineState, TyreContact, TyreState};
+pub(crate) use vehicle::{EngineState, Rollover, SideReach, TyreContact, TyreState};
 pub use wheel::RigidWheel;

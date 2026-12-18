@@ -1,7 +1,7 @@
 //! What a vehicle shows each frame: its animated meshes, its shadow on the ground under
 //! its wheels, and the reports of how its wheels sit.
 
-use super::props::override_slot;
+use super::props::{override_slot, MeshProps};
 use super::vehicle_type::VehicleType;
 use super::VehicleInstance;
 use crate::particles::ParticleSet;
@@ -45,17 +45,9 @@ impl VehicleInstance {
         if !self.tipped() {
             return;
         }
-        for (i, props) in self.mesh_props.iter_mut().enumerate() {
-            if is_shadow_mesh(&self.ty, i) {
-                props.visible = false;
-            }
-        }
+        hide_shadow_meshes(&self.ty, &mut self.mesh_props);
         for t in self.trailers.iter_mut() {
-            for (i, props) in t.mesh_props.iter_mut().enumerate() {
-                if is_shadow_mesh(&t.ty, i) {
-                    props.visible = false;
-                }
-            }
+            hide_shadow_meshes(&t.ty, &mut t.mesh_props);
         }
     }
 
@@ -360,6 +352,15 @@ pub fn is_shadow_mesh(ty: &VehicleType, i: usize) -> bool {
     ty.meshes
         .get(i)
         .is_some_and(|m| ty.model.meshes[m.def_index].is_shadow)
+}
+
+/// Hides the `[isshadow]` meshes of `ty` in `props` (indexed like its meshes).
+fn hide_shadow_meshes(ty: &VehicleType, props: &mut [MeshProps]) {
+    for (i, p) in props.iter_mut().enumerate() {
+        if is_shadow_mesh(ty, i) {
+            p.visible = false;
+        }
+    }
 }
 
 /// What one wheel of a body without a rigid body stands on at world `p` (the point on the

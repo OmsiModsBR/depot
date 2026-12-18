@@ -32,7 +32,7 @@ impl RigidBody {
         skip: &dyn Fn(usize) -> bool,
         dt: f32,
     ) -> Vec<Impact> {
-        if self.tipped {
+        if self.tipped() {
             return Vec::new();
         }
         let mut impacts: Vec<Impact> = Vec::new();

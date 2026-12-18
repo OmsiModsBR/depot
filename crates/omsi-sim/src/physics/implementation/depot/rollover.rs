@@ -4,7 +4,7 @@
 //! (`docs/physics/depot-model.md`).
 
 use crate::physics::domain::params::OMSI_PROBE_HEIGHT;
-use crate::physics::domain::{GroundProbe, RigidBody};
+use crate::physics::domain::{GroundProbe, RigidBody, Rollover, SideReach};
 use glam::{Quat, Vec3};
 use omsi_vehicle::Vehicle;
 
@@ -14,15 +14,15 @@ const SIDE_REACH_MIN: f32 = 0.5;
 /// How far (m) the body's left and right sides stand from its centre of gravity `cog`: from the
 /// `[boundingbox]`, or without one from the outer edge `outer` (half the widest
 /// `achse_maxwidth`) of its tyres.
-pub(in crate::physics) fn side_reach(def: &Vehicle, cog: Vec3, outer: f32) -> [f32; 2] {
+pub(in crate::physics) fn side_reach(def: &Vehicle, cog: Vec3, outer: f32) -> SideReach {
     let (left, right) = match def.bounding_box {
         Some(bb) => (bb[3] - 0.5 * bb[0], bb[3] + 0.5 * bb[0]),
         None => (-outer, outer),
     };
-    [
-        (cog.x - left).max(SIDE_REACH_MIN),
-        (right - cog.x).max(SIDE_REACH_MIN),
-    ]
+    SideReach {
+        left: (cog.x - left).max(SIDE_REACH_MIN),
+        right: (right - cog.x).max(SIDE_REACH_MIN),
+    }
 }
 
 /// Whether OMSI's per-frame damping takes the body's roll rate this substep: not while every
@@ -45,12 +45,15 @@ pub(in crate::physics) fn lay_down(
     body: &mut RigidBody,
     probe: &dyn Fn(f64, f64, f64) -> GroundProbe,
 ) {
+    let Some(&Rollover { reach, .. }) = body.rules.rollover() else {
+        return;
+    };
     let (heading, _, bank) = body.heading_pitch_bank();
     // (a bank to the right turns the body's right side, +x, down)
     let (angle, reach) = if bank >= 0.0 {
-        (std::f32::consts::FRAC_PI_2, body.side_reach[1])
+        (std::f32::consts::FRAC_PI_2, reach.right)
     } else {
-        (-std::f32::consts::FRAC_PI_2, body.side_reach[0])
+        (-std::f32::consts::FRAC_PI_2, reach.left)
     };
     body.orientation =
         Quat::from_rotation_z((-heading).to_radians() as f32) * Quat::from_rotation_y(angle);
@@ -58,7 +61,6 @@ pub(in crate::physics) fn lay_down(
     if let Some(ground) = probe(p.x, p.y, p.z + OMSI_PROBE_HEIGHT).below {
         body.position.z = ground + reach as f64;
     }
-    body.tipped = true;
     rest(body);
     for w in body.wheels.iter_mut() {
         w.on_ground = false;

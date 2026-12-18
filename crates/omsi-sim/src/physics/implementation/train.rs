@@ -461,7 +461,7 @@ pub fn step_train_with(
     );
     // (a section that has tipped over lies on its side, and the whole train stands still with
     // it until it is placed again, `D-12`)
-    if bodies.iter().any(|b| b.tipped) {
+    if any_tipped(bodies) {
         for b in bodies.iter_mut() {
             depot::rollover::rest(b);
             b.wheel_impacts.clear();
@@ -553,7 +553,7 @@ pub fn step_train_with(
             &mut accel,
         );
         after_slice(bodies, n as f32 * SUBSTEP_DT);
-        if bodies.iter().any(|b| b.tipped) {
+        if any_tipped(bodies) {
             left = 0;
         }
         for (b, impacts) in bodies.iter_mut().zip(impacts.iter_mut()) {
@@ -633,6 +633,12 @@ impl SolverScratch {
             rows: Vec::new(),
         }
     }
+}
+
+/// Whether a section of the train has tipped over (`D-12`): it lies on its side, and the whole
+/// train stands still with it until it is placed again.
+fn any_tipped(bodies: &[RigidBody]) -> bool {
+    bodies.iter().any(RigidBody::tipped)
 }
 
 /// `substeps` substeps of [`SUBSTEP_DT`] of the whole train, the bodies' accelerations added
@@ -749,9 +755,9 @@ fn slice(
             bodies[i].end_substep(h);
         }
         // (a section tipped over: it lies on its side and the train stops, `D-12`)
-        if bodies.iter().any(|b| b.tipped) {
+        if any_tipped(bodies) {
             for b in bodies.iter_mut() {
-                if b.tipped {
+                if b.tipped() {
                     depot::rollover::lay_down(b, probe);
                 } else {
                     depot::rollover::rest(b);

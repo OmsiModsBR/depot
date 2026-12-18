@@ -143,11 +143,6 @@ pub struct RigidBody {
     pub(crate) beams: Vec<BeamAxle>,
     pub(crate) last_position: DVec3,
     pub(crate) last_orientation: Quat,
-    /// `D-12`: how far (m) the body's left and right sides stand from its centre of gravity (the
-    /// height it lies at on either side), and whether it has tipped over and lies there, its
-    /// physics stopped until it is placed again.
-    pub(crate) side_reach: [f32; 2],
-    pub(crate) tipped: bool,
 }
 
 impl RigidBody {
@@ -253,7 +248,7 @@ impl RigidBody {
 
     /// Whether the body has tipped over and lies on its side, its physics stopped (`D-12`).
     pub fn tipped(&self) -> bool {
-        self.tipped
+        self.rules.rollover().is_some_and(|r| r.tipped)
     }
 
     /// Whether the tyres hold across (OMSI's holding state) rather than slide.

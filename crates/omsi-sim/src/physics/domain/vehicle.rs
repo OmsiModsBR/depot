@@ -40,9 +40,30 @@ pub(crate) enum EngineState {
     /// OMSI Classic, with the file's own `[rot_pnt_long]` (m, not counted from `[cog]`): where
     /// it measures the lead's arm to a joint when it bends the section behind (`K-4`).
     Classic { file_rot_pnt_long: f32 },
-    /// Project Depot Physics, with the yaw its tyres were asked for (`D-3`) and each wheel's
-    /// tyre (`D-8`, indexed like the body's wheels).
-    Depot { yaw: YawLag, tyres: Vec<TyreState> },
+    /// Project Depot Physics, with the yaw its tyres were asked for (`D-3`), each wheel's
+    /// tyre (`D-8`, indexed like the body's wheels) and its rolling over (`D-12`).
+    Depot {
+        yaw: YawLag,
+        tyres: Vec<TyreState>,
+        rollover: Rollover,
+    },
+}
+
+/// A body's rolling over under Project Depot Physics (`D-12`): how far its sides stand from its
+/// centre of gravity, and whether it has tipped over and lies on one of them, its physics
+/// stopped until it is placed again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Rollover {
+    pub(crate) reach: SideReach,
+    pub(crate) tipped: bool,
+}
+
+/// How far (m) a body's left and right sides stand from its centre of gravity: the height its
+/// centre of gravity lies at on either side (`D-12`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SideReach {
+    pub(crate) left: f32,
+    pub(crate) right: f32,
 }
 
 /// A wheel's tyre under Project Depot Physics (`D-8`): how many tyres its axle side has (2 for
@@ -118,17 +139,23 @@ pub(crate) struct YawLag {
 
 impl EngineState {
     /// The state a new body of `engine` starts with; `file_rot_pnt_long` the `.bus` file's
-    /// `[rot_pnt_long]` (m); `tyres` each wheel's tyre, which only Project Depot Physics keeps.
+    /// `[rot_pnt_long]` (m); `tyres` each wheel's tyre and `reach` its sides' reach, which only
+    /// Project Depot Physics keeps.
     pub(crate) fn new(
         engine: Engine,
         file_rot_pnt_long: f32,
         tyres: impl Iterator<Item = TyreState>,
+        reach: SideReach,
     ) -> EngineState {
         match engine {
             Engine::Classic => EngineState::Classic { file_rot_pnt_long },
             Engine::Depot => EngineState::Depot {
                 yaw: YawLag::default(),
                 tyres: tyres.collect(),
+                rollover: Rollover {
+                    reach,
+                    tipped: false,
+                },
             },
         }
     }
@@ -141,11 +168,25 @@ impl EngineState {
         }
     }
 
-    /// Forgets what the body's motion left behind (the body was put down anew).
+    /// Forgets what the body's motion left behind (the body was put down anew, on its wheels).
     pub(crate) fn reset(&mut self) {
-        if let EngineState::Depot { yaw, tyres } = self {
+        if let EngineState::Depot {
+            yaw,
+            tyres,
+            rollover,
+        } = self
+        {
             *yaw = YawLag::default();
             tyres.iter_mut().for_each(TyreState::restart);
+            rollover.tipped = false;
+        }
+    }
+
+    /// The body's rolling over (`D-12`), which only Project Depot Physics keeps.
+    pub(crate) fn rollover(&self) -> Option<&Rollover> {
+        match self {
+            EngineState::Depot { rollover, .. } => Some(rollover),
+            EngineState::Classic { .. } => None,
         }
     }
 }

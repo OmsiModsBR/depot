@@ -880,8 +880,10 @@ range and reported once per vehicle.
 - **Outputs:** whether OMSI's per-frame damping takes the body's roll rate (`C-8`); a body that has
   tipped over, lying on its side with its physics stopped (`RigidBody::tipped`).
 - **Module:** `physics/implementation/depot/rollover.rs` (`roll_damped`, `lay_down`), chosen in
-  `physics/implementation/engine.rs` (`damps_roll`, `rolls_over`) and applied in
+  `physics/implementation/engine.rs` (`damps_roll`, `EngineState::tip_over`) and applied in
   `physics/implementation/body.rs` (`end_substep`) and `train.rs` (`step_train_with`, `slice`).
+  The state (`Rollover`: the sides' reach, whether it lies tipped) is kept in
+  `EngineState::Depot`.
 - **Basis:** *physics* (a body turning about the tyres of one side is not held by its springs), *tuned*
   (the angle of the safety net, the lying pose).
 - **Status:** checked by unit tests (`physics_rollover.rs`); not yet tried in the game. OMSI 2 damps the
