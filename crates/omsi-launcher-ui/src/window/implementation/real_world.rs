@@ -289,6 +289,26 @@ pub fn real_world_card(ui: &mut Ui, r: Rect, host: &dyn Host, choose_place: &mut
             *file = edit(|f| f.interval_min = INTERVALS[sel]);
         }
         y += ROW_H;
+        // smooth transitions: the forecast too
+        let row = Rect::new(r.x, y, r.w, ROW_H);
+        row_text(
+            ui,
+            row,
+            room,
+            "Smooth transitions",
+            "Also asks for the forecast of the place",
+        );
+        let mut smooth = file.smooth();
+        // (the switch sits where the other controls end)
+        if ui.toggle(
+            "rw-smooth",
+            Rect::new(r.x, y, r.w - 16.0, ROW_H),
+            &mut smooth,
+            "",
+        ) {
+            *file = edit(|f| f.smooth_off = !smooth);
+        }
+        y += ROW_H;
         // the default place
         let row = Rect::new(r.x, y, r.w, ROW_H);
         let ctrl = Rect::new(ctrl_x, y + (ROW_H - 32.0) * 0.5, cw, 32.0);

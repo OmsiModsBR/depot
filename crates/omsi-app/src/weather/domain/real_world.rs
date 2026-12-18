@@ -7,7 +7,7 @@
 //! to snow first stops.
 
 use omsi_content::weather::Weather;
-use omsi_launcher_lib::realworld::{Fetched, Place, Reading, Throttle};
+use omsi_launcher_lib::realworld::{Fetched, FetchedForecast, Place, Reading, Throttle};
 use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 
@@ -114,6 +114,14 @@ pub fn map_sun_to_keep(
     }
 }
 
+/// How often the forecast is asked (it changes slowly: its steps are three hours apart), and
+/// how long to wait after one that failed.
+pub const FORECAST_EVERY_S: f64 = 1800.0;
+pub const FORECAST_RETRY_S: f64 = 900.0;
+/// A forecast that could not be renewed is used for this long (a few failed questions), then
+/// the readings go on alone.
+pub const FORECAST_KEEP_S: f64 = 7200.0;
+
 /// The real world of a session.
 pub(crate) struct RealWorld {
     /// The place, when the session was started with one.
@@ -136,6 +144,19 @@ pub(crate) struct RealWorld {
     /// Real seconds since the session started.
     pub(crate) clock_s: f64,
     pub(crate) rx: Option<Receiver<Fetched>>,
+    /// The forecast question under way (it has its own channel: a slow forecast never holds
+    /// a reading back).
+    pub(crate) forecast_rx: Option<Receiver<FetchedForecast>>,
+    /// Smooth transitions (the launcher's setting): the forecast is asked too, and a change
+    /// goes toward where the weather is heading.
+    pub(crate) smooth: bool,
+    /// The forecast steps last heard (oldest first), and when (`clock_s`) they came; the next
+    /// question for them is not before `forecast_next_at`. They never touch the readings'
+    /// own schedule or the problem shown: a forecast that fails leaves the reading alone.
+    pub(crate) forecast: Vec<Reading>,
+    pub(crate) forecast_next_at: f64,
+    /// When (`clock_s`) the steps held came: past `FORECAST_KEEP_S` they are not used.
+    pub(crate) forecast_at: f64,
     /// The weathers still to go through to the last reading (`real_world_rules::steps`),
     /// each over `step_secs`.
     pub(crate) queue: VecDeque<omsi_content::weather::Weather>,
@@ -161,6 +182,11 @@ impl Default for RealWorld {
             throttle: Throttle::new(600.0),
             clock_s: 0.0,
             rx: None,
+            forecast_rx: None,
+            smooth: true,
+            forecast: Vec::new(),
+            forecast_next_at: 0.0,
+            forecast_at: 0.0,
             queue: VecDeque::new(),
             step_secs: 60.0,
             map_sun: None,

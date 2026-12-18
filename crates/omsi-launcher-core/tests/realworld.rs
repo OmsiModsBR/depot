@@ -297,3 +297,78 @@ fn a_one_call_refusal_is_an_error_never_a_weather() {
         Err(ParseError::Api { cod: 401, .. })
     ));
 }
+
+// A forecast answer (`/data/2.5/forecast`): steps three hours apart, `rain.3h` in millimetres.
+const FORECAST: &str = r#"{"cod":"200","message":0,"cnt":3,"list":[
+{"dt":1733857200,"main":{"temp":28.0,"pressure":1015,"humidity":70},"weather":[{"id":500}],"clouds":{"all":60},"wind":{"speed":4.0,"deg":350},"visibility":9000,"pop":0.4,"rain":{"3h":0.6}},
+{"dt":1733868000,"main":{"temp":24.0,"pressure":1013,"humidity":85},"weather":[{"id":501}],"clouds":{"all":100},"wind":{"speed":8.0,"deg":10},"visibility":4000,"pop":0.9,"rain":{"3h":9.0}},
+{"dt":1733878800,"weather":[{"id":800}]},
+{"dt":1733889600,"main":{"temp":22.0},"weather":[{"id":800}],"clouds":{"all":0}}],"city":{"name":"Miami","timezone":-18000}}"#;
+
+#[test]
+fn a_forecast_answer_is_read_in_millimetres_an_hour_and_unreadable_steps_are_left_out() {
+    let steps = parse_forecast(FORECAST).unwrap();
+    assert_eq!(steps.len(), 3);
+    assert!((steps[1].rain_mm_h - 3.0).abs() < 1e-6);
+    assert_eq!(steps[1].code, 501);
+    assert_eq!(steps[2].temp_c, 22.0);
+    assert!(matches!(
+        parse_forecast(r#"{"cod":401,"message":"Invalid API key"}"#),
+        Err(ParseError::Api { cod: 401, .. })
+    ));
+    assert_eq!(parse_forecast("<html>"), Err(ParseError::NotJson));
+    assert!(parse_forecast(r#"{"cod":"200","list":[]}"#).is_err());
+}
+
+#[test]
+fn the_forecast_url_asks_the_free_forecast_service() {
+    let p = Place::new("Miami", 25.7743, -80.1937).unwrap();
+    assert_eq!(
+        forecast_url("0123456789abcdef0123456789abcdef", &p),
+        "https://api.openweathermap.org/data/2.5/forecast?lat=25.77&lon=-80.19&units=metric&appid=0123456789abcdef0123456789abcdef"
+    );
+}
+
+#[test]
+fn the_weather_heads_toward_the_next_step_by_the_share_of_the_way() {
+    let steps = parse_forecast(FORECAST).unwrap();
+    let mut now = read(FREE_KEY_MIAMI);
+    now.dt = 1733857200;
+    now.wind_dir = 350.0;
+    // 10 minutes of the 3 hours to the next step: a small move toward it
+    let a = ahead(&now, &steps, now.dt + 600).unwrap();
+    assert!(a.clouds_pct > now.clouds_pct && a.clouds_pct < 100.0);
+    assert!(a.temp_c < now.temp_c && a.temp_c > 24.0);
+    assert_eq!(a.code, now.code);
+    assert_eq!(a.name, "Miami");
+    assert_eq!(a.utc_offset_s, Some(-18000));
+    // halfway: the condition of the step; the wind goes the short way round (350 to 10 via 0)
+    let half = ahead(&now, &steps, now.dt + 5400).unwrap();
+    assert_eq!(half.code, 501);
+    assert!(half.wind_dir < 5.0 || half.wind_dir > 355.0, "{}", half.wind_dir);
+    // never past the step
+    let far = ahead(&now, &steps, now.dt + 100_000).unwrap();
+    assert_eq!(far.clouds_pct, 100.0);
+}
+
+#[test]
+fn a_forecast_with_no_step_ahead_or_too_old_is_not_used() {
+    let steps = parse_forecast(FORECAST).unwrap();
+    let mut now = read(FREE_KEY_MIAMI);
+    now.dt = 1733889600 + 10;
+    assert!(ahead(&now, &steps, now.dt + 600).is_none());
+    // the next step is further than four hours away
+    now.dt = 1733857200 - 5 * 3600;
+    assert!(ahead(&now, &steps, now.dt + 600).is_none());
+    assert!(ahead(&now, &[], now.dt + 600).is_none());
+}
+
+#[test]
+fn smooth_transitions_are_on_unless_the_file_says_off() {
+    assert!(RealWorldFile::default().smooth());
+    let off: RealWorldFile = serde_json::from_str(r#"{"smooth_off":true}"#).unwrap();
+    assert!(!off.smooth());
+    // an older file with no such field keeps them on
+    let old: RealWorldFile = serde_json::from_str(r#"{"interval_min":15}"#).unwrap();
+    assert!(old.smooth());
+}
