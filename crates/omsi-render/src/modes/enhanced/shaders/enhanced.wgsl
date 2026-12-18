@@ -157,14 +157,22 @@ fn glass_sun(world: vec3<f32>) -> f32 {
     let size = camera.glass.y;
     // (a pane is in front when it is nearer the sun by more than a hand's breadth)
     let behind = lp.z - 0.15 / SHADOW_DEPTH_RANGE;
-    let centre = vec2<i32>(uv * size);
+    // A 3x3 box of texels slid with the point (the box blended bilinearly between texel
+    // centres: 4x4 loads, weights (1 - f, 1, 1, f) / 3 a side). The box taken around the
+    // texel the point fell in stood still across each 6 cm texel and then jumped: the pane's
+    // shade on a seat or the floor near the camera was a staircase of 6 cm steps.
+    let p = uv * size - 0.5;
+    let base = vec2<i32>(floor(p));
+    let f = p - floor(p);
+    var wx = array<f32, 4>(1.0 - f.x, 1.0, 1.0, f.x);
+    var wy = array<f32, 4>(1.0 - f.y, 1.0, 1.0, f.y);
     let last = vec2<i32>(i32(size) - 1);
     var sum = 0.0;
-    for (var y = -1; y <= 1; y = y + 1) {
-        for (var x = -1; x <= 1; x = x + 1) {
-            let g = textureLoad(t_glass, clamp(centre + vec2<i32>(x, y), vec2<i32>(0), last), 0);
+    for (var y = 0; y < 4; y = y + 1) {
+        for (var x = 0; x < 4; x = x + 1) {
+            let g = textureLoad(t_glass, clamp(base + vec2<i32>(x - 1, y - 1), vec2<i32>(0), last), 0);
             let share = select(1.0, dot(g.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), behind > g.a);
-            sum = sum + share;
+            sum = sum + share * wx[x] * wy[y];
         }
     }
     return mix(1.0, sum / 9.0, w);
