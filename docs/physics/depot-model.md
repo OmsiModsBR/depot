@@ -703,7 +703,7 @@ axle's) that moves along the body's up axis by the strut travel `s` (positive in
 stands on a tyre spring and carries the strut:
 
 ```text
-N_t     = max(0, k_t · (t − s + δ_0) + c_t · (ṫ − ṡ))      capped at F_max      (tyre)
+N_t     = max(0, k_t · (t − s + δ_0) + c_t · (ṫ − ṡ))                           (tyre)
 N_strut = law(s) + c · ṡ                                    limited to [0, F_max]  (strut)
 m_s · (a_p + s̈) = N_t − N_strut − m_s · g_up
 ```
@@ -714,7 +714,10 @@ deflection (the side's empty rest load over `k_t`, so the file's radius stays th
 part of gravity along that axis. Both dampers are taken implicitly in `ṡ`, so the stiff tyre stage is
 stable at the 1/240 s substep. The travel stays within `[−0.15 m, 0.24 m]`: at either end the axle
 stops against the body and what it carried goes to the body. The tyre's force, not the strut's, is
-the tyre's load; the strut's force pushes the body. A beam axle's heave and roll are its two sides.
+the tyre's load, capped at `F_max` for the tyre rules only; the strut's force pushes the body. The
+road holds the axle with the whole tyre force: a side asked for more than `F_max` (a laden bus
+braking hard in a bend, on its outer front tyre) has its strut give way to the stop, and its axle
+never sinks into the road. A beam axle's heave and roll are its two sides.
 
 **The sprung body.** The axles follow the body along, across and in yaw, not up and down nor in
 pitch and roll. So the body moves along its up axis with `[mass]` less the axles (the payload of

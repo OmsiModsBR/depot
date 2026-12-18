@@ -221,7 +221,10 @@ pub(in crate::physics) fn side_step(
             - g_up
             - a_p))
         / (1.0 + h * (beam.damping + c_t) / m + h * h * beam.bar / m);
-    let tyre = (tyre_el + c_t * (ground_rate - rate_free)).clamp(0.0, w.max_force.max(0.0));
+    // (the road holds the axle with whatever the tyre spring asks: a load past `achse_maxforce`
+    // lifts the axle to its stop, it does not let it sink into the road; only the load handed to
+    // the tyre rules is capped, FR-009)
+    let tyre = (tyre_el + c_t * (ground_rate - rate_free)).max(0.0);
     let max = w.max_force.max(0.0);
     let damped = beam.damping * rate_free + beam.damping_other;
     let strut = if beam.pulls {
@@ -257,6 +260,6 @@ pub(in crate::physics) fn side_step(
     w.compression_rate = rate_new;
     SideForces {
         strut: strut + stop,
-        tyre,
+        tyre: tyre.min(max),
     }
 }

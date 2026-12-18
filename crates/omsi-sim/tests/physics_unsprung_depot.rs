@@ -507,3 +507,51 @@ fn no_tyre_lifts_in_a_stop_or_a_bend() {
     assert!(lateral > 0.3 * 9.81, "the bend reached {lateral:.2} m/s²");
     assert!(least > 0.0, "a tyre lifted in the bend");
 }
+
+/// D-10 (FR-009): a tyre asked for more than `achse_maxforce` (a laden bus braking hard in a
+/// bend loads its outer front tyre past its rated force) still holds its side of the axle on the
+/// road: the strut gives way to its stop and the axle does not sink into the road. The load the
+/// tyre rules receive stays capped at `achse_maxforce`.
+#[test]
+fn a_tyre_past_its_rated_force_keeps_the_axle_on_the_road() {
+    let mut def = d10(v1_tuned(1.8, 0.35)).remove(0);
+    let mut rb = settled(&def, Engine::Depot);
+    // the front struts rated at 1.3 times their rest load: a hard stop in a bend asks more
+    let rated = 1.3 * rb.wheels()[0].rest_load() / 1000.0;
+    def.axles[0].max_force = rated;
+    let mut rb = settled(&def, Engine::Depot);
+    rb.lead();
+    let v = 35.0 / 3.6;
+    launch(&mut rb, v);
+    let free = vec![0.0; rb.wheels().len()];
+    let brake = rb.mass() * 6.0 * rb.wheels()[0].radius() / 4.0;
+    let (mut deepest, mut most) = (0.0f32, 0.0f32);
+    for i in 0..300 {
+        let t = i as f32 * DT;
+        let (torque, brakes) = if t < 2.0 {
+            (8000.0 * (v - rb.forward_speed()), free.clone())
+        } else {
+            (0.0, vec![brake; 4])
+        };
+        let steer = 0.3 * (t / 1.5).min(1.0);
+        rb.step(DT, torque, &brakes, steer, &flat);
+        if rb.forward_speed() < 1.0 {
+            break;
+        }
+        for w in &rb.wheels()[..2] {
+            // how far the road stands over the axle's place: the tyre's deflection less its
+            // static one
+            deepest = deepest.max(w.touch().unwrap_or(0.0) - w.compression());
+            most = most.max(w.load());
+        }
+    }
+    assert!(
+        most >= 0.99 * rated * 1000.0,
+        "the stop asked {most:.0} N of a tyre rated {rated:.1} kN: not past its rating"
+    );
+    assert!(
+        most <= rated * 1000.0 + 1.0,
+        "load {most:.0} N past the cap"
+    );
+    assert!(deepest < 0.05, "the axle sank {deepest:.3} m into the road");
+}
