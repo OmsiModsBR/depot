@@ -342,6 +342,9 @@ pub(crate) struct App {
     pub(crate) fps_t: Instant,
     /// Last workshop / fuel pump / wash message, and how long it still shows.
     pub(crate) service_msg: Option<(String, f32)>,
+    /// The player's vehicle lay tipped over last frame (Project Depot Physics): its message is
+    /// put up once, when it tips.
+    pub(crate) was_tipped: bool,
     /// The fuel pump or the bus wash running (`run_service`): which, and the seconds the
     /// tank or the dirt has not changed (it ends after `SERVICE_SETTLE`).
     pub(crate) pumping: Option<(&'static str, f32)>,
