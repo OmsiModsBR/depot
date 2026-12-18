@@ -91,6 +91,8 @@ const VARIED: &[(&str, &str)] = &[
     ("vol_scenery", "0.7"),
     ("doppler", "0"),
     ("muffle_outside", "1"),
+    ("audio_limiter", "0"),
+    ("audio_cubic", "1"),
     ("mirror_hud", "2"),
     ("mirror_size", "512"),
     ("mirror_refresh", "eco"),

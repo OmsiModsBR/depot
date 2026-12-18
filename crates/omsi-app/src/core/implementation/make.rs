@@ -210,6 +210,8 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         settings.muffle_outside,
         std::sync::atomic::Ordering::Relaxed,
     );
+    omsi_audio::LIMITER.store(settings.audio_limiter, std::sync::atomic::Ordering::Relaxed);
+    omsi_audio::CUBIC.store(settings.audio_cubic, std::sync::atomic::Ordering::Relaxed);
     let _ = server_cfg;
     if args.export_glb.is_none() && args.lan_join.is_some() {
         place_on_duty(&mut args);

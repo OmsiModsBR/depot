@@ -299,6 +299,12 @@ pub struct Settings {
     /// through a low-pass, as the game did before it mixed as OMSI 2 does. Off by default:
     /// OMSI 2 has no such filter.
     pub muffle_outside: bool,
+    /// Test switch (`audio_limiter`, on by default): the master limiter that turns the
+    /// whole mix down when it peaks. Off, the mix is cut hard at full scale, as OMSI 2's.
+    pub audio_limiter: bool,
+    /// Test switch (`audio_cubic`, off by default): sound files resampled with a cubic
+    /// curve, which keeps more treble than the straight line between two samples.
+    pub audio_cubic: bool,
     /// The game's date and time follow this device's clock (the host's in LAN play); the
     /// time cannot be changed while it is on.
     pub time_sync: bool,
@@ -593,6 +599,8 @@ impl Settings {
             doppler: true,
             physics: omsi_cfg::PhysicsMode::Classic,
             muffle_outside: false,
+            audio_limiter: true,
+            audio_cubic: false,
             driver: true,
             maintenance: 0,
             ai_unsched_factor: 1.0,
@@ -1033,6 +1041,8 @@ impl Settings {
                 "doppler" | "sound_doppler" => s.doppler = b(v),
                 "physics" => s.physics = omsi_cfg::PhysicsMode::parse(v),
                 "muffle_outside" => s.muffle_outside = b(v),
+                "audio_limiter" => s.audio_limiter = b(v),
+                "audio_cubic" => s.audio_cubic = b(v),
                 "mirror_hud" => {
                     s.mirror_hud = v.parse::<u8>().map(|x| x.min(3)).unwrap_or(s.mirror_hud)
                 }

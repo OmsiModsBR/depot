@@ -91419,3 +91419,21 @@ _version: 2
   vi: "chỉ Project Depot Physics"
   zh: "仅 Project Depot Physics"
   zh-tw: "僅 Project Depot Physics"
+"Volume limiter":
+  pt: "Limitador de volume"
+  pt-pt: "Limitador de volume"
+"Cubic resampling":
+  pt: "Reamostragem cúbica"
+  pt-pt: "Reamostragem cúbica"
+"Test: loud moments turn the whole sound down; off, they are cut as in OMSI 2":
+  pt: "Teste: momentos altos baixam todo o som; desligado, são cortados como no OMSI 2"
+  pt-pt: "Teste: momentos altos baixam todo o som; desligado, são cortados como no OMSI 2"
+"Test: sound files keep more of their treble":
+  pt: "Teste: os arquivos de som mantêm mais dos agudos"
+  pt-pt: "Teste: os ficheiros de som mantêm mais dos agudos"
+"Test: off cuts loud moments as OMSI 2":
+  pt: "Teste: desligado corta os momentos altos como o OMSI 2"
+  pt-pt: "Teste: desligado corta os momentos altos como o OMSI 2"
+"Test: keeps more treble":
+  pt: "Teste: mantém mais agudos"
+  pt-pt: "Teste: mantém mais agudos"
