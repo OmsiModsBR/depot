@@ -469,32 +469,15 @@ impl Shared {
                     v.pos %= nframes as f64;
                     i0 = (v.pos as usize).min(nframes - 1);
                 }
-                let i1 = if i0 + 1 < nframes {
-                    i0 + 1
-                } else if v.params.looping {
-                    0
-                } else {
-                    i0
-                };
+                let looping = v.params.looping;
+                let i1 = next_frame(i0, nframes, looping);
                 let t = (v.pos - i0 as f64) as f32;
-                // (the cubic also reads the samples before and after the pair, wrapped
-                // round a loop, held at the ends of a one-shot)
+                // (the cubic also reads the samples before and after the pair)
                 let (im, i2) = if cubic {
-                    let im = if i0 > 0 {
-                        i0 - 1
-                    } else if v.params.looping {
-                        nframes - 1
-                    } else {
-                        0
-                    };
-                    let i2 = if i1 + 1 < nframes {
-                        i1 + 1
-                    } else if v.params.looping {
-                        (i1 + 1) % nframes
-                    } else {
-                        i1
-                    };
-                    (im, i2)
+                    (
+                        prev_frame(i0, nframes, looping),
+                        next_frame(i1, nframes, looping),
+                    )
                 } else {
                     (i0, i1)
                 };
@@ -543,7 +526,10 @@ impl Shared {
         // sound crackled and squeaked. Loud moments are turned down (at once) and back up
         // (over half a second), and what still peaks is rounded off, not cut. Switched off
         // (`LIMITER`), the mix is only cut at full scale below.
-        if LIMITER.load(Ordering::Relaxed) {
+        if !LIMITER.load(Ordering::Relaxed) {
+            // (switched on again, it starts from no reduction, not from the last one)
+            *self.limiter.lock() = 1.0;
+        } else {
             let mut g = self.limiter.lock();
             let frames = (out.len() / ch.max(1)).max(1);
             let release = (-1.0 / (0.5 * rate as f32)).exp();
@@ -1706,8 +1692,33 @@ mod distance_tests {
     }
 }
 
+/// The frame after `i` in a clip of `n` frames: round to the start of a loop, held at the
+/// end of a one-shot.
+fn next_frame(i: usize, n: usize, looping: bool) -> usize {
+    if i + 1 < n {
+        i + 1
+    } else if looping {
+        0
+    } else {
+        i
+    }
+}
+
+/// The frame before `i`: round to the end of a loop, held at the start of a one-shot.
+fn prev_frame(i: usize, n: usize, looping: bool) -> usize {
+    if i > 0 {
+        i - 1
+    } else if looping {
+        n - 1
+    } else {
+        0
+    }
+}
+
 /// The Catmull-Rom curve through `b` (t = 0) and `c` (t = 1), shaped by the samples `a`
 /// before and `d` after them.
+#[inline]
+#[must_use]
 pub fn catmull_rom(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
     let t2 = t * t;
     let t3 = t2 * t;
