@@ -100,6 +100,8 @@ Releases are published manually after review; see [docs/VERSIONING.md](docs/VERS
 
 ### In-game interface (Esc menu, Alt bar, windows, loading, trip report)
 
+- **Changed.** The outside camera (F3) turns up and down without stops: over the top of the vehicle and down to the ground on every side, only stopping straight above or below the point it orbits. On an articulated bus, the keys that switch the interior cameras switch the outside camera between the parts in the outside view, each part orbited round its own `[camera_outside_center]`; Space brings it back to the front. Checked by automated tests; not yet tried in the game. (#1102)
+
 - **Changed.** Screenshots are saved as compressed PNG (about a third smaller: a 3440x1440 picture went from about 8.6 MB to 5.8 MB), written on a thread of their own so taking one no longer holds up the frame; the notice with the path appears once the file is written. Checked by automated tests; not yet run in the game. (#1070)
 
 - **Fixed.** The in-game menus follow the launcher's **Corners** setting (they were always rounded): with square corners, the Esc menu, its pages, windows and switches are square too. The round shapes that remain in the game's menus get a soft one-pixel edge instead of stepped ones, since the game draws its menus without multisampling. Square corners checked in the game; the soft edges by automated tests only. (#1007)
