@@ -206,6 +206,9 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
     );
     MIRROR_SIZE.store(settings.mirror_size, std::sync::atomic::Ordering::Relaxed);
     omsi_audio::DOPPLER.store(settings.doppler, std::sync::atomic::Ordering::Relaxed);
+    omsi_audio::STEREO.store(settings.stereo, std::sync::atomic::Ordering::Relaxed);
+    omsi_audio::MAX_SOUNDS.store(settings.max_sounds, std::sync::atomic::Ordering::Relaxed);
+    omsi_audio::REVERB.store(settings.reverb, std::sync::atomic::Ordering::Relaxed);
     omsi_audio::MUFFLE_OUTSIDE.store(
         settings.muffle_outside,
         std::sync::atomic::Ordering::Relaxed,

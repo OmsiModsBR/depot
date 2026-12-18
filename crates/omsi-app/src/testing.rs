@@ -523,6 +523,10 @@ pub mod settings {
             text.push_str(&format!("dx9_texture_limit={}\n", self.dx9_texture_limit));
             text.push_str(&format!("muffle_outside={}\n", self.muffle_outside as u8));
             text.push_str(&format!(
+                "stereo={}\nmax_sounds={}\nreverb={}\n",
+                self.stereo, self.max_sounds, self.reverb as u8
+            ));
+            text.push_str(&format!(
                 "audio_limiter={}\naudio_cubic={}\n",
                 self.audio_limiter as u8, self.audio_cubic as u8
             ));

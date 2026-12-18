@@ -179,6 +179,28 @@ pub struct OmsiOptions {
 }
 
 /// Read the original's `options.cfg` (never written: the game keeps its own settings).
+/// The defaults of OMSI's `[sound_stereo]` and `[sound_maxcount]`.
+const STEREO_DEFAULT: i64 = 10;
+const MAX_SOUNDS_DEFAULT: i64 = 200;
+
+/// `[sound_stereo]`: a whole number from 0 to 20; anything unreadable is the default.
+fn stereo_width(x: f64) -> i64 {
+    if x.is_finite() {
+        (x.round() as i64).clamp(0, 20)
+    } else {
+        STEREO_DEFAULT
+    }
+}
+
+/// `[sound_maxcount]`: a whole number from 16 to 1000; anything unreadable is the default.
+fn max_sounds(x: f64) -> i64 {
+    if x.is_finite() {
+        (x.round() as i64).clamp(16, 1000)
+    } else {
+        MAX_SOUNDS_DEFAULT
+    }
+}
+
 pub fn omsi_options(root: &Path) -> Option<OmsiOptions> {
     let o = omsi_content::options::Options::load(&root.join("options.cfg")).ok()?;
     let mut v = json!({});
@@ -223,6 +245,14 @@ pub fn omsi_options(root: &Path) -> Option<OmsiOptions> {
     if let Some(d) = o.str("sound_doppler") {
         v["doppler"] = json!(!d.trim().eq_ignore_ascii_case("off"));
     }
+    if let Some(x) = num("sound_stereo") {
+        v["stereo"] = json!(stereo_width(x));
+    }
+    if let Some(x) = num("sound_maxcount") {
+        v["max_sounds"] = json!(max_sounds(x));
+    }
+    // (a flag without a value: its presence switches the echo off)
+    v["reverb"] = json!(!o.flag("sound_noreverb"));
     if let Some(l) = o.str("language").filter(|l| !l.trim().is_empty()) {
         v["language"] = json!(language_code(l));
     }
@@ -3335,6 +3365,10 @@ pub fn settings_from_text(text: Option<&str>) -> Value {
     v["dx9_texture_limit"] = json!(0);
     // outside sounds heard from a cab go through a low-pass
     v["muffle_outside"] = json!(false);
+    // OMSI's sound options: how far a sound is panned, how many are heard, the echo
+    v["stereo"] = json!(STEREO_DEFAULT);
+    v["max_sounds"] = json!(MAX_SOUNDS_DEFAULT);
+    v["reverb"] = json!(true);
     // test switches: the master limiter, the cubic resampler
     v["audio_limiter"] = json!(true);
     v["audio_cubic"] = json!(false);
@@ -3649,6 +3683,9 @@ pub fn settings_from_text(text: Option<&str>) -> Value {
                     .unwrap_or(256))
             }
             "mirror_refresh" => v[&k] = json!(mirror_refresh(val)),
+            "stereo" => v[&k] = json!(stereo_width(val.parse().unwrap_or(f64::NAN))),
+            "max_sounds" => v[&k] = json!(max_sounds(val.parse().unwrap_or(f64::NAN))),
+            "reverb" => v[&k] = json!(b(val)),
             "max_fps" => v[&k] = json!(val.parse::<f64>().map(|x| x.max(0.0) as i64).unwrap_or(0)),
             "max_obj_dist" => {
                 v[&k] = if val.eq_ignore_ascii_case("auto") {
@@ -4860,6 +4897,12 @@ pub fn settings_to_text(v: &Value, old: Option<&str>) -> String {
         }
     ));
     text.push_str(&format!("muffle_outside={}\n", b("muffle_outside", false)));
+    text.push_str(&format!(
+        "stereo={}\nmax_sounds={}\nreverb={}\n",
+        stereo_width(n("stereo", STEREO_DEFAULT) as f64),
+        max_sounds(n("max_sounds", MAX_SOUNDS_DEFAULT) as f64),
+        b("reverb", true)
+    ));
     text.push_str(&format!(
         "audio_limiter={}\naudio_cubic={}\n",
         b("audio_limiter", true),

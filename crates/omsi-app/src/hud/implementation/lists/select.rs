@@ -244,6 +244,9 @@ pub(in crate::hud) fn sync_live(app: &mut App) {
         std::sync::atomic::Ordering::Relaxed,
     );
     omsi_audio::DOPPLER.store(s.doppler, std::sync::atomic::Ordering::Relaxed);
+    omsi_audio::STEREO.store(s.stereo, std::sync::atomic::Ordering::Relaxed);
+    omsi_audio::MAX_SOUNDS.store(s.max_sounds, std::sync::atomic::Ordering::Relaxed);
+    omsi_audio::REVERB.store(s.reverb, std::sync::atomic::Ordering::Relaxed);
     omsi_audio::MUFFLE_OUTSIDE.store(s.muffle_outside, std::sync::atomic::Ordering::Relaxed);
     omsi_audio::LIMITER.store(s.audio_limiter, std::sync::atomic::Ordering::Relaxed);
     omsi_audio::CUBIC.store(s.audio_cubic, std::sync::atomic::Ordering::Relaxed);
