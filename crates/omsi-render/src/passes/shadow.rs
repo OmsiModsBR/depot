@@ -54,6 +54,25 @@ pub const GLASS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The first cascade of the street lamps' maps: the sun's are 0 (near), 1 (far) and 2 (close).
 pub const LAMP_CASCADE: usize = 3;
 
+/// A sun cascade's light matrix: an orthographic box `range` metres either side of the camera,
+/// looking along `sun`, its centre snapped to whole texels of the map it is drawn into
+/// (`map_size` texels a side) so that the map does not shimmer while driving.
+pub fn cascade_matrix(sun: Vec3, cam_rel: Vec3, range: f32, map_size: u32) -> Mat4 {
+    let texel = range * 2.0 / map_size.max(1) as f32;
+    let up = if sun.z.abs() > 0.95 { Vec3::Y } else { Vec3::Z };
+    let view0 = Mat4::look_at_rh(sun * 900.0, Vec3::ZERO, up);
+    let ls = view0.transform_point3(cam_rel);
+    let snapped = Vec3::new(
+        (ls.x / texel).round() * texel,
+        (ls.y / texel).round() * texel,
+        ls.z,
+    );
+    let center = view0.inverse().transform_point3(snapped);
+    let view = Mat4::look_at_rh(center + sun * 900.0, center, up);
+    let proj = Mat4::orthographic_rh(-range, range, -range, range, 1.0, 2200.0);
+    proj * view
+}
+
 /// The shadow pipelines' index: two per cascade, opaque then alpha-tested (`PIPE_OPAQUE`,
 /// `PIPE_ALPHA_TEST`), the cascades in order, the street lamps' tiles after the sun's.
 pub const fn shadow_pipe(cascade: usize, pipe: u8) -> usize {
@@ -589,29 +608,14 @@ impl ShadowResources {
             None
         };
         let draw_shadows = shadows && shared_xr_shadows.is_none();
-        let light_matrix = |range: f32| {
-            // Snap the centre to whole texels so the map does not shimmer while driving.
-            let texel = range * 2.0 / shadow_size as f32;
-            let up = if sun.z.abs() > 0.95 { Vec3::Y } else { Vec3::Z };
-            let raw = cam_rel;
-            let view0 = Mat4::look_at_rh(sun * 900.0, Vec3::ZERO, up);
-            let ls = view0.transform_point3(raw);
-            let snapped = Vec3::new(
-                (ls.x / texel).round() * texel,
-                (ls.y / texel).round() * texel,
-                ls.z,
-            );
-            let center = view0.inverse().transform_point3(snapped);
-            let view = Mat4::look_at_rh(center + sun * 900.0, center, up);
-            let proj = Mat4::orthographic_rh(-range, range, -range, range, 1.0, 2200.0);
-            proj * view
-        };
+        let light_matrix =
+            |range: f32, map_size: u32| cascade_matrix(sun, cam_rel, range, map_size);
         // The near cascade (140 m, 4096 texels at the top setting: the costliest shadow
         // pass, a third of it the trees' leaf cards) is drawn every other frame and kept
         // for the next, with the light matrix it was drawn with; the close one - the bus
         // and everything within 30 m - every frame. Redrawn at once when the camera has
         // jumped, the sun has moved or the render origin has (its matrix is relative to it).
-        let near_wanted = light_matrix(SHADOW_RANGE);
+        let near_wanted = light_matrix(SHADOW_RANGE, shadow_size);
         let (near_m, near_age, near_origin, near_sun) = self.shadow_near_cache.get();
         let near_jumped =
             (near_m.project_point3(cam_rel) - near_wanted.project_point3(cam_rel)).length() > 0.03;
@@ -635,15 +639,21 @@ impl ShadowResources {
                 .set((near_m, near_age + 1, near_origin, near_sun));
             near_m
         };
+        // The close cascade is drawn no bigger than SHADOW_CLOSE_MAX and the transmission map
+        // beside it no bigger than GLASS_MAP_MAX, with the same matrix: snapped by the shadow
+        // setting's texel (1.6 cm at 4096) the box moved by half a texel of the close map
+        // (3 cm) and a quarter of the transmission map's (6 cm), and the edges of the bus's
+        // shadows crawled while driving. The transmission map's texel is a whole number of
+        // the close map's, so snapping by it keeps both on their grids.
         let light_view_proj_close = shared_xr_shadows
             .map(|(_, _, _, _, close)| close)
-            .unwrap_or_else(|| light_matrix(SHADOW_RANGE_CLOSE));
+            .unwrap_or_else(|| light_matrix(SHADOW_RANGE_CLOSE, glass_map_size(shadow_size)));
         // The far cascade (700 m, metre-sized texels) is drawn every 4th frame, or at once
         // when the camera has left the middle of the one drawn, the sun has moved or the
         // render origin has jumped (its matrix is relative to that). Drawn every frame it
         // was 0.6 ms of GPU time for a picture that hardly changes; a car in it is a few
         // texels, and a tile streamed in waits three frames at most for its shadow.
-        let far_wanted = light_matrix(SHADOW_RANGE_FAR);
+        let far_wanted = light_matrix(SHADOW_RANGE_FAR, shadow_size);
         let (far_m, far_age, far_origin, far_sun) = self.shadow_far_cache.get();
         let far_moved =
             (far_m.project_point3(cam_rel) - far_wanted.project_point3(cam_rel)).length() > 0.12;
