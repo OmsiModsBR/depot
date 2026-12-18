@@ -9,8 +9,6 @@ pub enum Outcome {
     Unauthorized,
     /// 429: over the plan's limit.
     TooMany,
-    /// The day's own budget of questions is spent (nothing was asked): until the next UTC day.
-    DayLimit,
     /// No network, a timeout, a server error, an answer that cannot be read.
     Failed,
 }
@@ -65,10 +63,6 @@ impl Throttle {
             Outcome::Unauthorized => self.stopped = true,
             Outcome::TooMany => {
                 self.failures += 1;
-                self.next_at = now + 3600.0;
-            }
-            Outcome::DayLimit => {
-                // (nothing went out: look again in an hour, the day turns over by itself)
                 self.next_at = now + 3600.0;
             }
             Outcome::Failed => {

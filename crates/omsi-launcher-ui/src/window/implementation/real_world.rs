@@ -84,11 +84,6 @@ fn test_answer(f: &Fetched) -> (String, bool) {
                 .into_owned(),
             false,
         ),
-        (Outcome::DayLimit, _) => (
-            omsi_ui::tr("Today's limit of OpenWeather questions is reached. It starts again at midnight UTC.")
-                .into_owned(),
-            false,
-        ),
         (Outcome::TooMany, _) => (
             omsi_ui::tr("Too many requests to OpenWeather. Try again in an hour.").into_owned(),
             false,
@@ -160,10 +155,13 @@ pub fn real_world_card(ui: &mut Ui, r: Rect, host: &dyn Host, choose_place: &mut
         let row = Rect::new(r.x, y, r.w, ROW_H);
         let ctrl = Rect::new(ctrl_x, y + (ROW_H - 32.0) * 0.5, cw, 32.0);
         if saved {
-            let used = omsi_ui::tr("%{n} of %{max} OpenWeather questions today")
-                .replace("%{n}", &core::realworld::calls_today().to_string())
-                .replace("%{max}", &core::realworld::DAILY_LIMIT.to_string());
-            row_text(ui, row, room, "OpenWeather API key", &used);
+            row_text(
+                ui,
+                row,
+                room,
+                "OpenWeather API key",
+                "Saved on this PC only",
+            );
             let half = (cw - 8.0) * 0.5;
             let testing = c.test.is_some();
             if ui.button(
@@ -220,14 +218,19 @@ pub fn real_world_card(ui: &mut Ui, r: Rect, host: &dyn Host, choose_place: &mut
                 None,
                 ButtonKind::Normal,
             ) {
-                if core::realworld::save_key(&c.typed) {
+                if let Some(from) = core::realworld::save_key(&c.typed) {
                     c.typed.clear();
                     c.key_saved = Some(true);
-                    c.msg = Some((
+                    let mut said =
                         omsi_ui::tr("Saved. A new key can take up to two hours to work.")
-                            .into_owned(),
-                        true,
-                    ));
+                            .into_owned();
+                    if from == core::realworld::KeyFrom::Link {
+                        said = format!(
+                            "{} {said}",
+                            omsi_ui::tr("The key was taken from the link you pasted.")
+                        );
+                    }
+                    c.msg = Some((said, true));
                 } else {
                     c.msg = Some((
                         omsi_ui::tr(
@@ -251,18 +254,6 @@ pub fn real_world_card(ui: &mut Ui, r: Rect, host: &dyn Host, choose_place: &mut
             ) + 8.0;
         }
         if !saved {
-            let help = omsi_ui::tr(
-                "The free One Call plan includes 1,000 questions a day; above that OpenWeather charges. The game keeps to %{max} a day.",
-            )
-            .replace("%{max}", &core::realworld::DAILY_LIMIT.to_string());
-            y += ui.paragraph_as_is(
-                &help,
-                Vec2::new(r.x + 16.0, y),
-                r.w - 32.0,
-                12.0,
-                Weight::Regular,
-                TEXT_DIM,
-            ) + 8.0;
             if ui.button(
                 "rw-key-get",
                 Rect::new(r.x + 10.0, y, r.w - 20.0, 30.0),

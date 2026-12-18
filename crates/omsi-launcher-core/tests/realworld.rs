@@ -262,76 +262,38 @@ fn a_search_answer_reads_as_places_and_junk_as_none() {
     assert!(parse_search(r#"{"error":"x"}"#).is_empty());
 }
 
-// One Call (the only service some free keys can use): 3.0 has the weather in `current`, 4.0 in
-// `data[0]`; both have the place's offset in `timezone_offset` and no place name.
-const ONE_CALL_3: &str = r#"{"lat":-23.55,"lon":-46.63,"timezone":"America/Sao_Paulo","timezone_offset":-10800,"current":{"dt":1733850000,"temp":21.3,"pressure":1010,"humidity":90,"clouds":100,"visibility":6000,"wind_speed":5.2,"wind_deg":20,"weather":[{"id":501,"main":"Rain"}],"rain":{"1h":3.2}}}"#;
-const ONE_CALL_4: &str = r#"{"lat":52.5,"lon":13.4,"timezone":"Europe/Berlin","timezone_offset":3600,"data":[{"dt":1733857200,"temp":-3.0,"pressure":1005,"humidity":88,"clouds":100,"visibility":1200,"wind_speed":4.0,"wind_deg":300,"weather":[{"id":601}],"snow":{"1h":1.4}}]}"#;
-const ONE_CALL_401: &str = r#"{"cod":401,"message":"Please note that using One Call 3.0 requires a separate subscription to the One Call by Call plan."}"#;
+// What a free key gets from "Current weather" (the shape the service documents): the clouds in
+// `clouds.all`, the rain in `rain.1h`, the visibility in metres, the zone in `timezone`.
+const FREE_KEY_MIAMI: &str = r#"{"coord":{"lon":-80.19,"lat":25.77},"weather":[{"id":500,"main":"Rain","description":"light rain","icon":"10d"}],"base":"stations","main":{"temp":27.8,"feels_like":31.9,"temp_min":26.0,"temp_max":29.0,"pressure":1016,"humidity":78},"visibility":9000,"wind":{"speed":4.6,"deg":90,"gust":7.2},"rain":{"1h":0.9},"clouds":{"all":75},"dt":1733857200,"sys":{"type":1,"id":4896,"country":"US","sunrise":1733830000,"sunset":1733868000},"timezone":-18000,"id":4164138,"name":"Miami","cod":200}"#;
+// What One Call answers a free key (any version): the reason the game must not ask it.
+const ONE_CALL_FREE_KEY_401: &str = r#"{"cod":401, "message": "Please note that using One Call 4.0 requires a separate subscription to the One Call by Call plan. Learn more here https://openweathermap.org/price."}"#;
 
 #[test]
-fn one_call_3_reads_like_the_current_weather_does() {
-    let r = parse_one_call(ONE_CALL_3).unwrap();
-    assert_eq!(r.utc_offset_s, Some(-10800));
-    assert_eq!(r.name, "");
+fn a_free_key_is_asked_current_weather_and_nothing_else() {
+    let p = Place::new("Miami", 25.7743, -80.1937).unwrap();
+    let url = current_url("0123456789abcdef0123456789abcdef", &p);
     assert_eq!(
-        (r.temp_c, r.clouds_pct, r.wind_ms, r.wind_dir),
-        (21.3, 100.0, 5.2, 20.0)
+        url,
+        "https://api.openweathermap.org/data/2.5/weather?lat=25.77&lon=-80.19&units=metric&appid=0123456789abcdef0123456789abcdef"
     );
-    let w = weather_of(&r, "Rio");
-    assert_eq!(w.precip[0], 1.0);
-    assert!(w.precip[1] > 100.0 && w.precip[1] < 150.0);
-    assert_eq!(w.fog.0, 6000.0);
+    assert!(!url.contains("onecall"));
 }
 
 #[test]
-fn one_call_4_reads_the_first_record_of_data() {
-    let r = parse_one_call(ONE_CALL_4).unwrap();
-    assert_eq!(r.utc_offset_s, Some(3600));
-    let w = weather_of(&r, "Berlin");
-    assert_eq!(w.precip[0], 2.0);
-    assert!(w.snow);
+fn the_current_weather_answer_of_a_free_key_is_read() {
+    let r = read(FREE_KEY_MIAMI);
+    assert_eq!(r.clouds_pct, 75.0);
+    assert_eq!(r.visibility_m, 9000.0);
+    assert!((r.rain_mm_h - 0.9).abs() < 1e-6);
+    assert_eq!(r.code, 500);
+    assert_eq!(r.utc_offset_s, Some(-18000));
+    assert_eq!(r.name, "Miami");
 }
 
 #[test]
-fn a_one_call_error_or_empty_answer_is_never_a_clear_day() {
+fn a_one_call_refusal_is_an_error_never_a_weather() {
     assert!(matches!(
-        parse_one_call(ONE_CALL_401),
+        parse_current(ONE_CALL_FREE_KEY_401),
         Err(ParseError::Api { cod: 401, .. })
     ));
-    assert_eq!(parse_one_call("<html>"), Err(ParseError::NotJson));
-    assert_eq!(parse_one_call("{}"), Err(ParseError::Missing("current")));
-    assert_eq!(
-        parse_one_call(r#"{"current":{}}"#),
-        Err(ParseError::Missing("current.temp"))
-    );
-    assert_eq!(
-        parse_one_call(&ONE_CALL_3.replace("-10800", "90000"))
-            .unwrap()
-            .utc_offset_s,
-        None
-    );
-}
-
-#[test]
-fn the_day_budget_stops_below_the_free_limit_and_starts_over_each_utc_day() {
-    assert!(DAILY_LIMIT < 1000);
-    let mut b = Budget::default();
-    for _ in 0..DAILY_LIMIT {
-        assert!(b.spend(20_000));
-    }
-    assert!(!b.spend(20_000));
-    assert_eq!(b.count, DAILY_LIMIT);
-    // the next day starts at zero again
-    assert!(b.spend(20_001));
-    assert_eq!(b.count, 1);
-    assert_eq!(b.on(20_005).count, 0);
-}
-
-#[test]
-fn a_spent_day_waits_an_hour_and_never_stops_the_asking() {
-    let mut t = Throttle::new(600.0);
-    t.record(0.0, Outcome::DayLimit);
-    assert!(!t.stopped());
-    assert!(!t.due(3599.0));
-    assert!(t.due(3600.0));
 }

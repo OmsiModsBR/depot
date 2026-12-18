@@ -20,34 +20,51 @@ fn key_path() -> Option<PathBuf> {
     dir().map(|d| d.join("openweather.key"))
 }
 
-/// A key as typed: letters and digits only (an OpenWeather key is 32 hexadecimal digits;
-/// anything else pasted around it, spaces or quotes, is dropped). None when nothing is left.
-fn clean_key(typed: &str) -> Option<String> {
-    let k: String = typed
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect();
-    (k.len() >= 16 && k.len() <= 64).then_some(k)
+/// How a key was found in what the player typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyFrom {
+    /// The text was the key (spaces and quotes around it dropped).
+    Typed,
+    /// The text was a link (an OpenWeather address with `appid=`): the key was taken out of it.
+    Link,
 }
 
-/// Keep the key on this PC. False when it is no key or cannot be written.
-pub fn save_key(typed: &str) -> bool {
-    let (Some(k), Some(path)) = (clean_key(typed), key_path()) else {
-        return false;
+/// An OpenWeather key is 32 hexadecimal digits.
+fn is_key(k: &str) -> bool {
+    k.len() == 32 && k.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The key in what was typed or pasted: the key itself (spaces and quotes around it dropped),
+/// or the value of `appid=` when a link was pasted. Anything else is no key: it is never
+/// squeezed into one (a link with its symbols dropped is not a key, and would be refused as one).
+fn read_key(typed: &str) -> Option<(String, KeyFrom)> {
+    let t = typed.trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\u{200b}'));
+    if let Some(at) = t.to_ascii_lowercase().find("appid=") {
+        let k: String = t[at + 6..]
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        return is_key(&k).then_some((k, KeyFrom::Link));
+    }
+    is_key(t).then(|| (t.to_string(), KeyFrom::Typed))
+}
+
+/// Keep the key on this PC, and say where in the text it was found. None when the text holds
+/// no key or the key cannot be written.
+pub fn save_key(typed: &str) -> Option<KeyFrom> {
+    let ((k, from), Some(path)) = (read_key(typed)?, key_path()) else {
+        return None;
     };
     if let Some(d) = path.parent() {
         let _ = std::fs::create_dir_all(d);
     }
-    let Some(sealed) = seal(k.as_bytes()) else {
-        return false;
-    };
+    let sealed = seal(k.as_bytes())?;
     let tmp = path.with_extension("key.tmp");
     let _ = std::fs::remove_file(&tmp);
-    if write_new_private(&tmp, &sealed).is_err() {
-        return false;
-    }
+    write_new_private(&tmp, &sealed).ok()?;
     owner_only(&tmp);
-    std::fs::rename(&tmp, &path).is_ok()
+    std::fs::rename(&tmp, &path).ok()?;
+    Some(from)
 }
 
 /// A new file only its owner can read from the start (no moment readable by others).
@@ -67,7 +84,7 @@ fn write_new_private(p: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 pub fn load_key() -> Option<String> {
     let bytes = std::fs::read(key_path()?).ok()?;
     let plain = unseal(&bytes)?;
-    clean_key(&String::from_utf8(plain).ok()?)
+    read_key(&String::from_utf8(plain).ok()?).map(|(k, _)| k)
 }
 
 pub fn key_present() -> bool {

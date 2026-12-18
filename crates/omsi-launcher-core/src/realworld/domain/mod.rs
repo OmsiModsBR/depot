@@ -1,4 +1,3 @@
-pub(crate) mod budget;
 pub(crate) mod localtime;
 pub(crate) mod place;
 pub(crate) mod reading;
