@@ -522,6 +522,7 @@ pub(in crate::hud) fn toggle_now(app: &App, id: &str) -> Option<bool> {
         "triple_span" => s.triple_span,
         "vr" => s.vr,
         "doppler" => s.doppler,
+        "reverb" => s.reverb,
         "muffle_outside" => s.muffle_outside,
         "steering_linear" => s.steering_linear,
         "pad_steer_linear" => s.pad_steer_linear,
@@ -890,6 +891,10 @@ pub(in crate::hud) fn toggle_set(
         "doppler" => {
             app.settings.doppler = on;
             Some(("doppler", bit))
+        }
+        "reverb" => {
+            app.settings.reverb = on;
+            Some(("reverb", bit))
         }
         "muffle_outside" => {
             app.settings.muffle_outside = on;

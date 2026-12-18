@@ -121,3 +121,53 @@ fn the_log_level_is_kept_and_the_old_detailed_log_switch_becomes_debug() {
     assert_eq!(log_level_of("yes").name(), "debug");
     assert_eq!(log_level_of("").name(), "info");
 }
+
+/// OMSI 2's sound options come over on a first start: the stereo width, how many sounds are
+/// heard at once, and the echo, which `[sound_noreverb]` switches off.
+#[test]
+fn the_originals_sound_options_are_read() {
+    let root = std::env::temp_dir().join(format!("omsi-sound-opts-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("options.cfg"),
+        "[sound_vol_master]\r\n0.8\r\n\r\n[sound_stereo]\r\n14\r\n\r\n[sound_maxcount]\r\n120\r\n\r\n[sound_noreverb]\r\n\r\n",
+    )
+    .unwrap();
+    let o = omsi_launcher_lib::omsi_options(&root).unwrap();
+    assert_eq!(o.settings["stereo"], 14);
+    assert_eq!(o.settings["max_sounds"], 120);
+    assert_eq!(o.settings["reverb"], false);
+    std::fs::write(root.join("options.cfg"), "[sound_stereo]\r\n40\r\n").unwrap();
+    let o = omsi_launcher_lib::omsi_options(&root).unwrap();
+    assert_eq!(o.settings["stereo"], 20);
+    assert_eq!(o.settings["reverb"], true);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The sound options survive the settings file, kept within OMSI 2's ranges.
+#[test]
+fn the_sound_options_go_through_the_settings_file() {
+    use omsi_launcher_lib::{settings_from_text, settings_to_text};
+    let v = settings_from_text(Some("stereo=3\nmax_sounds=5000\nreverb=0\n"));
+    assert_eq!(
+        (
+            v["stereo"].clone(),
+            v["max_sounds"].clone(),
+            v["reverb"].clone()
+        ),
+        (json!(3), json!(1000), json!(false))
+    );
+    let text = settings_to_text(&v, None);
+    for line in ["stereo=3", "max_sounds=1000", "reverb=0"] {
+        assert!(text.lines().any(|l| l == line), "{line} in\n{text}");
+    }
+    let d = settings_from_text(None);
+    assert_eq!(
+        (
+            d["stereo"].clone(),
+            d["max_sounds"].clone(),
+            d["reverb"].clone()
+        ),
+        (json!(10), json!(200), json!(true))
+    );
+}

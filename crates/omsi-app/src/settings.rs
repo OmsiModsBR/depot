@@ -292,6 +292,15 @@ pub struct Settings {
     pub mirror_hud: u8,
     /// OMSI's `sound_doppler`: approaching sounds higher, receding ones lower.
     pub doppler: bool,
+    /// OMSI's `sound_stereo` (`stereo`, 0 to 20, 10 by default): how far a `[3d]` sound is
+    /// panned to its side.
+    pub stereo: u32,
+    /// OMSI's `sound_maxcount` (`max_sounds`, 200 by default): how many sounds are heard at
+    /// once; the farthest are left out.
+    pub max_sounds: usize,
+    /// The echo under bridges and in tunnels (`reverb`, on by default; off for OMSI's
+    /// `sound_noreverb`).
+    pub reverb: bool,
     /// Which vehicle physics engine the game runs (`physics`): OMSI Classic by default, or
     /// Project Depot Physics. A vehicle gets its own mode once, when it appears.
     pub physics: omsi_cfg::PhysicsMode,
@@ -591,6 +600,9 @@ impl Settings {
             mirror_hud: 0,
             mirror_refresh: "full".into(),
             doppler: true,
+            stereo: 10,
+            max_sounds: omsi_audio::mixer::MAX_VOICES,
+            reverb: true,
             physics: omsi_cfg::PhysicsMode::Classic,
             muffle_outside: false,
             driver: true,
@@ -1031,6 +1043,25 @@ impl Settings {
                         .unwrap_or(s.vol_scenery)
                 }
                 "doppler" | "sound_doppler" => s.doppler = b(v),
+                "stereo" | "sound_stereo" => {
+                    s.stereo = v
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|x| x.is_finite())
+                        .map(|x| x.round().clamp(0.0, 20.0) as u32)
+                        .unwrap_or(s.stereo)
+                }
+                "max_sounds" | "sound_maxcount" => {
+                    s.max_sounds = v
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|x| x.is_finite())
+                        .map(|x| x.round().clamp(16.0, 1000.0) as usize)
+                        .unwrap_or(s.max_sounds)
+                }
+                "reverb" => s.reverb = b(v),
+                // (OMSI's flag: present, the echo is off)
+                "sound_noreverb" => s.reverb = false,
                 "physics" => s.physics = omsi_cfg::PhysicsMode::parse(v),
                 "muffle_outside" => s.muffle_outside = b(v),
                 "mirror_hud" => {

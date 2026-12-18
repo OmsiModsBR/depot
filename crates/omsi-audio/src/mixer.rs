@@ -341,11 +341,12 @@ impl Shared {
         // `[important]` ones and the non-spatial ones (the driven bus heard from inside, the
         // interface) are never cut. Voices left out still advance in time, so a loop comes
         // back at the right phase.
+        let max_sounds = MAX_SOUNDS.load(Ordering::Relaxed);
         let mixed: Option<Vec<bool>> = if voices
             .iter()
             .filter(|v| !v.finished && v.stream.is_none())
             .count()
-            > MAX_VOICES
+            > max_sounds
         {
             let mut ranked: Vec<(bool, f32, usize)> = voices
                 .iter()
@@ -361,7 +362,7 @@ impl Shared {
                 .collect();
             ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.total_cmp(&a.1)));
             let mut keep = vec![false; voices.len()];
-            for (_, _, i) in ranked.into_iter().take(MAX_VOICES) {
+            for (_, _, i) in ranked.into_iter().take(max_sounds) {
                 keep[i] = true;
             }
             Some(keep)
@@ -493,7 +494,10 @@ impl Shared {
         }
         voices.retain(|v| !v.finished);
         drop(voices);
-        if listener.reverb_mix > 0.001 && listener.reverb_time > 0.05 {
+        if REVERB.load(Ordering::Relaxed)
+            && listener.reverb_mix > 0.001
+            && listener.reverb_time > 0.05
+        {
             self.reverb.lock().process(
                 out,
                 ch,
@@ -572,6 +576,14 @@ fn flush_tiny(x: f32) -> f32 {
 
 /// At most this many clip voices are mixed at once (OMSI's `[sound_maxcount]` default).
 pub const MAX_VOICES: usize = 200;
+
+/// OMSI's `[sound_maxcount]` as the settings give it (`max_sounds`): at most this many clip
+/// voices are mixed at once, [`MAX_VOICES`] unless set.
+pub static MAX_SOUNDS: AtomicUsize = AtomicUsize::new(MAX_VOICES);
+
+/// The `reverb` setting, off for OMSI's `[sound_noreverb]`: the echo of
+/// `[triggerbox_setreverb]` boxes (under a bridge, in a tunnel) is heard.
+pub static REVERB: AtomicBool = AtomicBool::new(true);
 
 /// How loud voice `v` reaches the listener (its gain and distance), to rank voices by.
 

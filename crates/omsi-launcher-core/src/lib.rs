@@ -223,6 +223,14 @@ pub fn omsi_options(root: &Path) -> Option<OmsiOptions> {
     if let Some(d) = o.str("sound_doppler") {
         v["doppler"] = json!(!d.trim().eq_ignore_ascii_case("off"));
     }
+    if let Some(x) = num("sound_stereo") {
+        v["stereo"] = json!((x.round() as i64).clamp(0, 20));
+    }
+    if let Some(x) = num("sound_maxcount") {
+        v["max_sounds"] = json!((x.round() as i64).clamp(16, 1000));
+    }
+    // (a flag without a value: its presence switches the echo off)
+    v["reverb"] = json!(!o.flag("sound_noreverb"));
     if let Some(l) = o.str("language").filter(|l| !l.trim().is_empty()) {
         v["language"] = json!(language_code(l));
     }
@@ -3335,6 +3343,10 @@ pub fn settings_from_text(text: Option<&str>) -> Value {
     v["dx9_texture_limit"] = json!(0);
     // outside sounds heard from a cab go through a low-pass
     v["muffle_outside"] = json!(false);
+    // OMSI's sound options: how far a sound is panned, how many are heard, the echo
+    v["stereo"] = json!(10);
+    v["max_sounds"] = json!(200);
+    v["reverb"] = json!(true);
     // OMSI's own options
     for (k, d) in [
         ("maintenance", json!(0)),
@@ -3646,6 +3658,19 @@ pub fn settings_from_text(text: Option<&str>) -> Value {
                     .unwrap_or(256))
             }
             "mirror_refresh" => v[&k] = json!(mirror_refresh(val)),
+            "stereo" => {
+                v[&k] = json!(val
+                    .parse::<f64>()
+                    .map(|x| (x.round() as i64).clamp(0, 20))
+                    .unwrap_or(10))
+            }
+            "max_sounds" => {
+                v[&k] = json!(val
+                    .parse::<f64>()
+                    .map(|x| (x.round() as i64).clamp(16, 1000))
+                    .unwrap_or(200))
+            }
+            "reverb" => v[&k] = json!(b(val)),
             "max_fps" => v[&k] = json!(val.parse::<f64>().map(|x| x.max(0.0) as i64).unwrap_or(0)),
             "max_obj_dist" => {
                 v[&k] = if val.eq_ignore_ascii_case("auto") {
@@ -4857,6 +4882,12 @@ pub fn settings_to_text(v: &Value, old: Option<&str>) -> String {
         }
     ));
     text.push_str(&format!("muffle_outside={}\n", b("muffle_outside", false)));
+    text.push_str(&format!(
+        "stereo={}\nmax_sounds={}\nreverb={}\n",
+        n("stereo", 10).clamp(0, 20),
+        n("max_sounds", 200).clamp(16, 1000),
+        b("reverb", true)
+    ));
     text.push_str(&format!(
         "triple_left_angle_deg={}\ntriple_right_angle_deg={}\ntriple_eye_height_mm={}\n",
         f("triple_left_angle_deg", 45.0).clamp(0.0, 90.0),

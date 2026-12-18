@@ -175,6 +175,7 @@ pub(in crate::hud) fn options_pages(app: &App) -> Vec<Page> {
         slider_row(app, "vol_ai", "Traffic", "How loud the other vehicles are", &pct),
         slider_row(app, "vol_scenery", "Surroundings", "How loud the sounds of the scenery are", &pct),
         switch_row(app, "doppler", "Doppler effect", "Approaching sounds higher, receding ones lower"),
+        switch_row(app, "reverb", "Reverb", "The echo under bridges and in tunnels"),
         switch_row(app, "muffle_outside", "Muffle outside sounds", "From the cab, the sounds of outside the bus are dulled, less so with a door or window open"),
         pick("pax_voices", "Passenger voices", "What passengers say"),
     ]
