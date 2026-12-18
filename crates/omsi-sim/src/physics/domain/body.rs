@@ -246,6 +246,11 @@ impl RigidBody {
         self.kappa
     }
 
+    /// Whether the body has tipped over and lies on its side, its physics stopped (`D-12`).
+    pub fn tipped(&self) -> bool {
+        self.rules.rollover().is_some_and(|r| r.tipped)
+    }
+
     /// Whether the tyres hold across (OMSI's holding state) rather than slide.
     pub fn holding(&self) -> bool {
         self.holding

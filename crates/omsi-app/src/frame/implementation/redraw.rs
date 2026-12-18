@@ -28,6 +28,10 @@ use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::KeyCode;
 
+/// The text bar's note when the player's vehicle tips over (Project Depot Physics), and how long
+/// it shows (s).
+const TIPPED_MESSAGE: &str = "Tipped over!! Put the vehicle back from the menu.";
+const TIPPED_MESSAGE_SECONDS: f32 = 10.0;
 /// Mirror pictures drawn per second at most, all mirrors together (see the redraw).
 const MIRROR_RATE: f32 = 75.0;
 /// The least a mirror is redrawn a second (see the mirrors in `frame_draw`).
@@ -2575,6 +2579,13 @@ impl App {
                     None => "End of the duty: the tour's last trip is done".into(),
                 });
             }
+            // (the player's vehicle has just tipped over, Project Depot Physics: it lies there
+            // until it is put back from the Esc menu)
+            let tipped = self.player.as_ref().is_some_and(|p| p.vehicle.tipped());
+            if tipped && !self.was_tipped {
+                self.service_msg = Some((TIPPED_MESSAGE.into(), TIPPED_MESSAGE_SECONDS));
+            }
+            self.was_tipped = tipped;
             if let Some((msg, left)) = self.service_msg.as_mut() {
                 *left -= dt;
                 if *left > 0.0 {

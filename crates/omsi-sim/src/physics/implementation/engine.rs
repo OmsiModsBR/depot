@@ -42,6 +42,16 @@ impl Engine {
         }
     }
 
+    /// Whether OMSI's per-frame damping takes the body's roll rate this substep (`C-8`): always
+    /// under OMSI Classic; under Project Depot Physics not while a whole side is off the ground
+    /// (`D-12`).
+    pub(in crate::physics) fn damps_roll(self, body: &RigidBody) -> bool {
+        match self {
+            Engine::Classic => true,
+            Engine::Depot => depot::rollover::roll_damped(body),
+        }
+    }
+
     /// Gives the axles of `body` their mass and tyre springs (`D-10`); Classic has none.
     pub(in crate::physics) fn fit_axles(self, body: &mut RigidBody, def: &Vehicle) {
         match self {
@@ -306,6 +316,19 @@ impl EngineState {
         match self {
             EngineState::Depot { tyres, .. } => tyres.get(wheel).and_then(TyreState::trace),
             EngineState::Classic { .. } => None,
+        }
+    }
+
+    /// A body that leans past the safety net (`C-8`): under Project Depot Physics it has tipped
+    /// over and lies on its side (`D-12`), and the answer is true; under OMSI Classic it is set
+    /// back on its wheels by the caller.
+    pub(in crate::physics) fn tip_over(&mut self) -> bool {
+        match self {
+            EngineState::Depot { rollover, .. } => {
+                rollover.tipped = true;
+                true
+            }
+            EngineState::Classic { .. } => false,
         }
     }
 

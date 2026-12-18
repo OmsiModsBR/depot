@@ -106,6 +106,11 @@ impl RigidBody {
                     });
                     TyreState::new(tyres, w.steered)
                 }),
+                depot::rollover::side_reach(
+                    def,
+                    spec.cog,
+                    spec.axles.iter().map(|a| a.outer).fold(0.0, f32::max),
+                ),
             ),
             mass,
             empty_mass: mass,
@@ -269,17 +274,24 @@ impl RigidBody {
         if leading {
             self.lead();
         }
-        // (the engine's own state: Project Depot Physics' yaw lag, and each tyre's rolling;
-        // a tyre's count and steering are the file's)
+        // (the engine's own state: Project Depot Physics' yaw lag, each tyre's rolling and
+        // whether the body lies tipped over; a tyre's count and steering and the sides' reach
+        // are the file's)
         if let (
-            EngineState::Depot { yaw, tyres },
+            EngineState::Depot {
+                yaw,
+                tyres,
+                rollover,
+            },
             EngineState::Depot {
                 yaw: new_yaw,
                 tyres: new_tyres,
+                rollover: new_rollover,
             },
         ) = (rules, &mut self.rules)
         {
             *new_yaw = yaw;
+            new_rollover.tipped = rollover.tipped;
             for (new, old) in new_tyres.iter_mut().zip(tyres) {
                 new.contact = old.contact;
             }
@@ -704,7 +716,7 @@ impl RigidBody {
     }
 
     /// The end of a substep: OMSI's damping of pitch and roll over it, and the safety net
-    /// against tipping over.
+    /// against tipping over (Project Depot Physics: the body has tipped over, `D-12`).
     pub(super) fn end_substep(&mut self, h: f32) {
         // OMSI damps the body's pitch and roll - never its yaw - by sin(x)/x each frame,
         // x = 1.5 x sqrt(springs / mass) x frame. Its frames are OMSI's (its options.cfg caps
@@ -713,10 +725,13 @@ impl RigidBody {
         // boat. The same damping a second as OMSI's at 30 frames, however many are drawn:
         let k = body_damping(self.body_freq, h);
         self.omega.x *= k;
-        self.omega.y *= k;
-        // rotation keeps the body from tipping over completely (safety net for bad ground)
+        if self.engine().damps_roll(self) {
+            self.omega.y *= k;
+        }
+        // rotation keeps the body from tipping over completely (safety net for bad ground);
+        // in Project Depot Physics it has tipped over (`D-12`, laid down by the train's step)
         let up = self.orientation.mul_vec3(Vec3::Z);
-        if up.z < TIP_OVER {
+        if up.z < TIP_OVER && !self.rules.tip_over() {
             let (heading, _, _) = self.heading_pitch_bank();
             self.orientation = Quat::from_rotation_z((-heading).to_radians() as f32);
             self.omega = Vec3::ZERO;

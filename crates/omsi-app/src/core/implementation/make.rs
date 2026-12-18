@@ -392,6 +392,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<ServerCfg>) -> Result<
         frames: 0,
         fps_t: Instant::now(),
         service_msg: clock_note.map(|m| (m, 10.0)),
+        was_tipped: false,
         pumping: None,
         // (a server counts its players by their own games, not itself)
         log_state: Default::default(),
