@@ -12,8 +12,17 @@ fn the_key_is_kept_cleaned_and_forgotten() {
 
     assert!(!key_present());
     assert_eq!(load_key(), None);
-    assert!(!save_key("short"));
-    assert!(save_key("  \"0123456789abcdef0123456789abcdef\"\n"));
+    assert_eq!(save_key("short"), None);
+    // a link is never squeezed into a "key": nothing is kept
+    assert_eq!(
+        save_key("https://openweathermap.org/api/some/page?lat=25.77&lon=-80.19"),
+        None
+    );
+    assert!(!key_present());
+    assert_eq!(
+        save_key("  \"0123456789abcdef0123456789abcdef\"\n"),
+        Some(KeyFrom::Typed)
+    );
     assert!(key_present());
     assert_eq!(
         load_key().as_deref(),
@@ -38,5 +47,15 @@ fn the_key_is_kept_cleaned_and_forgotten() {
     }
     forget_key();
     assert!(!key_present());
+    // the key pasted inside a link of the service is found and kept
+    assert_eq!(
+        save_key("https://api.openweathermap.org/data/2.5/weather?lat=25.77&lon=-80.19&units=metric&appid=FEDCBA9876543210fedcba9876543210&x=1"),
+        Some(KeyFrom::Link)
+    );
+    assert_eq!(
+        load_key().as_deref(),
+        Some("FEDCBA9876543210fedcba9876543210")
+    );
+    forget_key();
     let _ = std::fs::remove_dir_all(&home);
 }
