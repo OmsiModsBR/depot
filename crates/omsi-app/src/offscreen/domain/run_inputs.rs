@@ -2,7 +2,7 @@
 
 use crate::core::cli::Args;
 use crate::world::scene::World;
-use glam::DVec3;
+use glam::{DVec3, Vec3};
 use omsi_render::Camera;
 use std::path::Path;
 
@@ -41,4 +41,8 @@ pub(crate) struct RunInputs<'a> {
     pub(crate) drive_v0: Option<f32>,
     /// `OMSI_DEBUG_PHYSICS`: the pose logged every this many seconds (0: never).
     pub(crate) physics_log: f32,
+    /// How wet the roads are for the tyres' spray (0: none is thrown).
+    pub(crate) spray_wet: f32,
+    /// The air the spray drifts in, m/s.
+    pub(crate) spray_wind: Vec3,
 }

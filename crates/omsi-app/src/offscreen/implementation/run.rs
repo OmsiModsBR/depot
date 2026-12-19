@@ -344,6 +344,8 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         drive_profile: &drive_profile,
         drive_v0,
         physics_log,
+        spray_wet,
+        spray_wind,
     };
     for i in 0..total_frames {
         let t_s = i as f32 * dt;
@@ -368,29 +370,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
                 session.traffic.as_ref(),
             );
         }
-        // the tyres' spray, frame by frame as the window throws it (the camera that matters
-        // for its detail: the followed car's, else the player's bus)
-        if spray_wet > 0.0 && !omsi_cfg::flags::NO_SPRAY.is_set() {
-            let eye = session.traffic
-                .as_ref()
-                .and_then(|t| follow_id(args, Some(t)).and_then(|id| follow_camera(Some(t), id)))
-                .map(|c| c.position)
-                .or(player
-                    .as_ref()
-                    .filter(|_| args.cam.is_none())
-                    .map(|p| p.vehicle.position))
-                .unwrap_or(camera.position);
-            let mut vehicles: Vec<(u64, &omsi_sim::VehicleInstance)> = Vec::new();
-            if let Some(p) = player.as_ref() {
-                vehicles.push((0, &p.vehicle));
-            }
-            if let Some(t) = session.traffic.as_ref() {
-                vehicles.extend(t.cars.iter().map(|c| (c.id.wrapping_add(1), &c.vehicle)));
-            }
-            spray.frame(dt, &vehicles, eye, spray_wind, &|x, y| {
-                puddles::water_at(x, y, world.wet_road_at(x, y, spray_wet))
-            });
-        }
+        step::spray(&inputs, &session, player.as_ref(), &mut spray);
         // mid-run snapshots (relative to the first overtake with --follow auto)
         let auto_base = match args.follow.as_deref() {
             Some("auto") => session.traffic.as_ref().and_then(|t| t.last_overtaker).map(|o| o.1),
