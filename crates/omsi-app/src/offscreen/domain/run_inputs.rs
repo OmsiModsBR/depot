@@ -45,4 +45,6 @@ pub(crate) struct RunInputs<'a> {
     pub(crate) spray_wet: f32,
     /// The air the spray drifts in, m/s.
     pub(crate) spray_wind: Vec3,
+    /// The time the workshop's waiting moved the clock on before the first frame, seconds.
+    pub(crate) service_seconds: f64,
 }

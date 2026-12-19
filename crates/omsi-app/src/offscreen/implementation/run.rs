@@ -346,6 +346,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
         physics_log,
         spray_wet,
         spray_wind,
+        service_seconds,
     };
     for i in 0..total_frames {
         let t_s = i as f32 * dt;
@@ -371,169 +372,7 @@ pub(crate) fn run_offscreen(args: &Args, out: &PathBuf) -> Result<()> {
             );
         }
         step::spray(&inputs, &session, player.as_ref(), &mut spray);
-        // mid-run snapshots (relative to the first overtake with --follow auto)
-        let auto_base = match args.follow.as_deref() {
-            Some("auto") => session.traffic.as_ref().and_then(|t| t.last_overtaker).map(|o| o.1),
-            Some("turn") => session.traffic.as_ref().and_then(|t| t.first_turner).map(|o| o.1),
-            Some("red") => session.traffic.as_ref().and_then(|t| t.first_red).map(|o| o.1),
-            Some("yield") => session.traffic.as_ref().and_then(|t| t.first_yield).map(|o| o.1),
-            Some("pass") => session.traffic.as_ref().and_then(|t| t.first_passer).map(|o| o.1),
-            _ => Some(0.0),
-        };
-        if let (Some(&ts), Some(base)) = (snapshot_times.first(), auto_base) {
-            if t_s + dt > ts + base {
-                snapshot_times.remove(0);
-                if let Some(t) = session.traffic.as_mut() {
-                    t.sync(&world, &renderer, &mut scene);
-                }
-                let mut cam = Camera {
-                    position: camera.position,
-                    yaw: camera.yaw,
-                    pitch: camera.pitch,
-                    roll: camera.roll,
-                    fov_deg: camera.fov_deg,
-                    near: camera.near,
-                    far: camera.far,
-                };
-                if let Some(p) = player.as_mut() {
-                    p.sync_transforms(
-                        &renderer,
-                        &mut scene,
-                        matches!(args.view.as_str(), "driver" | "pax"),
-                    );
-                    p.sync_driver(
-                        &renderer,
-                        &mut scene,
-                        1.0 / 30.0,
-                        settings.driver,
-                        args.view == "driver",
-                    );
-                    if args.cam.is_none() && args.view != "free" && args.follow.is_none() {
-                        // the head turned as --look says, like the final image
-                        let look = crate::gameplay::player::driver_head_look(
-                            look_of(args),
-                            &args.view,
-                            settings.seat_pitch_deg,
-                            false,
-                        );
-                        cam = p.camera_look(&args.view, &camera, look, offscreen_orbit());
-                        if args.view == "outside" {
-                            cam = p.camera_clipped(cam, &world, offscreen_orbit(), 0.0);
-                        }
-                    }
-                    vehicle_camera(p, &mut cam);
-                }
-                if let Some(id) = follow_id(args, session.traffic.as_ref()) {
-                    if let Some(c) = follow_camera(session.traffic.as_ref(), id) {
-                        cam = c;
-                    }
-                }
-                if let Some(h) = session.humans.as_mut() {
-                    h.sync(&renderer, &mut scene, cam.position);
-                }
-                // the time of day of this moment, and its lights: street lamps by night and
-                // the vehicles' own (indicators, brake and tail lights) as they are now -
-                // without them a snapshot showed no vehicle light at all
-                let snap_clock = {
-                    let mut c = start_clock(args);
-                    c.time += t_s as f64 + service_seconds;
-                    c
-                };
-                let daylight = omsi_sim::Daylight::compute(&snap_clock, envir.as_ref());
-                world.set_lamps(&renderer, &mut scene, daylight.lamps_on);
-                world.update_night_modes(&renderer, &mut scene, &snap_clock, daylight.brightness);
-                {
-                    let mut vehicles: Vec<&omsi_sim::VehicleInstance> = Vec::new();
-                    if let Some(p) = player.as_ref() {
-                        vehicles.push(&p.vehicle);
-                    }
-                    if let Some(t) = session.traffic.as_ref() {
-                        vehicles.extend(t.cars.iter().map(|c| &c.vehicle));
-                    }
-                    lights::set_cone_strength(weather.fog.0, precip.1, daylight.night);
-                    lights::upload_corona_textures(&mut renderer);
-                    world.update_light_map_atlas(&renderer, cam.position);
-                    lights::collect(
-                        &world,
-                        &mut scene,
-                        &daylight,
-                        cam.position,
-                        &vehicles,
-                        usize::from(player.is_some()),
-                    );
-                }
-                if lights::smoke_active() {
-                    spray.sprites(cam.position, graphics, &mut scene.smoke);
-                }
-                let rate = precip.1;
-                let mut lighting = weather_lighting(
-                    &daylight,
-                    &weather,
-                    precip,
-                    cloud_drift_at(&weather, snap_clock.time),
-                    if rate > 0.0 {
-                        (0.4 + rate).min(1.0)
-                    } else {
-                        0.0
-                    },
-                    settings.shadows,
-                    graphics,
-                );
-                lighting.inside = player.as_ref().and_then(|p| {
-                    p.vehicle
-                        .ty
-                        .def
-                        .bounding_box
-                        .map(|bb| (p.vehicle.position, p.vehicle.heading, bb))
-                });
-                let puddle_surface = lighting
-                    .inside
-                    .and_then(|(o, _, _)| world.puddle_surface(o));
-                lighting.puddle_ground = puddle_surface.map(|(h, _)| h);
-                lighting.puddle_normal = puddle_surface.map_or(glam::Vec3::Z, |(_, n)| n);
-                lighting.puddle_parts = player
-                    .as_ref()
-                    .into_iter()
-                    .flat_map(|p| &p.vehicle.trailers)
-                    .filter_map(|t| t.ty.def.bounding_box.map(|bb| (t.position, t.heading, bb)))
-                    .take(3)
-                    .collect();
-                lighting.detail = settings.detail_textures;
-                lighting.windy_trees = settings.windy_trees();
-                lighting.sun_glow = settings.sun_glow;
-                lighting.lamp_cap = settings.night_light_cap();
-                lighting.night_brightness = settings.night_brightness;
-                world.finish_texture_upgrades(&renderer, &mut scene);
-                let pixels = renderer.render_to_image(&mut scene, w, h, &cam, &lighting)?;
-                let path = out.with_file_name(format!(
-                    "{}_{ts:.1}.png",
-                    out.file_stem().and_then(|s| s.to_str()).unwrap_or("snap")
-                ));
-                image::save_buffer(&path, &pixels, w, h, image::ColorType::Rgba8)?;
-                if omsi_cfg::flags::BLEND_AB.is_set() {
-                    // the same moment with the blended draws in the old order (by origin
-                    // distance only), for a before/after picture of the draw order
-                    renderer.blend_by_origin = true;
-                    let old = renderer.render_to_image(&mut scene, w, h, &cam, &lighting)?;
-                    renderer.blend_by_origin = false;
-                    image::save_buffer(
-                        path.with_extension("old.png"),
-                        &old,
-                        w,
-                        h,
-                        image::ColorType::Rgba8,
-                    )?;
-                }
-                log::info!(
-                    "snapshot at {ts:.1} s -> {} (camera ({:.1}, {:.1}, {:.1}) yaw {:.0})",
-                    path.display(),
-                    cam.position.x,
-                    cam.position.y,
-                    cam.position.z,
-                    cam.yaw
-                );
-            }
-        }
+        step::snapshot(&inputs, &mut session, &mut player, &mut renderer, &mut scene, &spray, &mut snapshot_times, i)?;
     }
     if let Some(mut st) = state_trace {
         st.frame(
@@ -1580,7 +1419,7 @@ pub(super) fn triple_extent(
     })
 }
 
-fn vehicle_camera(player: &Player, camera: &mut Camera) {
+pub(super) fn vehicle_camera(player: &Player, camera: &mut Camera) {
     let Some(spec) = omsi_cfg::flags::CAM_VEHICLE.text() else {
         return;
     };
